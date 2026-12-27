@@ -54,7 +54,7 @@ GitHub Issuesをプロダクトバックログとして用い、PMが管理す�
 ### 言語・テンプレート
 - Issue、PR本文、レビューコメント、設計資料は原則日本語とする。
 - PRタイトル、個々のコミットメッセージ、Squash merge後のコミットメッセージは、変更の意図が伝わる簡潔な英語とする。Conventional Commitsへの準拠は必須とせず、形式のためのCIチェックは設けない。
-- PR本文は `.github/PULL_REQUEST_TEMPLATE.md` の Motivation / Proposed changes / Rejected alternatives に従う。関連Issue、検証結果（テスト・Harness）、独立レビュー結果、POレビュー・例外承認の要否や承認リンクは、該当する場合に明記する。
+- PR本文は `.github/PULL_REQUEST_TEMPLATE.md` の Motivation / Proposed changes / Rejected alternatives / Appendix に従う。Rejected alternativesは単純な変更で実質的な代替案がない場合は省略してよい。関連Issueと参考資料はAppendixに記載し、チェックリストは実際に確認した項目だけをチェックする。セルフレビューに要した時間を記録する。検証結果（テスト・Harness）、独立レビュー結果、POレビュー・例外承認の要否や承認リンクは、該当する場合に明記する。
 - Issueは `.github/ISSUE_TEMPLATE/development-task.md` を基本とする。どちらのテンプレートも実用性を優先し、開発チームからの改善提案に応じて更新する。
 
 ## 5. 開発からマージまでのフロー

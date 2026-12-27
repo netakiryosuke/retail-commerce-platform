@@ -34,10 +34,16 @@ jobs:
     if: >-
       github.repository_id == '1513492699' &&
       github.event.repository.private &&
-      github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main' && github.run_attempt == 1
+      github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # Actions expressions compare strings case-insensitively.
+      - name: Require exact main ref before checkout
+        shell: bash
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: test "$GITHUB_REF" = refs/heads/main && test "$DEFAULT_BRANCH" = main
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}

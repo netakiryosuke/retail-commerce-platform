@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
+const unexpectedPR = 'Check created PR immediately: unexpected head or base';
+
 function check(ok, message) {
   if (!ok) throw new Error(message);
 }
@@ -39,7 +41,7 @@ export async function run(inputs, repo, api) {
   const pr = await api(root + '/pulls', payload);
   check(pr.head?.sha === inputs.reviewed_sha && pr.head.ref === payload.head &&
     pr.head.repo?.full_name === repo && pr.base?.ref === payload.base &&
-    Number.isSafeInteger(pr.number), 'Check created PR immediately: unexpected head or base');
+    Number.isSafeInteger(pr.number), unexpectedPR);
   return 'https://github.com/' + repo + '/pull/' + pr.number;
 }
 
@@ -61,8 +63,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         return response.json();
       }));
     }
-  } catch {
-    console.error('App request failed. Check inputs, permissions and existing PRs before retrying.');
+  } catch (error) {
+    console.error(error?.message === unexpectedPR ? unexpectedPR :
+      'App request failed. Check inputs, permissions and existing PRs before retrying.');
     process.exitCode = 1;
   }
 }

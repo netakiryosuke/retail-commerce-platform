@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { run, validate } from './app.mjs';
@@ -50,4 +52,21 @@ test('send only PR fields as data and detect concurrent updates', async () => {
   };
   assert.equal(await run(input, repo, api), 'https://github.com/owner/repo/pull/1');
   await assert.rejects(run(input, repo, async (_, payload) => payload ? { head: { sha: 'other' } } : ref), /created PR/);
+});
+
+test('only exact main passes the first workflow step before checkout', () => {
+  const workflow = readFileSync(new URL('./workflows/github-app.yml', import.meta.url), 'utf8');
+  const first = workflow.split('    steps:\n')[1].split('      - ')[1];
+  assert.match(first, /DEFAULT_BRANCH: \$\{\{ github\.event\.repository\.default_branch \}\}/);
+  const command = first.match(/run: (.+)/)[1];
+  for (const [ref, branch, expected] of [
+    ['refs/heads/main', 'main', 0], ['refs/heads/Main', 'main', 1],
+    ['refs/heads/MAIN', 'MAIN', 1], ['refs/heads/main', 'Main', 1],
+    ['refs/tags/main', 'main', 1], ['refs/heads/main', '', 1],
+  ]) {
+    const { status } = spawnSync('bash', ['-eo', 'pipefail', '-c', command], {
+      env: { GITHUB_REF: ref, DEFAULT_BRANCH: branch },
+    });
+    assert.equal(status, expected, ref + ' / ' + branch);
+  }
 });

@@ -79,7 +79,7 @@ test('Issue 作成ではタイトルと本文だけを、通常コメントで�
   const calls = [];
   const api = async (...args) => {
     calls.push(args);
-    return args[0] === path ? { number: 42 } : {
+    return args[0] === path ? { number: 42, repository_url: 'https://api.github.com/repos/owner/repo' } : {
       id: 7, issue_url: 'https://api.github.com/repos/owner/repo/issues/42',
     };
   };
@@ -90,6 +90,15 @@ test('Issue 作成ではタイトルと本文だけを、通常コメントで�
     [path, { title: issue.title, body: issue.body }],
     [path + '/42/comments', { body: comment.body }],
   ]);
+});
+
+test('Issue 番号が有効でも応答のリポジトリ URL が別の投稿先を示すか欠けていれば失敗する', async () => {
+  for (const response of [
+    { number: 42, repository_url: 'https://api.github.com/repos/owner/repo-other' },
+    { number: 42 },
+  ]) {
+    await assert.rejects(run(issue, repo, async () => response), /Invalid issue response/);
+  }
 });
 
 test('不正な番号や操作に不要な入力がある場合は API にアクセスしない', async () => {
@@ -110,7 +119,7 @@ test('作成結果が不明な場合や投稿先が異なる場合は失敗し�
     let calls = 0;
     await assert.rejects(run(request, repo, async () => {
       calls++;
-      return { number: -1, id: 7, issue_url: 'https://api.github.com/repos/owner/repo/issues/43' };
+      return { number: -1, repository_url: 'https://api.github.com/repos/owner/repo', id: 7, issue_url: 'https://api.github.com/repos/owner/repo/issues/43' };
     }), /Invalid .* response/);
     assert.equal(calls, 1);
   }

@@ -49,7 +49,8 @@ export async function run(inputs, repo, api) {
   const root = '/repos/' + repo;
   if (inputs.operation === 'create-issue') {
     const issue = await api(root + '/issues', payload);
-    check(Number.isSafeInteger(issue.number) && issue.number > 0, 'Invalid issue response');
+    check(issue?.repository_url === 'https://api.github.com' + root &&
+      Number.isSafeInteger(issue.number) && issue.number > 0, 'Invalid issue response');
     return 'https://github.com/' + repo + '/issues/' + issue.number;
   }
   if (inputs.operation === 'comment') {

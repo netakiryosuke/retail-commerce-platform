@@ -1,6 +1,6 @@
 # EC・基幹システム連携デモ Working Agreement
 
-Version: 1.0（2026-12-27 時点の合意）
+Version: 1.1（2026-12-27 時点の合意）
 
 ## 1. 開発方針
 
@@ -50,6 +50,12 @@ GitHub Issuesをプロダクトバックログとして用い、PMが管理す�
 - 開発途中でもこまめにcommit / pushする。利用枠の停止や作業環境の変更に備え、進捗をリポジトリに残す。
 - pushとPRのOpenは別の操作とする。pushを契機に自動でPRを開かない。
 - マージ方式はSquash mergeとし、マージ後は不要な作業ブランチを削除する。
+
+### 言語・テンプレート
+- Issue、PR本文、レビューコメント、設計資料は原則日本語とする。
+- PRタイトル、個々のコミットメッセージ、Squash merge後のコミットメッセージは、変更の意図が伝わる簡潔な英語とする。Conventional Commitsへの準拠は必須とせず、形式のためのCIチェックは設けない。
+- PR本文は `.github/PULL_REQUEST_TEMPLATE.md` の Motivation / Proposed changes / Rejected alternatives に従う。関連Issue、検証結果（テスト・Harness）、独立レビュー結果、POレビュー・例外承認の要否や承認リンクは、該当する場合に明記する。
+- Issueは `.github/ISSUE_TEMPLATE/development-task.md` を基本とする。どちらのテンプレートも実用性を優先し、開発チームからの改善提案に応じて更新する。
 
 ## 5. 開発からマージまでのフロー
 

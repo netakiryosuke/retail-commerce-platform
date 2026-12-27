@@ -74,13 +74,19 @@ test('実行元と既定ブランチがどちらも main に完全一致する�
 const issue = { operation: 'create-issue', title: '確認事項', body: input.body };
 const comment = { operation: 'comment', issue_number: '42', body: input.body };
 
+const prComment = { ...comment, operation: 'comment-pr' };
+const issueTarget = { number: 42, url: 'https://api.github.com/repos/owner/repo/issues/42' };
+const prTarget = { number: 42, url: 'https://api.github.com/repos/owner/repo/pulls/42',
+  base: { repo: { full_name: repo } } };
+
 test('Issue 作成ではタイトルと本文だけを、通常コメントでは本文だけをそのまま送る', async () => {
   const path = '/repos/owner/repo/issues';
   const calls = [];
   const api = async (...args) => {
     calls.push(args);
+    if (!args[1]) return issueTarget;
     return args[0] === path ? { number: 42, repository_url: 'https://api.github.com/repos/owner/repo' } : {
-      id: 7, issue_url: 'https://api.github.com/repos/owner/repo/issues/42',
+      id: 7, issue_url: issueTarget.url, html_url: url + '#issuecomment-7',
     };
   };
   const url = 'https://github.com/owner/repo/issues/42';
@@ -88,6 +94,7 @@ test('Issue 作成ではタイトルと本文だけを、通常コメントで�
   assert.equal(await run(comment, repo, api), url + '#issuecomment-7');
   assert.deepEqual(calls, [
     [path, { title: issue.title, body: issue.body }],
+    [path + '/42'],
     [path + '/42/comments', { body: comment.body }],
   ]);
 });
@@ -106,6 +113,7 @@ test('不正な番号や操作に不要な入力がある場合は API にアク
   for (const invalid of [
     ...['', '0', '-1', '01', '1.5', '1e3', ' 1', '1/../2', '1?x', '9007199254740992', 1, null]
       .map(issue_number => ({ ...comment, issue_number })),
+    { ...prComment, issue_number: '1/2' }, { ...prComment, head: 'other' },
     { ...comment, title: '題名' }, { ...comment, body: ' ' }, { ...comment, reviewed_sha: sha },
     { ...issue, head: 'branch' }, { ...issue, issue_number: '1' }, { ...issue, title: 'a\nb' },
     { ...issue, body: 'a\0' }, { ...issue, labels: ['bug'] }, { ...comment, base: 'dev' },
@@ -117,7 +125,8 @@ test('不正な番号や操作に不要な入力がある場合は API にアク
 test('作成結果が不明な場合や投稿先が異なる場合は失敗し、自動再送しない', async () => {
   for (const request of [issue, comment]) {
     let calls = 0;
-    await assert.rejects(run(request, repo, async () => {
+    await assert.rejects(run(request, repo, async (_, payload) => {
+      if (!payload) return issueTarget;
       calls++;
       return { number: -1, repository_url: 'https://api.github.com/repos/owner/repo', id: 7, issue_url: 'https://api.github.com/repos/owner/repo/issues/43' };
     }), /Invalid .* response/);
@@ -125,7 +134,7 @@ test('作成結果が不明な場合や投稿先が異なる場合は失敗し�
   }
 });
 
-test('入力検証後に Issue 作成と通常コメント専用のトークンを Issues 書き込み権限だけで発行する', () => {
+test('入力検証後に Issue 作成と Issue コメント専用のトークンを Issues 書き込み権限だけで発行する', () => {
   const workflow = readFileSync(new URL('./workflows/github-app.yml', import.meta.url), 'utf8');
   const steps = workflow.split('      - ');
   const index = steps.findIndex(step => step.includes('id: issues'));
@@ -134,4 +143,63 @@ test('入力検証後に Issue 作成と通常コメント専用のトークン�
   assert.deepEqual(steps[index].match(/permission-[\w-]+: \w+/g), ['permission-issues: write']);
   assert.doesNotMatch(steps[index], /\b(owner|repositories|enterprise):/);
   assert.ok(steps[index + 1].includes('steps.issues.outputs.token'));
+});
+
+test('PR の会話には Pull requests 書き込みだけを要求し、PR を確認してから本文だけを投稿する', async () => {
+  const workflow = readFileSync(new URL('./workflows/github-app.yml', import.meta.url), 'utf8');
+  const step = workflow.split('      - ').find(s => s.includes('id: conversation'));
+  assert.ok(step.includes("if: inputs.operation == 'comment-pr'"));
+  assert.deepEqual(step.match(/permission-[\w-]+: \w+/g), ['permission-pull-requests: write']);
+  assert.doesNotMatch(step, /\b(owner|repositories|enterprise):/);
+  assert.ok(workflow.includes('steps.conversation.outputs.token'));
+  const calls = [];
+  const html_url = 'https://github.com/owner/repo/pull/42#issuecomment-7';
+  const result = await run(prComment, repo, async (...args) => {
+    calls.push(args);
+    return args[1] ? { id: 7, issue_url: issueTarget.url, html_url } : prTarget;
+  });
+  assert.equal(result, html_url);
+  assert.deepEqual(calls, [
+    ['/repos/owner/repo/pulls/42'],
+    ['/repos/owner/repo/issues/42/comments', { body: comment.body }],
+  ]);
+});
+
+test('Issue と PR の取り違えや別リポジトリの PR は読み取りだけで停止する', async () => {
+  for (const [request, target] of [
+    [comment, { ...issueTarget, pull_request: {} }], [prComment, issueTarget],
+    [prComment, { ...prTarget, base: { repo: { full_name: 'other/repo' } } }],
+  ]) {
+    const calls = [];
+    await assert.rejects(run(request, repo, async (...args) => {
+      calls.push(args);
+      return target;
+    }), /Invalid comment target/);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].length, 1);
+  }
+});
+
+test('PR コメントの 403 と投稿後の URL 不一致を区別し、本文や認証情報を出力しない', () => {
+  for (const [status, expected] of [[403, 'POST HTTP 403'], [201, 'POST response HTTP 201']]) {
+    const mock = `
+      import fs from 'node:fs';
+      import { syncBuiltinESMExports } from 'node:module';
+      const read = fs.readFileSync;
+      fs.readFileSync = (path, ...args) => path === 'mock-event'
+        ? JSON.stringify({inputs: {operation:'comment-pr', issue_number:'42', body:'private text'}})
+        : read(path, ...args);
+      syncBuiltinESMExports();
+      globalThis.fetch = async (_, options) => options.method === 'GET'
+        ? Response.json(${JSON.stringify(prTarget)})
+        : Response.json({id:7, issue_url:'${issueTarget.url}', html_url:'wrong', message:'raw response'},
+            { status: ${status} });
+    `;
+    const result = spawnSync(process.execPath,
+      ['--import', 'data:text/javascript,' + encodeURIComponent(mock), '.github/app.mjs', 'execute'],
+      { encoding: 'utf8', env: { GITHUB_EVENT_PATH: 'mock-event', GITHUB_REPOSITORY: repo, APP_TOKEN: 'fake' } });
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, '');
+    assert.equal(result.stderr.trim(), 'App request failed: ' + expected);
+  }
 });

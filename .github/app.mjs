@@ -1,0 +1,65 @@
+import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+
+function check(ok, message) {
+  if (!ok) throw new Error(message);
+}
+
+export function validate({ operation, head = '', base = 'main', title = '', body = '', reviewed_sha = '' }) {
+  check(base === 'main', 'Invalid base');
+  if (operation === 'smoke') {
+    check([head, title, body, reviewed_sha].every(value => value === ''), 'Unexpected smoke inputs');
+    return;
+  }
+  check(operation === 'open-pr', 'Invalid operation');
+  check(typeof head === 'string' && head.length <= 200 && head.toLowerCase() !== base &&
+    head.split('/').every(part => /^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/.test(part) &&
+      !part.includes('..') && !part.endsWith('.') && !part.endsWith('.lock')), 'Invalid head');
+  check(typeof reviewed_sha === 'string' && /^[0-9a-f]{40}$/.test(reviewed_sha), 'Invalid reviewed SHA');
+  check(typeof title === 'string' && title.trim() && title.length <= 256 &&
+    !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(title), 'Invalid title');
+  check(typeof body === 'string' && body.trim() && body.length <= 60000 &&
+    !/\p{Cc}/u.test(body.replace(/[\r\n\t]/g, '')), 'Invalid body');
+  return { head, base, title, body };
+}
+
+export async function run(inputs, repo, api) {
+  const payload = validate(inputs);
+  if (!payload) {
+    const metadata = await api('');
+    check(metadata.full_name === repo && metadata.private === true, 'Unexpected repository');
+    return 'Repository access confirmed';
+  }
+  const ref = await api('/git/ref/heads/' + payload.head);
+  check(ref.ref === 'refs/heads/' + payload.head && ref.object?.type === 'commit' &&
+    ref.object.sha === inputs.reviewed_sha, 'Head does not match reviewed SHA');
+  const pr = await api('/pulls', payload);
+  check(pr.head?.sha === inputs.reviewed_sha && pr.head.ref === payload.head &&
+    pr.head.repo?.full_name === repo && pr.base?.ref === payload.base &&
+    Number.isSafeInteger(pr.number), 'Check created PR immediately: unexpected head or base');
+  return 'https://github.com/' + repo + '/pull/' + pr.number;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const { GITHUB_EVENT_PATH, GITHUB_REPOSITORY, APP_TOKEN } = process.env;
+  try {
+    const inputs = JSON.parse(readFileSync(GITHUB_EVENT_PATH, 'utf8')).inputs;
+    if (process.argv[2] === 'validate') validate(inputs);
+    else {
+      check(process.argv[2] === 'execute' && APP_TOKEN, 'Missing command or token');
+      console.log(await run(inputs, GITHUB_REPOSITORY, async (path, payload) => {
+        const response = await fetch('https://api.github.com/repos/' + GITHUB_REPOSITORY + path, {
+          redirect: 'error',
+          method: payload ? 'POST' : 'GET',
+          headers: { Authorization: 'Bearer ' + APP_TOKEN, 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        check(response.ok, 'GitHub API request failed');
+        return response.json();
+      }));
+    }
+  } catch {
+    console.error('App request failed. Check inputs, permissions and existing PRs before retrying.');
+    process.exitCode = 1;
+  }
+}

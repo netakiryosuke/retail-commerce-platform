@@ -148,7 +148,7 @@ test('入力検証後に Issue 作成と Issue コメント専用のトークン
 test('PR の会話には Pull requests 書き込みだけを要求し、PR を確認してから本文だけを投稿する', async () => {
   const workflow = readFileSync(new URL('./workflows/github-app.yml', import.meta.url), 'utf8');
   const step = workflow.split('      - ').find(s => s.includes('id: conversation'));
-  assert.ok(step.includes("if: inputs.operation == 'comment-pr'"));
+  assert.ok(step.includes("if: inputs.operation == 'comment-pr' || inputs.operation == 'comment-line' || inputs.operation == 'reply-line'"));
   assert.deepEqual(step.match(/permission-[\w-]+: \w+/g), ['permission-pull-requests: write']);
   assert.doesNotMatch(step, /\b(owner|repositories|enterprise):/);
   assert.ok(workflow.includes('steps.conversation.outputs.token'));
@@ -201,5 +201,93 @@ test('PR コメントの 403 と投稿後の URL 不一致を区別し、本文�
     assert.equal(result.status, 1);
     assert.equal(result.stdout, '');
     assert.equal(result.stderr.trim(), 'App request failed: ' + expected);
+  }
+});
+
+const lineRequest = { ...prComment, operation: 'comment-line', reviewed_sha: sha,
+  path: 'src/資料.md', line: '21', side: 'RIGHT' };
+const replyRequest = { ...prComment, operation: 'reply-line', reviewed_sha: sha, comment_id: '5066553502' };
+const prPath = '/repos/owner/repo/pulls/42';
+const parent = { id: 5066553502, pull_request_url: prTarget.url, subject_type: 'line',
+  commit_id: sha, path: lineRequest.path, line: 21, side: 'RIGHT' };
+const patch = '@@ -1 +1 @@\n-a\n+b\n@@ -10,2 +20,3 @@\n old\n-removed\n+added\n+more';
+
+function reviewAPI({ target = parent, diff = patch, changeAt, pr = {}, response = {}, paged = false } = {}) {
+  const posts = [];
+  let reads = 0;
+  async function api(path, payload) {
+    if (payload) {
+      posts.push([path, payload]);
+      return { ...parent, id: 8, html_url: 'https://github.com/owner/repo/pull/42#discussion_r8',
+        in_reply_to_id: payload.path ? undefined : parent.id, ...response };
+    }
+    if (path === prPath) return { ...prTarget, state: 'open',
+      base: { ...prTarget.base, ref: 'main', sha: 'c'.repeat(40) },
+      head: { repo: { full_name: repo }, sha: ++reads === changeAt ? 'b'.repeat(40) : sha }, ...pr };
+    if (path === '/repos/owner/repo/pulls/comments/5066553502') return target;
+    if (paged && path === prPath + '/files?per_page=100&page=1') return Array(100).fill({ filename: 'other' });
+    assert.equal(path, prPath + '/files?per_page=100&page=' + (paged ? 2 : 1));
+    return [{ filename: lineRequest.path, patch: diff }];
+  }
+  return { posts, api };
+}
+
+test('複数ページの差分から追加行・削除行・前後の行を照合して指定の位置に一度だけ投稿する', async () => {
+  for (const [side, line] of [['RIGHT', 21], ['LEFT', 11], ['RIGHT', 20]]) {
+    const { posts, api } = reviewAPI({ paged: true, response: { side, line } });
+    await run({ ...lineRequest, side, line: String(line) }, repo, api);
+    assert.deepEqual(posts, [[prPath + '/comments',
+      { commit_id: sha, path: lineRequest.path, side, line, body: input.body }]]);
+  }
+});
+
+test('同じ PR の現在の親コメントへの返信では本文だけを送る', async () => {
+  const { posts, api } = reviewAPI();
+  await run(replyRequest, repo, api);
+  assert.deepEqual(posts, [[prPath + '/comments/5066553502/replies', { body: input.body }]]);
+});
+
+test('操作に合わない入力や不正な位置・番号は API 呼び出し前に拒否する', () => {
+  for (const fields of [{ path: '../x' }, { line: '0' }, { side: 'right' }, { comment_id: '7' },
+    { reviewed_sha: 'abc' }, { issue_number: '42/1' }, { title: '不要' }]) {
+    assert.throws(() => validate({ ...lineRequest, ...fields }));
+  }
+  assert.throws(() => validate({ ...replyRequest, comment_id: '1/replies' }));
+  assert.throws(() => validate({ ...replyRequest, line: '3' }));
+  assert.throws(() => validate({ ...prComment, path: 'other' }));
+});
+
+test('差分外の行・左右の誤り・差分欠落・HEAD 不一致では投稿しない', async () => {
+  for (const [fields, options] of [[{ line: '19' }], [{ side: 'LEFT' }], [{ path: 'other' }],
+    [{}, { diff: null }], [{}, { changeAt: 1 }], [{}, { changeAt: 2 }]]) {
+    const { posts, api } = reviewAPI(options);
+    await assert.rejects(run({ ...lineRequest, ...fields }, repo, api), /Line outside diff|Unexpected PR/);
+    assert.equal(posts.length, 0);
+  }
+});
+
+test('閉じた PR や対象外の PR・フォークには行コメントを投稿しない', async () => {
+  for (const pr of [{ state: 'closed' }, { number: 43 }, { url: 'other' },
+    { head: { repo: { full_name: 'fork/repo' }, sha } }, { base: { ...prTarget.base, ref: 'dev', sha } }]) {
+    const { posts, api } = reviewAPI({ pr });
+    await assert.rejects(run(lineRequest, repo, api), /Unexpected PR/);
+    assert.equal(posts.length, 0);
+  }
+});
+
+test('別 PR・古いコミット・返信・差分外のコメントには返信しない', async () => {
+  for (const fields of [{ pull_request_url: 'other' }, { commit_id: 'old' }, { in_reply_to_id: 9 },
+    { line: null }, { line: 999 }, { id: 9 }, { subject_type: 'file' }]) {
+    const { posts, api } = reviewAPI({ target: { ...parent, ...fields } });
+    await assert.rejects(run(replyRequest, repo, api), /Invalid parent|Line outside diff/);
+    assert.equal(posts.length, 0);
+  }
+});
+
+test('投稿後に HEAD が変わった場合や返信先が異なる場合は失敗し再送しない', async () => {
+  for (const options of [{ changeAt: 3 }, { response: { in_reply_to_id: 2 } }, { response: { html_url: 'other' } }]) {
+    const { posts, api } = reviewAPI(options);
+    await assert.rejects(run(replyRequest, repo, api), /Unexpected PR|Invalid review comment/);
+    assert.equal(posts.length, 1);
   }
 });

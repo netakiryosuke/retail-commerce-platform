@@ -1,0 +1,63 @@
+name: GitHub App
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Select an operation
+        type: choice
+        options: [smoke, open-pr]
+        default: smoke
+        required: true
+      head:
+        description: Reviewed branch in this repository
+        type: string
+      base:
+        description: Target branch
+        type: string
+        default: main
+        required: true
+      title:
+        description: English PR title
+        type: string
+      body:
+        description: Japanese PR description
+        type: string
+      reviewed_sha:
+        description: Independently reviewed head commit (40 lowercase hex digits)
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  request:
+    if: github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main' && github.run_attempt == 1
+    environment: github-app-main
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/app.mjs
+          sparse-checkout-cone-mode: false
+      - run: node .github/app.mjs validate
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: smoke
+        if: inputs.operation == 'smoke'
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.MAIN_APP_PRIVATE_KEY }}
+          permission-metadata: read
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: pr
+        if: inputs.operation == 'open-pr'
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.MAIN_APP_PRIVATE_KEY }}
+          permission-contents: read
+          permission-pull-requests: write
+      - run: node .github/app.mjs execute
+        env:
+          APP_TOKEN: ${{ steps.smoke.outputs.token || steps.pr.outputs.token }}

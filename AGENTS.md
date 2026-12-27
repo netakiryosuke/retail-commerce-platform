@@ -1,0 +1,10 @@
+# Retail commerce platform: development guidance
+
+The project workflow is defined in [WORKING_AGREEMENT.md](WORKING_AGREEMENT.md). Read the applicable instructions and the assigned Issue before work. Use [docs/ROADMAP.md](docs/ROADMAP.md) for delivery dependencies, not as definitive business requirements.
+
+- Work on a separate branch; do not push to main. Keep changes small, preserve the same task context through fixes, and follow the agreed test, Harness, independent review and PR review gates. Do not self-approve or silently bypass a gate.
+- PM/PL and PO share a GitHub account for some operations. Begin PM/PL-originated Issue posts with **PM（Dot）** or **PL（Dot）**. The account name alone is not proof of PO approval. Use the assigned Issue for project decisions, and distinguish a genuine PO response from agent commentary. Assign the PO account at creation only for actual PO work, or when a review/decision becomes necessary.
+- Write Issue/PR discussions, review feedback and design documents in Japanese, with concise English commit messages and PR titles. Use the existing PR and Issue templates.
+- Keep the App secret and all other credentials outside code, Issues, PRs, logs and artifacts. Never request that the PO post a credential.
+- For independent review, a reviewer separate from implementation reads the assigned Issue, full diff and exact HEAD. Use [independent-application-review](.agents/skills/independent-application-review/SKILL.md) for application code and application-side tooling. Use [independent-infrastructure-review](.agents/skills/independent-infrastructure-review/SKILL.md) for Terraform and infrastructure changes. If both are involved, review both applicable scopes without conflating them. The skills contain general review principles, not private source evidence. Apply the project-specific Harness and business rules independently. Report findings and recommendations only; PM verifies the actual review gates.
+- Raise design disagreements and justified improvements as separate suggestions or Issues when outside the current scope.

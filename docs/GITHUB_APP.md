@@ -37,7 +37,7 @@ SHA 入力はレビューの証明にならない。PM は記録を照合する�
 
 ## Issue 作成と通常コメント
 
-専用 App に対象リポジトリの Issues 書き込み権限があることを確認する。[Issue 作成](https://docs.github.com/en/rest/issues/issues#create-an-issue)と [Issue・PR の会話への投稿](https://docs.github.com/en/rest/issues/comments#create-an-issue-comment)には、この権限だけを要求する。既存の smoke と open-pr の権限は変わらない。
+[Issue 作成](https://docs.github.com/en/rest/issues/issues#create-an-issue)と [Issue への通常コメント](https://docs.github.com/en/rest/issues/comments#create-an-issue-comment)には Issues 書き込みだけを要求する。PR の会話には専用の `comment-pr` を使い、Pull requests 書き込みだけを要求する。既存の smoke と open-pr の権限は変わらない。
 
 次のいずれか 1 件を request.json に保存し、対象リポジトリで `gh workflow run github-app.yml --ref main --json < request.json` を 1 回実行する。例の番号と本文は実際の対象に置き換える。議論を予定したタスクは ChatGPT で話し合い、結論と必要な質問を Issue に残す。
 
@@ -49,6 +49,11 @@ SHA 入力はレビューの証明にならない。PM は記録を照合する�
 {"operation":"comment","base":"main","issue_number":"42","body":"開発担当：表示の確認が完了しました。"}
 ```
 
+```json
+{"operation":"comment-pr","base":"main","issue_number":"43","body":"開発担当：指摘箇所の修正と再検証が完了しました。"}
+```
+
+- `comment` は Issue 専用。投稿前に対象の種類と番号を確認し、投稿後に対象 URL とコメント URL を照合する。失敗時は GET（対象確認）・POST（投稿）と、取得できた HTTP ステータスを確認する。POST の応答検証に失敗した場合も投稿済みの可能性がある。
 - Issue は開発タスクのテンプレートに沿って作成し、PM・PL の投稿は冒頭に実際の役割を明記する。担当者やラベルは別途設定する。
 - 通常コメントは Issue と PR 共通の番号を先頭ゼロなしの正の十進文字列で指定する。送信前に対象と通知先を確認する。正式レビューには使えない。
 - タイトルは単一行で最大 256、本文は最大 60,000（UTF-16 コード単位）。秘密情報を含めない。PR 専用入力は空欄にする。失敗時も投稿済みの可能性があるため、再実行前に投稿先を確認する。

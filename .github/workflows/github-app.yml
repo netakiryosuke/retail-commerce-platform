@@ -5,7 +5,7 @@ on:
       operation:
         description: Select an operation
         type: choice
-        options: [smoke, open-pr, create-issue, comment]
+        options: [smoke, open-pr, create-issue, comment, comment-pr]
         default: smoke
         required: true
       head:
@@ -70,6 +70,13 @@ jobs:
           permission-contents: read
           permission-pull-requests: write
       - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: conversation
+        if: inputs.operation == 'comment-pr'
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-pull-requests: write
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         id: issues
         if: inputs.operation == 'create-issue' || inputs.operation == 'comment'
         with:
@@ -78,4 +85,4 @@ jobs:
           permission-issues: write
       - run: node .github/app.mjs execute
         env:
-          APP_TOKEN: ${{ steps.smoke.outputs.token || steps.pr.outputs.token || steps.issues.outputs.token }}
+          APP_TOKEN: ${{ steps.smoke.outputs.token || steps.pr.outputs.token || steps.issues.outputs.token || steps.conversation.outputs.token }}

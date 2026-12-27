@@ -33,6 +33,24 @@
 
 SHA 入力はレビューの証明にならない。PM は記録を照合する。[PR 作成 API](https://docs.github.com/en/rest/pulls/pulls#create-a-pull-request) は HEAD を原子的に固定できない。直前の ref と作成応答を検査するが、失敗時にも PR が存在し得る。再実行前に PR を確認し、不一致ならマージを止めて Draft 化または閉じ、再検証・再レビューする。自動再試行はしない。
 
-最初の小さな App PR で作成者、最新 SHA、CI、Codex の結果、イベント受信、PO の正式レビュー可否を確認する。レビュー完了と APPROVED は別に記録する。Issue・通常コメント・インライン返信は別変更で操作ごとに入力と権限を限定する。
+最初の小さな App PR で作成者、最新 SHA、CI、Codex の結果、イベント受信、PO の正式レビュー可否を確認する。レビュー完了と APPROVED は別に記録する。行単位のレビューコメントと返信は別変更で扱う。
+
+## Issue 作成と通常コメント
+
+専用 App に対象リポジトリの Issues 書き込み権限があることを確認する。[Issue 作成](https://docs.github.com/en/rest/issues/issues#create-an-issue)と [Issue・PR の会話への投稿](https://docs.github.com/en/rest/issues/comments#create-an-issue-comment)には、この権限だけを要求する。既存の smoke と open-pr の権限は変わらない。
+
+次のいずれか 1 件を request.json に保存し、対象リポジトリで `gh workflow run github-app.yml --ref main --json < request.json` を 1 回実行する。例の番号と本文は実際の対象に置き換える。議論を予定したタスクは ChatGPT で話し合い、結論と必要な質問を Issue に残す。
+
+```json
+{"operation":"create-issue","base":"main","title":"注文状態の表示を確認する","body":"PM（Dot）\n\n## 目的・背景\n注文の進捗を確認できるようにする。\n## スコープ\n注文詳細画面\n## 受入条件\n- [ ] 現在の状態を表示する。\n## 依存関係\nなし"}
+```
+
+```json
+{"operation":"comment","base":"main","issue_number":"42","body":"開発担当：表示の確認が完了しました。"}
+```
+
+- Issue は開発タスクのテンプレートに沿って作成し、PM・PL の投稿は冒頭に実際の役割を明記する。担当者やラベルは別途設定する。
+- 通常コメントは Issue と PR 共通の番号を先頭ゼロなしの正の十進文字列で指定する。送信前に対象と通知先を確認する。正式レビューには使えない。
+- タイトルは単一行で最大 256、本文は最大 60,000（UTF-16 コード単位）。秘密情報を含めない。PR 専用入力は空欄にする。失敗時も投稿済みの可能性があるため、再実行前に投稿先を確認する。
 
 ローカル検証は `node --test .github/app.test.mjs` と `actionlint .github/workflows/github-app.yml` で行う。

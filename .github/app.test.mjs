@@ -70,3 +70,59 @@ test('実行元と既定ブランチがどちらも main に完全一致する�
     assert.equal(status, expected, ref + ' / ' + branch);
   }
 });
+
+const issue = { operation: 'create-issue', title: '確認事項', body: input.body };
+const comment = { operation: 'comment', issue_number: '42', body: input.body };
+
+test('Issue 作成ではタイトルと本文だけを、通常コメントでは本文だけをそのまま送る', async () => {
+  const path = '/repos/owner/repo/issues';
+  const calls = [];
+  const api = async (...args) => {
+    calls.push(args);
+    return args[0] === path ? { number: 42 } : {
+      id: 7, issue_url: 'https://api.github.com/repos/owner/repo/issues/42',
+    };
+  };
+  const url = 'https://github.com/owner/repo/issues/42';
+  assert.equal(await run(issue, repo, api), url);
+  assert.equal(await run(comment, repo, api), url + '#issuecomment-7');
+  assert.deepEqual(calls, [
+    [path, { title: issue.title, body: issue.body }],
+    [path + '/42/comments', { body: comment.body }],
+  ]);
+});
+
+test('不正な番号や操作に不要な入力がある場合は API にアクセスしない', async () => {
+  let calls = 0;
+  for (const invalid of [
+    ...['', '0', '-1', '01', '1.5', '1e3', ' 1', '1/../2', '1?x', '9007199254740992', 1, null]
+      .map(issue_number => ({ ...comment, issue_number })),
+    { ...comment, title: '題名' }, { ...comment, body: ' ' }, { ...comment, reviewed_sha: sha },
+    { ...issue, head: 'branch' }, { ...issue, issue_number: '1' }, { ...issue, title: 'a\nb' },
+    { ...issue, body: 'a\0' }, { ...issue, labels: ['bug'] }, { ...comment, base: 'dev' },
+    { ...input, issue_number: '1' }, { operation: 'smoke', issue_number: '1' },
+  ]) await assert.rejects(run(invalid, repo, async () => { calls++; }));
+  assert.equal(calls, 0);
+});
+
+test('作成結果が不明な場合や投稿先が異なる場合は失敗し、自動再送しない', async () => {
+  for (const request of [issue, comment]) {
+    let calls = 0;
+    await assert.rejects(run(request, repo, async () => {
+      calls++;
+      return { number: -1, id: 7, issue_url: 'https://api.github.com/repos/owner/repo/issues/43' };
+    }), /Invalid .* response/);
+    assert.equal(calls, 1);
+  }
+});
+
+test('入力検証後に Issue 作成と通常コメント専用のトークンを Issues 書き込み権限だけで発行する', () => {
+  const workflow = readFileSync(new URL('./workflows/github-app.yml', import.meta.url), 'utf8');
+  const steps = workflow.split('      - ');
+  const index = steps.findIndex(step => step.includes('id: issues'));
+  assert.ok(index > 0 && steps.slice(0, index).some(step => step.includes('node .github/app.mjs validate')));
+  assert.ok(steps[index].includes("if: inputs.operation == 'create-issue' || inputs.operation == 'comment'"));
+  assert.deepEqual(steps[index].match(/permission-[\w-]+: \w+/g), ['permission-issues: write']);
+  assert.doesNotMatch(steps[index], /\b(owner|repositories|enterprise):/);
+  assert.ok(steps[index + 1].includes('steps.issues.outputs.token'));
+});

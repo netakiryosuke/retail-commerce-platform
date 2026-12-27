@@ -5,7 +5,7 @@ on:
       operation:
         description: Select an operation
         type: choice
-        options: [smoke, open-pr]
+        options: [smoke, open-pr, create-issue, comment]
         default: smoke
         required: true
       head:
@@ -17,10 +17,13 @@ on:
         default: main
         required: true
       title:
-        description: English PR title
+        description: English PR title or Japanese issue title
         type: string
       body:
-        description: Japanese PR description
+        description: Japanese description or conversation comment
+        type: string
+      issue_number:
+        description: Issue or PR number for a conversation comment
         type: string
       reviewed_sha:
         description: Independently reviewed head commit (40 lowercase hex digits)
@@ -66,6 +69,13 @@ jobs:
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
           permission-contents: read
           permission-pull-requests: write
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: issues
+        if: inputs.operation == 'create-issue' || inputs.operation == 'comment'
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-issues: write
       - run: node .github/app.mjs execute
         env:
-          APP_TOKEN: ${{ steps.smoke.outputs.token || steps.pr.outputs.token }}
+          APP_TOKEN: ${{ steps.smoke.outputs.token || steps.pr.outputs.token || steps.issues.outputs.token }}

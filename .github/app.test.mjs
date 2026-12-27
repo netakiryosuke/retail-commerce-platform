@@ -10,7 +10,7 @@ const input = { operation: 'open-pr', head: 'feature/a', base: 'main',
   title: 'Update docs', body: '説明\n$(false) `echo hi` ${{ secrets.TEST }}', reviewed_sha: sha };
 const ref = { ref: 'refs/heads/feature/a', object: { type: 'commit', sha } };
 
-test('smoke only reads private repository metadata', async () => {
+test('スモークテストでは対象の非公開リポジトリだけにアクセスできることを読み取り専用で確認する', async () => {
   const calls = [];
   await run({ operation: 'smoke' }, repo, async (...args) => {
     calls.push(args);
@@ -25,7 +25,7 @@ test('smoke only reads private repository metadata', async () => {
   await assert.rejects(run({ operation: 'smoke' }, repo, async () => ({})));
 });
 
-test('reject invalid inputs before API access', () => {
+test('API を呼び出す前に不正な入力を拒否する', () => {
   for (const [field, values] of Object.entries({
     operation: ['smoke', 'comment', 'OPEN-PR'],
     head: ['', 'main', 'MAIN', 'fork:branch', '../bad', 'x//y', 'x/.foo', 'a.lock', 'a;id', 'x\ny'],
@@ -34,7 +34,7 @@ test('reject invalid inputs before API access', () => {
   })) for (const value of values) assert.throws(() => validate({ ...input, [field]: value }));
 });
 
-test('wrong ref or SHA prevents POST', async () => {
+test('ブランチ名または SHA がレビュー時と異なる場合は PR を作成しない', async () => {
   for (const result of [{ ...ref, ref: 'refs/heads/other' }, { ...ref, object: { type: 'commit', sha: 'b'.repeat(40) } }]) {
     const calls = [];
     await assert.rejects(run(input, repo, async path => { calls.push(path); return result; }), /Head/);
@@ -42,7 +42,7 @@ test('wrong ref or SHA prevents POST', async () => {
   }
 });
 
-test('send only PR fields as data and detect concurrent updates', async () => {
+test('PR 作成に必要な項目だけを送信し、作成中のブランチ更新を検出する', async () => {
   const { head, base, title, body } = input;
   const api = async (path, payload) => {
     if (!payload) return ref;
@@ -54,7 +54,7 @@ test('send only PR fields as data and detect concurrent updates', async () => {
   await assert.rejects(run(input, repo, async (_, payload) => payload ? { head: { sha: 'other' } } : ref), /created PR/);
 });
 
-test('only exact main passes the first workflow step before checkout', () => {
+test('実行元と既定ブランチがどちらも main に完全一致する場合だけチェックアウトに進む', () => {
   const workflow = readFileSync(new URL('./workflows/github-app.yml', import.meta.url), 'utf8');
   const first = workflow.split('    steps:\n')[1].split('      - ')[1];
   assert.match(first, /DEFAULT_BRANCH: \$\{\{ github\.event\.repository\.default_branch \}\}/);

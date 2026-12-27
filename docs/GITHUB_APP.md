@@ -6,13 +6,13 @@
 2. PM・PO が初回のみ本人名義での作成と承認方法に合意したら、GitHub の Compare で main ← chore/github-app-workflow の SHA を再確認し、本人が「Enable manually reviewed pull requests through GitHub App」で PR を作る。本文はテンプレートに沿い、日本語で検証・独立レビュー・例外合意を記録し、Refs #3 とする。作成者本人は自己承認できないため、必要なら PO の明示承認を Issue に残す。CI 未整備などの未充足条件は PM・PO に相談し、合格扱いしない。条件確認後に PM が Squash merge する。既定ブランチへの導入前は dispatch できない。
 3. 次の鍵管理を完了してから、権限のある担当（起動できなければ PM）が Actions → GitHub App → Run workflow で main と smoke を選ぶ。実行者・ref・結果を記録する。UI は write 権限、API は Actions write が必要。読み取り成功だけでは起動権限を証明できない。
 
-## 鍵管理（導入前に PO が確認）
+## 鍵管理と残余リスク
 
-dispatch は任意 ref を指定できる。ジョブは main の初回実行のみ許し、起動時の固定 SHA から検証コードだけ取得する。別 ref の改変版はこの条件自体を削除できる。repository secret は別 workflow からも利用できるため、既存 APP_PRIVATE_KEY が残る限り鍵は隔離されない。
+[PO の承認](https://github.com/netakiryosuke/retail-commerce-platform/issues/3#issuecomment-8121221610)に基づき、GitHub Free の非公開リポジトリで repository secret `APP_PRIVATE_KEY` と variable `APP_CLIENT_ID` を使う。書き込み権限を持つ人・連携アプリ・エージェントをすべて信頼できることが前提。権限追加時はこの前提を再確認する。
 
-- 利用プランを確認し、Environment github-app-main の Selected branches and tags で branch main のみ許可（タグなし）。main の変更と管理者権限を制限し、可能なら実行承認も設定する。main の他の workflow も同じ環境を指定できるため変更をレビューする。
-- 専用 App の新しい鍵をこの環境だけの MAIN_APP_PRIVATE_KEY に登録し、旧鍵を失効、旧 repository secret を削除する。組織・リポジトリに同名の鍵を置かない。既存の変数 APP_CLIENT_ID は維持する。環境制限が使えない場合は起動を保留し、信頼済み別リポジトリへの隔離を別途設計する。
-- 対象は当該リポジトリのみ。[公式 action](https://github.com/actions/create-github-app-token/tree/v3.5.0) の既定の対象範囲と終了時失効を利用。smoke は Metadata read で非公開リポジトリの一致のみ確認する。PR は Contents read と Pull requests write（Metadata read は付随）。App に Actions write は不要。
+- dispatch は任意 ref を指定できる。正規ジョブは対象の非公開リポジトリ（ID 1513492699）の main で初回のみ実行し、起動時の固定 SHA から検証コードだけ取得する。作業ブランチのコードは実行しない。
+- 鍵は main に隔離されない。別 ref の改変版や別 workflow はこの条件を外して鍵を利用でき、App のインストール範囲・付与権限までアクセスが広がり得る。全ブランチで workflow 変更を精査し、信頼が崩れたら利用を停止して鍵を失効する。終了時の鍵失効と Secret 削除は [#7](https://github.com/netakiryosuke/retail-commerce-platform/issues/7) で管理する。
+- App のインストールは当該リポジトリだけに維持する。[公式 action](https://github.com/actions/create-github-app-token/tree/v3.5.0) は owner と repositories を双方省略して現在のリポジトリに限定し、ジョブ終了時にトークンを失効する。smoke は Metadata read でアクセス可能なリポジトリが当該非公開リポジトリ 1 件だけか確認する。これは発行トークンの検査であり、App 自体のインストール設定は別途確認する。PR は Contents read と Pull requests write（Metadata read は付随）。App に Actions write は不要。
 
 ## 通常の PR
 

@@ -12,9 +12,14 @@ test('smoke only reads private repository metadata', async () => {
   const calls = [];
   await run({ operation: 'smoke' }, repo, async (...args) => {
     calls.push(args);
-    return { full_name: repo, private: true };
+    return { total_count: 1, repositories: [{ full_name: repo, private: true }] };
   });
-  assert.deepEqual(calls, [['']]);
+  assert.deepEqual(calls, [['/installation/repositories']]);
+  for (const [total_count, full_name, isPrivate] of [[2, repo, true], [1, 'other/repo', true], [1, repo, false]]) {
+    await assert.rejects(run({ operation: 'smoke' }, repo, async () => ({
+      total_count, repositories: [{ full_name, private: isPrivate }],
+    })));
+  }
   await assert.rejects(run({ operation: 'smoke' }, repo, async () => ({})));
 });
 
@@ -31,7 +36,7 @@ test('wrong ref or SHA prevents POST', async () => {
   for (const result of [{ ...ref, ref: 'refs/heads/other' }, { ...ref, object: { type: 'commit', sha: 'b'.repeat(40) } }]) {
     const calls = [];
     await assert.rejects(run(input, repo, async path => { calls.push(path); return result; }), /Head/);
-    assert.deepEqual(calls, ['/git/ref/heads/feature/a']);
+    assert.deepEqual(calls, ['/repos/owner/repo/git/ref/heads/feature/a']);
   }
 });
 
@@ -39,7 +44,7 @@ test('send only PR fields as data and detect concurrent updates', async () => {
   const { head, base, title, body } = input;
   const api = async (path, payload) => {
     if (!payload) return ref;
-    assert.equal(path, '/pulls');
+    assert.equal(path, '/repos/owner/repo/pulls');
     assert.deepEqual(payload, { head, base, title, body });
     return { number: 1, head: { ref: head, sha, repo: { full_name: repo } }, base: { ref: base } };
   };

@@ -26,14 +26,17 @@ export function validate({ operation, head = '', base = 'main', title = '', body
 export async function run(inputs, repo, api) {
   const payload = validate(inputs);
   if (!payload) {
-    const metadata = await api('');
+    const { total_count, repositories } = await api('/installation/repositories');
+    check(total_count === 1 && repositories?.length === 1, 'Unexpected token scope');
+    const [metadata] = repositories;
     check(metadata.full_name === repo && metadata.private === true, 'Unexpected repository');
     return 'Repository access confirmed';
   }
-  const ref = await api('/git/ref/heads/' + payload.head);
+  const root = '/repos/' + repo;
+  const ref = await api(root + '/git/ref/heads/' + payload.head);
   check(ref.ref === 'refs/heads/' + payload.head && ref.object?.type === 'commit' &&
     ref.object.sha === inputs.reviewed_sha, 'Head does not match reviewed SHA');
-  const pr = await api('/pulls', payload);
+  const pr = await api(root + '/pulls', payload);
   check(pr.head?.sha === inputs.reviewed_sha && pr.head.ref === payload.head &&
     pr.head.repo?.full_name === repo && pr.base?.ref === payload.base &&
     Number.isSafeInteger(pr.number), 'Check created PR immediately: unexpected head or base');
@@ -48,7 +51,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     else {
       check(process.argv[2] === 'execute' && APP_TOKEN, 'Missing command or token');
       console.log(await run(inputs, GITHUB_REPOSITORY, async (path, payload) => {
-        const response = await fetch('https://api.github.com/repos/' + GITHUB_REPOSITORY + path, {
+        const response = await fetch('https://api.github.com' + path, {
           redirect: 'error',
           method: payload ? 'POST' : 'GET',
           headers: { Authorization: 'Bearer ' + APP_TOKEN, 'Content-Type': 'application/json' },

@@ -32,9 +32,62 @@
 | [Route 53](https://aws.amazon.com/route53/pricing/) | 既存ドメイン配下に公開標準ゾーン1個を維持、課金対象の標準問合せ月1万件。0.50 + 10,000 × 0.40 / 1,000,000。ALB Alias 宛ては別途無料。ゾーンは時間按分しない |
 | [転送](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSDataTransfer/current/ap-northeast-1/index.csv) | インターネット送信月2 GB を無料枠消費済みとして 2 × 0.114、AZ 間は課金対象の両端合算月2 GB × 0.01（EC2 地域内料金）。NAT 処理とは別に計上 |
 
+検算用に、全案共通のデータ量・通月保管等は月 3.1369 USD、共通の稼働分は 0.58072 × H + 10.72 × F。これに A または B・C の Kafka 行を一度だけ加える。20時間を複数回に分ける場合は起動ごとの最低課金、再取得データ量、ゾーン再作成分も見直す。
+
 **比較時に変えられる条件**
 
 - Graviton は共通10タスクを (5.5 × 0.04045 + 18 × 0.00442) × H に置換し、20時間で約 1.51 USD 減。JRE、Next.js ネイティブ依存、Keycloak 等の arm64 イメージと起動試験が前提。[Service Connect](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/service-connect.html) とその Cloud Map 利用は追加料なし。[プロキシ推奨分](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/service-connect-concepts-deploy.html)の 256 CPU units・64 MiB 以上をタスク枠内で確保し、JVM・接続プールを含む実測で増減する。
 - RDS は共有インスタンスでも Spring 7本と Keycloak の計8 DB に所有者・接続ユーザーを分離し、PUBLIC の CONNECT を取り消す。他 DB 接続拒否を試験する。障害・復元単位を分けるなら db.t4g.micro 8台で 8 × (0.025 × H + 20 × 0.138 × F)。共有比で月 +2.43 / +88.83 USD（20 / 730時間）。性能は同等と仮定しない。
 - 外向き通信をなくせる場合、[ECR api・dkr、Logs](https://docs.aws.amazon.com/AmazonECR/latest/userguide/vpc-endpoints.html) と Secrets Manager の [Interface Endpoint](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonVPC/current/ap-northeast-1/index.csv) 4種を1 AZ に置き、S3 Gateway を併用。4 × 0.014 × H + 5 × 0.01 で NAT 案より 0.48 / 8.29 USD 減。2 AZ なら固定費は倍。OIDC の内部名前解決・TLS と全依存の私設経路を検証できるまで NAT を残す。併設中は両方課金される。
 - 非エクスポートの ALB 用 [ACM 公開証明書](https://aws.amazon.com/certificate-manager/pricing/) を想定。新規ドメイン、追加 CPU クレジット、独自 KMS 鍵、Private CA、WAF、詳細監視・ログ検索、追加バックアップ・再デプロイ、サポート費は採否または量が未定で金額不明。必要時は見積りに加えて承認を取り直す。
+
+## 公開境界案と合格条件
+
+```mermaid
+flowchart LR
+  U[顧客ブラウザ] --> L[公開 HTTPS ALB / 2 AZ]
+  O[許可したスタッフ端末] --> L
+  subgraph V[Private subnet / 公開 IP なし]
+    W[顧客 BFF]
+    A[管理 BFF]
+    K[Keycloak / 顧客・スタッフ別 Realm]
+    S[Spring 7サービス]
+    R[(専用論理 DB 群)]
+    Q[Kafka]
+    W -->|Service Connect| S
+    A -->|Service Connect| S
+    S --> R
+    K --> R
+    S -->|Outbox| Q
+    Q -->|購読| S
+  end
+  L -->|顧客 Web| W
+  L -->|管理 Web| A
+  L -->|認証リダイレクトなど| K
+  W -.->|OIDC| K
+  A -.->|OIDC| K
+  S -.->|JWKS・サービス認証| K
+```
+
+実線は論理的な要求・データの向き。Kafka の接続開始は常にクライアント側。破線はサーバー側認証で、基本案では NAT から公開 ALB の正規 IdP 名に HTTPS 接続する。タスクは原則1 AZ に寄せ、RDS のサブネットグループと MSK は2 AZ にまたがる。
+
+- [ALB リスナールール](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/listener-rules.html)は 443 のみ開き、Host・メソッド・パスの許可リスト以外を固定403にする。顧客・管理ホストは各デモ画面（GET）、必要な静的資産（GET/HEAD）、ログイン開始・コールバック・ログアウトと個別の画面操作だけを列挙する。管理 Web とスタッフ Realm のブラウザ操作は承認済み送信元に絞り、スタッフ権限も確認する。任意 API 転送は禁止。
+- [Keycloak](https://www.keycloak.org/server/reverseproxy) は専用ホストで顧客・スタッフの2 Realm に限定する。各 `/realms/{realm}/` 配下の `.well-known/openid-configuration`、`protocol/openid-connect/{auth,certs,logout}`、実フローに必要な `login-actions` の個別パスとログイン用 `/resources/` 資産だけを許可する。token（POST）・userinfo（GET）は NAT の固定送信元だけに限定する。追加のメタデータ・登録経路は #14 のフロー確定時に列挙する。Realm 全体を公開しない。
+- `hostname-admin` だけでは Admin REST を遮断できない。Admin Console・REST（`/admin` 以下）、master・不要 Realm、管理ポート9000、health・metrics は外部拒否。管理は限定した VPC 内作業経路のみ。転送ヘッダーは信頼した ALB 由来に限定し、公開 hostname・issuer を固定する。
+- SG は ALB から両 BFF と IdP の対象ポートだけを許可する。内部ヘルスプローブは必要ポートのみに絞る。全 Spring は公開ターゲットにせず、呼出元サービスの SG と Service Connect の許可ポートだけを受ける。DB は対応するサービスから TCP 5432、Kafka は EC・基幹・ポイントから認証付き TLS リスナーのみ（内部複製は別）。Spring 側でも署名・issuer・audience・期限・権限・注文所有者を検証する。
+
+| 後続の実機試験 | 合格条件 |
+| --- | --- |
+| 正常認証 | 顧客・スタッフが各 Web でログイン・ログアウトできる。リダイレクト先は登録した HTTPS URI に一致。Discovery の issuer、トークンの iss、Spring の設定が Realm ごとに一致し、jwks_uri の鍵で署名検証できる |
+| 拒否 | 外部から未知 Host、管理 API、不要 Realm、監視経路は拒否。管理ポート・全 Spring・DB・Kafka に直接到達できない。偽の転送ヘッダー、符号化・区切り違いのパス、顧客による管理操作、他人の注文参照、別 Realm・誤 audience も拒否し副作用がない |
+| 業務 E2E | 合成顧客で購入し模擬決済、スタッフ出荷、基幹売上とポイントを照合。基幹停止中の売上を復旧後に同じイベント ID で再処理し、二重計上なし。部分返品後の純売上と残高も照合 |
+
+## 再現・撤収と費用管理の案
+
+1. **事前承認** — ローカル E2E 完了後、対象アカウント・リージョン・期限・公開範囲・費用を PO と合意する。月額と1回の予算を分け、[AWS Budgets](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-managing-costs.html) の実績50/80/100%・予測超過を担当者へ通知する案。集計遅延があり強制上限にはならない。作成権限・台数の制限、期限による撤収予約、手動停止担当を併用する。
+2. **再現** — Terraform と provider 版・ロックファイル、イメージ digest、Realm 定義、DB migration、トピック、架空の会員・SKU・在庫・ポイントの seed 版を記録する。暗号化・ロック・アクセス制限付き state、DNS・証明書、ECR をデモ用スタックから分離する。秘密値を Git・出力・ログへ残さず、実行時に専用権限で取得する。差分・削除対象をレビュー後、隔離した環境で構築し上記試験を行う。
+3. **撤収** — 入口を閉じ、新規処理を停止する。Outbox・Kafka の遅延、DLT と計上結果を確認する。合成データは原則廃棄し、保管が必要な場合だけ[最終スナップショットと自動バックアップ保持](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_DeleteInstance.html)を承認対象にし、削除期限と担当者を決める。対象 state と環境タグを照合し、削除計画に従いタスク、MSK、RDS、ALB、NAT・EIP、Endpoint、ENI、検証用 DNS・ログ・秘密を撤去する。失敗時は残存物を再確認し、削除完了まで担当を外さない。
+4. **残額確認** — B/C でタスクだけ止めても ALB・公開 IP・NAT・MSK・RDS ストレージだけで月換算 (0.0243 + 3 × 0.005 + 0.062 + 2 × 0.0596) × 730 + 40 × 0.138 + 40 × 0.12 ≈ 171.29 USD。さらに RDS 計算料がかかり、[停止しても連続7日後に自動起動](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_StopInstance.html)する。撤収後も ECR・S3 の旧版、スナップショット、保持ログ、ゾーン、未解放 IP 等を棚卸しし、請求反映後にリージョン別・サービス別に照合する。
+5. **復旧** — 新しい環境に同じ版を展開し、空 DB から再投入して E2E を再現する。保存データを復元する場合は別 DB に戻し、Outbox・処理済み ID・Kafka の再生位置を突合してから入口を開く。スナップショットだけでイベント復旧を保証しない。
+
+**PO と決めること** — 東京でよいか、利用頻度・準備時間・許容停止時間とデータ消失範囲、A/B/C と予算上限・超過時の停止判断、ドメイン・スタッフ接続元、DB 共用可否、データ保持期限、終了時の担当者。合意後に実装・デプロイ用 Issue で単価と提供条件を再確認する。

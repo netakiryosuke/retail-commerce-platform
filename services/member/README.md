@@ -13,7 +13,7 @@ python3 check-harness.py
 ```
 
 - Maven Wrapper 3.4.0 は Maven 3.10.3 の SHA-256 を検証する。Spring Boot 4.2.1 のテストでは DB 接続失敗を模擬し、実 HTTP で 503 と詳細非表示を検証する。
-- Harness 0.6.0 は java、java-quality、spring、testing を選択する。業務層がないため layered と ddd は業務実装時に検討する。SARIF 上の選択規約33件を確認し、対象のない `testing.data-jdbc-sql` のみ理由を照合して対象外と表示する。未選択・対象外を PASS に数えない。想定外の SKIPPED、ERROR、欠落、違反は失敗。別の一時ディレクトリで違反例と構文エラーを実行し、終了コードと規約別の結果を照合する。
+- Harness 0.6.0 は java、java-quality、spring、testing を選択する。業務層がないため layered と ddd は業務実装時に検討する。SARIF の選択規約 ID を [0.6.0 の規約一覧](https://github.com/netakiryosuke/spring-api-harness/blob/v0.6.0/docs/rules.md)に基づく固定の33件と照合する。Harness や規約セットの更新時は `check-harness.py` の `EXPECTED` と `UNSELECTED` を見直す。対象のない `testing.data-jdbc-sql` のみ理由を照合して対象外と表示する。未選択・対象外を PASS に数えない。想定外の SKIPPED、ERROR、欠落、違反は失敗。別の一時ディレクトリで違反例と構文エラーを実行し、終了コードと規約別の結果を照合する。
 - smoke.sh は一時的な Compose プロジェクトで実 DB、Flyway の適用履歴、非スーパーユーザー、ヘルス応答と管理情報の非公開を確認し、専用ボリュームごと片付ける。
 
 ## 手元で起動を維持する

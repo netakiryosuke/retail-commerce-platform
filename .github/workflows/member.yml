@@ -1,0 +1,29 @@
+name: Member CI
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: services/member
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Temurin 25.0.5.1+2
+        run: |
+          jdk=$(mktemp -d)
+          curl -fsSL --retry 2 'https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz' -o "$jdk/jdk.tar.gz"
+          echo "760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0  $jdk/jdk.tar.gz" | sha256sum -c
+          tar xzf "$jdk/jdk.tar.gz" -C "$jdk" --strip-components=1
+          echo "JAVA_HOME=$jdk" >> "$GITHUB_ENV"
+          echo "$jdk/bin" >> "$GITHUB_PATH"
+      - run: ./mvnw -B -ntp clean verify
+      - run: python3 check-harness.py
+      - run: ./smoke.sh

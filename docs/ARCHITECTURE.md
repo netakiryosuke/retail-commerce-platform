@@ -8,10 +8,12 @@
 
 ```mermaid
 flowchart LR
-  C[顧客] --> W[顧客 EC / BFF]
-  S[業務担当] --> A[管理 UI / BFF]
+  C[顧客ブラウザ] --> W[顧客 EC / BFF]
+  S[スタッフブラウザ] --> A[管理 UI / BFF]
   W -->|OIDC| K[Keycloak]
   A -->|OIDC| K
+  C -->|認証リダイレクト・顧客 Realm| K
+  S -->|認証リダイレクト・スタッフ Realm| K
   W --> E[EC]
   W --> M[会員]
   A --> E
@@ -41,10 +43,11 @@ flowchart LR
 ### 注文から計上まで
 
 - 未登録者は閲覧・カートまで。購入時に会員資格を確認し、ポイント利用予約（本会員のみ）と在庫引当を同期実行する。全額ポイントならカード処理を省く。必要なオーソリを含め、全条件が成立するまで注文を受け付けない。
-- 出荷前取消ではオーソリ取消、引当解除、予約解放を行う。注文単位の出荷確定では必要な capture の成功後に売上を確定する。途中失敗時の補償、結果不明時の照会・再試行は [#16](https://github.com/netakiryosuke/retail-commerce-platform/issues/16) で設計する。外部処理は EC の DB トランザクションに含まれない。
+- 出荷前取消ではオーソリを取り消し、在庫引当を解除する。EC は取消確定とポイント予約解放イベントの Outbox 保存を同一トランザクションで行い、ポイント Consumer が非同期で冪等に解放する。補償手順は #16・#17 で詰める。
+- 注文単位の出荷確定では必要な capture の成功後に売上を確定する。途中失敗時の補償、結果不明時の照会・再試行は [#16](https://github.com/netakiryosuke/retail-commerce-platform/issues/16) で設計する。外部処理は EC の DB トランザクションに含まれない。
 - EC は売上確定と Outbox へのイベント保存を同一トランザクションで行う。全返品・数量単位の部分返品も元の税率・原価を保持し、返金確定時に同様に記録する。返金重複の防止と証憑の再生成は [#18](https://github.com/netakiryosuke/retail-commerce-platform/issues/18)。
 - EC 内の Infrastructure Producer が未送信分を定期的に Kafka トピックへ送り、確認後に送信済みにする。確認直後の障害でも再送され得る（[Transactional Outbox](https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html)、at-least-once）。基幹は一意なイベント ID の処理記録と計上を同一トランザクションで確定する。ポイントも独立に重複を排除し、利用確定・支払額に応じた獲得、返品時の按分返還・獲得取消を行う（[#17](https://github.com/netakiryosuke/retail-commerce-platform/issues/17)）。
-- 短期再試行後は失敗イベントを DLT に隔離し、滞留を監視する。同じイベント ID で再処理する。返品が売上に先着した場合は元取引を確認できるまで保留する。スキーマ、順序制御、監視と復旧手順は [#19](https://github.com/netakiryosuke/retail-commerce-platform/issues/19) で具体化する。
+- 短期再試行後は失敗イベントを DLT に隔離し、滞留を監視する。DLT への移送失敗時も元の処理を完了扱いにせず、通知する。再処理でもイベント ID を維持し、別 ID で届いた同一取引の二重処理も取引単位の一意性で防ぐ。返品が売上に先着した場合は元取引を確認できるまで保留する。スキーマ、順序制御、監視と復旧手順は [#19](https://github.com/netakiryosuke/retail-commerce-platform/issues/19) で具体化する。
 
 ## 認証と認可
 
@@ -64,7 +67,7 @@ Keycloak の顧客 Realm とスタッフ Realm を分離し、OAuth 2.0 / OIDC �
 
 ## モノレポと品質確認
 
-- `apps/storefront` と `apps/admin` は別々の Next.js アプリで、それぞれ BFF を兼ねる。管理側から出荷・返品・売上レポートを扱う。App Router の `app/` は Presentation、Server Actions は入力検証・認可と委譲に絞る。Application が画面向け処理と Port を定義し、Infrastructure が Port を実装して Spring API を呼ぶ。サーバー専用処理を Client Component に渡さない。同一アプリ内の不要な REST、任意パスへの汎用プロキシは禁止する。
+- `apps/storefront` と `apps/admin` は別々の Next.js アプリで、それぞれ BFF を兼ねる。管理側から出荷・返品・売上レポートを扱う。App Router の `app/` は Presentation、Server Actions は入力検証・認可と委譲に絞る。Application が画面向け処理と Port を定義し、Infrastructure が Port を実装して Spring API を呼ぶ。サーバー専用処理を Client Component に渡さない。単純な表示処理には専用の抽象層を増やさない。同一アプリ内の不要な REST、任意パスへの汎用プロキシは禁止する。
 - MIT 参考例の [README](https://github.com/netakiryosuke/nextjs-ddd-sample/blob/main/README.md) と [AGENTS.md](https://github.com/netakiryosuke/nextjs-ddd-sample/blob/main/AGENTS.md) から認証境界、依存方向、テスト方針を取り入れる。UI/BFF は DB を持たず、Prisma や業務ドメインを移植しない。金額計算と状態遷移は業務サービスに集約する。
 - `services/<サービス名>/` に実装・OpenAPI・単体起動用 Compose を置く。各サービスに専用 PostgreSQL DB と接続ユーザーを割り当て、共有 DB・他 DB 参照を禁止する。単体起動では HTTP 依存をモック化する（WireMock 候補）。`infra/local/` から全体を一括起動し、結合確認では実サービス、Keycloak、実 Kafka コンテナを使う。
 - CI は Spring の単体・契約・結合テスト、Next.js の ESLint・型検査・ビルド・サーバー境界と認可テスト、Playwright E2E を段階導入する。[作業合意](../WORKING_AGREEMENT.md) に従い独立レビューを行う。Next.js 専用ハーネスは違反が繰り返された時点で規則化を検討する。
@@ -73,27 +76,35 @@ Keycloak の顧客 Realm とスタッフ Realm を分離し、OAuth 2.0 / OIDC �
 
 | 組み合わせ | 固定前の確認 |
 | --- | --- |
-| Java 21 LTS、[Spring Boot 4.2.x](https://docs.spring.io/spring-boot/system-requirements.html) | Java 対応範囲内。Security・Kafka は [Boot の依存管理](https://docs.spring.io/spring-boot/appendix/dependency-versions/coordinates.html)に合わせる。PO リリース予定の Spring API Harness 0.6.0 は公開確認・互換性試験待ち。合格後に採用する |
+| Java 21 LTS、[Spring Boot 4.2.x](https://docs.spring.io/spring-boot/system-requirements.html) | Java 対応範囲内。Security・Kafka は [Boot の依存管理](https://docs.spring.io/spring-boot/appendix/dependency-versions/coordinates.html)に合わせる。Spring API Harness 0.6.0 は Maven Central 公開済み。当リポジトリでの組み合わせは検証後に採否を決める |
 | [Node.js 24 LTS](https://nodejs.org/en/about/previous-releases)、[Next.js 16.x](https://nextjs.org/support-policy) | [Node.js 最低要件](https://nextjs.org/docs/app/getting-started/installation)を満たす。[Auth.js v5](https://authjs.dev/getting-started/installation) はベータ版のため、[セッション](https://authjs.dev/concepts/session-strategies)・更新・ログアウトの結合試験と採用可否の PO 確認が必要 |
 | [Keycloak 26.8.x](https://www.keycloak.org/downloads)、[PostgreSQL 17](https://www.postgresql.org/support/versioning/) | [対応 DB](https://www.keycloak.org/server/db) と照合。Realm 分離とプロキシ経由の issuer 一致を試験 |
 | [Kafka 4.x](https://kafka.apache.org/downloads/)（KRaft） | Boot 管理のクライアントとの送受信・再送を確認し、AWS 候補の対応版とも照合 |
 
 導入時に公式のサポート状況と脆弱性情報を再確認し、互換性を検証した修正版に固定する。
 
+### Spring API Harness の検証範囲
+
+独立レビューでは空のキャッシュから 0.6.0 を取得し、最小プロジェクトで Maven 3.10.2・JDK 25.0.5.1 の `check` と Java 21 向けの `verify`（class major 65）に成功した。既定では java 規約のみが実行され、spring・testing は SKIPPED だった。両規約を明示した違反例では `spring.jdbc-update-count` と `testing.no-discarded-assert-that` を検出し、ビルドが失敗した。
+
+CI は JDK 25 での検査と Java 21 ターゲットを候補とする。適用する ruleset を明示し、違反例で期待した規約が検出されること、選択した検査の予期しない SKIPPED や解析エラーを合格扱いしないことを試験する。
+
 ## AWS への展開案
 
-公開 HTTPS ALB から許可した Web 操作と [Keycloak のログインに必要な経路](https://www.keycloak.org/server/reverseproxy)だけを通し、IdP 管理面は公開しない。BFF・Spring・Keycloak は private subnet の ECS/Fargate に置き、[Service Connect](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/service-connect.html) 等で VPC 内通信を行う。RDS・Kafka も非公開とし、Security Group で通信元とポートを限定する。EC API はインターネットから直接到達できない構成とする。
+図のブラウザ通信は公開 HTTPS ALB を経由する。顧客・管理 Web の許可した操作と、両 Realm の [OIDC ログインに必要な経路](https://www.keycloak.org/server/reverseproxy)だけをホスト・パスで明示許可し、ほかは拒否する。`hostname-admin` だけでは Admin REST を遮断できない。Keycloak の Admin Console・Admin REST・管理ポート・health・metrics・不要な Realm への外部アクセスを入口とネットワークで遮断する。
+
+BFF・Spring・Keycloak は private subnet の ECS/Fargate に置き、[Service Connect](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/service-connect.html) 等で VPC 内通信を行う。RDS・Kafka も非公開とし、Security Group で通信元とポートを限定する。全 Spring API はインターネットから直接到達できない構成とする。
 
 公開操作を明示的に許可し、各 API でも認可する。将来のネイティブアプリは今回対象外だが、専用 BFF または限定した API Gateway を追加できるよう Web と EC API を分離する。
 
-Terraform での再現を目指す。MSK と自己管理 Kafka、DB 分離を維持したインスタンス共用、NAT と VPC エンドポイント、費用見積もり・予算上限・デモの起動停止を PO と決めてから課金リソースを作成する。
+Terraform で構築・リハーサル・破棄する案と常設案を比較する。アプリ停止後も ALB・MSK・NAT Gateway 等が残れば費用が発生し、[停止した RDS は原則 7 日後に自動起動する](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_StopInstance.html)。MSK と自己管理 Kafka、DB 分離を維持したインスタンス共用、NAT と VPC エンドポイント、費用見積もり・予算上限・デモの起動停止を PO と決め、費用承認前は課金リソースを作成しない。
 
 ## 最初の実装順と受入条件案
 
 | 順序 | 依存と受入条件 |
 | --- | --- |
 | 1. 開発基盤 | 版と Harness の互換性を確認し、単一 API を専用 DB・モックと起動できる。CI で契約と依存境界を検証できる |
-| 2. 会員と販売の準備（並行） | 1 と #14 から本人仮登録・再試行・他人へのアクセス拒否を確認。1 と #15 から公開品だけの匿名閲覧と最後の 1 点の競合引当を確認 |
+| 2. 会員と販売の準備（並行） | 1 と #14 から本人仮登録と再試行を確認。Realm 取り違え、M2M 経由の他会員へのなりすまし、認証のみでの購入を拒否する。1 と #15 から公開品だけの匿名閲覧と最後の 1 点の競合引当を確認 |
 | 3. 購入と出荷 | 2 と #16・#17 から購入、取消時の予約解放、出荷確定と Outbox 保存を確認。決済失敗時は売上が成立しない |
 | 4. 計上と返品 | 3 と #19 から基幹停止中の売上を復旧後に再処理しても二重計上されないことを確認。#18 と合わせ、部分返品後の証憑・残高・純売上を照合 |
-| 5. AWS 検証 | 費用と公開範囲の合意後に環境を再現し、購入から集計までの E2E と外部からの直接アクセス拒否を確認 |
+| 5. AWS 検証 | 費用と公開範囲の合意後に環境を再現し、顧客・スタッフのログイン成功、各 Realm の issuer・Discovery・JWKS の整合、購入から集計までの E2E を確認。上記の管理・監視経路、不要な Realm、全 Spring API への外部直接アクセスが拒否されることを試験 |

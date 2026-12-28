@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+export COMPOSE_PROJECT_NAME="member-check-$(openssl rand -hex 6)"
+export MEMBER_PORT=0
+DB_ADMIN_PASSWORD=$(openssl rand -hex 24)
+MEMBER_PASSWORD=$(openssl rand -hex 24)
+export DB_ADMIN_PASSWORD MEMBER_PASSWORD
+docker compose config --quiet
+trap 'docker compose down -v' EXIT
+docker compose up -d --wait --wait-timeout 180
+url="http://$(docker compose port member 8080)"
+echo '専用DBへの接続と初回マイグレーションが成功し、状態だけを返す'
+test "$(curl -fsS "$url/actuator/health")" = '{"status":"UP"}'
+test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/actuator/env")" = 404
+docker compose exec -T db psql -U postgres -d member -Atc "
+  SELECT count(*) FROM flyway_schema_history
+  WHERE version='1' AND success AND installed_by='member'
+    AND to_regnamespace('member') IS NOT NULL
+    AND NOT (SELECT rolsuper FROM pg_roles WHERE rolname='member')
+" | grep -qx 1

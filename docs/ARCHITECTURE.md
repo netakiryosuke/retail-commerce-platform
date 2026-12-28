@@ -76,18 +76,25 @@ Keycloak の顧客 Realm とスタッフ Realm を分離し、OAuth 2.0 / OIDC �
 
 | 組み合わせ | 固定前の確認 |
 | --- | --- |
-| Java 21 LTS、[Spring Boot 4.2.x](https://docs.spring.io/spring-boot/system-requirements.html) | Java 対応範囲内。Security・Kafka は [Boot の依存管理](https://docs.spring.io/spring-boot/appendix/dependency-versions/coordinates.html)に合わせる。Spring API Harness 0.6.0 は Maven Central 公開済み。当リポジトリでの組み合わせは検証後に採否を決める |
-| [Node.js 24 LTS](https://nodejs.org/en/about/previous-releases)、[Next.js 16.x](https://nextjs.org/support-policy) | [Node.js 最低要件](https://nextjs.org/docs/app/getting-started/installation)を満たす。[Auth.js v5](https://authjs.dev/getting-started/installation) はベータ版のため、[セッション](https://authjs.dev/concepts/session-strategies)・更新・ログアウトの結合試験と採用可否の PO 確認が必要 |
+| [Java 25 LTS](https://www.oracle.com/java/technologies/java-se-support-roadmap.html)、[Spring Boot 4.2.x](https://docs.spring.io/spring-boot/system-requirements.html) | Java 対応範囲内。Security・Kafka は [Boot の依存管理](https://docs.spring.io/spring-boot/appendix/dependency-versions/coordinates.html)に合わせる。Spring API Harness 0.6.0 は Maven Central 公開済み。当リポジトリでの組み合わせは検証後に採否を決める |
+| [Node.js 26 LTS](https://nodejs.org/en/about/previous-releases)、[Next.js 16.x](https://nextjs.org/support-policy) | [Node.js 最低要件](https://nextjs.org/docs/app/getting-started/installation)を満たす。[Auth.js v5](https://authjs.dev/getting-started/installation) はベータ版のため、[セッション](https://authjs.dev/concepts/session-strategies)・更新・ログアウトの結合試験と採用可否の PO 確認が必要 |
 | [Keycloak 26.8.x](https://www.keycloak.org/downloads)、[PostgreSQL 17](https://www.postgresql.org/support/versioning/) | [対応 DB](https://www.keycloak.org/server/db) と照合。Realm 分離とプロキシ経由の issuer 一致を試験 |
 | [Kafka 4.x](https://kafka.apache.org/downloads/)（KRaft） | Boot 管理のクライアントとの送受信・再送を確認し、AWS 候補の対応版とも照合 |
 
 導入時に公式のサポート状況と脆弱性情報を再確認し、互換性を検証した修正版に固定する。
 
+### 最小構成での検証範囲
+
+新規開発では保守期間を長く取れる最新 LTS を候補とする。従来の Java 21・Node.js 24 に固定する依存要件は今回の検証範囲では見つからなかった。
+
+- Spring（#22）では JDK 25.0.5.1・Maven 3.10.2・Spring Boot 4.2.0 の独立した最小構成で、Java 25 向けの `verify`（class major 69、Harness 0.6.0 の既定の `check` を含む）と実行可能 JAR の起動、HTTP 200 を確認した。
+- 顧客 Web（#23）では Node.js 26.15.1・Next.js 16.5.3・React 19.3.1・next-auth 5.0.0-beta.32 で型検査、Webpack ビルド、起動に成功した。プロバイダー一覧と未認証セッションは HTTP 200 を返した。実 Keycloak でのログインは未検証。ESLint 10.17.0 の検査は通ったが、eslint-config-next 配下の一部プラグインの peer 依存範囲外のため、#23 で対応版を選ぶ。
+
 ### Spring API Harness の検証範囲
 
-独立レビューでは空のキャッシュから 0.6.0 を取得し、最小プロジェクトで Maven 3.10.2・JDK 25.0.5.1 の `check` と Java 21 向けの `verify`（class major 65）に成功した。既定では java 規約のみが実行され、spring・testing は SKIPPED だった。両規約を明示した違反例では `spring.jdbc-update-count` と `testing.no-discarded-assert-that` を検出し、ビルドが失敗した。
+先行する独立レビューでは空のキャッシュから 0.6.0 を取得し、最小プロジェクトで Maven 3.10.2・JDK 25.0.5.1 の `check` と Java 21 向けの `verify`（class major 65）に成功した。既定では java 規約のみが実行され、spring・testing は SKIPPED だった。両規約を明示した違反例では `spring.jdbc-update-count` と `testing.no-discarded-assert-that` を検出し、ビルドが失敗した。
 
-CI は JDK 25 での検査と Java 21 ターゲットを候補とする。適用する ruleset を明示し、違反例で期待した規約が検出されること、選択した検査の予期しない SKIPPED や解析エラーを合格扱いしないことを試験する。
+CI は検査とコンパイル対象を Java 25 にそろえる案を #22 で検証する。適用する ruleset を明示し、違反例で期待した規約が検出されること、選択した検査の予期しない SKIPPED や解析エラーを合格扱いしないことを試験する。
 
 ## AWS への展開案
 

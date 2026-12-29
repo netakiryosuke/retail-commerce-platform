@@ -47,3 +47,15 @@ STOREFRONT_AUTH_TEST_DATABASE_URL="postgres://storefront_auth_app:$app_password@
 ## 顧客 OIDC ログイン（WIP）
 
 顧客 Realm は `customer`、confidential client は `storefront`、アクセス token の受入 audience は `member-api`。ローカル試験用 Realm 定義は `auth/local/customer-realm.json`。本番構成では使わない。実行には `AUTH_URL`、`AUTH_SECRET`（認証 Cookie 専用）、`STOREFRONT_KEYCLOAK_ISSUER`、`STOREFRONT_KEYCLOAK_CLIENT_SECRET`、`STOREFRONT_AUTH_DATABASE_URL`、`STOREFRONT_AUTH_TOKEN_KEY`（別の32バイト無作為鍵、base64url）を安全な環境変数で設定する。実秘密はコミットしない。ブラウザのログイン入口は `/api/auth/signin`。DB 失効と SSO logout、refresh、復旧時全無効化、メール受信試験は未実装で、保護業務APIには接続しない。`npm ci`、lint、typecheck、test、build、production audit は検証済み。実 Keycloak と実 DB を同時起動したブラウザ経由の OIDC 結合試験は未確認。
+
+### ローカルメール・ブラウザ結合試験（未完了）
+
+`auth/local/test-oidc.py` は外部メール配送を行わず、loopback の 1025 番ポートで使い捨ての SMTP 受信器を立ち上げる。顧客 Realm のインポート定義もこの接続先を使用する。
+
+1. PostgreSQL 17.12 の新規ローカル専用 DB を上記の SQL で初期化する。
+2. [Keycloak 26.8.4](https://github.com/keycloak/keycloak/releases/tag/26.8.4) の新規ローカル環境の `data/import` に `auth/local/customer-realm.json` を置く。テスト専用のランダム管理者パスワードを `KC_BOOTSTRAP_ADMIN_PASSWORD`、ユーザー名を `KC_BOOTSTRAP_ADMIN_USERNAME` に設定し、`bin/kc.sh start-dev --import-realm --http-host 127.0.0.1 --http-port 8080` で起動する。
+3. Keycloak の生成した storefront client secret を取得し、上記の環境変数を設定する。issuer は `http://127.0.0.1:8080/realms/customer`、AUTH_URL は `http://127.0.0.1:3000` とする。Cookie 鍵と DB 暗号鍵は別々に生成する。
+4. Node 26.15.1 で `npm ci && npm run build && npm start`。別のターミナルで同じ使い捨ての管理者・BFF 環境変数を設定し、Python の Playwright と Chromium を用意する。
+5. `CHROMIUM_PATH=/path/to/chromium python3 auth/local/test-oidc.py` を実行する。テストは合成のメールアドレス・ユーザーのみ使用する。Cookie に記録される JWE を復号し、DB 行とブラウザ取得データを比較する子プロセスを実行する。トークン自体は表示しない。
+
+Keycloak、実 PostgreSQL、BFF 同時起動とテスト用未確認ユーザーの作成は確認済み。実ブラウザのシステム実行ファイルが欠落し、公式 Playwright ダウンロードが 403 となった。別の一時 Chromium で再試行する段階で開発環境が消失したため、メール送信/確認、ログイン、JWE 内容、Client bundle 非露出、HTTPS Cookie は未確認。テストは未完成であり #30 の受入成功とは扱わない。

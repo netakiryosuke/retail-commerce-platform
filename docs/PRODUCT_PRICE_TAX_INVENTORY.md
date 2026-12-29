@@ -16,11 +16,11 @@
 ```mermaid
 flowchart LR
   P["商品マスタn共通商品・SKU・税率"]
-  S["商品マスタ\n非公開原価"]
-  E["EC DB\n共通情報レプリカ（読取のみ）"]
-  M["EC固有商品\n価格・ささげ・掲載・カテゴリ"]
-  I["在庫サービス\nSKU残高・予約"]
-  C["基幹\n確定売上・返品・粗利"]
+  S["商品マスタ<br/>非公開原価"]
+  E["EC DB<br/>共通情報レプリカ（読取のみ）"]
+  M["EC固有商品<br/>価格・ささげ・掲載・カテゴリ"]
+  I["在庫サービス<br/>SKU残高・予約"]
+  C["基幹<br/>確定売上・返品・粗利"]
   P -->|"一方向 PostgreSQL 論理レプリケーション"| E
   E --- M
   M -->|"在庫照会・同期引当/解放"| I
@@ -114,24 +114,24 @@ APIパスやDTOは実装前に確定。Springの業務サービス、Next.jsのU
 
 | 単位 | 受入条件 | 依存 |
 |---|---|---|
-| A 商品マスタサービス基盤 | Java/Spring/PostgreSQL/Harness全適用・CI・単体起動。業務実装と設定変更は混在させない | #15, #22 |
-| A1 共通商品/SKUモデル | Product/SKU、ブランド・共通分類、状態・税分類、標準価格・非公開原価・履歴。UTとDB制約、管理用認可 | A |
-| B 税率マスタ | 税分類/販売形態/有効期間/率の一意判定、将来改定事前登録、欠損・重複拒否、境界日試験。経過措置の適用判定は#16 | A1 |
-| C 商品マスタ管理画面 | 商品/SKU、共通分類・ブランド、原価/標準価格、税マスタの認可別登録/更新・廃止 | A1, B, スタッフ認証 |
-| D ECバックサービス基盤 | 独立Java/Spring/PG・ロール・Harness/CI/単体起動。業務・レプリケーション実装なし | #15, #22 |
-| D1 商品マスタ論理レプリケーション | 実PG初期同期/継続・停止復旧、同期状態計測、原価非複製、ECランタイムのマスタ接続/レプリカ書込拒否 | D, A1, B |
-| E EC商品・価格・カテゴリモデル | EC固有商品/SKU/代表/掲載/ささげ/カテゴリ、価格区分と期間、マスタ廃止/非販売・未同期の販売拒否 | D1 |
-| F EC商品管理UI | スタッフ管理、画像/原稿、代表SKU選択、複数カテゴリ、掲載期間、価格設定 | E, スタッフ認証 |
-| F1 EC顧客商品閲覧UI/API | 顧客向け一覧/詳細、入荷待ち/販売終了、税込参考表示。閲覧時の価格試算に限定し最終注文精算を行わない | E, #23, G1, I0 |
-| G 在庫サービス基盤 | 独立Java/Spring/PG・DBロール・Harness/CI/単体起動 | #15, #22 |
-| G1 在庫残高・照会・調整 | SKU別数量、入荷調整/監査、負数・引当済数下回り防止、管理者認可、販売可能数をECへ最小公開 | G, A1 |
-| H 在庫引当/解放/出荷API | 注文ID/予約キー、全成功/全失敗、並行/再送/期限競合、出荷減数の実DB試験。EC→在庫のM2M認可 | G1, #16の状態・契約 |
-| I0 税率選択・税込参考価格計算 | 通常のEC配送、単品の税込表示の計算UTとマスタ境界。請求額・領収書と誤認させない | B, E |
-| I 注文の税・価格計算 | 内外税/期間/税率別丸め、混合明細・割引/送料・ポイント・経過措置・スナップショットの合意済みケース、JVM内の計算UT | I0, #16, #17 |
-| J 在庫管理UI | 管理者の補充/調整履歴、在庫表示と操作の認可分離 | G1, スタッフ認証 |
+| [#47](https://github.com/netakiryosuke/retail-commerce-platform/issues/47) A 商品マスタサービス基盤 | Java/Spring/PostgreSQL/Harness全適用・CI・単体起動。業務実装と設定変更は混在させない | #15, #22 |
+| [#50](https://github.com/netakiryosuke/retail-commerce-platform/issues/50) A1 共通商品/SKUモデル | Product/SKU、ブランド・共通分類、状態・税分類、標準価格・非公開原価・履歴。UTとDB制約、管理用認可 | A |
+| [#51](https://github.com/netakiryosuke/retail-commerce-platform/issues/51) B 税率マスタ | 税分類/販売形態/有効期間/率の一意判定、将来改定事前登録、欠損・重複拒否、境界日試験。経過措置の適用判定は#16 | A1 |
+| [#57](https://github.com/netakiryosuke/retail-commerce-platform/issues/57) C 商品マスタ管理画面 | 商品/SKU、共通分類・ブランド、原価/標準価格、税マスタの認可別登録/更新・廃止 | A1, B, スタッフ認証 |
+| [#48](https://github.com/netakiryosuke/retail-commerce-platform/issues/48) D ECバックサービス基盤 | 独立Java/Spring/PG・ロール・Harness/CI/単体起動。業務・レプリケーション実装なし | #15, #22 |
+| [#53](https://github.com/netakiryosuke/retail-commerce-platform/issues/53) D1 商品マスタ論理レプリケーション | 実PG初期同期/継続・停止復旧、同期状態計測、原価非複製、ECランタイムのマスタ接続/レプリカ書込拒否 | D, A1, B |
+| [#54](https://github.com/netakiryosuke/retail-commerce-platform/issues/54) E EC商品・価格・カテゴリモデル | EC固有商品/SKU/代表/掲載/ささげ/カテゴリ、価格区分と期間、マスタ廃止/非販売・未同期の販売拒否 | D1 |
+| [#58](https://github.com/netakiryosuke/retail-commerce-platform/issues/58) F EC商品管理UI | スタッフ管理、画像/原稿、代表SKU選択、複数カテゴリ、掲載期間、価格設定 | E, スタッフ認証 |
+| [#59](https://github.com/netakiryosuke/retail-commerce-platform/issues/59) F1 EC顧客商品閲覧UI/API | 顧客向け一覧/詳細、入荷待ち/販売終了、税込参考表示。閲覧時の価格試算に限定し最終注文精算を行わない | E, #23, G1, I0 |
+| [#49](https://github.com/netakiryosuke/retail-commerce-platform/issues/49) G 在庫サービス基盤 | 独立Java/Spring/PG・DBロール・Harness/CI/単体起動 | #15, #22 |
+| [#52](https://github.com/netakiryosuke/retail-commerce-platform/issues/52) G1 在庫残高・照会・調整 | SKU別数量、入荷調整/監査、負数・引当済数下回り防止、管理者認可、販売可能数をECへ最小公開 | G, A1 |
+| [#56](https://github.com/netakiryosuke/retail-commerce-platform/issues/56) H 在庫引当/解放/出荷API | 注文ID/予約キー、全成功/全失敗、並行/再送/期限競合、出荷減数の実DB試験。EC→在庫のM2M認可 | G1, #16の状態・契約 |
+| [#55](https://github.com/netakiryosuke/retail-commerce-platform/issues/55) I0 税率選択・税込参考価格計算 | 通常のEC配送、単品の税込表示の計算UTとマスタ境界。請求額・領収書と誤認させない | B, E |
+| [#60](https://github.com/netakiryosuke/retail-commerce-platform/issues/60) I 注文の税・価格計算 | 内外税/期間/税率別丸め、混合明細・割引/送料・ポイント・経過措置・スナップショットの合意済みケース、JVM内の計算UT | I0, #16, #17 |
+| [#61](https://github.com/netakiryosuke/retail-commerce-platform/issues/61) J 在庫管理UI | 管理者の補充/調整履歴、在庫表示と操作の認可分離 | G1, スタッフ認証 |
 
 
-各作業は必要に応じ基盤PRと機能PRに分け、独立したCI/レビューを適用する。後続Issueの設計が未合意なら、依存するコードは実装しない。#30の顧客認証や#31の会員APIを重複実装しない。
+上表の実装Issueは起票済み（#15完了後に着手、個別の依存関係に従う）。各作業は必要に応じ基盤PRと機能PRに分け、独立したCI/レビューを適用する。後続Issueの設計が未合意なら、依存するコードは実装しない。#30の顧客認証や#31の会員APIを重複実装しない。
 
 ## 7. 未決・初期対象外
 

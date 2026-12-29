@@ -23,10 +23,10 @@
 
 [Harness 0.6.0](https://github.com/netakiryosuke/spring-api-harness/blob/v0.6.0/README.md) の `check` で java、java-quality、spring、testing、layered、ddd を選択する。
 [パッケージ規約](https://github.com/netakiryosuke/spring-api-harness/blob/v0.6.0/docs/architecture.md)に合わせ、`com.netakiryosuke.member` 配下の Domain に entity・valueobject・repository、Application に service・port・port.contract を置く。
-Repository は Spring Data 形式の `findById` と `save` を公開し、実装は JDBC を使う。版 0 は同意を含む新規登録、既存会員は版と会員コードが一致する仮会員の昇格に限る。
+Repository は Spring Data 形式の `findById`、`findByIssuerAndSubject`、`save` などを公開し、実装は JDBC を使う。版 0 は同意を含む新規登録、既存会員は版と会員コードが一致する仮会員の昇格に限る。
 
-登録時の規約版・同意日時・販促選択は登録の証跡として会員と一緒に保存し、昇格で書き換えない。後日の販促設定変更は別に扱う。`JdbcMemberRepository` が保存順を決め、`MemberDao` が SQL と復元を担う。保存結果は同一トランザクションで再取得し、登録時の同意や DB の時刻精度を反映する。
-`IdentityLinkRepository` は同じ DB の認証対応だけを読み書きする。検証済み主体を扱う契約は Application の port に置き、実装は Infrastructure に置く。外部通信は行わない。Domain の会員と MemberRepository は issuer・subject に依存せず、認証基盤を替えても会員 ID を維持する。
+登録時の規約版・同意日時・販促選択は登録の証跡として会員と一緒に保存し、昇格で書き換えない。後日の販促設定変更は別に扱う。`JdbcMemberRepository` が会員集約の保存順と復元を担い、`MemberDao` と `ConsentDao` が各テーブルの SQL を扱う。保存結果は同一トランザクションで再取得し、登録時の同意や DB の時刻精度を反映する。
+Domain の独立集約 `MemberIdentityLink` は発行者・主体の組と会員 ID の紐付けを保持し、`MemberIdentityLinkRepository` が同じ DB に永続化する。検証済み主体の入力契約は Application の port.contract に置き、Repository と DAO の実装は Infrastructure に置く。外部通信は行わない。会員集約と `MemberRepository` は issuer・subject に依存せず、認証基盤を替えても会員 ID を維持する。
 
 `verify` で [公式 SQL 検査](https://github.com/netakiryosuke/spring-api-harness/blob/v0.6.0/docs/resource-checks.md) も PostgreSQL 方言で実行する。初回と clean 後は Harness が CPython 3.12.16 と SQLFluff 4.5.0 をハッシュ検証して取得する。取得先に接続できない場合は同版の SQLFluff が入った Python を `-Dharness.python=/絶対パス/python` で指定できる。
 

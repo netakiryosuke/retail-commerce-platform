@@ -6,5 +6,5 @@ import java.util.Optional;
 public interface MemberIdentityLinkRepository {
     Optional<MemberIdentityLink> findByIssuerAndSubject(String issuer, String subject);
 
-    void save(MemberIdentityLink link);
+    MemberIdentityLink save(MemberIdentityLink link);
 }

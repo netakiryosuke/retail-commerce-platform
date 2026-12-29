@@ -43,8 +43,9 @@ class JdbcMemberIdentityLinkRepositoryTest {
     void save() {
         // Given
         // When
-        repository.save(link);
+        MemberIdentityLink result = repository.save(link);
         // Then
+        Assertions.assertThat(result).isEqualTo(link);
         Mockito.verify(dao).insert(link);
     }
 }

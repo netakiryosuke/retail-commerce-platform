@@ -21,7 +21,8 @@ class JdbcMemberIdentityLinkRepository implements MemberIdentityLinkRepository {
     }
 
     @Override
-    public void save(MemberIdentityLink link) {
+    public MemberIdentityLink save(MemberIdentityLink link) {
         dao.insert(link);
+        return link;
     }
 }

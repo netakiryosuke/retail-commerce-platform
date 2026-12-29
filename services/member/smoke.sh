@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 export COMPOSE_PROJECT_NAME="member-check-$(openssl rand -hex 6)"
 export MEMBER_PORT=0
+export COMPOSE_FILE=compose.yaml:compose.test.yaml
 DB_ADMIN_PASSWORD=$(openssl rand -hex 24)
 MEMBER_PASSWORD=$(openssl rand -hex 24)
 export DB_ADMIN_PASSWORD MEMBER_PASSWORD
@@ -19,3 +20,8 @@ docker compose exec -T db psql -U postgres -d member -Atc "
     AND to_regnamespace('member') IS NOT NULL
     AND NOT (SELECT rolsuper FROM pg_roles WHERE rolname='member')
 " | grep -qx 1
+
+export SPRING_DATASOURCE_URL="jdbc:postgresql://$(docker compose port db 5432)/member"
+export SPRING_DATASOURCE_USERNAME=member
+export SPRING_DATASOURCE_PASSWORD="$MEMBER_PASSWORD"
+./mvnw -B -ntp -Dtest=RegistrationIT test

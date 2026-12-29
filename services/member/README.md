@@ -32,7 +32,7 @@ Repository は Spring Data 形式の `findById` と `save` を公開し、実装
 
 - `check-java-sql` は main の JDBC 呼び出しを検査する。テスト Java と smoke.sh の SQL は抽出対象外で、実 DB で検証する。単体試験は対象型、結合試験はトランザクション境界の RegistrationService と同じパッケージに置く。
 - `check-resources` は Flyway の SQL を検査する。migration を追加するときは pom.xml の migrations の files にも追加する。smoke.sh が migration 配下の SQL と OpenAPI ディレクトリの実ファイルをそれぞれ POM の対象一覧と照合する。差異があれば Compose 起動前に停止する。
-- 各 Goal の FAIL・ERROR でビルドを停止する。適用可否は Harness に委ね、固定の規約数や SKIPPED 一覧を別実装で照合しない。実行した Goal と対象は Maven ログと `target/spring-api-harness/*.sarif` で確認する。規約の無効化・例外承認はない。
+- 各 Goal の FAIL・ERROR でビルドを停止する。適用可否は Harness に委ね、固定の規約数や SKIPPED 一覧を別実装で照合しない。実行した Goal と対象は Maven ログと `target/spring-api-harness/*.sarif` で確認する。Java・実効 POM・SQL の規約違反に対する例外承認や規約の無効化はない。差分検査では初期の検査設定整備に伴う変更18件のみ、[Issue #44 の承認](https://github.com/netakiryosuke/retail-commerce-platform/issues/44#issuecomment-8193532211)に基づく指紋限定の例外を使用する。
 - `catalog` で規約一覧を生成し、dependencies のうち実効 POM は `check-build` で Boot の依存管理を要求する。直接依存はすべて Boot 管理下で、独自の版プロパティを強制する座標はない。
 - [差分検査](https://github.com/netakiryosuke/spring-api-harness/blob/v0.6.0/docs/ci-governance.md) の `check-diff` はコミット後に実行する。ローカルでは事前に origin/main を更新し、CI では PR イベントの base/head の完全な SHA を使う。依存・ビルド・検査範囲・CI 変更の指摘は [作業合意](../../WORKING_AGREEMENT.md) に従って扱う。
 - OpenAPI は `src/main/openapi/openapi.yaml` の単一文書とする。0.6.0 は空の files を ERROR とするため、ディレクトリ作成時に Maven プロファイルで検査を開始する。文書がない現段階では実行されない。導入時は Node.js 26.15.1 で次の準備を verify の前に行う。CI も同じ条件で導入する。

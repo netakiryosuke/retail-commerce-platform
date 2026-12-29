@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { PostgresSessionDatabase } from "../src/infrastructure/auth/postgres-session-database.ts";
+import { SessionAccess } from "../src/infrastructure/auth/session-access.ts";
 import { SessionStore } from "../src/infrastructure/auth/session-store.ts";
 import { TokenVault, referenceHash } from "../src/infrastructure/auth/token-vault.ts";
 
@@ -139,4 +140,65 @@ test("失効とログイン作成の同時実行でも旧セッションは残�
   assert.equal(revoked.status, "fulfilled");
   if (created.status === "fulfilled") assert.equal(await peer.readAccess(created.value, 60), null);
   await assert.rejects(peer.create(login, tokens, expiry, absolute, 60));
+});
+
+test("異なるBFF接続の16要求は一回refreshし全員が保存済み新世代を読む", async () => {
+  const reference = await create();
+  let calls = 0;
+  const provider = { async refresh() {
+    calls++;
+    await new Promise(resolve => setTimeout(resolve, 120));
+    return { tokens: nextTokens, accessExpiry: new Date(Date.now() + 120_000) };
+  } };
+  const a = new SessionAccess(store, provider);
+  const b = new SessionAccess(peer, provider);
+  const results = await Promise.all(Array.from({ length: 16 }, (_, i) => (i % 2 ? a : b).get(reference)));
+  assert.equal(calls, 1);
+  assert.deepEqual(results, Array(16).fill(nextTokens.accessToken));
+});
+
+test("refreshの応答喪失は全並列要求を再認証にし旧tokenを再送しない", async () => {
+  const reference = await create();
+  let calls = 0;
+  const provider = { async refresh(): Promise<never> {
+    calls++;
+    await new Promise(resolve => setTimeout(resolve, 120));
+    throw new Error("response lost");
+  } };
+  const a = new SessionAccess(store, provider);
+  const b = new SessionAccess(peer, provider);
+  const results = await Promise.all(Array.from({ length: 16 }, (_, i) => (i % 2 ? a : b).get(reference)));
+  assert.equal(calls, 1);
+  assert.deepEqual(results, Array(16).fill(null));
+  assert.equal(await b.get(reference), null);
+  assert.equal(calls, 1);
+});
+
+test("refresh送信後の通常logoutは遅れて届いた成功応答の保存を拒否する", async () => {
+  const reference = await create();
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  let started!: () => void;
+  const signal = new Promise<void>(resolve => { started = resolve; });
+  const a = new SessionAccess(store, { async refresh() {
+    started();
+    await pending;
+    return { tokens: nextTokens, accessExpiry: new Date(Date.now() + 120_000) };
+  } });
+  const result = a.get(reference);
+  await signal;
+  await peer.revoke(reference);
+  release();
+  assert.equal(await result, null);
+  assert.equal(await peer.readAccess(reference, 60), null);
+});
+
+test("期限切れの更新担当は新しいprovider要求を発生させない", async () => {
+  const reference = await create();
+  assert.ok(await store.acquireRefresh(reference, 30, 1));
+  await right.query("SELECT pg_sleep(1.1)", []);
+  const access = new SessionAccess(peer, { async refresh(): Promise<never> {
+    throw new Error("Must not call provider");
+  } });
+  assert.equal(await access.get(reference), null);
 });

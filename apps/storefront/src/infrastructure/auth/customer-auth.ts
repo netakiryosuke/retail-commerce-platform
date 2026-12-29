@@ -5,6 +5,9 @@ import { customerIssuer, KeycloakTokens } from "./keycloak-tokens.ts";
 import { PostgresSessionDatabase } from "./postgres-session-database.ts";
 import { SessionStore } from "./session-store.ts";
 import { TokenVault } from "./token-vault.ts";
+import { SessionAccess } from "./session-access.ts";
+import { KeycloakRefresh } from "./keycloak-refresh.ts";
+import { sessionReference } from "./session-cookie.ts";
 
 function required(name: string): string {
   const value = process.env[name];
@@ -12,7 +15,8 @@ function required(name: string): string {
   return value;
 }
 
-let runtime: { configuration: ReturnType<typeof createAuthConfig>; store: SessionStore; verifier: KeycloakTokens } | undefined;
+let runtime: { configuration: ReturnType<typeof createAuthConfig>; store: SessionStore; verifier: KeycloakTokens;
+  access: SessionAccess; origin: string; issuer: string; cookieSecret: string } | undefined;
 
 export function loadCustomerAuth() {
   if (runtime) return runtime;
@@ -30,8 +34,18 @@ export function loadCustomerAuth() {
   });
   const store = new SessionStore(database, new TokenVault("v1", new Map([["v1", key]])));
   const verifier = new KeycloakTokens(issuer);
-  runtime = { configuration: createAuthConfig({ origin, issuer, clientSecret, cookieSecret }, store, verifier), store, verifier };
+  const access = new SessionAccess(store, new KeycloakRefresh(issuer, clientSecret, verifier));
+  runtime = { configuration: createAuthConfig({ origin, issuer, clientSecret, cookieSecret }, store, verifier, access),
+    store, verifier, access, origin, issuer, cookieSecret };
   return runtime;
+}
+
+// Server-only BFF helper. A returned access token is not by itself business
+// authorization; callers still need the live IdP/API authorization contract.
+export async function customerAccessToken(request: Request): Promise<string | null> {
+  const { access, origin, cookieSecret } = loadCustomerAuth();
+  const reference = await sessionReference(request, origin, cookieSecret);
+  return reference ? access.get(reference) : null;
 }
 
 // Lazy initialization: the existing anonymous storefront can still build and

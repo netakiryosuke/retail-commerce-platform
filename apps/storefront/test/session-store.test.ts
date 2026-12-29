@@ -52,7 +52,7 @@ test("更新権のない結果やDBエラーで処理を成功扱いしない", 
     async query<Row>(sql: string): Promise<readonly Row[]> {
       statements.push(sql);
       if (sql.includes("SET refresh_claim")) {
-        return [{ generation: 0, key_id: encrypted.keyId, encrypted_tokens: encrypted.ciphertext }] as Row[];
+        return [{ generation: 0, key_id: encrypted.keyId, encrypted_tokens: encrypted.ciphertext, issuer: "issuer", subject: "subject", identity_session: "sid" }] as Row[];
       }
       return [];
     },

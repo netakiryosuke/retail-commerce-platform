@@ -65,3 +65,9 @@ Keycloak、実 PostgreSQL、BFF 同時起動とテスト用未確認ユーザー
 `POST /api/auth/backchannel-logout` は固定顧客 issuer の RS256 署名付き logout token のみを受付け、audience・iat/exp/jti・events・nonce不在・sid/subを検証する。フォームの最大長は16KiB。専用DBにイベント記録と失効を同一トランザクションで保存する。再送は同一jti・同一イベントの場合のみ冪等成功。DB/JWKS取得障害は503、無効な入力は400、成功は200。PII・生token・SQLパラメータはエラー応答やログへ出さない。
 
 発行元単位の短いトランザクションロックでログイン作成と失効を直列化し、遅れて到着した同じsidのログインやsubのみのイベント以前に発行されたログインを拒否する。sub-onlyイベントは現存する該当主体のセッション全体を失効する。ログアウトによる失効は既存refreshの世代比較でも保護する。DB停止中に受領した失効が配送されない場合の全旧セッション無効化、IdP現行セッション検証、記録の保持期限、実KeycloakのBCL動作と性能測定は別途必要。現時点で保護された業務APIに接続しない。
+
+### Server-side refresh・通常ログアウト（WIP）
+
+残り30秒以内の access token は返さず、DBの更新権を取得した1要求だけが固定Keycloak token endpointへrefresh tokenを一度送信する。後続要求は新世代の保存を待ち、期限切れclaim、応答喪失、拒否、不正署名/issuer/aud/client/sub/sid/scope・refresh token再利用では再認証させる。業務POSTの再送は行わない。保存された以前の署名検証済みaccess tokenはscope比較にのみ利用し、refreshで権限拡大を許さない。member API 個別の用途別scope・IdP現行セッション検証は後続であり、保護業務APIには接続していない。
+
+同一originからの `POST /api/auth/signout` はJWE参照を検証し、専用DBの失効コミット成功後だけCookieを削除して固定Keycloak logout endpointへ303で誘導する。DB障害時は503としCookieを保持する。外部redirectやAuthorization Bearerからの参照入力は受け付けない。IdPのSSO終了・失敗時表示の実ブラウザ確認、DB復旧での全旧セッション無効化、暗号鍵版/記録保持期限は未完了。

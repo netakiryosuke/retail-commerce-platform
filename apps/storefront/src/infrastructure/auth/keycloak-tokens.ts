@@ -1,7 +1,7 @@
 import "server-only";
-import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
+import { createRemoteJWKSet, decodeJwt, jwtVerify, type JWTVerifyGetKey } from "jose";
 import type { Tokens } from "./token-vault.ts";
-import { InvalidLogoutEvent, type VerifiedLogout } from "./session-store.ts";
+import { InvalidLogoutEvent, type RefreshClaim, type VerifiedLogout } from "./session-store.ts";
 
 export const LOGOUT_EVENT = "http://schemas.openid.net/event/backchannel-logout";
 
@@ -17,6 +17,13 @@ export function customerIssuer(value: string): string {
     throw new Error("Invalid customer issuer configuration");
   }
   return value;
+}
+
+function scopes(value: unknown): Set<string> {
+  if (typeof value !== "string") throw new Error("Invalid customer token scope");
+  const result = new Set(value.split(/\\s+/).filter(Boolean));
+  if (!result.has("openid") || !result.has("email")) throw new Error("Invalid customer token scope");
+  return result;
 }
 
 export interface LoginTokens {
@@ -56,6 +63,7 @@ export class KeycloakTokens {
     ]);
     const i = id.payload;
     const a = access.payload;
+    scopes(a.scope);
     if (i.typ !== "ID" || a.typ !== "Bearer" ||
         i.azp !== CUSTOMER_CLIENT_ID || a.azp !== CUSTOMER_CLIENT_ID ||
         i.email_verified !== true || typeof i.email !== "string" || !i.email ||
@@ -69,6 +77,42 @@ export class KeycloakTokens {
       identity: { issuer: this.#issuer, subject: i.sub, sid: i.sid, issuedAt: i.iat },
       tokens: { accessToken: account.access_token, refreshToken: account.refresh_token, idToken: account.id_token },
       accessExpiry: new Date(a.exp * 1_000),
+    };
+  }
+
+  async verifyRefresh(account: LoginTokens, claim: RefreshClaim): Promise<{ tokens: Tokens; accessExpiry: Date }> {
+    if (claim.identity.issuer !== this.#issuer || !account.access_token || !account.refresh_token ||
+        account.refresh_token === claim.tokens.refreshToken) {
+      throw new Error("Invalid customer refresh");
+    }
+    const common = { issuer: this.#issuer, algorithms: ["RS256"], requiredClaims: ["iss", "sub", "aud", "exp", "iat"] };
+    const { payload: access } = await jwtVerify(account.access_token, this.#keys, { ...common, audience: MEMBER_API_AUDIENCE });
+    // The old token is the previously verified, encrypted store value. It may
+    // now be expired; decode only to compare scope, never authorize with it.
+    const previous = decodeJwt(claim.tokens.accessToken);
+    const previousScopes = scopes(previous.scope);
+    const refreshedScopes = scopes(access.scope);
+    const priorAudiences = new Set(Array.isArray(previous.aud) ? previous.aud : [previous.aud]);
+    const refreshedAudiences = Array.isArray(access.aud) ? access.aud : [access.aud];
+    if (refreshedAudiences.some(audience => !priorAudiences.has(audience)) ||
+        [...refreshedScopes].some(scope => !previousScopes.has(scope)) ||
+        access.typ !== "Bearer" || access.azp !== CUSTOMER_CLIENT_ID ||
+        access.sub !== claim.identity.subject || access.sid !== claim.identity.sid ||
+        typeof access.exp !== "number" || access.exp * 1000 <= Date.now() + 30_000 ||
+        !Number.isSafeInteger(access.iat) || typeof access.iat !== "number" || access.iat * 1000 > Date.now() + 5_000) {
+      throw new Error("Invalid customer refresh");
+    }
+    if (account.id_token) {
+      const { payload: id } = await jwtVerify(account.id_token, this.#keys, { ...common, audience: CUSTOMER_CLIENT_ID });
+      if (id.typ !== "ID" || id.azp !== CUSTOMER_CLIENT_ID || id.sub !== claim.identity.subject ||
+          id.sid !== claim.identity.sid || id.email_verified !== true) {
+        throw new Error("Invalid refreshed identity");
+      }
+    }
+    return {
+      tokens: { accessToken: account.access_token, refreshToken: account.refresh_token,
+        ...(account.id_token ? { idToken: account.id_token } : {}) },
+      accessExpiry: new Date(access.exp * 1000),
     };
   }
 

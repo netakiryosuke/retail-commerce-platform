@@ -8,8 +8,7 @@ const unavailable = () => NextResponse.json({ error: "authentication_unavailable
 });
 
 export async function GET(request: NextRequest) {
-  // Do not expose Auth.js cookie-only signout while durable revocation is not
-  // wired. No protected business API consumes this initial login slice.
+  // Do not expose Auth.js cookie-only signout; the dedicated route owns durable revocation.
   if (request.nextUrl.pathname === "/api/auth/signout") return unavailable();
   try {
     return await handlers.GET(request);

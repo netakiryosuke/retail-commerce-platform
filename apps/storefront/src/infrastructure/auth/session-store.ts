@@ -12,7 +12,9 @@ export interface SessionDatabase extends SessionQuery {
 }
 
 type TokenRow = { generation: number; key_id: string; encrypted_tokens: string };
-type RefreshClaim = Readonly<{ reference: string; generation: number; claimId: string; tokens: Tokens }>;
+type RefreshRow = TokenRow & { issuer: string; subject: string; identity_session: string | null };
+export type RefreshClaim = Readonly<{ reference: string; generation: number; claimId: string; tokens: Tokens;
+  identity: { issuer: string; subject: string; sid: string } }>;
 type VerifiedIdentity = Readonly<{ issuer: string; subject: string; sid: string; issuedAt: number }>;
 export type VerifiedLogout = Readonly<{ issuer: string; jti: string; issuedAt: number; expiresAt: number; sid?: string; subject?: string }>;
 
@@ -55,7 +57,7 @@ export class SessionStore {
 
   // An expired/claimed/revoked session cannot authorize a call. A missing row is not
   // proof that authentication is valid; database/decryption errors propagate.
-  async readAccess(reference: string, idleSeconds: number): Promise<string | null> {
+  async readAccess(reference: string, idleSeconds: number, minimumValiditySeconds = 0): Promise<string | null> {
     const hash = referenceHash(reference);
     const [row] = await this.database.query<TokenRow>(
       `UPDATE auth_sessions
@@ -63,9 +65,9 @@ export class SessionStore {
        WHERE reference_hash = $1 AND revoked_at IS NULL AND refresh_claim IS NULL
          AND absolute_expires_at > clock_timestamp()
          AND idle_expires_at > clock_timestamp()
-         AND access_expires_at > clock_timestamp()
+         AND access_expires_at > clock_timestamp() + $3::integer * interval '1 second'
        RETURNING generation, key_id, encrypted_tokens`,
-      [hash, idleSeconds],
+      [hash, idleSeconds, minimumValiditySeconds],
     );
     return row ? this.#decrypt(hash, row).accessToken : null;
   }
@@ -75,17 +77,31 @@ export class SessionStore {
   async acquireRefresh(reference: string, advanceSeconds: number, deadlineSeconds: number): Promise<RefreshClaim | null> {
     const hash = referenceHash(reference);
     const claimId = randomUUID();
-    const [row] = await this.database.query<TokenRow>(
+    const [row] = await this.database.query<RefreshRow>(
       `UPDATE auth_sessions SET refresh_claim = $2,
          refresh_deadline = clock_timestamp() + $4::integer * interval '1 second'
        WHERE reference_hash = $1 AND revoked_at IS NULL AND refresh_claim IS NULL
          AND absolute_expires_at > clock_timestamp()
          AND idle_expires_at > clock_timestamp()
          AND access_expires_at <= clock_timestamp() + $3::integer * interval '1 second'
-       RETURNING generation, key_id, encrypted_tokens`,
+       RETURNING generation, key_id, encrypted_tokens, issuer, subject, identity_session`,
       [hash, claimId, advanceSeconds, deadlineSeconds],
     );
-    return row ? { reference, generation: row.generation, claimId, tokens: this.#decrypt(hash, row) } : null;
+    if (!row) return null;
+    if (!row.identity_session) throw new Error("Missing identity session");
+    return { reference, generation: row.generation, claimId, tokens: this.#decrypt(hash, row),
+      identity: { issuer: row.issuer, subject: row.subject, sid: row.identity_session } };
+  }
+
+  // A waiter may retry the read, but never recycle an expired claim.
+  async canContinue(reference: string): Promise<boolean> {
+    const [row] = await this.database.query<{ active: boolean }>(
+      `SELECT EXISTS(SELECT 1 FROM auth_sessions WHERE reference_hash = $1 AND revoked_at IS NULL
+        AND absolute_expires_at > clock_timestamp() AND idle_expires_at > clock_timestamp()
+        AND (refresh_claim IS NULL OR refresh_deadline > clock_timestamp())) AS active`,
+      [referenceHash(reference)],
+    );
+    return row?.active === true;
   }
 
   async completeRefresh(claim: RefreshClaim, tokens: Tokens, accessExpiry: Date): Promise<boolean> {

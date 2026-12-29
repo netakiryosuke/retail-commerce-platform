@@ -3,6 +3,8 @@ import type { NextAuthConfig } from "next-auth";
 import Keycloak from "next-auth/providers/keycloak";
 import { CUSTOMER_CLIENT_ID, KeycloakTokens } from "./keycloak-tokens.ts";
 import { SessionStore } from "./session-store.ts";
+import { SessionAccess } from "./session-access.ts";
+import { KeycloakRefresh } from "./keycloak-refresh.ts";
 
 const ABSOLUTE_SECONDS = 8 * 60 * 60;
 const IDLE_SECONDS = 30 * 60;
@@ -24,7 +26,8 @@ export function authOrigin(value: string): string {
   return url.origin;
 }
 
-export function createAuthConfig(configuration: Configuration, store: SessionStore, verifier: KeycloakTokens): NextAuthConfig {
+export function createAuthConfig(configuration: Configuration, store: SessionStore, verifier: KeycloakTokens,
+    access = new SessionAccess(store, new KeycloakRefresh(configuration.issuer, configuration.clientSecret, verifier))): NextAuthConfig {
   const origin = authOrigin(configuration.origin);
   const secure = origin.startsWith("https:");
   return {
@@ -54,7 +57,7 @@ export function createAuthConfig(configuration: Configuration, store: SessionSto
           return { reference };
         }
         if (typeof token.reference !== "string") return null;
-        if (!await store.readAccess(token.reference, IDLE_SECONDS)) return null;
+        if (!await access.get(token.reference)) return null;
         return { reference: token.reference };
       },
       session({ session }) {

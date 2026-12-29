@@ -14,7 +14,7 @@ const pub = await exportJWK(keys.publicKey);
 const verifier = new KeycloakTokens(issuer, createLocalJWKSet({ keys: [{ ...pub, kid: "key-1" }] }));
 const base = { iss: issuer, sub: "subject", azp: "storefront", sid: "session" };
 const idFields = { ...base, typ: "ID", aud: "storefront", email_verified: true, email: "customer@example.test" };
-const accessFields = { ...base, typ: "Bearer", aud: "member-api" };
+const accessFields = { ...base, typ: "Bearer", aud: "member-api", scope: "openid email" };
 async function signed(fields: JWTPayload) {
   return new SignJWT(fields).setProtectedHeader({ alg: "RS256", kid: "key-1" })
     .setIssuedAt().setExpirationTime("5m").sign(keys.privateKey);

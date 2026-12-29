@@ -1,4 +1,4 @@
-package com.retailcommerce.member.domain;
+package com.netakiryosuke.member.domain.valueobject;
 
 import java.time.LocalDate;
 import java.util.Objects;

@@ -1,12 +1,12 @@
-package com.retailcommerce.member;
+package com.netakiryosuke.member;
 
-import com.retailcommerce.member.application.IdentityLinks;
-import com.retailcommerce.member.application.RegistrationService;
-import com.retailcommerce.member.application.VerifiedIdentity;
-import com.retailcommerce.member.domain.Consent;
-import com.retailcommerce.member.domain.Member;
-import com.retailcommerce.member.domain.MemberRepository;
-import com.retailcommerce.member.domain.Profile;
+import com.netakiryosuke.member.application.port.IdentityLinks;
+import com.netakiryosuke.member.application.port.contract.VerifiedIdentity;
+import com.netakiryosuke.member.application.service.RegistrationService;
+import com.netakiryosuke.member.domain.entity.Member;
+import com.netakiryosuke.member.domain.repository.MemberRepository;
+import com.netakiryosuke.member.domain.valueobject.Consent;
+import com.netakiryosuke.member.domain.valueobject.Profile;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
@@ -46,12 +46,12 @@ class RegistrationIT {
     void promotion() {
         // Given
         Member initial = service.registerProvisional(identity, consent);
-        Member.Full stale = members.get(initial.id()).promote(0, profile);
+        Member.Full stale = members.findById(initial.id()).orElseThrow().promote(0, profile);
         // When
         Member.Full full = service.promote(identity, 0, profile);
         // Then
-        Assertions.assertThatIllegalStateException().isThrownBy(() -> members.savePromotion(stale));
-        Assertions.assertThat(members.get(initial.id())).isEqualTo(full);
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> members.save(stale));
+        Assertions.assertThat(members.findById(initial.id()).orElseThrow()).isEqualTo(full);
         Assertions.assertThat(full.code()).isEqualTo(initial.code());
         Assertions.assertThat(full.version()).isEqualTo(1);
     }
@@ -67,7 +67,7 @@ class RegistrationIT {
                 .isInstanceOf(DuplicateKeyException.class);
         // Then
         Assertions.assertThat(counts()).isEqualTo(before);
-        Assertions.assertThat(members.get(identities.resolve(identity))).isEqualTo(first);
+        Assertions.assertThat(members.findById(identities.resolve(identity)).orElseThrow()).isEqualTo(first);
         Assertions.assertThat(jdbc.sql("""
                 SELECT count(*) FROM member.registration_consent
                 WHERE member_id = ? AND terms_version = 'v1' AND accepted_at = to_timestamp(0)
@@ -94,7 +94,7 @@ class RegistrationIT {
         Assertions.assertThat(provisionalWon).isNotEqualTo(fullWon);
         Assertions.assertThat(counts()).isEqualTo(new Counts(before.members() + 1,
                 before.consents() + 1, before.links() + 1));
-        Assertions.assertThat(members.get(identities.resolve(identity))).isNotNull();
+        Assertions.assertThat(members.findById(identities.resolve(identity)).orElseThrow()).isNotNull();
     }
 
     private boolean attempt(CyclicBarrier start, boolean full) throws Exception {

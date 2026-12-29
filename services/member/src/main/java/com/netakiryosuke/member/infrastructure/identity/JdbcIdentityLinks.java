@@ -1,7 +1,7 @@
-package com.retailcommerce.member.infrastructure;
+package com.netakiryosuke.member.infrastructure.identity;
 
-import com.retailcommerce.member.application.IdentityLinks;
-import com.retailcommerce.member.application.VerifiedIdentity;
+import com.netakiryosuke.member.application.port.IdentityLinks;
+import com.netakiryosuke.member.application.port.contract.VerifiedIdentity;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;

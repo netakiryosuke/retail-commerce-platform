@@ -1,8 +1,8 @@
-package com.retailcommerce.member;
+package com.netakiryosuke.member;
 
-import com.retailcommerce.member.domain.Consent;
-import com.retailcommerce.member.domain.Member;
-import com.retailcommerce.member.domain.Profile;
+import com.netakiryosuke.member.domain.entity.Member;
+import com.netakiryosuke.member.domain.valueobject.Consent;
+import com.netakiryosuke.member.domain.valueobject.Profile;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
@@ -13,7 +13,8 @@ import org.junit.jupiter.api.Test;
 class MemberTest {
     private final LocalDate birth = LocalDate.of(2000, 1, 1);
     private final Profile profile = new Profile("氏名", "カナ", birth, "000", "住所", null);
-    private final Member.Provisional provisional = new Member.Provisional(UUID.randomUUID(), UUID.randomUUID(), 0);
+    private final Consent terms = new Consent("v1", Instant.EPOCH);
+    private final Member.Provisional provisional = new Member.Provisional(UUID.randomUUID(), UUID.randomUUID(), 0, terms);
 
     @Test
     @DisplayName("仮会員は住所不要で販促は初期拒否、昇格時に識別子とコードを維持する")
@@ -47,7 +48,7 @@ class MemberTest {
     @DisplayName("直接本登録でも性別を削除できるが生年月日は変更できない")
     void birthDate() {
         // Given
-        Member.Full full = new Member.Full(UUID.randomUUID(), UUID.randomUUID(), 0,
+        Member.Full full = new Member.Full(UUID.randomUUID(), UUID.randomUUID(), 0, terms,
                 new Profile("氏名", "カナ", birth, "000", "住所", "回答あり"));
         // When
         Member.Full revised = full.revise(profile);
@@ -65,7 +66,7 @@ class MemberTest {
         // When
         UUID code = provisional.code();
         // Then
-        Assertions.assertThatNullPointerException().isThrownBy(() -> new Member.Full(id, code, 0, null));
+        Assertions.assertThatNullPointerException().isThrownBy(() -> new Member.Full(id, code, 0, terms, null));
         Assertions.assertThatNullPointerException().isThrownBy(() -> provisional.promote(0, null));
         Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Consent(" ", Instant.EPOCH));
         Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Profile("", "カナ", birth, "0", "住所", null));

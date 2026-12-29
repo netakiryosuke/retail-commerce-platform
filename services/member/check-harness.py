@@ -43,9 +43,6 @@ EXPECTED = {
     "testing.no-inject-mocks",
     "testing.use-assertj",
     "testing.use-mockmvc-tester",
-}
-# check は未選択の layered と ddd も SARIF に出力する。
-UNSELECTED = {
     "ddd.clock",
     "ddd.domain-model",
     "ddd.enum-persistence",
@@ -75,17 +72,24 @@ def results(runs):
     return rules
 
 
+# 適用条件は README 参照。理由の変化も検出する。
+SKIPS = {
+    "layered.module-internals": "他モジュールの非公開パッケージが未設定",
+    "layered.four-layers": "layered.requireFourLayersが無効",
+    "ddd.enum-persistence": "ddd.enumStorageが未設定",
+    "testing.data-jdbc-sql": "SQL参照を検査するDataJdbcTestの@Sqlがありません",
+}
+
+
 def check(rules):
-    selected = rules.keys() - UNSELECTED
-    if selected != EXPECTED:
-        raise ValueError(f"規約IDの欠落: {sorted(EXPECTED - selected)}、未知: {sorted(selected - EXPECTED)}")
-    for rule in sorted(selected):
-        result = rules[rule]
-        if result["status"] == "PASS":
-            continue
-        if (rule == "testing.data-jdbc-sql" and result["status"] == "SKIPPED"
-                and result["reason"] == "SQL参照を検査するDataJdbcTestの@Sqlがありません"):
-            print(f"対象なし: {rule} ({result['reason']})")
+    actual = rules.keys()
+    if actual != EXPECTED:
+        raise ValueError(f"規約IDの欠落: {sorted(EXPECTED - actual)}、未知: {sorted(actual - EXPECTED)}")
+    for rule, result in rules.items():
+        if rule in SKIPS:
+            if result["status"] == "SKIPPED" and result["reason"] == SKIPS[rule]:
+                continue
+        elif result["status"] == "PASS":
             continue
         raise ValueError(f"{rule}: {result['status']}")
 
@@ -110,6 +114,8 @@ def expect_rejection(description, runs):
 
 runs = json.loads((ROOT / REPORT).read_text())["runs"]
 check(results(runs))
+for rule, reason in SKIPS.items():
+    print(f"SKIPPED: {rule} ({reason})")
 original = next(r for r in runs if r["tool"]["driver"]["rules"][0]["id"] == "java.no-var")
 remaining = [r for r in runs if r is not original]
 unknown = {"tool": {"driver": {"rules": [{"id": "java.unknown"}]}}, "properties": {"status": "PASS"}}
@@ -140,10 +146,28 @@ class BadAssertion {
     void check() { Assertions.assertThat(1); }
 }
 """)
+    print("実際の会員Repositoryへの get 追加と Domain から Infrastructure への依存を検出する")
+    base = project / "src/main/java/com/netakiryosuke/member"
+    repository = base / "domain/repository/MemberRepository.java"
+    repository.write_text(repository.read_text().replace("Member save(Member member);", """
+    Member save(Member member);
+    default Member get(UUID id) { return findById(id).orElseThrow(); }
+    """))
+    (base / "infrastructure/BadAdapter.java").write_text("""
+package com.netakiryosuke.member.infrastructure;
+public class BadAdapter {}
+""")
+    (base / "domain/BadDependency.java").write_text("""
+package com.netakiryosuke.member.domain;
+import com.netakiryosuke.member.infrastructure.BadAdapter;
+class BadDependency { BadAdapter adapter; }
+""")
     failed = expect_failure(project, "test-compile")
-    for key in ("spring.jdbc-update-count", "java.no-var", "testing.no-discarded-assert-that"):
+    for key in ("ddd.repository-signature", "layered.domain-dependency",
+                "spring.jdbc-update-count", "java.no-var", "testing.no-discarded-assert-that"):
         if failed[key]["status"] != "FAIL":
             raise RuntimeError(f"違反未検出: {key}")
+        print(f"違反例: {key} = FAIL")
 
     print("構文エラーを検出する")
     (project / "src/main/java/BadUpdate.java").write_text("class BadUpdate {")

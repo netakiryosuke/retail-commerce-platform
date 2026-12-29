@@ -1,5 +1,6 @@
-package com.retailcommerce.member.application;
+package com.netakiryosuke.member.application.port;
 
+import com.netakiryosuke.member.application.port.contract.VerifiedIdentity;
 import java.util.UUID;
 
 public interface IdentityLinks {

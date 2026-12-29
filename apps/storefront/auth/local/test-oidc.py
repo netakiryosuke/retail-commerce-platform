@@ -13,7 +13,7 @@ from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
 
 KEYCLOAK = "http://127.0.0.1:8080"
-BFF = "http://127.0.0.1:3000"
+BFF = "https://localhost:3443"
 ISSUER = KEYCLOAK + "/realms/customer"
 RECIPIENT = "customer-" + secrets.token_hex(6) + "@example.test"
 PASSWORD = secrets.token_urlsafe(24)
@@ -83,6 +83,7 @@ def verification_url(raw):
 
 
 def test():
+    socketserver.ThreadingTCPServer.allow_reuse_address = True
     with socketserver.ThreadingTCPServer(("127.0.0.1", 1025), SMTPHandler) as smtp:
         thread = threading.Thread(target=smtp.serve_forever, daemon=True)
         thread.start()
@@ -107,11 +108,11 @@ def test():
                     raise AssertionError("Local test user creation failed")
                 browser = playwright.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH", "/usr/bin/chromium"),
                                                      args=["--no-sandbox", "--disable-gpu", "--no-zygote", "--single-process"])
-                context = browser.new_context()
+                context = browser.new_context(ignore_https_errors=True)
                 page = context.new_page()
                 print("ブラウザ起動、ログイン画面へ")
                 page.goto(BFF + "/api/auth/signin")
-                page.get_by_role("button", name="Sign in with Keycloak").click()
+                page.locator("form[action='" + BFF + "/api/auth/signin/keycloak'] button").click()
                 page.wait_for_url(ISSUER + "/**")
                 parsed = urlparse(page.url)
                 from urllib.parse import parse_qs
@@ -139,7 +140,7 @@ def test():
                 if not context.request.get(BFF + "/api/auth/session").json():
                     print("確認完了後に新しい認可リクエストでログイン")
                     page.goto(BFF + "/api/auth/signin")
-                    page.get_by_role("button", name="Sign in with Keycloak").click()
+                    page.locator("form[action='" + BFF + "/api/auth/signin/keycloak'] button").click()
                     page.locator("#username").fill(RECIPIENT)
                     page.locator("#password").fill(PASSWORD)
                     page.locator("#kc-login").click()
@@ -157,7 +158,7 @@ def test():
                     raise AssertionError("Expected one reference session cookie")
                 cookie = session_cookies[0]
                 assert cookie["httpOnly"] and cookie["sameSite"] == "Lax"
-                assert cookie["domain"] == "127.0.0.1"
+                assert cookie["domain"] == "localhost" and cookie["secure"]
                 page.goto(BFF + "/")
                 scripts = set(page.locator("script[src]").evaluate_all("(els) => els.map(e => e.src)"))
                 artifacts = [page.content(), session_response.text(), *(c["value"] for c in cookies)]
@@ -166,13 +167,36 @@ def test():
                         artifacts.append(context.request.get(script).text())
                 if not scripts:
                     raise AssertionError("Client bundle not inspected")
-                check = subprocess.run(["node", "--conditions=react-server", "auth/local/check-browser-tokens.mjs"],
-                    input=json.dumps({"sessionCookie": cookie, "artifacts": artifacts}),
-                    text=True, capture_output=True)
-                if check.returncode != 0:
-                    raise AssertionError("Browser token boundary check failed")
-                print(check.stdout.strip())
-                print("メール確認からOIDCログインまで成功、PKCE/state/nonceを確認")
+                for generation in (0, 1):
+                    if generation:
+                        refreshed = context.request.get(BFF + "/api/auth/session")
+                        assert set(refreshed.json()) == {"expires"}
+                        artifacts.append(refreshed.text())
+                    check = subprocess.run(["node", "--conditions=react-server", "auth/local/check-browser-tokens.mjs"],
+                        input=json.dumps({"sessionCookie": cookie, "artifacts": artifacts, "generation": generation}),
+                        text=True, capture_output=True)
+                    if check.returncode != 0:
+                        raise AssertionError("Browser token boundary or generation check failed")
+                    print(check.stdout.strip())
+                print("実refresh後に世代が1へ更新")
+                if os.environ.get("TEST_LOGOUT") == "local":
+                    response = context.request.post(BFF + "/api/auth/signout", headers={"Origin": BFF}, max_redirects=0)
+                    assert response.status == 303
+                    assert not any("session-token" in c["name"] for c in context.cookies(BFF))
+                    target = response.headers["location"]
+                    assert target.startswith(ISSUER + "/protocol/openid-connect/logout?")
+                    page.goto(target)
+                    if page.url.startswith(ISSUER):
+                        page.locator("#kc-logout").click()
+                    page.wait_for_url(BFF + "/**")
+                else:
+                    user_id = created.headers["location"].split("/")[-1]
+                    response = admin.post(KEYCLOAK + "/admin/realms/customer/users/" + user_id + "/logout", headers=headers)
+                    assert response.status == 204
+                context.add_cookies([cookie])
+                replay = context.request.get(BFF + "/api/auth/session")
+                assert replay.status == 200 and replay.json() is None
+                print("ログアウト後に元のCookieを拒否")
                 browser.close()
                 admin.dispose()
         finally:

@@ -18,19 +18,20 @@
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
+      "fullScopeAllowed": false,
       "standardFlowEnabled": true,
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
       "redirectUris": [
-        "http://127.0.0.1:3000/api/auth/callback/keycloak"
+        "https://localhost:3443/api/auth/callback/keycloak"
       ],
       "webOrigins": [
-        "http://127.0.0.1:3000"
+        "https://localhost:3443"
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "http://127.0.0.1:3000/",
+        "post.logout.redirect.uris": "https://localhost:3443/",
         "backchannel.logout.url": "http://127.0.0.1:3000/api/auth/backchannel-logout",
         "backchannel.logout.session.required": "true"
       },

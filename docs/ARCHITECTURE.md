@@ -54,7 +54,7 @@ flowchart LR
 
 ## 認証と認可
 
-Keycloak の顧客 Realm とスタッフ Realm を分離し、OAuth 2.0 / OIDC を使う。各 BFF は Auth.js の JWT Session を暗号化した HttpOnly Cookie で扱い、access token と refresh token をブラウザ JS や画面用セッション情報に渡さない。
+Keycloak の顧客 Realm とスタッフ Realm を分離し、OAuth 2.0 / OIDC を使う。各 BFF は独立したランダム参照と期限等だけを Auth.js の暗号化 HttpOnly Cookie に持つ。トークンは認証基盤の PostgreSQL に暗号化して置く。顧客・各従業員 BFF ごとに専用論理 DB、ロール、鍵を分離し、物理配置に依存させない。access token と refresh token をブラウザ JS や画面用セッション情報に渡さない。
 
 | 経路 | 認証と制約 |
 | --- | --- |
@@ -81,7 +81,7 @@ Keycloak の顧客 Realm とスタッフ Realm を分離し、OAuth 2.0 / OIDC �
 | 組み合わせ | 固定前の確認 |
 | --- | --- |
 | [Java 25 LTS](https://www.oracle.com/java/technologies/java-se-support-roadmap.html)、[Spring Boot 4.2.x](https://docs.spring.io/spring-boot/system-requirements.html) | Java 対応範囲内。Security・Kafka は [Boot の依存管理](https://docs.spring.io/spring-boot/appendix/dependency-versions/coordinates.html)に合わせる。Spring API Harness 0.6.0 は Maven Central 公開済み。会員サービスで採用済み |
-| [Node.js 26 LTS](https://nodejs.org/en/about/previous-releases)、[Next.js 16.x](https://nextjs.org/support-policy) | [Node.js 最低要件](https://nextjs.org/docs/app/getting-started/installation)を満たす。[Auth.js v5](https://authjs.dev/getting-started/installation) はベータ版のため、[セッション](https://authjs.dev/concepts/session-strategies)・更新・ログアウトの結合試験と採用可否の PO 確認が必要 |
+| [Node.js 26 LTS](https://nodejs.org/en/about/previous-releases)、[Next.js 16.x](https://nextjs.org/support-policy) | [Node.js 最低要件](https://nextjs.org/docs/app/getting-started/installation)を満たす。[Auth.js v5](https://authjs.dev/getting-started/installation) は #30 で 5.0.0-beta.32 に固定し、更新時はログイン・更新・失効の結合試験を再実施 |
 | [Keycloak 26.8.x](https://www.keycloak.org/downloads)、[PostgreSQL 17](https://www.postgresql.org/support/versioning/) | [対応 DB](https://www.keycloak.org/server/db) と照合。Realm 分離とプロキシ経由の issuer 一致を試験 |
 | [Kafka 4.x](https://kafka.apache.org/downloads/)（KRaft） | Boot 管理のクライアントとの送受信・再送を確認し、AWS 候補の対応版とも照合 |
 

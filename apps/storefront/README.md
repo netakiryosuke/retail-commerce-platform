@@ -43,35 +43,42 @@ STOREFRONT_AUTH_TEST_DATABASE_URL="postgres://storefront_auth_app:$app_password@
 STOREFRONT_AUTH_TEST_ADMIN_DATABASE_URL="postgres://$PGUSER:$PGPASSWORD@$PGHOST:$PGPORT/storefront_auth" npm run test:postgres
 ```
 
-初期化は新規 DB に対して一度だけ実施する。通常の `npm test` とは別に明示的に起動する結合試験であり、接続情報がない場合は失敗させる。CI では使い捨ての実 PostgreSQL で実行する。認証フローや DB 障害後の全旧セッション無効化は未接続・未完成。
+初期化は新規 DB に対して一度だけ実施する。通常の `npm test` とは別に明示的に起動する結合試験であり、接続情報がない場合は失敗させる。実 DB ジョブの CI 追加は別変更で扱う。
 
 ## 顧客 OIDC ログイン（WIP）
 
-顧客 Realm は `customer`、confidential client は `storefront`、アクセス token の受入 audience は `member-api`。ローカル試験用 Realm 定義は `auth/local/customer-realm.json`。本番構成では使わない。実行には `AUTH_URL`、`AUTH_SECRET`（認証 Cookie 専用）、`STOREFRONT_KEYCLOAK_ISSUER`、`STOREFRONT_KEYCLOAK_CLIENT_SECRET`、`STOREFRONT_AUTH_DATABASE_URL`、`STOREFRONT_AUTH_TOKEN_KEY`（別の32バイト無作為鍵、base64url）を安全な環境変数で設定する。実秘密はコミットしない。ブラウザのログイン入口は `/api/auth/signin`。DB 失効と SSO logout、refresh、復旧時全無効化、メール受信試験は未実装で、保護業務APIには接続しない。`npm ci`、lint、typecheck、test、build、production audit は検証済み。実 Keycloak と実 DB を同時起動したブラウザ経由の OIDC 結合試験は未確認。
+顧客 Realm は `customer`、confidential client は `storefront`、アクセス token の受入 audience は `member-api`。ローカル試験用 Realm 定義は `auth/local/customer-realm.json`。本番構成では使わない。実行には `AUTH_URL`、`AUTH_SECRET`（認証 Cookie 専用）、`STOREFRONT_KEYCLOAK_ISSUER`、`STOREFRONT_KEYCLOAK_CLIENT_SECRET`、`STOREFRONT_AUTH_DATABASE_URL`、`STOREFRONT_AUTH_TOKEN_KEY`（別の32バイト無作為鍵、base64url）を安全な環境変数で設定する。実秘密はコミットしない。ブラウザのログイン入口は `/api/auth/signin`。保護業務 API には接続しない。
 
-### ローカルメール・ブラウザ結合試験（未完了）
+### ローカルメール・ブラウザ結合試験
 
 `auth/local/test-oidc.py` は外部メール配送を行わず、loopback の 1025 番ポートで使い捨ての SMTP 受信器を立ち上げる。顧客 Realm のインポート定義もこの接続先を使用する。
 
 1. PostgreSQL 17.12 の新規ローカル専用 DB を上記の SQL で初期化する。
 2. [Keycloak 26.8.4](https://github.com/keycloak/keycloak/releases/tag/26.8.4) の新規ローカル環境の `data/import` に `auth/local/customer-realm.json` を置く。テスト専用のランダム管理者パスワードを `KC_BOOTSTRAP_ADMIN_PASSWORD`、ユーザー名を `KC_BOOTSTRAP_ADMIN_USERNAME` に設定し、`bin/kc.sh start-dev --import-realm --http-host 127.0.0.1 --http-port 8080` で起動する。
-3. Keycloak の生成した storefront client secret を取得し、上記の環境変数を設定する。issuer は `http://127.0.0.1:8080/realms/customer`、AUTH_URL は `http://127.0.0.1:3000` とする。Cookie 鍵と DB 暗号鍵は別々に生成する。
-4. Node 26.15.1 で `npm ci && npm run build && npm start`。別のターミナルで同じ使い捨ての管理者・BFF 環境変数を設定し、Python の Playwright と Chromium を用意する。
+3. Keycloak の生成した storefront client secret を取得し、上記の環境変数を設定する。issuer は `http://127.0.0.1:8080/realms/customer`、AUTH_URL は `https://localhost:3443` とする。Cookie 鍵と DB 暗号鍵は別々に生成する。
+4. Node 26.15.1 で `npm ci && npm run build && npm start`。別のターミナルで同じ使い捨ての管理者・BFF 環境変数を設定し、Python の Playwright と Chromium を用意する。 localhost と 127.0.0.1 をブラウザで混在させると CSRF Cookie が送信されない。次のローカル専用 HTTPS 入口を別プロセスで起動し、BCL は Realm 定義どおり loopback の 3000 番へ直接送る。
+
+   ```sh
+   tls=$(mktemp -d)
+   openssl req -x509 -newkey rsa:2048 -nodes -keyout "$tls/key" -out "$tls/cert" -subj /CN=localhost -addext subjectAltName=DNS:localhost -days 1
+   node auth/local/https.mjs "$tls/key" "$tls/cert"
+   ```
+
 5. `CHROMIUM_PATH=/path/to/chromium python3 auth/local/test-oidc.py` を実行する。テストは合成のメールアドレス・ユーザーのみ使用する。Cookie に記録される JWE を復号し、DB 行とブラウザ取得データを比較する子プロセスを実行する。トークン自体は表示しない。
 
-Keycloak、実 PostgreSQL、BFF 同時起動とテスト用未確認ユーザーの作成は確認済み。実ブラウザのシステム実行ファイルが欠落し、公式 Playwright ダウンロードが 403 となった。別の一時 Chromium で再試行する段階で開発環境が消失したため、メール送信/確認、ログイン、JWE 内容、Client bundle 非露出、HTTPS Cookie は未確認。テストは未完成であり #30 の受入成功とは扱わない。
+自己署名証明書の許容はこのローカル試験用ブラウザに限る。試験ユーザーの DB 行だけを更新期限直前にして実 refresh と世代更新を確認する。既定は Keycloak 管理 API による強制ログアウトと BCL、同じコマンドに `TEST_LOGOUT=local` を設定すると BFF の POST と SSO 終了を試す。いずれも旧 Cookie を再提示して拒否を確認する。使い捨て環境だけで実施し、終了後は環境と一時鍵を破棄する。
 
 ### Back-channel logout（WIP）
 
 `POST /api/auth/backchannel-logout` は固定顧客 issuer の RS256 署名付き logout token のみを受付け、audience・iat/exp/jti・events・nonce不在・sid/subを検証する。フォームの最大長は16KiB。専用DBにイベント記録と失効を同一トランザクションで保存する。再送は同一jti・同一イベントの場合のみ冪等成功。DB/JWKS取得障害は503、無効な入力は400、成功は200。PII・生token・SQLパラメータはエラー応答やログへ出さない。
 
-発行元単位の短いトランザクションロックでログイン作成と失効を直列化し、遅れて到着した同じsidのログインやsubのみのイベント以前に発行されたログインを拒否する。sub-onlyイベントは現存する該当主体のセッション全体を失効する。ログアウトによる失効は既存refreshの世代比較でも保護する。DB停止中に受領した失効が配送されない場合の全旧セッション無効化、IdP現行セッション検証、記録の保持期限、実KeycloakのBCL動作と性能測定は別途必要。現時点で保護された業務APIに接続しない。
+発行元単位の短いトランザクションロックでログイン作成と失効を直列化し、遅れて到着した同じsidのログインやsubのみのイベント以前に発行されたログインを拒否する。sub-onlyイベントは現存する該当主体のセッション全体を失効する。ログアウトによる失効は既存refreshの世代比較でも保護する。配送保証は仮定しない。
 
 ### Server-side refresh・通常ログアウト（WIP）
 
 残り30秒以内の access token は返さず、DBの更新権を取得した1要求だけが固定Keycloak token endpointへrefresh tokenを一度送信する。後続要求は新世代の保存を待ち、期限切れclaim、応答喪失、拒否、不正署名/issuer/aud/client/sub/sid/scope・refresh token再利用では再認証させる。業務POSTの再送は行わない。保存された以前の署名検証済みaccess tokenはscope比較にのみ利用し、refreshで権限拡大を許さない。member API 個別の用途別scope・IdP現行セッション検証は後続であり、保護業務APIには接続していない。
 
-同一originからの `POST /api/auth/signout` はJWE参照を検証し、専用DBの失効コミット成功後だけCookieを削除して固定Keycloak logout endpointへ303で誘導する。DB障害時は503としCookieを保持する。外部redirectやAuthorization Bearerからの参照入力は受け付けない。IdPのSSO終了・失敗時表示の実ブラウザ確認、DB復旧での全旧セッション無効化、暗号鍵版/記録保持期限は未完了。
+同一originからの `POST /api/auth/signout` はJWE参照を検証し、専用DBの失効コミット成功後だけCookieを削除して固定Keycloak logout endpointへ303で誘導する。DB障害時は503としCookieを保持する。外部redirectやAuthorization Bearerからの参照入力は受け付けない。
 
 ### 共有ストア障害からの復旧（WIP、認証専用オペレーター）
 
@@ -87,8 +94,8 @@ DB の `auth_session_gate` に受付可否・世代・PostgreSQL起動時刻を�
 
 実 DB 結合試験は使い捨てDBに限り、上記 `STOREFRONT_AUTH_TEST_ADMIN_DATABASE_URL` の管理者接続で受付の停止・復旧を実行する。業務 DB、共有された実DBでは実行しない。
 
-### ローカルブラウザ試験の再試行記録
+### 手動結合確認の補足
 
-2026-12-30: 実 Keycloak 26.8.4、PostgreSQL 17.12、最新の本番 BFF を同時起動し、使い捨ての未確認ユーザー作成に成功。実行ファイル欠落と公式 Playwright 配布403を回避するため、一時作業領域に `@sparticuz/chromium@158.0.1` をセットアップ（プロジェクト依存には含めない）。取得した実行ファイルを `CHROMIUM_PATH` に指定し、Chromium 158.0.8127.0 のブラウザ起動に成功した。
-
-ただし今回も初回ログイン画面から認可リクエストへ進む段階でブラウザ試験がタイムアウトし、BFF は汎用認証エラーを記録した。メール未確認拒否・SMTP受信・実OIDCログイン・JWE/HTML/Client bundle検査・HTTPS/実refresh/BCLは未到達。次回は個人情報・トークン・認可URLのqueryをログに出さない方法で、ログイン画面の状態・静的Auth.jsエラー種別・認可リダイレクトの有無を調査する。診断を進める前に実行環境が切断されたため原因は未確定。依存・実装・受入合格は変更しない。
+- Keycloak の既定設定で sid と sub、ローカルの backchannel.logout.session.required を一時的に false にして sub のみの失効イベントを確認する。両方欠落は署名付き fixture で試す。署名鍵の優先順位を変更し、BFF を再起動せず新しい鍵でログインできることも確認する。
+- 2 本目の production BFF を同じ認証設定で別ポートに起動する。テスト用 Cookie で更新期限直前の同一セッションを両方から並行して読み、世代が一つだけ進むことを確認する。専用 DB 停止時と再起動直後には両方の session 応答に有効期限が返らず、停止中の signout は 503。上記の復旧後も旧 Cookie が無効で新規ログインできることを確認する。
+- 保護操作の受信側は署名・issuer・audience・azp・期限・用途別 scope を検証し、API 専用 confidential client から固定の Keycloak introspection endpoint に対象 access token を照会する。BFF に API secret を置かない。active=true が確認できない場合は拒否。ローカルの member-api client で同一 token が強制ログアウト前後に true → false と変化した。保護要求ごとに 1 往復追加される。タイムアウト 2 秒を検証用の上限とし、負荷試験と会員状態照会は #31 で行う。

@@ -8,7 +8,7 @@ import { referenceHash, TokenVault } from "../../src/infrastructure/auth/token-v
 
 let serialized = "";
 for await (const chunk of process.stdin) serialized += chunk;
-const { sessionCookie, artifacts } = JSON.parse(serialized);
+const { sessionCookie, artifacts, generation } = JSON.parse(serialized);
 const cookie = await decode({
   token: sessionCookie.value,
   salt: sessionCookie.name,
@@ -24,6 +24,7 @@ try {
     "SELECT reference_hash, generation, key_id, encrypted_tokens FROM auth_sessions WHERE reference_hash = $1", [hash]);
   assert.equal(result.rowCount, 1);
   const row = result.rows[0];
+  assert.equal(row.generation, generation);
   const vault = new TokenVault("v1", new Map([["v1", Buffer.from(process.env.STOREFRONT_AUTH_TOKEN_KEY, "base64url")]]));
   const tokens = vault.decrypt(hash, row.generation, { keyId: row.key_id, ciphertext: row.encrypted_tokens });
   for (const token of Object.values(tokens)) {
@@ -34,6 +35,10 @@ try {
   }
   if (artifacts.some(artifact => artifact.includes(cookie.reference))) {
     throw new Error("Unexpected raw session reference exposure");
+  }
+  if (generation === 0) {
+    // Only the disposable browser-test session enters the refresh window.
+    await db.query("UPDATE auth_sessions SET access_expires_at = now() + interval '10 seconds' WHERE reference_hash = $1", [hash]);
   }
   console.log("JWE参照のみ、DB暗号文、ブラウザのCookie・HTML・session応答・Client bundleに生トークンなし");
 } finally {

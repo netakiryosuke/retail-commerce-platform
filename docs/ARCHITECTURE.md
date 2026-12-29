@@ -9,13 +9,16 @@
 ```mermaid
 flowchart LR
   C[顧客ブラウザ] --> W[顧客 EC / BFF]
-  S[スタッフブラウザ] --> A[管理 UI / BFF]
+  S[スタッフブラウザ] --> A[EC 管理 / BFF]
+  S --> U[会員管理 / BFF]
+  U -->|OIDC| K
   W -->|OIDC| K[Keycloak]
   A -->|OIDC| K
   C -->|認証リダイレクト・顧客 Realm| K
   S -->|認証リダイレクト・スタッフ Realm| K
   W --> E[EC]
   W --> M[会員]
+  U --> M
   A --> E
   A --> R[基幹売上・レポート]
   E --> M
@@ -35,7 +38,7 @@ flowchart LR
 | 商品マスタ | 実店舗も想定した事業会社の商品、SKU、原価、カテゴリ等。EC 非販売品も登録できる。ささげ等の掲載情報の分担は [#15](https://github.com/netakiryosuke/retail-commerce-platform/issues/15) |
 | EC | 顧客向け販売情報、公開・販売可否、カート、注文、出荷、返品、証憑。注文時の条件と売上・返品の確定情報を保持 |
 | 在庫 | EC 販売用プールの SKU 数量、競合時も過剰販売を防ぐ引当と解除。倉庫・店舗在庫は対象外 |
-| 会員 | 仮登録、本会員への昇格、会員状態、認証主体との対応。資格情報は Keycloak が管理 |
+| 会員 | 仮登録、直接本登録、本会員への昇格、会員状態、認証主体との対応。資格情報は Keycloak が管理 |
 | ポイント | 残高、利用予約・解放、利用確定、獲得、返品時の返還・取消。負残高時は新規利用不可 |
 | 模擬 PSP | 外部カード決済を模擬し、オーソリ、取消、売上確定、返金を扱う。実課金なし |
 | 基幹 | 売上と返品を別取引で計上し、期間・商品・決済・税率別の集計や粗利を管理 UI に提供 |
@@ -61,13 +64,13 @@ Keycloak の顧客 Realm とスタッフ Realm を分離し、OAuth 2.0 / OIDC �
 
 各 Spring API はリクエストごとに[署名・発行元・audience・期限](https://docs.spring.io/spring-security/reference/servlet/oauth2/resource-server/jwt.html)と権限を検証する。内部通信でも対象注文の所有者や操作可能な状態を確認する。呼出元が本人確認・認可を経て導いた会員 ID のみを業務入力として扱い、受信側でも呼出元の権限を検証する。
 
-顧客は Keycloak 登録・本人認証後、自分の仮会員登録を行う。会員 API は検証済みトークンから主体を取得し、入力された subject を信用しない。会員 DB の別テーブルで issuer と subject の組に一意制約を置き、内部 memberId（独自 UUID）に対応付ける。単一 Realm なら issuer は設定で固定できる。会員作成と紐付けは同一 DB トランザクションで行い、Application の Port を介して解決し、Member ドメインモデルに認証 ID を持ち込まない。
+顧客は Keycloak 登録・本人認証後、自分の仮登録または直接本登録を行う。会員 API は検証済みトークンから主体を取得し、入力された subject を信用しない。会員 DB の別テーブルで issuer と subject の組に一意制約を置き、内部 memberId（独自 UUID）に対応付ける。単一 Realm なら issuer は設定で固定できる。会員作成と紐付けは同一 DB トランザクションで行い、Application の Port を介して解決し、Member ドメインモデルに認証 ID を持ち込まない。
 
 認証だけ成立した状態では購入できない。再試行時は既存の紐付けを確認し、二重登録を防ぐ。表示用の一意な会員コードだけでは認可しない。昇格後も ID・履歴・ポイントは継続する。不整合検出、退会・無効化、登録項目、Realm・client 配置、更新・失効、CSRF 対策と JWT 検証手順は [#14](https://github.com/netakiryosuke/retail-commerce-platform/issues/14) と各 API 設計で詰める。
 
 ## モノレポと品質確認
 
-- `apps/storefront` と `apps/admin` は別々の Next.js アプリで、それぞれ BFF を兼ねる。管理側から出荷・返品・売上レポートを扱う。App Router の `app/` は Presentation、Server Actions は入力検証・認可と委譲に絞る。Application が画面向け処理と Port を定義し、Infrastructure が Port を実装して Spring API を呼ぶ。サーバー専用処理を Client Component に渡さない。単純な表示処理には専用の抽象層を増やさない。同一アプリ内の不要な REST、任意パスへの汎用プロキシは禁止する。
+- `apps/storefront`、`apps/admin`、`apps/member-admin` は別々の Next.js アプリで、それぞれ BFF を兼ねる。EC 管理は出荷・返品・売上レポート、[会員管理](MEMBER_LIFECYCLE.md)は会員照会・代理退会を扱う。両管理アプリはスタッフ Realm を共有し、OIDC client・権限・認可境界を分ける。App Router の `app/` は Presentation、Server Actions は入力検証・認可と委譲に絞る。Application が画面向け処理と Port を定義し、Infrastructure が Port を実装して Spring API を呼ぶ。サーバー専用処理を Client Component に渡さない。単純な表示処理には専用の抽象層を増やさない。同一アプリ内の不要な REST、任意パスへの汎用プロキシは禁止する。
 - MIT 参考例の [README](https://github.com/netakiryosuke/nextjs-ddd-sample/blob/main/README.md) と [AGENTS.md](https://github.com/netakiryosuke/nextjs-ddd-sample/blob/main/AGENTS.md) から認証境界、依存方向、テスト方針を取り入れる。UI/BFF は DB を持たず、Prisma や業務ドメインを移植しない。金額計算と状態遷移は業務サービスに集約する。
 - `services/<サービス名>/` に実装・OpenAPI・単体起動用 Compose を置く。各サービスに専用 PostgreSQL DB と接続ユーザーを割り当て、共有 DB・他 DB 参照を禁止する。単体起動では HTTP 依存をモック化する（WireMock 候補）。`infra/local/` から全体を一括起動し、結合確認では実サービス、Keycloak、実 Kafka コンテナを使う。
 - CI は Spring の単体・契約・結合テスト、Next.js の ESLint・型検査・ビルド・サーバー境界と認可テスト、Playwright E2E を段階導入する。[作業合意](../WORKING_AGREEMENT.md) に従い独立レビューを行う。Next.js 専用ハーネスは違反が繰り返された時点で規則化を検討する。
@@ -98,13 +101,13 @@ CI は検査とコンパイル対象を Java 25 にそろえる案を #22 で検
 
 ## AWS への展開案
 
-図のブラウザ通信は公開 HTTPS ALB を経由する。顧客・管理 Web の許可した操作と、両 Realm の [OIDC ログインに必要な経路](https://www.keycloak.org/server/reverseproxy)だけをホスト・パスで明示許可し、ほかは拒否する。`hostname-admin` だけでは Admin REST を遮断できない。Keycloak の Admin Console・Admin REST・管理ポート・health・metrics・不要な Realm への外部アクセスを入口とネットワークで遮断する。
+図のブラウザ通信は公開 HTTPS ALB を経由する。顧客・EC 管理・会員管理 Web の許可した操作と、両 Realm の [OIDC ログインに必要な経路](https://www.keycloak.org/server/reverseproxy)だけをホスト・パスで明示許可し、ほかは拒否する。`hostname-admin` だけでは Admin REST を遮断できない。Keycloak の Admin Console・Admin REST・管理ポート・health・metrics・不要な Realm への外部アクセスを入口とネットワークで遮断する。
 
 BFF・Spring・Keycloak は private subnet の ECS/Fargate に置き、[Service Connect](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/service-connect.html) 等で VPC 内通信を行う。RDS・Kafka も非公開とし、Security Group で通信元とポートを限定する。全 Spring API はインターネットから直接到達できない構成とする。
 
 公開操作を明示的に許可し、各 API でも認可する。将来のネイティブアプリは今回対象外だが、専用 BFF または限定した API Gateway を追加できるよう Web と EC API を分離する。
 
-Terraform で構築・リハーサル・破棄する案と常設案を比較する。アプリ停止後も ALB・MSK・NAT Gateway 等が残れば費用が発生し、[停止した RDS は原則 7 日後に自動起動する](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_StopInstance.html)。MSK と自己管理 Kafka、DB 分離を維持したインスタンス共用、NAT と VPC エンドポイント、費用見積もり・予算上限・デモの起動停止を PO と決め、費用承認前は課金リソースを作成しない。
+会員管理アプリの追加に伴い、#24 の AWS 構成案と費用は再試算が必要。Terraform で構築・リハーサル・破棄する案と常設案を比較する。アプリ停止後も ALB・MSK・NAT Gateway 等が残れば費用が発生し、[停止した RDS は原則 7 日後に自動起動する](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_StopInstance.html)。MSK と自己管理 Kafka、DB 分離を維持したインスタンス共用、NAT と VPC エンドポイント、費用見積もり・予算上限・デモの起動停止を PO と決め、費用承認前は課金リソースを作成しない。
 
 ## 最初の実装順と受入条件案
 

@@ -9,9 +9,6 @@ export interface RefreshProvider {
   refresh(claim: RefreshClaim): Promise<RefreshResult>;
 }
 
-// Claims are durable and never reused. No IdP call occurs inside a DB Tx.
-// Only the winner sends the refresh token, and other callers wait for its
-// committed replacement, never falling back to the expiring token.
 const ADVANCE_SECONDS = 30;
 const CLAIM_SECONDS = 15;
 const IDLE_SECONDS = 30 * 60;
@@ -35,14 +32,11 @@ export class SessionAccess {
         try {
           result = await this.#provider.refresh(claim);
         } catch {
-          // A timeout, invalid response, or rejected refresh may already have
-          // consumed the old credential. Revoke; if DB unavailable, the durable
-          // claim still blocks use/retry and the database error propagates.
+          // 応答を受け取れなくても旧トークンは消費済みの可能性があるため再送しない。
           await this.#store.revoke(reference);
           return null;
         }
         if (!await this.#store.completeRefresh(claim, result.tokens, result.accessExpiry)) return null;
-        // Read the committed generation again, not the provider response.
         return this.#store.readAccess(reference, IDLE_SECONDS, ADVANCE_SECONDS);
       }
       const access = await this.#store.readAccess(reference, IDLE_SECONDS, ADVANCE_SECONDS);

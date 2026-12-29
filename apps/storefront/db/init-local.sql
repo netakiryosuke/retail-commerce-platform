@@ -1,6 +1,4 @@
--- For a NEW dedicated local development / test PostgreSQL instance only.
--- Run via psql as the instance administrator; application role is not the owner.
--- Set app_password via psql variable and do not use --echo-all.
+-- 新規の使い捨て環境専用。管理者で実行し、パスワードを含む SQL を出力しないこと。
 \set ON_ERROR_STOP on
 \if :{?app_password}
 \else
@@ -21,5 +19,5 @@ GRANT USAGE ON SCHEMA public TO storefront_auth_app;
 GRANT SELECT, INSERT, UPDATE ON auth_sessions TO storefront_auth_app;
 GRANT SELECT, INSERT ON auth_logout_events TO storefront_auth_app;
 GRANT SELECT ON auth_session_gate TO storefront_auth_app;
--- New empty test/development DB only. Upgrades must use operations/close.sql and recover.sql.
+-- 既存 DB では旧セッションを失効させるため、close.sql と recover.sql を使う。
 UPDATE auth_session_gate SET accepting = TRUE WHERE singleton;

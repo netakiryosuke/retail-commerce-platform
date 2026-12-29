@@ -1,4 +1,3 @@
--- Existing stores require operator recovery before accepting another login.
 BEGIN;
 SELECT pg_advisory_xact_lock(48130, 1);
 ALTER TABLE auth_session_gate

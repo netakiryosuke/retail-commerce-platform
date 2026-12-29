@@ -1,5 +1,4 @@
--- Gate remains CLOSED when upgrading an existing database. Explicit recovery
--- by the dedicated migration/maintenance owner is required before exposure.
+-- 既存 DB は管理者による復旧が済むまで受付を再開しない。
 CREATE TABLE auth_session_gate (
   singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
   accepting BOOLEAN NOT NULL DEFAULT FALSE,

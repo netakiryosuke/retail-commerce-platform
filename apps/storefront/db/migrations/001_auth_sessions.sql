@@ -1,4 +1,4 @@
--- Run using the storefront session DB migration role, never a business database.
+-- 業務 DB への誤適用を防ぐため、認証専用 DB の移行ロールで実行する。
 CREATE TABLE auth_sessions (
   reference_hash TEXT PRIMARY KEY CHECK (length(reference_hash) = 64),
   issuer TEXT NOT NULL,

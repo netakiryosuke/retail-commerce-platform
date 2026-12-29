@@ -39,7 +39,8 @@ ESLint 10 に未対応の peer 依存を避けるため、[Next.js 公式プラ�
 # 使い捨てローカル試験専用パスワード（本番では使用しない）
 app_password="$(openssl rand -hex 24)"
 psql -X -d postgres -v "app_password=$app_password" -f db/init-local.sql
-STOREFRONT_AUTH_TEST_DATABASE_URL="postgres://storefront_auth_app:$app_password@$PGHOST:$PGPORT/storefront_auth" npm run test:postgres
+STOREFRONT_AUTH_TEST_DATABASE_URL="postgres://storefront_auth_app:$app_password@$PGHOST:$PGPORT/storefront_auth" \
+STOREFRONT_AUTH_TEST_ADMIN_DATABASE_URL="postgres://$PGUSER:$PGPASSWORD@$PGHOST:$PGPORT/storefront_auth" npm run test:postgres
 ```
 
 初期化は新規 DB に対して一度だけ実施する。通常の `npm test` とは別に明示的に起動する結合試験であり、接続情報がない場合は失敗させる。CI では使い捨ての実 PostgreSQL で実行する。認証フローや DB 障害後の全旧セッション無効化は未接続・未完成。
@@ -71,3 +72,17 @@ Keycloak、実 PostgreSQL、BFF 同時起動とテスト用未確認ユーザー
 残り30秒以内の access token は返さず、DBの更新権を取得した1要求だけが固定Keycloak token endpointへrefresh tokenを一度送信する。後続要求は新世代の保存を待ち、期限切れclaim、応答喪失、拒否、不正署名/issuer/aud/client/sub/sid/scope・refresh token再利用では再認証させる。業務POSTの再送は行わない。保存された以前の署名検証済みaccess tokenはscope比較にのみ利用し、refreshで権限拡大を許さない。member API 個別の用途別scope・IdP現行セッション検証は後続であり、保護業務APIには接続していない。
 
 同一originからの `POST /api/auth/signout` はJWE参照を検証し、専用DBの失効コミット成功後だけCookieを削除して固定Keycloak logout endpointへ303で誘導する。DB障害時は503としCookieを保持する。外部redirectやAuthorization Bearerからの参照入力は受け付けない。IdPのSSO終了・失敗時表示の実ブラウザ確認、DB復旧での全旧セッション無効化、暗号鍵版/記録保持期限は未完了。
+
+### 共有ストア障害からの復旧（WIP、認証専用オペレーター）
+
+DB の `auth_session_gate` に受付可否・世代・PostgreSQL起動時刻を保存する。BFF の全セッションSQLは共通の共有トランザクションロック下でゲートを読み、受付停止・前回承認されたDB起動時刻と異なる場合を拒否する。アプリDBロールはゲートをSELECTできるだけで、受付を変更できない。DBエラーを観測したプロセスでは同じ世代での再開を拒否する。エラー発生前に世代を把握していなかったプロセスは、管理復旧が確認できるまで再起動しない。DBの起動時刻を利用するため単なるネットワーク断の全インスタンス自動検出は不可能であり、外部の障害監視・通信遮断・復旧責任者は別途必要。
+
+**運用手順（DB復旧時に実施、アプリの通常機能ではない）**
+
+1. 障害検知の時点で独立した運用者がすべてのBFFへの認証・保護操作の受付を外部入口で遮断し、可能な限り処理中要求を停止する。DBに到達できない間は失効要求の成功を返さない。通信断を観測できなかったBFFや再起動したBFFだけで障害を判定しない。
+2. DB が復旧しても外部入口を閉じたまま、専用DBメンテナンス所有者として `psql -X -v ON_ERROR_STOP=1 -d storefront_auth -f db/operations/close.sql` を実行する。これは排他ロック下で受付を停止する。DBに直接到達できなければ次に進まない。
+3. 同じ専用DB所有者で `psql -X -v ON_ERROR_STOP=1 -d storefront_auth -f db/operations/recover.sql` を実行する。停止を確認し、全旧セッションの永続失効・進行中refresh取消・世代更新・現在のDB起動時刻の記録・受付再開を同じトランザクションにまとめる。中断時は全体がロールバックされる。旧Cookieの世代は復活しない。
+4. 障害を観測したBFFのローカルラッチが新世代を確認していることを確認する（起動前にDB障害を観測し旧世代を把握できなかったものは、この操作完了後に管理者が再起動する）。各BFFから旧参照拒否と新ログインを確認した後、外部入口を再開する。
+5. DBバックアップ復元でも同じ手順で全旧セッションを無効化する。IdP側セッション現行性の確認、BCL配送に依存しない保護業務APIの認可、監視・環境配備、暗号鍵ローテーション、失効記録保持期限の確定/削除処理は未完了。DB/外部境界の両方を経た試験が必要であり、現WIPを本番へ公開しない。
+
+実 DB 結合試験は使い捨てDBに限り、上記 `STOREFRONT_AUTH_TEST_ADMIN_DATABASE_URL` の管理者接続で受付の停止・復旧を実行する。業務 DB、共有された実DBでは実行しない。

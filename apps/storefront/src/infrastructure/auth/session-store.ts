@@ -45,9 +45,10 @@ export class SessionStore {
       if (logout?.found) throw new Error("Identity session revoked");
       await connection.query(
       `INSERT INTO auth_sessions (reference_hash, issuer, subject, identity_session,
-        key_id, encrypted_tokens, access_expires_at, absolute_expires_at, idle_expires_at)
+        key_id, encrypted_tokens, access_expires_at, absolute_expires_at, idle_expires_at, session_epoch)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
-         LEAST($8::timestamptz, clock_timestamp() + $9::integer * interval '1 second'))`,
+         LEAST($8::timestamptz, clock_timestamp() + $9::integer * interval '1 second'),
+         (SELECT epoch FROM auth_session_gate WHERE singleton))`,
       [hash, identity.issuer, identity.subject, identity.sid ?? null, encrypted.keyId,
         encrypted.ciphertext, accessExpiry, absoluteExpiry, idleSeconds],
       );
@@ -63,6 +64,7 @@ export class SessionStore {
       `UPDATE auth_sessions
        SET idle_expires_at = LEAST(absolute_expires_at, clock_timestamp() + $2::integer * interval '1 second')
        WHERE reference_hash = $1 AND revoked_at IS NULL AND refresh_claim IS NULL
+         AND session_epoch = (SELECT epoch FROM auth_session_gate WHERE singleton)
          AND absolute_expires_at > clock_timestamp()
          AND idle_expires_at > clock_timestamp()
          AND access_expires_at > clock_timestamp() + $3::integer * interval '1 second'
@@ -81,6 +83,7 @@ export class SessionStore {
       `UPDATE auth_sessions SET refresh_claim = $2,
          refresh_deadline = clock_timestamp() + $4::integer * interval '1 second'
        WHERE reference_hash = $1 AND revoked_at IS NULL AND refresh_claim IS NULL
+         AND session_epoch = (SELECT epoch FROM auth_session_gate WHERE singleton)
          AND absolute_expires_at > clock_timestamp()
          AND idle_expires_at > clock_timestamp()
          AND access_expires_at <= clock_timestamp() + $3::integer * interval '1 second'
@@ -97,6 +100,7 @@ export class SessionStore {
   async canContinue(reference: string): Promise<boolean> {
     const [row] = await this.database.query<{ active: boolean }>(
       `SELECT EXISTS(SELECT 1 FROM auth_sessions WHERE reference_hash = $1 AND revoked_at IS NULL
+        AND session_epoch = (SELECT epoch FROM auth_session_gate WHERE singleton)
         AND absolute_expires_at > clock_timestamp() AND idle_expires_at > clock_timestamp()
         AND (refresh_claim IS NULL OR refresh_deadline > clock_timestamp())) AS active`,
       [referenceHash(reference)],
@@ -111,6 +115,7 @@ export class SessionStore {
       `UPDATE auth_sessions SET generation = generation + 1, key_id = $4,
          encrypted_tokens = $5, access_expires_at = $6, refresh_claim = NULL, refresh_deadline = NULL
        WHERE reference_hash = $1 AND generation = $2 AND refresh_claim = $3
+         AND session_epoch = (SELECT epoch FROM auth_session_gate WHERE singleton)
          AND revoked_at IS NULL AND refresh_deadline > clock_timestamp()
          AND absolute_expires_at > clock_timestamp() AND idle_expires_at > clock_timestamp()
        RETURNING generation`,

@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { Client } from "pg";
 import { PostgresSessionDatabase } from "../src/infrastructure/auth/postgres-session-database.ts";
 import { SessionAccess } from "../src/infrastructure/auth/session-access.ts";
 import { SessionStore } from "../src/infrastructure/auth/session-store.ts";
@@ -8,8 +10,10 @@ import { TokenVault, referenceHash } from "../src/infrastructure/auth/token-vaul
 
 const connectionString = process.env.STOREFRONT_AUTH_TEST_DATABASE_URL;
 if (!connectionString) throw new Error("STOREFRONT_AUTH_TEST_DATABASE_URL is required");
+const adminConnectionString = process.env.STOREFRONT_AUTH_TEST_ADMIN_DATABASE_URL;
+if (!adminConnectionString) throw new Error("STOREFRONT_AUTH_TEST_ADMIN_DATABASE_URL is required");
 
-const left = new PostgresSessionDatabase({ connectionString, max: 4 });
+const left = new PostgresSessionDatabase({ connectionString, max: 4, application_name: "storefront-test-left" });
 const right = new PostgresSessionDatabase({ connectionString, max: 4 });
 const key = randomBytes(32);
 const store = new SessionStore(left, new TokenVault("v1", new Map([["v1", key]])));
@@ -32,8 +36,12 @@ test("専用接続ユーザーはスーパーユーザーでもテーブル所�
       FROM pg_roles r CROSS JOIN pg_class c
       WHERE r.rolname = current_user AND c.oid = 'public.auth_sessions'::regclass`, []);
   assert.deepEqual(row, { db: "storefront_auth", role: "storefront_auth_app", rolsuper: false, owner: false });
-  await assert.rejects(left.query("CREATE TABLE forbidden_test (id int)", []));
-  await assert.rejects(left.query("DELETE FROM auth_sessions WHERE false", []));
+  // SQL permission failures deliberately trip the local outage latch; isolate each probe.
+  for (const statement of ["CREATE TABLE forbidden_test (id int)", "DELETE FROM auth_sessions WHERE false",
+    "UPDATE auth_session_gate SET accepting = FALSE WHERE false"]) {
+    const probe = new PostgresSessionDatabase({ connectionString });
+    try { await assert.rejects(probe.query(statement, [])); } finally { await probe.close(); }
+  }
 });
 
 test("異なる接続プールの16並列要求のうち1件だけが更新できる", async () => {
@@ -201,4 +209,88 @@ test("期限切れの更新担当は新しいprovider要求を発生させない
     throw new Error("Must not call provider");
   } });
   assert.equal(await access.get(reference), null);
+});
+
+async function maintenance<T>(work: (admin: Client) => Promise<T>): Promise<T> {
+  const admin = new Client({ connectionString: adminConnectionString });
+  await admin.connect();
+  try { return await work(admin); } finally { await admin.end(); }
+}
+
+const closeSql = readFileSync(new URL("../db/operations/close.sql", import.meta.url), "utf8");
+const recoverSql = readFileSync(new URL("../db/operations/recover.sql", import.meta.url), "utf8");
+
+test("受付停止中の失効失敗を成功とせず、復旧で全旧参照・進行中refreshを無効化する", async () => {
+  const reference = await create();
+  const pending = await create();
+  const claim = await store.acquireRefresh(pending, 30, 15);
+  assert.ok(claim);
+  await maintenance(async admin => {
+    // Recovery cannot bypass the explicitly closed maintenance boundary.
+    await assert.rejects(admin.query(recoverSql));
+    await admin.query("ROLLBACK");
+    await admin.query(closeSql);
+    assert.equal((await admin.query("SELECT accepting FROM auth_session_gate")).rows[0].accepting, false);
+  });
+  await assert.rejects(store.readAccess(reference, 60));
+  await assert.rejects(peer.readAccess(reference, 60));
+  await assert.rejects(peer.revoke(reference));
+  await assert.rejects(peer.revokeIdentity({ issuer: identity.issuer, subject: identity.subject,
+    jti: "unrecorded-logout", issuedAt: identity.issuedAt, expiresAt: identity.issuedAt + 120 }));
+  const restarted = new PostgresSessionDatabase({ connectionString });
+  try {
+    const fresh = new SessionStore(restarted, new TokenVault("v1", new Map([["v1", key]])));
+    await assert.rejects(fresh.readAccess(reference, 60));
+    await maintenance(async admin => { await admin.query(recoverSql); });
+    assert.equal(await fresh.readAccess(reference, 60), null);
+    assert.equal(await store.readAccess(reference, 60), null);
+    assert.equal(await peer.completeRefresh(claim, nextTokens, new Date(Date.now() + 60_000)), false);
+    const newReference = await create();
+    assert.equal(await peer.readAccess(newReference, 60), tokens.accessToken);
+  } finally { await restarted.close(); }
+});
+
+test("DB起動時刻が異なればBFF再起動後も受付を拒否し、復旧後は旧世代を復活させない", async () => {
+  const old = await create();
+  await maintenance(async admin => {
+    // Simulates a new PostgreSQL process without stopping the CI service.
+    await admin.query("UPDATE auth_session_gate SET server_started_at = server_started_at - interval '1 second'");
+  });
+  const restarted = new PostgresSessionDatabase({ connectionString });
+  try {
+    const fresh = new SessionStore(restarted, new TokenVault("v1", new Map([["v1", key]])));
+    await assert.rejects(fresh.readAccess(old, 60));
+    await assert.rejects(peer.readAccess(old, 60));
+    await maintenance(async admin => { await admin.query(closeSql); await admin.query(recoverSql); });
+    assert.equal(await fresh.readAccess(old, 60), null);
+    assert.equal(await peer.readAccess(old, 60), null);
+  } finally { await restarted.close(); }
+});
+
+test("接続切断を観測したBFFは独自に再受付せず、管理復旧後だけ新世代を読める", async () => {
+  const old = await create();
+  // The terminating administrator is distinct from the application role.
+  const failed = assert.rejects(left.query("SELECT pg_sleep(4)", []));
+  await maintenance(async admin => {
+    let pid: number | undefined;
+    for (let attempt = 0; attempt < 30; attempt++) {
+      const result = await admin.query(
+        "SELECT pid FROM pg_stat_activity WHERE application_name = $1 AND query = $2 AND state = 'active'",
+        ["storefront-test-left", "SELECT pg_sleep(4)"]);
+      if (result.rowCount) { pid = result.rows[0].pid; break; }
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.ok(pid);
+    await admin.query("SELECT pg_terminate_backend($1)", [pid]);
+  });
+  await failed;
+  // Database is reachable again but this process must not accept the old epoch.
+  await assert.rejects(store.readAccess(old, 60));
+  await maintenance(async admin => { await admin.query(closeSql); });
+  await assert.rejects(peer.readAccess(old, 60));
+  await maintenance(async admin => { await admin.query(recoverSql); });
+  assert.equal(await store.readAccess(old, 60), null);
+  assert.equal(await peer.readAccess(old, 60), null);
+  const current = await create();
+  assert.equal(await peer.readAccess(current, 60), tokens.accessToken);
 });

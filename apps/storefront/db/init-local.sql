@@ -16,5 +16,9 @@ REVOKE ALL ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO storefront_auth_app;
 \ir migrations/001_auth_sessions.sql
 \ir migrations/002_auth_logout_events.sql
+\ir migrations/003_auth_session_gate.sql
 GRANT SELECT, INSERT, UPDATE ON auth_sessions TO storefront_auth_app;
 GRANT SELECT, INSERT ON auth_logout_events TO storefront_auth_app;
+GRANT SELECT ON auth_session_gate TO storefront_auth_app;
+-- New empty test/development DB only. Upgrades must use operations/close.sql and recover.sql.
+UPDATE auth_session_gate SET accepting = TRUE WHERE singleton;

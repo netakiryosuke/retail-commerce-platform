@@ -54,11 +54,29 @@ function phase(issue, pending) {
   }
 }
 
-async function collect(request) {
+// 初回の手書き表と以降の生成表で共通の、同一リポジトリへのリンクだけを読む。
+function previousNumbers(body) {
+  const block = body.slice(body.indexOf(start) + start.length, body.indexOf(end));
+  const numbers = new Set();
+  for (const row of block.split(/\r?\n/).filter(line => line.startsWith('| [#'))) {
+    const match = /^\| \[#([1-9]\d*) [^\]]+\]\(([^)]+)\) \|/.exec(row);
+    requireData(match && match[2] === 'https://github.com/' + repo + '/issues/' + match[1]);
+    const number = Number(match[1]);
+    requireData(Number.isSafeInteger(number) && !numbers.has(number));
+    numbers.add(number);
+  }
+  const count = /^## 進捗と着手順（計 (\d+) 件）$/m.exec(block);
+  requireData(numbers.size > 0 && (count ? numbers.size === Number(count[1]) :
+    /^### 個別Issue一覧$/m.test(block)));
+  return numbers;
+}
+
+async function collect(request, previous) {
   const all = await pages(request, '/issues?state=all&sort=created&direction=asc');
   checkTarget(all.find(i => i.number === 40));
   const tasks = all.filter(i => !i.pull_request && ![12, 40].includes(i.number));
   const byNumber = new Map(tasks.map(i => [i.number, i]));
+  for (const number of previous) requireData(byNumber.has(number));
   // 初回確定済みの対象が欠けていれば、削除・移管を確認するまで公開しない。
   requireData([2, 3, 4, 5, 6, 7, 14, 15, 16, 17, 18, 19, 22, 23, 24,
     29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39].every(n => byNumber.has(n)));
@@ -137,10 +155,14 @@ function render(tasks) {
 
 export async function refresh(request, now = new Date()) {
   const original = checkTarget((await request(target)).data);
-  const content = render(await collect(request));
+  const tasks = await collect(request, previousNumbers(original));
   const prefix = original.slice(0, original.indexOf(start) + start.length);
   const suffix = original.slice(original.indexOf(end));
-  const generated = prefix + '\n\n' + content + '\n\n' + suffix;
+  const compose = rows => prefix + '\n\n' + render(rows) + '\n\n' + suffix;
+  let generated = compose(tasks);
+  if (generated.length > 65536) {
+    generated = compose(tasks.map(i => ({ ...i, label: Array.from(i.label).slice(0, 24).join('') })));
+  }
   if (generated === original) return false;
   const jst = new Date(now.getTime() + 9 * 3600000).toISOString().slice(0, 16).replace('T', ' ');
   const body = generated.replace(stamp, '更新: ' + jst + ' JST');

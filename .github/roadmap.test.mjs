@@ -3,8 +3,8 @@ import test from 'node:test';
 import { refresh } from './roadmap.mjs';
 
 const date = new Date('2026-12-29T16:00Z');
-function fixture() {
-  const issues = Array.from({ length: 42 }, (_, index) => {
+function fixture(size = 42) {
+  const issues = Array.from({ length: size }, (_, index) => {
     const number = index + 1;
     return {
       repository_url: 'https://api.github.com/repos/netakiryosuke/retail-commerce-platform',
@@ -17,7 +17,8 @@ function fixture() {
   const board = item(40);
   board.id = 7348366497;
   board.body = '手書き\n更新: 2026-12-29 11:36 JST（初回スナップショット。自動更新は設定中）\n' +
-    '<!-- ROADMAP:START -->\n旧図\n<!-- ROADMAP:END -->\n補足';
+    '<!-- ROADMAP:START -->\n### 個別Issue一覧\n' +
+    '| [#2 初期](https://github.com/netakiryosuke/retail-commerce-platform/issues/2) | Done | — |\n<!-- ROADMAP:END -->\n補足';
   item(41).pull_request = {};
   item(7).status.name = 'Todo';
   item(14).status.name = 'In review';
@@ -35,13 +36,14 @@ function fixture() {
     }
     if (path === '/issues/40') return { data: board };
     const page = Number(new URLSearchParams(path.split('?')[1]).get('page'));
-    assert.ok([1, 2].includes(page));
+    assert.ok(page >= 1 && page <= Math.ceil(size / 30));
     const first = page === 1;
     if (path.startsWith('/issues/31/dependencies/blocked_by?')) {
       return { data: [item(first ? 2 : 29)], next: first };
     }
     assert.ok(path.startsWith('/issues?state=all&'));
-    return { data: first ? issues.slice(0, 30) : issues.slice(30), next: first };
+    const limit = size > 100 ? 100 : 30;
+    return { data: issues.slice((page - 1) * limit, page * limit), next: page * limit < size };
   }
   return { request, item, board, writes };
 }
@@ -102,4 +104,40 @@ test('依存取得失敗と生成中の手書き変更を検出して中止す�
     }));
     assert.equal(f.writes.length, 0);
   }
+});
+
+test('初回の手書き一覧にある追加番号の欠落やリンクの不一致を拒否する', async () => {
+  for (const number of [2, 43]) {
+    const f = fixture();
+    f.board.body = f.board.body.replace('#2 初期', '#43 初期').replace('issues/2)', 'issues/' + number + ')');
+    await assert.rejects(refresh(f.request));
+    assert.equal(f.writes.length, 0);
+  }
+});
+
+test('201件掲載後に次ページ情報が消え先頭100件しか取得できなければ本文を維持する', async () => {
+  const f = fixture(204); // PR・閲覧用・一時検証を除く
+  await refresh(f.request, date);
+  const original = f.board.body;
+  assert.ok(original.includes('計 201 件'));
+  assert.ok(original.includes('issues/204)'));
+  await assert.rejects(refresh(async (path, body) => {
+    const result = await f.request(path, body);
+    if (path.startsWith('/issues?')) result.next = false;
+    return result;
+  }));
+  assert.deepEqual(f.writes, ['/issues/40']);
+  assert.equal(f.board.body, original);
+});
+
+test('長い題名は全件を残して短縮し、短縮後も上限を超えると書き込まない', async () => {
+  const f = fixture(204);
+  for (let i = 1; i <= 204; i++) f.item(i).title = '題'.repeat(250);
+  await refresh(f.request, date);
+  assert.ok(f.board.body.length <= 65536);
+  assert.equal(f.board.body.match(/^\| \[#/gm).length, 201);
+  assert.equal(await refresh(f.request, date), false);
+  const large = fixture(604);
+  await assert.rejects(refresh(large.request));
+  assert.equal(large.writes.length, 0);
 });

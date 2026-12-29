@@ -18,30 +18,36 @@ const IDLE_SECONDS = 30 * 60;
 const WAIT_MILLISECONDS = 16_000;
 
 export class SessionAccess {
-  constructor(private readonly store: SessionStore, private readonly provider: RefreshProvider) {}
+  readonly #store: SessionStore;
+  readonly #provider: RefreshProvider;
+
+  constructor(store: SessionStore, provider: RefreshProvider) {
+    this.#store = store;
+    this.#provider = provider;
+  }
 
   async get(reference: string): Promise<string | null> {
     const deadline = performance.now() + WAIT_MILLISECONDS;
     do {
-      const claim = await this.store.acquireRefresh(reference, ADVANCE_SECONDS, CLAIM_SECONDS);
+      const claim = await this.#store.acquireRefresh(reference, ADVANCE_SECONDS, CLAIM_SECONDS);
       if (claim) {
         let result: RefreshResult;
         try {
-          result = await this.provider.refresh(claim);
+          result = await this.#provider.refresh(claim);
         } catch {
           // A timeout, invalid response, or rejected refresh may already have
           // consumed the old credential. Revoke; if DB unavailable, the durable
           // claim still blocks use/retry and the database error propagates.
-          await this.store.revoke(reference);
+          await this.#store.revoke(reference);
           return null;
         }
-        if (!await this.store.completeRefresh(claim, result.tokens, result.accessExpiry)) return null;
+        if (!await this.#store.completeRefresh(claim, result.tokens, result.accessExpiry)) return null;
         // Read the committed generation again, not the provider response.
-        return this.store.readAccess(reference, IDLE_SECONDS, ADVANCE_SECONDS);
+        return this.#store.readAccess(reference, IDLE_SECONDS, ADVANCE_SECONDS);
       }
-      const access = await this.store.readAccess(reference, IDLE_SECONDS, ADVANCE_SECONDS);
+      const access = await this.#store.readAccess(reference, IDLE_SECONDS, ADVANCE_SECONDS);
       if (access) return access;
-      if (!await this.store.canContinue(reference)) return null;
+      if (!await this.#store.canContinue(reference)) return null;
       await delay(80);
     } while (performance.now() < deadline);
     return null;

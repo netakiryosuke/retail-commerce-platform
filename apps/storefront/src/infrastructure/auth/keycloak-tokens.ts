@@ -21,7 +21,7 @@ export function customerIssuer(value: string): string {
 
 function scopes(value: unknown): Set<string> {
   if (typeof value !== "string") throw new Error("Invalid customer token scope");
-  const result = new Set(value.split(/\\s+/).filter(Boolean));
+  const result = new Set(value.split(/\s+/).filter(Boolean));
   if (!result.has("openid") || !result.has("email")) throw new Error("Invalid customer token scope");
   return result;
 }

@@ -42,7 +42,7 @@ export class KeycloakRefresh implements RefreshProvider {
     }
     return this.#verifier.verifyRefresh({
       access_token: value.access_token, refresh_token: value.refresh_token,
-      id_token: "id_token" in value ? value.id_token : undefined,
+      id_token: "id_token" in value && typeof value.id_token === "string" ? value.id_token : undefined,
     }, claim);
   }
 }

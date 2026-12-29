@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { SessionStore, type SessionDatabase } from "../src/infrastructure/auth/session-store.ts";
+import { SessionStore, type SessionDatabase, type SessionQuery } from "../src/infrastructure/auth/session-store.ts";
 import { TokenVault, newSessionReference, referenceHash } from "../src/infrastructure/auth/token-vault.ts";
 
 const tokens = { accessToken: "example-access", refreshToken: "example-refresh", idToken: "example-id" };
@@ -28,13 +28,14 @@ test("トークン暗号文は参照・世代・鍵版と結合し改変を拒�
 test("DBに保存するのは参照ハッシュと暗号文だけ", async () => {
   let values: readonly unknown[] = [];
   const database: SessionDatabase = {
+    async transaction<T>(work: (connection: SessionQuery) => Promise<T>) { return work(database); },
     async query<Row>(_sql: string, parameters: readonly unknown[]): Promise<readonly Row[]> {
       values = parameters;
       return [];
     },
   };
   const created = await new SessionStore(database, vault).create(
-    { issuer: "issuer", subject: "subject" }, tokens, new Date(), new Date(), 60);
+    { issuer: "issuer", subject: "subject", sid: "sid", issuedAt: 1 }, tokens, new Date(), new Date(), 60);
   assert.equal(values[0], referenceHash(created));
   for (const secret of [created, ...Object.values(tokens)]) {
     assert.ok(!JSON.stringify(values).includes(secret));
@@ -47,6 +48,7 @@ test("更新権のない結果やDBエラーで処理を成功扱いしない", 
   const encrypted = vault.encrypt(hash, 0, tokens);
   const statements: string[] = [];
   const database: SessionDatabase = {
+    async transaction<T>(work: (connection: SessionQuery) => Promise<T>) { return work(database); },
     async query<Row>(sql: string): Promise<readonly Row[]> {
       statements.push(sql);
       if (sql.includes("SET refresh_claim")) {
@@ -65,7 +67,8 @@ test("更新権のない結果やDBエラーで処理を成功扱いしない", 
   assert.match(statements[1], /refresh_claim IS NULL/);
   assert.match(statements[3], /generation = \$2 AND refresh_claim = \$3/);
   assert.match(statements[3], /revoked_at IS NULL AND refresh_deadline > clock_timestamp/);
-  const failed = new SessionStore({ async query() { throw Error("DB unavailable"); } }, vault);
+  const failed = new SessionStore({ async query() { throw Error("DB unavailable"); },
+    async transaction() { throw Error("DB unavailable"); } }, vault);
   await assert.rejects(failed.acquireRefresh(reference, 10, 15));
   await assert.rejects(failed.readAccess(reference, 60));
   await assert.rejects(failed.revoke(reference));

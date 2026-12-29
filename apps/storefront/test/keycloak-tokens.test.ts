@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWTPayload } from "jose";
 import { customerIssuer, KeycloakTokens } from "../src/infrastructure/auth/keycloak-tokens.ts";
 import { authOrigin, createAuthConfig } from "../src/infrastructure/auth/auth-config.ts";
-import { SessionStore, type SessionDatabase } from "../src/infrastructure/auth/session-store.ts";
+import { SessionStore, type SessionDatabase, type SessionQuery } from "../src/infrastructure/auth/session-store.ts";
 import { TokenVault } from "../src/infrastructure/auth/token-vault.ts";
 import { randomBytes } from "node:crypto";
 import type { Account } from "next-auth";
@@ -26,7 +26,8 @@ async function account(id: JWTPayload = idFields, access: JWTPayload = accessFie
 
 test("顧客Realmの確認済みメール、認証主体と対象APIの署名済みトークンだけを受け入れる", async () => {
   const actual = await verifier.verifyLogin(await account());
-  assert.deepEqual(actual.identity, { issuer, subject: "subject", sid: "session" });
+  assert.deepEqual({ ...actual.identity, issuedAt: undefined }, { issuer, subject: "subject", sid: "session", issuedAt: undefined });
+  assert.ok(Number.isSafeInteger(actual.identity.issuedAt));
   for (const fields of [
     { ...idFields, email_verified: false }, { ...idFields, email_verified: "true" },
     { ...idFields, iss: "https://identity.example.test/realms/staff" },
@@ -54,7 +55,8 @@ test("固定された顧客RealmとBFF origin以外の設定を拒否する", ()
 });
 
 test("JWTは固定参照だけ、セッション応答は期限だけ、更新入力と外部リダイレクトを無視する", async () => {
-  const database: SessionDatabase = { async query() { return []; } };
+  const database: SessionDatabase = { async query() { return []; },
+    async transaction<T>(work: (connection: SessionQuery) => Promise<T>) { return work(database); } };
   const store = new SessionStore(database, new TokenVault("v1", new Map([["v1", randomBytes(32)]])));
   const config = createAuthConfig({ issuer, origin: "https://storefront.example.test",
     clientSecret: "test-client", cookieSecret: "test-cookie" }, store, verifier);

@@ -13,7 +13,7 @@ const right = new PostgresSessionDatabase({ connectionString, max: 4 });
 const key = randomBytes(32);
 const store = new SessionStore(left, new TokenVault("v1", new Map([["v1", key]])));
 const peer = new SessionStore(right, new TokenVault("v1", new Map([["v1", key]])));
-const identity = { issuer: "test-issuer", subject: "test-subject", sid: "test-sid" };
+const identity = { issuer: "test-issuer", subject: "test-subject", sid: "test-sid", issuedAt: Math.floor(Date.now() / 1000) };
 const tokens = { accessToken: "test-access", refreshToken: "test-refresh", idToken: "test-id" };
 const nextTokens = { accessToken: "next-access", refreshToken: "next-refresh" };
 
@@ -84,4 +84,59 @@ test("無操作期限を過ぎたセッションは再開できない", async ()
   await right.query("SELECT pg_sleep(1.1)", []);
   assert.equal(await peer.readAccess(reference, 60), null);
   assert.equal(await peer.acquireRefresh(reference, 20, 30), null);
+});
+
+test("sid指定で同じ主体の別セッションを保護し、進行中のrefresh保存を拒否する", async () => {
+  const id = randomBytes(8).toString("hex");
+  const firstIdentity = { ...identity, subject: id, sid: id + "-1" };
+  const secondIdentity = { ...firstIdentity, sid: id + "-2" };
+  const expiry = new Date(Date.now() + 10_000);
+  const absolute = new Date(Date.now() + 120_000);
+  const first = await store.create(firstIdentity, tokens, expiry, absolute, 60);
+  const second = await peer.create(secondIdentity, tokens, expiry, absolute, 60);
+  const claim = await store.acquireRefresh(first, 20, 30);
+  assert.ok(claim);
+  const event = { issuer: identity.issuer, sid: firstIdentity.sid, subject: id,
+    issuedAt: identity.issuedAt, expiresAt: identity.issuedAt + 120, jti: id };
+  await Promise.all(Array.from({ length: 8 }, (_, index) =>
+    (index % 2 ? store : peer).revokeIdentity(event)));
+  assert.equal(await store.completeRefresh(claim, nextTokens, expiry), false);
+  assert.equal(await peer.readAccess(first, 60), null);
+  assert.equal(await peer.readAccess(second, 60), tokens.accessToken);
+  await assert.rejects(store.create(firstIdentity, tokens, expiry, absolute, 60));
+  await assert.rejects(peer.revokeIdentity({ ...event, subject: "different" }));
+  const [record] = await left.query<{ count: string }>(
+    "SELECT count(*) FROM auth_logout_events WHERE issuer = $1 AND subject = $2", [identity.issuer, id]);
+  assert.equal(record.count, "1");
+});
+
+test("subのみでは主体全体を失効させ、遅れて到着した古いログインを拒否する", async () => {
+  const subject = randomBytes(8).toString("hex");
+  const expiry = new Date(Date.now() + 10_000);
+  const absolute = new Date(Date.now() + 120_000);
+  const first = await store.create({ ...identity, subject, sid: subject + "-1" }, tokens, expiry, absolute, 60);
+  const second = await peer.create({ ...identity, subject, sid: subject + "-2" }, tokens, expiry, absolute, 60);
+  await peer.revokeIdentity({ issuer: identity.issuer, subject, jti: subject,
+    issuedAt: identity.issuedAt + 1, expiresAt: identity.issuedAt + 121 });
+  assert.equal(await store.readAccess(first, 60), null);
+  assert.equal(await peer.readAccess(second, 60), null);
+  await assert.rejects(store.create({ ...identity, subject, sid: subject + "-3" }, tokens, expiry, absolute, 60));
+  const newReference = await store.create({ ...identity, subject, sid: subject + "-4",
+    issuedAt: identity.issuedAt + 2 }, tokens, expiry, absolute, 60);
+  assert.equal(await peer.readAccess(newReference, 60), tokens.accessToken);
+});
+
+test("失効とログイン作成の同時実行でも旧セッションは残らない", async () => {
+  const subject = randomBytes(8).toString("hex");
+  const login = { ...identity, subject, sid: subject + "-sid" };
+  const expiry = new Date(Date.now() + 10_000);
+  const absolute = new Date(Date.now() + 120_000);
+  const [created, revoked] = await Promise.allSettled([
+    store.create(login, tokens, expiry, absolute, 60),
+    peer.revokeIdentity({ issuer: identity.issuer, subject, sid: login.sid, jti: subject,
+      issuedAt: identity.issuedAt, expiresAt: identity.issuedAt + 120 }),
+  ]);
+  assert.equal(revoked.status, "fulfilled");
+  if (created.status === "fulfilled") assert.equal(await peer.readAccess(created.value, 60), null);
+  await assert.rejects(peer.create(login, tokens, expiry, absolute, 60));
 });

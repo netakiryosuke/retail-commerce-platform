@@ -1,16 +1,22 @@
 import "server-only";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { newSessionReference, referenceHash, TokenVault, type Tokens } from "./token-vault.ts";
 
-// Implement with the dedicated session DB pool. Each statement commits before returning;
-// never invoke the IdP from inside a database transaction.
-export interface SessionDatabase {
+// Never invoke the IdP from inside a database transaction.
+export interface SessionQuery {
   query<Row>(sql: string, values: readonly unknown[]): Promise<readonly Row[]>;
+}
+
+export interface SessionDatabase extends SessionQuery {
+  transaction<T>(work: (connection: SessionQuery) => Promise<T>): Promise<T>;
 }
 
 type TokenRow = { generation: number; key_id: string; encrypted_tokens: string };
 type RefreshClaim = Readonly<{ reference: string; generation: number; claimId: string; tokens: Tokens }>;
-type VerifiedIdentity = Readonly<{ issuer: string; subject: string; sid?: string }>;
+type VerifiedIdentity = Readonly<{ issuer: string; subject: string; sid: string; issuedAt: number }>;
+export type VerifiedLogout = Readonly<{ issuer: string; jti: string; issuedAt: number; expiresAt: number; sid?: string; subject?: string }>;
+
+export class InvalidLogoutEvent extends Error {}
 
 export class SessionStore {
   private readonly database: SessionDatabase;
@@ -26,14 +32,24 @@ export class SessionStore {
     const reference = newSessionReference();
     const hash = referenceHash(reference);
     const encrypted = this.vault.encrypt(hash, 0, tokens);
-    await this.database.query(
+    await this.database.transaction(async connection => {
+      await this.#lockIssuer(connection, identity.issuer);
+      const [logout] = await connection.query<{ found: boolean }>(
+        `SELECT EXISTS(SELECT 1 FROM auth_logout_events WHERE issuer = $1 AND
+          (identity_session = $2 OR
+           (identity_session IS NULL AND subject = $3 AND issued_at >= $4))) AS found`,
+        [identity.issuer, identity.sid, identity.subject, identity.issuedAt],
+      );
+      if (logout?.found) throw new Error("Identity session revoked");
+      await connection.query(
       `INSERT INTO auth_sessions (reference_hash, issuer, subject, identity_session,
         key_id, encrypted_tokens, access_expires_at, absolute_expires_at, idle_expires_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
          LEAST($8::timestamptz, clock_timestamp() + $9::integer * interval '1 second'))`,
       [hash, identity.issuer, identity.subject, identity.sid ?? null, encrypted.keyId,
         encrypted.ciphertext, accessExpiry, absoluteExpiry, idleSeconds],
-    );
+      );
+    });
     return reference;
   }
 
@@ -93,6 +109,54 @@ export class SessionStore {
        WHERE reference_hash = $1 AND revoked_at IS NULL`,
       [referenceHash(reference)],
     );
+  }
+
+  // Serialize only login creation and BCL within the fixed issuer. The lock is a
+  // separate statement in READ COMMITTED, so pending creates cannot see an old
+  // snapshot after waiting for logout. Refresh updates use their existing row CAS.
+  async #lockIssuer(connection: SessionQuery, issuer: string): Promise<void> {
+    await connection.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [issuer]);
+  }
+
+  async revokeIdentity(event: VerifiedLogout): Promise<void> {
+    if (!event.sid && !event.subject) throw new InvalidLogoutEvent("Missing logout identity");
+    const jtiHash = createHash("sha256").update(event.jti).digest("hex");
+    const eventHash = createHash("sha256").update(JSON.stringify([
+      event.issuer, event.issuedAt, event.expiresAt, event.sid ?? null, event.subject ?? null,
+    ])).digest("hex");
+    await this.database.transaction(async connection => {
+      await this.#lockIssuer(connection, event.issuer);
+      const [existing] = await connection.query<{ event_hash: string }>(
+        "SELECT event_hash FROM auth_logout_events WHERE issuer = $1 AND jti_hash = $2",
+        [event.issuer, jtiHash],
+      );
+      if (existing) {
+        if (existing.event_hash !== eventHash) throw new InvalidLogoutEvent("Conflicting logout event");
+        return;
+      }
+      if (event.sid && event.subject) {
+        const [conflict] = await connection.query<{ found: boolean }>(
+          `SELECT EXISTS(SELECT 1 FROM auth_sessions WHERE issuer = $1
+            AND identity_session = $2 AND subject <> $3) AS found`,
+          [event.issuer, event.sid, event.subject],
+        );
+        if (conflict?.found) throw new InvalidLogoutEvent("Conflicting logout identity");
+      }
+      await connection.query(
+        `INSERT INTO auth_logout_events (issuer, jti_hash, event_hash, identity_session, subject,
+           issued_at, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [event.issuer, jtiHash, eventHash, event.sid ?? null, event.subject ?? null,
+          event.issuedAt, new Date(event.expiresAt * 1000)],
+      );
+      await connection.query(
+        `UPDATE auth_sessions SET revoked_at = clock_timestamp(), generation = generation + 1,
+          refresh_claim = NULL, refresh_deadline = NULL
+          WHERE issuer = $1 AND revoked_at IS NULL
+          AND ($2::text IS NULL OR identity_session = $2)
+          AND ($3::text IS NULL OR subject = $3)`,
+        [event.issuer, event.sid ?? null, event.subject ?? null],
+      );
+    });
   }
 
   #decrypt(hash: string, row: TokenRow): Tokens {

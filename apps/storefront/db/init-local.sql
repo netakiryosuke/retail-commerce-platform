@@ -15,4 +15,6 @@ GRANT CONNECT ON DATABASE storefront_auth TO storefront_auth_app;
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO storefront_auth_app;
 \ir migrations/001_auth_sessions.sql
+\ir migrations/002_auth_logout_events.sql
 GRANT SELECT, INSERT, UPDATE ON auth_sessions TO storefront_auth_app;
+GRANT SELECT, INSERT ON auth_logout_events TO storefront_auth_app;

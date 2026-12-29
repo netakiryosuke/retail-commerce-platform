@@ -12,10 +12,10 @@ function required(name: string): string {
   return value;
 }
 
-let configuration: ReturnType<typeof createAuthConfig> | undefined;
+let runtime: { configuration: ReturnType<typeof createAuthConfig>; store: SessionStore; verifier: KeycloakTokens } | undefined;
 
-function loadConfiguration() {
-  if (configuration) return configuration;
+export function loadCustomerAuth() {
+  if (runtime) return runtime;
   const origin = authOrigin(required("AUTH_URL"));
   const issuer = customerIssuer(required("STOREFRONT_KEYCLOAK_ISSUER"));
   const clientSecret = required("STOREFRONT_KEYCLOAK_CLIENT_SECRET");
@@ -29,10 +29,11 @@ function loadConfiguration() {
     connectionString: required("STOREFRONT_AUTH_DATABASE_URL"),
   });
   const store = new SessionStore(database, new TokenVault("v1", new Map([["v1", key]])));
-  configuration = createAuthConfig({ origin, issuer, clientSecret, cookieSecret }, store, new KeycloakTokens(issuer));
-  return configuration;
+  const verifier = new KeycloakTokens(issuer);
+  runtime = { configuration: createAuthConfig({ origin, issuer, clientSecret, cookieSecret }, store, verifier), store, verifier };
+  return runtime;
 }
 
 // Lazy initialization: the existing anonymous storefront can still build and
 // run without the authentication DB or secrets. Auth routes cannot.
-export const { handlers } = NextAuth(() => loadConfiguration());
+export const { handlers } = NextAuth(() => loadCustomerAuth().configuration);

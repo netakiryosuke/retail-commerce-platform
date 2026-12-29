@@ -59,3 +59,9 @@ STOREFRONT_AUTH_TEST_DATABASE_URL="postgres://storefront_auth_app:$app_password@
 5. `CHROMIUM_PATH=/path/to/chromium python3 auth/local/test-oidc.py` を実行する。テストは合成のメールアドレス・ユーザーのみ使用する。Cookie に記録される JWE を復号し、DB 行とブラウザ取得データを比較する子プロセスを実行する。トークン自体は表示しない。
 
 Keycloak、実 PostgreSQL、BFF 同時起動とテスト用未確認ユーザーの作成は確認済み。実ブラウザのシステム実行ファイルが欠落し、公式 Playwright ダウンロードが 403 となった。別の一時 Chromium で再試行する段階で開発環境が消失したため、メール送信/確認、ログイン、JWE 内容、Client bundle 非露出、HTTPS Cookie は未確認。テストは未完成であり #30 の受入成功とは扱わない。
+
+### Back-channel logout（WIP）
+
+`POST /api/auth/backchannel-logout` は固定顧客 issuer の RS256 署名付き logout token のみを受付け、audience・iat/exp/jti・events・nonce不在・sid/subを検証する。フォームの最大長は16KiB。専用DBにイベント記録と失効を同一トランザクションで保存する。再送は同一jti・同一イベントの場合のみ冪等成功。DB/JWKS取得障害は503、無効な入力は400、成功は200。PII・生token・SQLパラメータはエラー応答やログへ出さない。
+
+発行元単位の短いトランザクションロックでログイン作成と失効を直列化し、遅れて到着した同じsidのログインやsubのみのイベント以前に発行されたログインを拒否する。sub-onlyイベントは現存する該当主体のセッション全体を失効する。ログアウトによる失効は既存refreshの世代比較でも保護する。DB停止中に受領した失効が配送されない場合の全旧セッション無効化、IdP現行セッション検証、記録の保持期限、実KeycloakのBCL動作と性能測定は別途必要。現時点で保護された業務APIに接続しない。

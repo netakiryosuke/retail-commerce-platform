@@ -1,6 +1,5 @@
 package com.netakiryosuke.member.application.service;
 
-import com.netakiryosuke.member.application.port.contract.VerifiedIdentity;
 import com.netakiryosuke.member.domain.entity.Member;
 import com.netakiryosuke.member.domain.entity.MemberIdentityLink;
 import com.netakiryosuke.member.domain.exception.MemberCodeConflictException;
@@ -8,6 +7,7 @@ import com.netakiryosuke.member.domain.repository.MemberIdentityLinkRepository;
 import com.netakiryosuke.member.domain.repository.MemberRepository;
 import com.netakiryosuke.member.domain.valueobject.Consent;
 import com.netakiryosuke.member.domain.valueobject.Profile;
+import com.netakiryosuke.member.security.AuthenticatedIdentity;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.NoSuchElementException;
@@ -25,7 +25,7 @@ class RegistrationServiceTest {
             Mockito.mock(MemberIdentityLinkRepository.class);
     private final RegistrationService registrationService =
             new RegistrationService(memberRepository, memberIdentityLinkRepository);
-    private final VerifiedIdentity identity = new VerifiedIdentity("customer", "subject");
+    private final AuthenticatedIdentity identity = new AuthenticatedIdentity("customer", "subject");
     private final Consent consent = new Consent("v1", Instant.EPOCH);
     private final Profile profile = new Profile("氏名", "カナ", LocalDate.of(2000, 1, 1), "000", "住所", null);
 

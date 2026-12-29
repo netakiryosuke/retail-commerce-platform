@@ -1,6 +1,5 @@
 package com.netakiryosuke.member.application.service;
 
-import com.netakiryosuke.member.application.port.contract.VerifiedIdentity;
 import com.netakiryosuke.member.domain.entity.Member;
 import com.netakiryosuke.member.domain.entity.MemberIdentityLink;
 import com.netakiryosuke.member.domain.exception.MemberCodeConflictException;
@@ -8,6 +7,7 @@ import com.netakiryosuke.member.domain.repository.MemberIdentityLinkRepository;
 import com.netakiryosuke.member.domain.repository.MemberRepository;
 import com.netakiryosuke.member.domain.valueobject.Consent;
 import com.netakiryosuke.member.domain.valueobject.Profile;
+import com.netakiryosuke.member.security.AuthenticatedIdentity;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.BiFunction;
@@ -25,16 +25,16 @@ public class RegistrationService {
     }
 
     @Transactional
-    public Member registerProvisional(VerifiedIdentity identity, Consent consent) {
+    public Member registerProvisional(AuthenticatedIdentity identity, Consent consent) {
         return register(identity, (id, code) -> new Member.Provisional(id, code, 0, consent));
     }
 
     @Transactional
-    public Member registerFull(VerifiedIdentity identity, Consent consent, Profile profile) {
+    public Member registerFull(AuthenticatedIdentity identity, Consent consent, Profile profile) {
         return register(identity, (id, code) -> new Member.Full(id, code, 0, consent, profile));
     }
 
-    private Member register(VerifiedIdentity identity,
+    private Member register(AuthenticatedIdentity identity,
                             BiFunction<UUID, UUID, Member> factory) {
         Objects.requireNonNull(identity);
         UUID memberId = UUID.randomUUID();
@@ -54,7 +54,7 @@ public class RegistrationService {
     }
 
     @Transactional
-    public Member.Full promote(VerifiedIdentity identity, long version, Profile profile) {
+    public Member.Full promote(AuthenticatedIdentity identity, long version, Profile profile) {
         MemberIdentityLink link = memberIdentityLinkRepository.findByIssuerAndSubject(identity.issuer(), identity.subject())
                 .orElseThrow();
         Member current = memberRepository.findById(link.memberId()).orElseThrow();

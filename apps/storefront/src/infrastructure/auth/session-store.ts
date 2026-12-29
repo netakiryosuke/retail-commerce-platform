@@ -30,7 +30,7 @@ export class SessionStore {
       `INSERT INTO auth_sessions (reference_hash, issuer, subject, identity_session,
         key_id, encrypted_tokens, access_expires_at, absolute_expires_at, idle_expires_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
-         LEAST($8::timestamptz, statement_timestamp() + $9::integer * interval '1 second'))`,
+         LEAST($8::timestamptz, clock_timestamp() + $9::integer * interval '1 second'))`,
       [hash, identity.issuer, identity.subject, identity.sid ?? null, encrypted.keyId,
         encrypted.ciphertext, accessExpiry, absoluteExpiry, idleSeconds],
     );
@@ -43,11 +43,11 @@ export class SessionStore {
     const hash = referenceHash(reference);
     const [row] = await this.database.query<TokenRow>(
       `UPDATE auth_sessions
-       SET idle_expires_at = LEAST(absolute_expires_at, statement_timestamp() + $2::integer * interval '1 second')
+       SET idle_expires_at = LEAST(absolute_expires_at, clock_timestamp() + $2::integer * interval '1 second')
        WHERE reference_hash = $1 AND revoked_at IS NULL AND refresh_claim IS NULL
-         AND absolute_expires_at > statement_timestamp()
-         AND idle_expires_at > statement_timestamp()
-         AND access_expires_at > statement_timestamp()
+         AND absolute_expires_at > clock_timestamp()
+         AND idle_expires_at > clock_timestamp()
+         AND access_expires_at > clock_timestamp()
        RETURNING generation, key_id, encrypted_tokens`,
       [hash, idleSeconds],
     );
@@ -61,11 +61,11 @@ export class SessionStore {
     const claimId = randomUUID();
     const [row] = await this.database.query<TokenRow>(
       `UPDATE auth_sessions SET refresh_claim = $2,
-         refresh_deadline = statement_timestamp() + $4::integer * interval '1 second'
+         refresh_deadline = clock_timestamp() + $4::integer * interval '1 second'
        WHERE reference_hash = $1 AND revoked_at IS NULL AND refresh_claim IS NULL
-         AND absolute_expires_at > statement_timestamp()
-         AND idle_expires_at > statement_timestamp()
-         AND access_expires_at <= statement_timestamp() + $3::integer * interval '1 second'
+         AND absolute_expires_at > clock_timestamp()
+         AND idle_expires_at > clock_timestamp()
+         AND access_expires_at <= clock_timestamp() + $3::integer * interval '1 second'
        RETURNING generation, key_id, encrypted_tokens`,
       [hash, claimId, advanceSeconds, deadlineSeconds],
     );
@@ -79,8 +79,8 @@ export class SessionStore {
       `UPDATE auth_sessions SET generation = generation + 1, key_id = $4,
          encrypted_tokens = $5, access_expires_at = $6, refresh_claim = NULL, refresh_deadline = NULL
        WHERE reference_hash = $1 AND generation = $2 AND refresh_claim = $3
-         AND revoked_at IS NULL AND refresh_deadline > statement_timestamp()
-         AND absolute_expires_at > statement_timestamp() AND idle_expires_at > statement_timestamp()
+         AND revoked_at IS NULL AND refresh_deadline > clock_timestamp()
+         AND absolute_expires_at > clock_timestamp() AND idle_expires_at > clock_timestamp()
        RETURNING generation`,
       [hash, claim.generation, claim.claimId, encrypted.keyId, encrypted.ciphertext, accessExpiry],
     );
@@ -89,7 +89,7 @@ export class SessionStore {
 
   async revoke(reference: string): Promise<void> {
     await this.database.query(
-      `UPDATE auth_sessions SET revoked_at = statement_timestamp(), generation = generation + 1
+      `UPDATE auth_sessions SET revoked_at = clock_timestamp(), generation = generation + 1
        WHERE reference_hash = $1 AND revoked_at IS NULL`,
       [referenceHash(reference)],
     );

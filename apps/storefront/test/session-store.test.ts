@@ -64,7 +64,7 @@ test("更新権のない結果やDBエラーで処理を成功扱いしない", 
   assert.equal(await store.completeRefresh(claim, tokens, new Date()), false);
   assert.match(statements[1], /refresh_claim IS NULL/);
   assert.match(statements[3], /generation = \$2 AND refresh_claim = \$3/);
-  assert.match(statements[3], /revoked_at IS NULL AND refresh_deadline > statement_timestamp/);
+  assert.match(statements[3], /revoked_at IS NULL AND refresh_deadline > clock_timestamp/);
   const failed = new SessionStore({ async query() { throw Error("DB unavailable"); } }, vault);
   await assert.rejects(failed.acquireRefresh(reference, 10, 15));
   await assert.rejects(failed.readAccess(reference, 60));

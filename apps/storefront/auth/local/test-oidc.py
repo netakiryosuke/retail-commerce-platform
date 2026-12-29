@@ -106,9 +106,10 @@ def test():
                 if created.status != 201:
                     raise AssertionError("Local test user creation failed")
                 browser = playwright.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH", "/usr/bin/chromium"),
-                                                     args=["--no-sandbox"])
+                                                     args=["--no-sandbox", "--disable-gpu", "--no-zygote", "--single-process"])
                 context = browser.new_context()
                 page = context.new_page()
+                print("ブラウザ起動、ログイン画面へ")
                 page.goto(BFF + "/api/auth/signin")
                 page.get_by_role("button", name="Sign in with Keycloak").click()
                 page.wait_for_url(ISSUER + "/**")
@@ -117,6 +118,7 @@ def test():
                 query = parse_qs(parsed.query)
                 assert query.get("code_challenge_method") == ["S256"]
                 assert all(query.get(field) for field in ("state", "nonce", "code_challenge"))
+                print("認可リクエストのPKCE/state/nonce確認")
                 page.locator("#username").fill(RECIPIENT)
                 page.locator("#password").fill(PASSWORD)
                 page.locator("#kc-login").click()
@@ -126,6 +128,7 @@ def test():
                 assert not any("session-token" in cookie["name"] for cookie in context.cookies(BFF))
                 print("未確認メールのログインはセッション未発行")
                 url = verification_url(INBOX.get(timeout=30))
+                print("ローカルSMTP確認リンク受信")
                 page.goto(url)
                 # The default Keycloak email verification page may contain a
                 # confirmation button, or continue directly into the OIDC callback.
@@ -133,7 +136,8 @@ def test():
                     continue_link = page.get_by_role("link", name="Click here to proceed")
                     if continue_link.count():
                         continue_link.click()
-                if not page.url.startswith(BFF):
+                if not context.request.get(BFF + "/api/auth/session").json():
+                    print("確認完了後に新しい認可リクエストでログイン")
                     page.goto(BFF + "/api/auth/signin")
                     page.get_by_role("button", name="Sign in with Keycloak").click()
                     page.locator("#username").fill(RECIPIENT)
@@ -142,7 +146,8 @@ def test():
                 page.wait_for_url(BFF + "/**", timeout=30_000)
                 session_response = context.request.get(BFF + "/api/auth/session")
                 session = session_response.json()
-                if set(session) != {"expires"}:
+                if not isinstance(session, dict) or set(session) != {"expires"}:
+                    print("ログイン戻り先のpath:", urlparse(page.url).path)
                     raise AssertionError("Session response not limited to expiry")
                 if "no-store" not in session_response.headers.get("cache-control", ""):
                     raise AssertionError("Session response cache control missing")
@@ -176,4 +181,9 @@ def test():
 
 
 if __name__ == "__main__":
-    test()
+    try:
+        test()
+    except Exception as error:
+        # Playwright exceptions may include authorization URLs, codes or cookies.
+        print("ローカルOIDC試験失敗:", type(error).__name__)
+        raise SystemExit(1) from None

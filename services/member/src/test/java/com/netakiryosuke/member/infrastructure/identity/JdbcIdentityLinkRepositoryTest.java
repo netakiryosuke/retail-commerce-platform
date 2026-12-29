@@ -17,6 +17,22 @@ class JdbcIdentityLinkRepositoryTest {
     private final UUID id = UUID.randomUUID();
 
     @Test
+    @DisplayName("発行者と主体の組から会員IDを解決する")
+    void resolve() {
+        // Given
+        JdbcClient.MappedQuerySpec<UUID> query = Mockito.mock();
+        Mockito.when(jdbc.sql(Mockito.anyString())).thenReturn(statement);
+        Mockito.when(statement.query(UUID.class)).thenReturn(query);
+        Mockito.when(query.single()).thenReturn(id);
+        // When
+        UUID result = repository.resolve(identity);
+        // Then
+        Assertions.assertThat(result).isEqualTo(id);
+        Mockito.verify(statement).param("issuer", identity.issuer());
+        Mockito.verify(statement).param("subject", identity.subject());
+    }
+
+    @Test
     @DisplayName("発行者と主体を会員IDに紐付ける")
     void link() {
         // Given

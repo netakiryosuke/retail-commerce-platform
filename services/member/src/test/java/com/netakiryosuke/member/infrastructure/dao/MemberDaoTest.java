@@ -4,13 +4,16 @@ import com.netakiryosuke.member.domain.entity.Member;
 import com.netakiryosuke.member.domain.exception.MemberCodeConflictException;
 import com.netakiryosuke.member.domain.valueobject.Consent;
 import com.netakiryosuke.member.domain.valueobject.Profile;
+import java.sql.ResultSet;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Optional;
 import java.util.UUID;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 class MemberDaoTest {
@@ -21,6 +24,35 @@ class MemberDaoTest {
     private final Member.Provisional provisional = new Member.Provisional(UUID.randomUUID(), UUID.randomUUID(),
             0, new Consent("v1", Instant.EPOCH));
     private final Profile profile = new Profile("名", "カナ", LocalDate.of(2000, 1, 1), "000", "住所", null);
+
+    @Test
+    @DisplayName("会員テーブルから氏名と任意項目を含む一行を読み取る")
+    void select() throws Exception {
+        // Given
+        ResultSet row = Mockito.mock(ResultSet.class);
+        Mockito.when(row.getObject("id", UUID.class)).thenReturn(provisional.id());
+        Mockito.when(row.getObject("code", UUID.class)).thenReturn(provisional.code());
+        Mockito.when(row.getString("status")).thenReturn("FULL");
+        Mockito.when(row.getString("name")).thenReturn(profile.name());
+        Mockito.when(row.getString("kana")).thenReturn(profile.kana());
+        Mockito.when(row.getObject("birth_date", LocalDate.class)).thenReturn(profile.birthDate());
+        Mockito.when(row.getString("phone")).thenReturn(profile.phone());
+        Mockito.when(row.getString("address")).thenReturn(profile.address());
+        JdbcClient.MappedQuerySpec<MemberDao.MemberRow> query = Mockito.mock();
+        Mockito.when(jdbc.sql(Mockito.anyString())).thenReturn(statement);
+        Mockito.when(statement.query(Mockito.<RowMapper<MemberDao.MemberRow>>any())).thenAnswer(invocation -> {
+            RowMapper<MemberDao.MemberRow> mapper = invocation.getArgument(0);
+            Mockito.when(query.optional()).thenReturn(Optional.of(mapper.mapRow(row, 0)));
+            return query;
+        });
+        // When
+        Optional<MemberDao.MemberRow> result = dao.selectById(provisional.id());
+        // Then
+        Assertions.assertThat(result).contains(new MemberDao.MemberRow(provisional.id(), provisional.code(), 0,
+                "FULL", profile.name(), profile.kana(), profile.birthDate(), profile.phone(),
+                profile.address(), null));
+        Mockito.verify(statement).param("id", provisional.id());
+    }
 
     @Test
     @DisplayName("仮登録は識別子とコードを束縛して一行を挿入する")

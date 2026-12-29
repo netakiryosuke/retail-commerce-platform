@@ -6,7 +6,7 @@
 
 ## CI と同じ確認
 
-完全な Git 履歴、Linux、JDK 25、tar、gzip、Bash、OpenSSL、curl、Docker Compose v2（検証版 2.40.3）を使用する。以下は `services/member` で実行する。初回は Maven Central、GitHub Releases、PyPI、Docker Hub に接続する。厳しい umask の環境では、秘密値を含まない `init.sql` がコンテナの postgres ユーザーから読めることを確認する。
+完全な Git 履歴、Linux、JDK 25、Python 3.9 以上、tar、gzip、Bash、OpenSSL、curl、Docker Compose v2（検証版 2.40.3）を使用する。以下は `services/member` で実行する。初回は Maven Central、GitHub Releases、PyPI、Docker Hub に接続する。厳しい umask の環境では、秘密値を含まない `init.sql` がコンテナの postgres ユーザーから読めることを確認する。
 
 ```bash
 ./mvnw -B -ntp clean verify
@@ -31,7 +31,7 @@ Repository は Spring Data 形式の `findById` と `save` を公開し、実装
 `verify` で [公式 SQL 検査](https://github.com/netakiryosuke/spring-api-harness/blob/v0.6.0/docs/resource-checks.md) も PostgreSQL 方言で実行する。初回と clean 後は Harness が CPython 3.12.16 と SQLFluff 4.5.0 をハッシュ検証して取得する。取得先に接続できない場合は同版の SQLFluff が入った Python を `-Dharness.python=/絶対パス/python` で指定できる。
 
 - `check-java-sql` は main の JDBC 呼び出しを検査する。テスト Java と smoke.sh の SQL は抽出対象外で、実 DB で検証する。単体試験は対象型、結合試験はトランザクション境界の RegistrationService と同じパッケージに置く。
-- `check-resources` は Flyway の SQL を検査する。migration を追加するときは pom.xml の migrations の files にも追加する。
+- `check-resources` は Flyway の SQL を検査する。migration を追加するときは pom.xml の migrations の files にも追加する。smoke.sh が migration 配下の SQL と OpenAPI ディレクトリの実ファイルをそれぞれ POM の対象一覧と照合する。差異があれば Compose 起動前に停止する。
 - 各 Goal の FAIL・ERROR でビルドを停止する。適用可否は Harness に委ね、固定の規約数や SKIPPED 一覧を別実装で照合しない。実行した Goal と対象は Maven ログと `target/spring-api-harness/*.sarif` で確認する。規約の無効化・例外承認はない。
 - `catalog` で規約一覧を生成し、dependencies のうち実効 POM は `check-build` で Boot の依存管理を要求する。直接依存はすべて Boot 管理下で、独自の版プロパティを強制する座標はない。
 - [差分検査](https://github.com/netakiryosuke/spring-api-harness/blob/v0.6.0/docs/ci-governance.md) の `check-diff` はコミット後に実行する。ローカルでは事前に origin/main を更新し、CI では PR イベントの base/head の完全な SHA を使う。依存・ビルド・検査範囲・CI 変更の指摘は [作業合意](../../WORKING_AGREEMENT.md) に従って扱う。

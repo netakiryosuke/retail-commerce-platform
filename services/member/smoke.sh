@@ -1,6 +1,27 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
+echo 'Flyway と OpenAPI の実ファイルが Harness の検査対象と一致する'
+python3 - <<'PY'
+from pathlib import Path
+from xml.etree import ElementTree
+
+pom = ElementTree.parse("pom.xml")
+for name, directory, pattern in [
+    ("migrations", Path("src/main/resources/db/migration"), "*.sql"),
+    ("openapi", Path("src/main/openapi"), "*"),
+]:
+    if name == "openapi" and not directory.exists():
+        continue
+    files = {path for path in directory.rglob(pattern) if path.is_file()}
+    execution = pom.find(f".//{{*}}execution[{{*}}id='{name}']")
+    if execution is None or "check-resources" not in [goal.text for goal in execution.findall("{*}goals/{*}goal")]:
+        raise SystemExit(f"{name} の check-resources がありません")
+    configured = {Path(item.text.strip()) for item in execution.findall("{*}configuration/{*}files/{*}file")}
+    if not files or files != configured:
+        raise SystemExit(f"{name} の検査対象を確認してください: {sorted(files ^ configured)}")
+PY
+
 export COMPOSE_PROJECT_NAME="member-check-$(openssl rand -hex 6)"
 export MEMBER_PORT=0
 export COMPOSE_FILE=compose.yaml:compose.test.yaml

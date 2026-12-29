@@ -15,11 +15,17 @@ echo '専用DBへの接続と初回マイグレーションが成功し、状態
 test "$(curl -fsS "$url/actuator/health")" = '{"status":"UP"}'
 test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/actuator/env")" = 404
 docker compose exec -T db psql -U postgres -d member -Atc "
-  SELECT count(*) FROM flyway_schema_history
-  WHERE version='1' AND success AND installed_by='member'
-    AND to_regnamespace('member') IS NOT NULL
-    AND NOT (SELECT rolsuper FROM pg_roles WHERE rolname='member')
-" | grep -qx 1
+  SELECT COUNT(*) FROM flyway_schema_history
+  WHERE version IN ('1', '2') AND success AND installed_by = 'member'
+    AND to_regnamespace('member') IS NULL
+    AND to_regclass('public.members') IS NOT NULL
+    AND NOT (SELECT rolsuper FROM pg_roles WHERE rolname = 'member')
+" | grep -qx 2
+
+docker compose restart member
+docker compose up -d --wait --wait-timeout 180
+url="http://$(docker compose port member 8080)"
+test "$(curl -fsS "$url/actuator/health")" = '{"status":"UP"}'
 
 export SPRING_DATASOURCE_URL="jdbc:postgresql://$(docker compose port db 5432)/member"
 export SPRING_DATASOURCE_USERNAME=member

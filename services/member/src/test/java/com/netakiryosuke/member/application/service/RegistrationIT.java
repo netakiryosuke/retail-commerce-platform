@@ -1,8 +1,7 @@
-package com.netakiryosuke.member;
+package com.netakiryosuke.member.application.service;
 
-import com.netakiryosuke.member.application.port.IdentityLinks;
+import com.netakiryosuke.member.application.port.IdentityLinkRepository;
 import com.netakiryosuke.member.application.port.contract.VerifiedIdentity;
-import com.netakiryosuke.member.application.service.RegistrationService;
 import com.netakiryosuke.member.domain.entity.Member;
 import com.netakiryosuke.member.domain.repository.MemberRepository;
 import com.netakiryosuke.member.domain.valueobject.Consent;
@@ -25,33 +24,48 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 class RegistrationIT {
-    private final RegistrationService service;
-    private final MemberRepository members;
-    private final IdentityLinks identities;
-    private final JdbcClient jdbc;
+    private final RegistrationService registrationService;
+    private final MemberRepository memberRepository;
+    private final IdentityLinkRepository identityLinkRepository;
+    private final JdbcClient jdbcClient;
     private final VerifiedIdentity identity = new VerifiedIdentity("customer", UUID.randomUUID().toString());
     private final Consent consent = new Consent("v1", Instant.EPOCH, true, false);
     private final Profile profile = new Profile("氏名", "カナ", LocalDate.of(2000, 1, 1), "000", "住所", null);
 
     @Autowired
-    RegistrationIT(RegistrationService service, MemberRepository members, IdentityLinks identities, JdbcClient jdbc) {
-        this.service = service;
-        this.members = members;
-        this.identities = identities;
-        this.jdbc = jdbc;
+    RegistrationIT(RegistrationService registrationService, MemberRepository memberRepository,
+                   IdentityLinkRepository identityLinkRepository, JdbcClient jdbcClient) {
+        this.registrationService = registrationService;
+        this.memberRepository = memberRepository;
+        this.identityLinkRepository = identityLinkRepository;
+        this.jdbcClient = jdbcClient;
+    }
+
+    @Test
+    @DisplayName("保存結果にはDBの時刻精度と昇格前の登録同意が反映される")
+    void savedConsent() {
+        // Given
+        Consent original = new Consent("v1", Instant.ofEpochSecond(1, 123456789));
+        Member initial = registrationService.registerProvisional(identity, original);
+        Member.Full promotion = new Member.Full(initial.id(), initial.code(), 1, consent, profile);
+        // When
+        Member saved = memberRepository.save(promotion);
+        // Then
+        Assertions.assertThat(saved.registrationConsent()).isEqualTo(initial.registrationConsent());
+        Assertions.assertThat(memberRepository.findById(saved.id())).contains(saved);
     }
 
     @Test
     @DisplayName("仮登録を読み直して昇格し、競合した古い昇格では上書きしない")
     void promotion() {
         // Given
-        Member initial = service.registerProvisional(identity, consent);
-        Member.Full stale = members.findById(initial.id()).orElseThrow().promote(0, profile);
+        Member initial = registrationService.registerProvisional(identity, consent);
+        Member.Full stale = memberRepository.findById(initial.id()).orElseThrow().promote(0, profile);
         // When
-        Member.Full full = service.promote(identity, 0, profile);
+        Member.Full full = registrationService.promote(identity, 0, profile);
         // Then
-        Assertions.assertThatIllegalStateException().isThrownBy(() -> members.save(stale));
-        Assertions.assertThat(members.findById(initial.id()).orElseThrow()).isEqualTo(full);
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> memberRepository.save(stale));
+        Assertions.assertThat(memberRepository.findById(initial.id()).orElseThrow()).isEqualTo(full);
         Assertions.assertThat(full.code()).isEqualTo(initial.code());
         Assertions.assertThat(full.version()).isEqualTo(1);
     }
@@ -60,19 +74,19 @@ class RegistrationIT {
     @DisplayName("直接本登録後に同一主体の紐付けが失敗すると後発の会員と同意も残らない")
     void rollback() {
         // Given
-        Member first = service.registerFull(identity, consent, profile);
+        Member first = registrationService.registerFull(identity, consent, profile);
         Counts before = counts();
         // When
-        Assertions.assertThatThrownBy(() -> service.registerProvisional(identity, consent))
+        Assertions.assertThatThrownBy(() -> registrationService.registerProvisional(identity, consent))
                 .isInstanceOf(DuplicateKeyException.class);
         // Then
         Assertions.assertThat(counts()).isEqualTo(before);
-        Assertions.assertThat(members.findById(identities.resolve(identity)).orElseThrow()).isEqualTo(first);
-        Assertions.assertThat(jdbc.sql("""
-                SELECT count(*) FROM member.registration_consent
-                WHERE member_id = ? AND terms_version = 'v1' AND accepted_at = to_timestamp(0)
+        Assertions.assertThat(memberRepository.findById(identityLinkRepository.resolve(identity)).orElseThrow()).isEqualTo(first);
+        Assertions.assertThat(jdbcClient.sql("""
+                SELECT COUNT(*) FROM registration_consent
+                WHERE member_id = :memberId AND terms_version = 'v1' AND accepted_at = TO_TIMESTAMP(0)
                     AND newsletter AND NOT direct_mail
-                """).param(first.id()).query(Integer.class).single()).isEqualTo(1);
+                """).param("memberId", first.id()).query(Integer.class).single()).isEqualTo(1);
     }
 
     @Test
@@ -94,16 +108,16 @@ class RegistrationIT {
         Assertions.assertThat(provisionalWon).isNotEqualTo(fullWon);
         Assertions.assertThat(counts()).isEqualTo(new Counts(before.members() + 1,
                 before.consents() + 1, before.links() + 1));
-        Assertions.assertThat(members.findById(identities.resolve(identity)).orElseThrow()).isNotNull();
+        Assertions.assertThat(memberRepository.findById(identityLinkRepository.resolve(identity)).orElseThrow()).isNotNull();
     }
 
     private boolean attempt(CyclicBarrier start, boolean full) throws Exception {
         start.await(10, TimeUnit.SECONDS);
         try {
             if (full) {
-                service.registerFull(identity, consent, profile);
+                registrationService.registerFull(identity, consent, profile);
             } else {
-                service.registerProvisional(identity, consent);
+                registrationService.registerProvisional(identity, consent);
             }
             return true;
         } catch (DuplicateKeyException conflict) {
@@ -114,10 +128,11 @@ class RegistrationIT {
     private record Counts(long members, long consents, long links) {}
 
     private Counts counts() {
-        return jdbc.sql("""
-                SELECT (SELECT count(*) FROM member.members),
-                       (SELECT count(*) FROM member.registration_consent),
-                       (SELECT count(*) FROM member.identity_link)
-                """).query((rs, row) -> new Counts(rs.getLong(1), rs.getLong(2), rs.getLong(3))).single();
+        return jdbcClient.sql("""
+                SELECT (SELECT COUNT(*) FROM members),
+                       (SELECT COUNT(*) FROM registration_consent),
+                       (SELECT COUNT(*) FROM identity_link)
+                """).query((resultSet, rowNumber) ->
+                        new Counts(resultSet.getLong(1), resultSet.getLong(2), resultSet.getLong(3))).single();
     }
 }

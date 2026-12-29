@@ -1,6 +1,5 @@
-package com.netakiryosuke.member;
+package com.netakiryosuke.member.domain.entity;
 
-import com.netakiryosuke.member.domain.entity.Member;
 import com.netakiryosuke.member.domain.valueobject.Consent;
 import com.netakiryosuke.member.domain.valueobject.Profile;
 import java.time.Instant;

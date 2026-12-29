@@ -71,7 +71,7 @@ Keycloak の顧客 Realm とスタッフ Realm を分離し、OAuth 2.0 / OIDC �
 ## モノレポと品質確認
 
 - `apps/storefront`、`apps/admin`、`apps/member-admin` は別々の Next.js アプリで、それぞれ BFF を兼ねる。EC 管理は出荷・返品・売上レポート、[会員管理](MEMBER_LIFECYCLE.md)は会員照会・代理退会を扱う。両管理アプリはスタッフ Realm を共有し、OIDC client・権限・認可境界を分ける。App Router の `app/` は Presentation、Server Actions は入力検証・認可と委譲に絞る。Application が画面向け処理と Port を定義し、Infrastructure が Port を実装して Spring API を呼ぶ。サーバー専用処理を Client Component に渡さない。単純な表示処理には専用の抽象層を増やさない。同一アプリ内の不要な REST、任意パスへの汎用プロキシは禁止する。
-- MIT 参考例の [README](https://github.com/netakiryosuke/nextjs-ddd-sample/blob/main/README.md) と [AGENTS.md](https://github.com/netakiryosuke/nextjs-ddd-sample/blob/main/AGENTS.md) から認証境界、依存方向、テスト方針を取り入れる。UI/BFF は DB を持たず、Prisma や業務ドメインを移植しない。金額計算と状態遷移は業務サービスに集約する。
+- MIT 参考例の [README](https://github.com/netakiryosuke/nextjs-ddd-sample/blob/main/README.md) と [AGENTS.md](https://github.com/netakiryosuke/nextjs-ddd-sample/blob/main/AGENTS.md) から認証境界、依存方向、テスト方針を取り入れる。UI/BFF は認証セッション専用ストアを除いて DB を持たず、Prisma や業務ドメインを移植しない。金額計算と状態遷移は業務サービスに集約する。
 - Java モジュールは `com.netakiryosuke.<モジュール名>` を基本パッケージとし、Harness の `basePackage` にも同じ値を指定する。会員サービスでは `com.netakiryosuke.member` を使う。
 - `services/<サービス名>/` に実装・OpenAPI・単体起動用 Compose を置く。各サービスに専用 PostgreSQL DB と接続ユーザーを割り当て、共有 DB・他 DB 参照を禁止する。単体起動では HTTP 依存をモック化する（WireMock 候補）。`infra/local/` から全体を一括起動し、結合確認では実サービス、Keycloak、実 Kafka コンテナを使う。
 - CI は Spring の単体・契約・結合テスト、Next.js の ESLint・型検査・ビルド・サーバー境界と認可テスト、Playwright E2E を段階導入する。[作業合意](../WORKING_AGREEMENT.md) に従い独立レビューを行う。Next.js 専用ハーネスは違反が繰り返された時点で規則化を検討する。

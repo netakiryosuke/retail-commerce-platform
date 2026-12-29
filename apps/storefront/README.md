@@ -30,7 +30,7 @@ npm start
 
 ESLint 10 に未対応の peer 依存を避けるため、[Next.js 公式プラグイン](https://nextjs.org/docs/app/api-reference/config/eslint) を直接使用する。React Hooks と TypeScript の推奨設定を組み合わせ、peer 依存の厳密チェックを有効にする。
 
-## 認証セッションストア（#30、BFF 接続前）
+## 認証セッションストア（#30）
 
 認証ストア単独の開発・結合試験には PostgreSQL 17.12 の新規ローカル専用インスタンスを用意する。既存の業務 DB や Keycloak DB に初期化スクリプトを実行してはならない。管理者ロールは初期化のみ使用し、アプリは専用論理 DB `storefront_auth` の非所有者ロール `storefront_auth_app` で接続する。物理配置は接続設定から独立しており、本番のロール・マイグレーション管理は別途設計する。
 
@@ -80,7 +80,7 @@ STOREFRONT_AUTH_TEST_ADMIN_DATABASE_URL="postgres://$PGUSER:$PGPASSWORD@$PGHOST:
 
 同一originからの `POST /api/auth/signout` はJWE参照を検証し、専用DBの失効コミット成功後だけCookieを削除して固定Keycloak logout endpointへ303で誘導する。DB障害時は503としCookieを保持する。外部redirectやAuthorization Bearerからの参照入力は受け付けない。
 
-### 共有ストア障害からの復旧（WIP、認証専用オペレーター）
+### 共有ストア障害からの復旧（認証専用オペレーター）
 
 DB の `auth_session_gate` に受付可否・世代・PostgreSQL起動時刻を保存する。BFF の全セッションSQLは共通の共有トランザクションロック下でゲートを読み、受付停止・前回承認されたDB起動時刻と異なる場合を拒否する。アプリDBロールはゲートをSELECTできるだけで、受付を変更できない。DBエラーを観測したプロセスでは同じ世代での再開を拒否する。エラー発生前に世代を把握していなかったプロセスは、管理復旧が確認できるまで再起動しない。DBの起動時刻を利用するため単なるネットワーク断の全インスタンス自動検出は不可能であり、外部の障害監視・通信遮断・復旧責任者は別途必要。
 
@@ -99,3 +99,9 @@ DB の `auth_session_gate` に受付可否・世代・PostgreSQL起動時刻を�
 - Keycloak の既定設定で sid と sub、ローカルの backchannel.logout.session.required を一時的に false にして sub のみの失効イベントを確認する。両方欠落は署名付き fixture で試す。署名鍵の優先順位を変更し、BFF を再起動せず新しい鍵でログインできることも確認する。
 - 2 本目の production BFF を同じ認証設定で別ポートに起動する。テスト用 Cookie で更新期限直前の同一セッションを両方から並行して読み、世代が一つだけ進むことを確認する。専用 DB 停止時と再起動直後には両方の session 応答に有効期限が返らず、停止中の signout は 503。上記の復旧後も旧 Cookie が無効で新規ログインできることを確認する。
 - 保護操作の受信側は署名・issuer・audience・azp・期限・用途別 scope を検証し、API 専用 confidential client から固定の Keycloak introspection endpoint に対象 access token を照会する。BFF に API secret を置かない。active=true が確認できない場合は拒否。ローカルの member-api client で同一 token が強制ログアウト前後に true → false と変化した。保護要求ごとに 1 往復追加される。タイムアウト 2 秒を検証用の上限とし、負荷試験と会員状態照会は #31 で行う。
+
+### 鍵と記録の運用境界
+
+絶対期限は 8 時間、無操作期限は 30 分、更新権の期限は 15 秒。現行の起動設定は暗号鍵 v1 のみを読む。鍵交換時は全入口を閉じ、全 BFF を停止し、上記の復旧処理で全旧参照を失効させる。全 BFF の Cookie 鍵と DB 暗号鍵をそれぞれ別の新しい乱数に更新してから再起動し、旧 Cookie 拒否と新規ログインを確認する。旧鍵への巻き戻しや旧セッションの復元はしない。無停止交換は対象外。
+
+失効記録の削除は BFF に許可しない。対象セッションの絶対期限、関連する更新権の期限、遅延した認証応答や BCL の受理可能期間をすべて過ぎるまで保持する。保持上限、削除ジョブ、バックアップの廃棄方針と監視責任者は実運用前に決める。ローカルでは試験終了後、使い捨て DB を環境単位で破棄する。

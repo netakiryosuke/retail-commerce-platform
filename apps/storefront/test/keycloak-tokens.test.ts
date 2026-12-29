@@ -37,8 +37,7 @@ test("顧客Realmの確認済みメール、認証主体と対象APIの署名済
     { ...accessFields, typ: "ID" }, { ...accessFields, sub: "other-subject" },
     { ...accessFields, sid: "other-session" }, { ...accessFields, iss: "https://evil.example.test/realms/customer" },
   ]) await assert.rejects(verifier.verifyLogin(await account(idFields, fields)));
-  const missing = await account();
-  delete missing.refresh_token;
+  const missing = { ...await account(), refresh_token: undefined };
   await assert.rejects(verifier.verifyLogin(missing));
 });
 
@@ -68,8 +67,10 @@ test("JWTは固定参照だけ、セッション応答は期限だけ、更新�
   assert.equal(await callbacks.jwt!({ token: result, session: { accessToken: "client-injected" },
     user: { id: "subject" }, account: null, trigger: "update" }), null);
   const expires = new Date().toISOString();
-  const session = { expires, user: { email: "customer@example.test" } };
-  assert.deepEqual(await callbacks.session!({ session: { ...session, sessionToken: "secret", userId: "subject" },
+  const session = { expires, user: { id: "subject", email: "customer@example.test", emailVerified: null } };
+  // Auth.js beta declares an intersection of AdapterSession (Date) and JWT Session (string).
+  const jwtSession = { ...session, sessionToken: "secret", userId: "subject" } as unknown as Parameters<NonNullable<typeof callbacks.session>>[0]["session"];
+  assert.deepEqual(await callbacks.session!({ session: jwtSession,
     token: { reference: result.reference, accessToken: "secret" }, user: { id: "subject", email: "customer@example.test", emailVerified: null },
     newSession: {}, trigger: "update" }), { expires });
   assert.equal(await callbacks.redirect!({ url: "https://evil.example.test/", baseUrl: "https://evil.example.test" }),

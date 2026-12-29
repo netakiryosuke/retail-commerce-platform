@@ -2,13 +2,13 @@
 -- Even when the database was merely unreachable, assume logout events were lost.
 BEGIN;
 SELECT pg_advisory_xact_lock(48130, 1);
-DO $$
+DO $session_recovery$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM auth_session_gate WHERE singleton AND NOT accepting) THEN
     RAISE EXCEPTION 'Session acceptance must be closed before recovery';
   END IF;
 END;
-$;
+$session_recovery$;
 UPDATE auth_sessions
   SET revoked_at = clock_timestamp(), generation = generation + 1,
       refresh_claim = NULL, refresh_deadline = NULL

@@ -20,6 +20,11 @@ export class PostgresSessionDatabase implements SessionDatabase {
       ...configuration,
     });
     this.#pool.on("error", () => { this.#recoveryRequired = true; });
+    // A checked-out client can emit an asynchronous error in addition to
+    // rejecting its query. Listen for the lifetime of the connection.
+    this.#pool.on("connect", client => {
+      client.on("error", () => { this.#recoveryRequired = true; });
+    });
   }
 
   #databaseFailure(): Error {

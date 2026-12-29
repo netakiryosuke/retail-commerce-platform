@@ -1,0 +1,37 @@
+name: Issue roadmap
+on:
+  issues:
+    # status_changed は公開プレビュー中。actionlint 1.7.12 の types 未対応のため job で選別。
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  refresh:
+    if: >-
+      github.repository_id == '1513492699' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'issues' ||
+        (github.event.issue.number != 40 && github.event.issue.number != 12 &&
+         contains(fromJSON('["opened","edited","deleted","transferred","closed","reopened","status_changed"]'), github.event.action)))
+    concurrency:
+      group: issue-roadmap-40
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require the trusted default branch
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: test "$GITHUB_REF" = refs/heads/main && test "$DEFAULT_BRANCH" = main
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Refresh issue 40
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node .github/roadmap.mjs

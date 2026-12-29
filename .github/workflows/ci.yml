@@ -26,4 +26,4 @@ jobs:
           "$tools/actionlint"
 
       - name: Test App requests with a mock API
-        run: node --test .github/app.test.mjs
+        run: node --test .github/app.test.mjs .github/roadmap.test.mjs

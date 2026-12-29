@@ -31,11 +31,11 @@ test("DBに保存するのは参照ハッシュと暗号文だけ", async () => 
     async transaction<T>(work: (connection: SessionQuery) => Promise<T>) { return work(database); },
     async query<Row>(_sql: string, parameters: readonly unknown[]): Promise<readonly Row[]> {
       values = parameters;
-      return [];
+      return _sql.includes("INSERT INTO auth_sessions") ? [{ inserted: true }] as Row[] : [];
     },
   };
   const created = await new SessionStore(database, vault).create(
-    { issuer: "issuer", subject: "subject", sid: "sid", issuedAt: 1 }, tokens, new Date(), new Date(), 60);
+    { issuer: "issuer", subject: "subject", sid: "sid", authenticatedAt: 1, issuedAt: 1 }, tokens, new Date(), new Date(), 60);
   assert.equal(values[0], referenceHash(created));
   for (const secret of [created, ...Object.values(tokens)]) {
     assert.ok(!JSON.stringify(values).includes(secret));

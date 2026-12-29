@@ -18,9 +18,12 @@ const right = new PostgresSessionDatabase({ connectionString, max: 4 });
 const key = randomBytes(32);
 const store = new SessionStore(left, new TokenVault("v1", new Map([["v1", key]])));
 const peer = new SessionStore(right, new TokenVault("v1", new Map([["v1", key]])));
-const identity = { issuer: "test-issuer", subject: "test-subject", sid: "test-sid", issuedAt: Math.floor(Date.now() / 1000) };
+const now = () => Math.floor(Date.now() / 1000);
+const identity = { authenticatedAt: now(), issuer: "test-issuer", subject: "test-subject", sid: "test-sid", issuedAt: Math.floor(Date.now() / 1000) };
 const tokens = { accessToken: "test-access", refreshToken: "test-refresh", idToken: "test-id" };
 const nextTokens = { accessToken: "next-access", refreshToken: "next-refresh" };
+
+test.before(async () => { await nextLogin(); });
 
 test.after(async () => {
   await Promise.all([left.close(), right.close()]);
@@ -131,7 +134,7 @@ test("subのみでは主体全体を失効させ、遅れて到着した古い�
   assert.equal(await peer.readAccess(second, 60), null);
   await assert.rejects(store.create({ ...identity, subject, sid: subject + "-3" }, tokens, expiry, absolute, 60));
   const newReference = await store.create({ ...identity, subject, sid: subject + "-4",
-    issuedAt: identity.issuedAt + 2 }, tokens, expiry, absolute, 60);
+    authenticatedAt: identity.issuedAt + 2, issuedAt: identity.issuedAt + 2 }, tokens, expiry, absolute, 60);
   assert.equal(await peer.readAccess(newReference, 60), tokens.accessToken);
 });
 
@@ -220,7 +223,16 @@ async function maintenance<T>(work: (admin: Client) => Promise<T>): Promise<T> {
 const closeSql = readFileSync(new URL("../db/operations/close.sql", import.meta.url), "utf8");
 const recoverSql = readFileSync(new URL("../db/operations/recover.sql", import.meta.url), "utf8");
 
-test("受付停止中の失効失敗を成功とせず、復旧で全旧参照・進行中refreshを無効化する", async () => {
+async function nextLogin() {
+  const [gate] = await left.query<{ boundary: string }>(
+    "SELECT authenticated_after::text AS boundary FROM auth_session_gate WHERE singleton", []);
+  const boundary = Number(gate.boundary);
+  await new Promise(resolve => setTimeout(resolve, Math.max(0, (boundary + 1) * 1000 - Date.now() + 20)));
+  identity.authenticatedAt = identity.issuedAt = now();
+  return boundary;
+}
+
+test("失効を記録できない障害の復旧で旧参照・遅延ログイン・進行中refreshを拒否し再認証だけ許す", async () => {
   const reference = await create();
   const pending = await create();
   const claim = await store.acquireRefresh(pending, 30, 15);
@@ -236,15 +248,37 @@ test("受付停止中の失効失敗を成功とせず、復旧で全旧参照�
   await assert.rejects(peer.readAccess(reference, 60));
   await assert.rejects(peer.revoke(reference));
   await assert.rejects(peer.revokeIdentity({ issuer: identity.issuer, subject: identity.subject,
-    jti: "unrecorded-logout", issuedAt: identity.issuedAt, expiresAt: identity.issuedAt + 120 }));
+    sid: identity.sid, jti: "unrecorded-logout", issuedAt: identity.issuedAt, expiresAt: identity.issuedAt + 120 }));
   const restarted = new PostgresSessionDatabase({ connectionString });
   try {
     const fresh = new SessionStore(restarted, new TokenVault("v1", new Map([["v1", key]])));
     await assert.rejects(fresh.readAccess(reference, 60));
-    await maintenance(async admin => { await admin.query(recoverSql); });
+    await maintenance(async admin => {
+      // Hold the recovery lock until a second connection starts its login.
+      await admin.query(recoverSql.replace(/COMMIT;\s*$/, ""));
+      const delayedLogin = assert.rejects(create(), /Fresh authentication required/);
+      for (let attempt = 0; attempt < 50; attempt++) {
+        const waiting = await admin.query(
+          "SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND classid = 48130 AND objid = 1 AND NOT granted");
+        if (waiting.rowCount) break;
+        if (attempt === 49) assert.fail("ログイン要求が復旧ロック待ちにならなかった");
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      await admin.query("COMMIT");
+      await delayedLogin;
+    });
     assert.equal(await fresh.readAccess(reference, 60), null);
     assert.equal(await store.readAccess(reference, 60), null);
     assert.equal(await peer.completeRefresh(claim, nextTokens, new Date(Date.now() + 60_000)), false);
+    const delayed = { ...identity };
+    const boundary = await nextLogin();
+    const replay = (login: typeof identity) => fresh.create(login, tokens,
+      new Date(Date.now() + 60_000), new Date(Date.now() + 120_000), 60);
+    await assert.rejects(replay(delayed), /Fresh authentication required/);
+    await assert.rejects(replay({ ...delayed, issuedAt: now() }), /Fresh authentication required/);
+    await assert.rejects(replay({ ...identity, authenticatedAt: boundary }), /Fresh authentication required/);
+    await assert.rejects(replay({ ...identity, authenticatedAt: NaN }), /Invalid authentication time/);
+    await assert.rejects(replay({ ...identity, issuedAt: now() + 60 }), /Fresh authentication required/);
     const newReference = await create();
     assert.equal(await peer.readAccess(newReference, 60), tokens.accessToken);
   } finally { await restarted.close(); }
@@ -262,6 +296,7 @@ test("DB起動時刻が異なればBFF再起動後も受付を拒否し、復旧
     await assert.rejects(fresh.readAccess(old, 60));
     await assert.rejects(peer.readAccess(old, 60));
     await maintenance(async admin => { await admin.query(closeSql); await admin.query(recoverSql); });
+    await nextLogin();
     assert.equal(await fresh.readAccess(old, 60), null);
     assert.equal(await peer.readAccess(old, 60), null);
   } finally { await restarted.close(); }
@@ -291,6 +326,7 @@ test("接続切断を観測したBFFは独自に再受付せず、管理復旧�
   await maintenance(async admin => { await admin.query(recoverSql); });
   assert.equal(await store.readAccess(old, 60), null);
   assert.equal(await peer.readAccess(old, 60), null);
+  await nextLogin();
   const current = await create();
   assert.equal(await peer.readAccess(current, 60), tokens.accessToken);
 });

@@ -15,7 +15,7 @@ type TokenRow = { generation: number; key_id: string; encrypted_tokens: string }
 type RefreshRow = TokenRow & { issuer: string; subject: string; identity_session: string | null };
 export type RefreshClaim = Readonly<{ reference: string; generation: number; claimId: string; tokens: Tokens;
   identity: { issuer: string; subject: string; sid: string } }>;
-type VerifiedIdentity = Readonly<{ issuer: string; subject: string; sid: string; issuedAt: number }>;
+type VerifiedIdentity = Readonly<{ issuer: string; subject: string; sid: string; authenticatedAt: number; issuedAt: number }>;
 export type VerifiedLogout = Readonly<{ issuer: string; jti: string; issuedAt: number; expiresAt: number; sid?: string; subject?: string }>;
 
 export class InvalidLogoutEvent extends Error {}
@@ -31,6 +31,11 @@ export class SessionStore {
 
   async create(identity: VerifiedIdentity, tokens: Tokens, accessExpiry: Date,
       absoluteExpiry: Date, idleSeconds: number): Promise<string> {
+    // Both times must come from the verified ID token, never from callback arrival.
+    if (!Number.isSafeInteger(identity.authenticatedAt) || !Number.isSafeInteger(identity.issuedAt) ||
+        identity.authenticatedAt <= 0 || identity.authenticatedAt > identity.issuedAt) {
+      throw new Error("Invalid authentication time");
+    }
     const reference = newSessionReference();
     const hash = referenceHash(reference);
     const encrypted = this.vault.encrypt(hash, 0, tokens);
@@ -40,18 +45,22 @@ export class SessionStore {
         `SELECT EXISTS(SELECT 1 FROM auth_logout_events WHERE issuer = $1 AND
           (identity_session = $2 OR
            (identity_session IS NULL AND subject = $3 AND issued_at >= $4))) AS found`,
-        [identity.issuer, identity.sid, identity.subject, identity.issuedAt],
+        [identity.issuer, identity.sid, identity.subject, identity.authenticatedAt],
       );
       if (logout?.found) throw new Error("Identity session revoked");
-      await connection.query(
-      `INSERT INTO auth_sessions (reference_hash, issuer, subject, identity_session,
-        key_id, encrypted_tokens, access_expires_at, absolute_expires_at, idle_expires_at, session_epoch)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
-         LEAST($8::timestamptz, clock_timestamp() + $9::integer * interval '1 second'),
-         (SELECT epoch FROM auth_session_gate WHERE singleton))`,
-      [hash, identity.issuer, identity.subject, identity.sid ?? null, encrypted.keyId,
-        encrypted.ciphertext, accessExpiry, absoluteExpiry, idleSeconds],
+      const [created] = await connection.query<{ inserted: boolean }>(
+        `INSERT INTO auth_sessions (reference_hash, issuer, subject, identity_session,
+          key_id, encrypted_tokens, access_expires_at, absolute_expires_at, idle_expires_at, session_epoch)
+         SELECT $1, $2, $3, $4, $5, $6, $7, $8,
+           LEAST($8::timestamptz, clock_timestamp() + $9::integer * interval '1 second'), epoch
+         FROM auth_session_gate
+         WHERE singleton AND accepting AND $10::bigint > authenticated_after
+           AND $11::bigint <= floor(extract(epoch FROM clock_timestamp())) + 5
+         RETURNING TRUE AS inserted`,
+        [hash, identity.issuer, identity.subject, identity.sid, encrypted.keyId,
+          encrypted.ciphertext, accessExpiry, absoluteExpiry, idleSeconds, identity.authenticatedAt, identity.issuedAt],
       );
+      if (!created?.inserted) throw new Error("Fresh authentication required");
     });
     return reference;
   }

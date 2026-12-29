@@ -1,6 +1,6 @@
 DROP SCHEMA member RESTRICT;
 
-CREATE TABLE public.members (
+CREATE TABLE members (
     id uuid PRIMARY KEY,
     code uuid UNIQUE NOT NULL CHECK (code <> id),
     version bigint NOT NULL CHECK (version >= 0),
@@ -17,17 +17,17 @@ CREATE TABLE public.members (
     )
 );
 
-CREATE TABLE public.registration_consent (
-    member_id uuid PRIMARY KEY REFERENCES public.members,
+CREATE TABLE registration_consent (
+    member_id uuid PRIMARY KEY REFERENCES members,
     terms_version text NOT NULL,
     accepted_at timestamptz NOT NULL,
     newsletter boolean NOT NULL DEFAULT false,
     direct_mail boolean NOT NULL DEFAULT false
 );
 
-CREATE TABLE public.identity_link (
+CREATE TABLE identity_link (
     issuer text NOT NULL,
     subject text NOT NULL,
-    member_id uuid UNIQUE NOT NULL REFERENCES public.members,
+    member_id uuid UNIQUE NOT NULL REFERENCES members,
     PRIMARY KEY (issuer, subject)
 );

@@ -1,0 +1,85 @@
+package com.netakiryosuke.member.infrastructure.dao;
+
+import com.netakiryosuke.member.domain.entity.Member;
+import com.netakiryosuke.member.domain.exception.MemberCodeConflictException;
+import com.netakiryosuke.member.domain.valueobject.Consent;
+import com.netakiryosuke.member.domain.valueobject.Profile;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.UUID;
+import org.assertj.core.api.Assertions;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+class MemberDaoTest {
+    private final JdbcClient jdbc = Mockito.mock(JdbcClient.class);
+    private final JdbcClient.StatementSpec statement =
+            Mockito.mock(JdbcClient.StatementSpec.class, Mockito.RETURNS_SELF);
+    private final MemberDao dao = new MemberDao(jdbc);
+    private final Member.Provisional provisional = new Member.Provisional(UUID.randomUUID(), UUID.randomUUID(),
+            0, new Consent("v1", Instant.EPOCH));
+    private final Profile profile = new Profile("名", "カナ", LocalDate.of(2000, 1, 1), "000", "住所", null);
+
+    @Test
+    @DisplayName("仮登録は識別子とコードを束縛して一行を挿入する")
+    void insertProvisional() {
+        // Given
+        Mockito.when(jdbc.sql(Mockito.anyString())).thenReturn(statement);
+        Mockito.when(statement.update()).thenReturn(1);
+        // When
+        dao.insert(provisional);
+        // Then
+        Mockito.verify(jdbc).sql(Mockito.contains("VALUES (:id, :code, 'PROVISIONAL', 0)"));
+        Mockito.verify(statement).param("id", provisional.id());
+        Mockito.verify(statement).param("code", provisional.code());
+        Mockito.verify(statement).update();
+    }
+
+    @Test
+    @DisplayName("会員コードの一意制約による未挿入を競合として返す")
+    void codeConflict() {
+        // Given
+        Mockito.when(jdbc.sql(Mockito.anyString())).thenReturn(statement);
+        Mockito.when(statement.update()).thenReturn(0);
+        // When
+        // Then
+        Assertions.assertThatThrownBy(() -> dao.insert(provisional)).isInstanceOf(MemberCodeConflictException.class);
+    }
+
+    @Test
+    @DisplayName("直接本登録は任意項目を含むプロフィールを束縛する")
+    void insertFull() {
+        // Given
+        Member.Full member = new Member.Full(provisional.id(), provisional.code(), 0,
+                provisional.registrationConsent(), profile);
+        Mockito.when(jdbc.sql(Mockito.anyString())).thenReturn(statement);
+        Mockito.when(statement.update()).thenReturn(1);
+        // When
+        dao.insert(member);
+        // Then
+        Mockito.verify(statement).param("name", profile.name());
+        Mockito.verify(statement).param("kana", profile.kana());
+        Mockito.verify(statement).param("birthDate", profile.birthDate());
+        Mockito.verify(statement).param("phone", profile.phone());
+        Mockito.verify(statement).param("address", profile.address());
+        Mockito.verify(statement).param("gender", profile.gender());
+    }
+
+    @Test
+    @DisplayName("昇格更新は期待版を指定し更新行がない場合は拒否する")
+    void promotionConflict() {
+        // Given
+        Member.Full promoted = provisional.promote(0, profile);
+        Mockito.when(jdbc.sql(Mockito.anyString())).thenReturn(statement);
+        Mockito.when(statement.update()).thenReturn(0);
+        // When
+        // Then
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> dao.updatePromotion(promoted));
+        Mockito.verify(statement).param("expected", 0L);
+        Mockito.verify(statement).param("id", provisional.id());
+        Mockito.verify(statement).param("code", provisional.code());
+        Mockito.verify(jdbc).sql(Mockito.contains("status = 'PROVISIONAL' AND version = :expected"));
+    }
+}

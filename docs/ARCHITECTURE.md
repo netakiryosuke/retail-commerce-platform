@@ -4,7 +4,7 @@
 
 ## 責務と通信
 
-実線は同期呼び出しと認証経路、破線は Kafka 経由のイベントを示す。ブラウザは Spring API に直接接続しない。
+実線は同期呼び出しと認証経路、破線は Kafka 経由のイベント、太線は信頼されたDB運用経路での商品・税率情報の一方向論理レプリケーションを示す。ブラウザは Spring API に直接接続しない。
 
 ```mermaid
 flowchart LR
@@ -20,10 +20,14 @@ flowchart LR
   W --> M[会員]
   U --> M
   A --> E
+  A --> P[商品マスタ]
+  A --> I[在庫]
   A --> R[基幹売上・レポート]
   E --> M
-  E --> P[商品マスタ]
-  E --> I[在庫]
+  P --> PD[(商品DB)]
+  E --> ED[(EC DB)]
+  PD ==>|論理レプリケーション：必要な共通商品・税率のみ| ED
+  E --> I
   E --> T[ポイント]
   E --> X[模擬 PSP]
   E -.->|Outbox| B[Kafka]
@@ -31,12 +35,12 @@ flowchart LR
   B -.-> T
 ```
 
-各業務サービスは独立した Spring Boot アプリとする。同期契約は REST と OpenAPI で公開範囲、権限、入力、失敗時の応答を定義する。
+各業務サービスは独立した Spring Boot アプリとする。同期契約は REST と OpenAPI で公開範囲、権限、入力、失敗時の応答を定義する。商品マスタ→ECの共通商品・税率情報の論理レプリケーションは信頼されたDB運用経路に限定し、原価等は複製せずECランタイムはマスタDBへ接続しない。ECの注文計算では局所レプリカを利用し、在庫照会・引当は在庫APIを同期呼び出しする。確定原価の取得契約は #16・#19 で決める。
 
 | サービス | 所有する情報と操作 |
 | --- | --- |
-| 商品マスタ | 実店舗も想定した事業会社の商品、SKU、原価、カテゴリ等。EC 非販売品も登録できる。ささげ等の掲載情報の分担は [#15](https://github.com/netakiryosuke/retail-commerce-platform/issues/15) |
-| EC | 顧客向け販売情報、公開・販売可否、カート、注文、出荷、返品、証憑。注文時の条件と売上・返品の確定情報を保持 |
+| 商品マスタ | 実店舗も想定した事業会社の商品、SKU、原価、標準価格、共通カテゴリ、税率マスタ。EC 非販売品も登録できる。詳細は [#15](PRODUCT_PRICE_TAX_INVENTORY.md) |
+| EC | 顧客向け販売情報（EC商品、価格、ささげ、代表SKU、EC独自カテゴリ）、公開・販売可否、カート、注文、出荷、返品、証憑。注文時の条件と売上・返品の確定情報を保持 |
 | 在庫 | EC 販売用プールの SKU 数量、競合時も過剰販売を防ぐ引当と解除。倉庫・店舗在庫は対象外 |
 | 会員 | 仮登録、直接本登録、本会員への昇格、会員状態、認証主体との対応。資格情報は Keycloak が管理 |
 | ポイント | 残高、利用予約・解放、利用確定、獲得、返品時の返還・取消。負残高時は新規利用不可 |
@@ -70,10 +74,10 @@ Keycloak の顧客 Realm とスタッフ Realm を分離し、OAuth 2.0 / OIDC �
 
 ## モノレポと品質確認
 
-- `apps/storefront`、`apps/admin`、`apps/member-admin` は別々の Next.js アプリで、それぞれ BFF を兼ねる。EC 管理は出荷・返品・売上レポート、[会員管理](MEMBER_LIFECYCLE.md)は会員照会・代理退会を扱う。両管理アプリはスタッフ Realm を共有し、OIDC client・権限・認可境界を分ける。App Router の `app/` は Presentation、Server Actions は入力検証・認可と委譲に絞る。Application が画面向け処理と Port を定義し、Infrastructure が Port を実装して Spring API を呼ぶ。サーバー専用処理を Client Component に渡さない。単純な表示処理には専用の抽象層を増やさない。同一アプリ内の不要な REST、任意パスへの汎用プロキシは禁止する。
+- `apps/storefront`、`apps/admin`、`apps/member-admin` は別々の Next.js アプリで、それぞれ BFF を兼ねる。EC 管理は商品マスタ・EC掲載商品・在庫の管理、出荷・返品・売上レポートを扱い、各対象APIのaudienceと操作権限を区別する。[会員管理](MEMBER_LIFECYCLE.md)は会員照会・代理退会を扱う。両管理アプリはスタッフ Realm を共有し、OIDC client・権限・認可境界を分ける。App Router の `app/` は Presentation、Server Actions は入力検証・認可と委譲に絞る。Application が画面向け処理と Port を定義し、Infrastructure が Port を実装して Spring API を呼ぶ。サーバー専用処理を Client Component に渡さない。単純な表示処理には専用の抽象層を増やさない。同一アプリ内の不要な REST、任意パスへの汎用プロキシは禁止する。
 - MIT 参考例の [README](https://github.com/netakiryosuke/nextjs-ddd-sample/blob/main/README.md) と [AGENTS.md](https://github.com/netakiryosuke/nextjs-ddd-sample/blob/main/AGENTS.md) から認証境界、依存方向、テスト方針を取り入れる。UI/BFF は DB を持たず、Prisma や業務ドメインを移植しない。金額計算と状態遷移は業務サービスに集約する。
 - Java モジュールは `com.netakiryosuke.<モジュール名>` を基本パッケージとし、Harness の `basePackage` にも同じ値を指定する。会員サービスでは `com.netakiryosuke.member` を使う。
-- `services/<サービス名>/` に実装・OpenAPI・単体起動用 Compose を置く。各サービスに専用 PostgreSQL DB と接続ユーザーを割り当て、共有 DB・他 DB 参照を禁止する。単体起動では HTTP 依存をモック化する（WireMock 候補）。`infra/local/` から全体を一括起動し、結合確認では実サービス、Keycloak、実 Kafka コンテナを使う。
+- `services/<サービス名>/` に実装・OpenAPI・単体起動用 Compose を置く。各サービスに専用 PostgreSQL DB と接続ユーザーを割り当て、共有 DB・アプリによる他サービスDB直接参照を禁止する。商品マスタからEC DBへの必要情報の一方向同期だけは、[#15](PRODUCT_PRICE_TAX_INVENTORY.md)で定義した信頼されたDB運用経路を使用する（ECアプリへのマスタ接続権限は付与しない）。単体起動では HTTP 依存をモック化する（WireMock 候補）。`infra/local/` から全体を一括起動し、結合確認では実サービス、Keycloak、実 Kafka コンテナを使う。
 - CI は Spring の単体・契約・結合テスト、Next.js の ESLint・型検査・ビルド・サーバー境界と認可テスト、Playwright E2E を段階導入する。[作業合意](../WORKING_AGREEMENT.md) に従い独立レビューを行う。Next.js 専用ハーネスは違反が繰り返された時点で規則化を検討する。
 
 ### 初期検証の候補
@@ -115,7 +119,7 @@ BFF・Spring・Keycloak は private subnet の ECS/Fargate に置き、[Service 
 | 順序 | 依存と受入条件 |
 | --- | --- |
 | 1. 開発基盤 | 版と Harness の互換性を確認し、単一 API を専用 DB・モックと起動できる。CI で契約と依存境界を検証できる |
-| 2. 会員と販売の準備（並行） | 1 と #14 から本人仮登録と再試行を確認。Realm 取り違え、M2M 経由の他会員へのなりすまし、認証のみでの購入を拒否する。1 と #15 から公開品だけの匿名閲覧と最後の 1 点の競合引当を確認 |
+| 2. 会員と販売の準備（並行） | 1 と #14 から本人仮登録と再試行を確認。Realm 取り違え、M2M 経由の他会員へのなりすまし、認証のみでの購入を拒否する。1 と #15 から公開品だけの匿名閲覧を確認し、最後の 1 点の競合引当は #16 の予約契約合意後に確認 |
 | 3. 購入と出荷 | 2 と #16・#17 から購入、取消時の予約解放、出荷確定と Outbox 保存を確認。決済失敗時は売上が成立しない |
 | 4. 計上と返品 | 3 と #19 から基幹停止中の売上を復旧後に再処理しても二重計上されないことを確認。#18 と合わせ、部分返品後の証憑・残高・純売上を照合 |
 | 5. AWS 検証 | 費用と公開範囲の合意後に環境を再現し、顧客・スタッフのログイン成功、各 Realm の issuer・Discovery・JWKS の整合、購入から集計までの E2E を確認。上記の管理・監視経路、不要な Realm、全 Spring API への外部直接アクセスが拒否されることを試験 |

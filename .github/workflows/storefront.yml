@@ -1,4 +1,4 @@
-name: Storefront CI
+name: Web CI
 on:
   pull_request:
     branches: [main]
@@ -7,11 +7,15 @@ permissions:
 
 jobs:
   verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [storefront, member-admin]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
       run:
-        working-directory: apps/storefront
+        working-directory: apps/${{ matrix.app }}
     env:
       NEXT_TELEMETRY_DISABLED: "1"
     steps:
@@ -20,7 +24,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version-file: apps/storefront/.node-version
+          node-version-file: apps/${{ matrix.app }}/.node-version
           package-manager-cache: false
       - run: npm ci
       - run: npm ls --all > /dev/null

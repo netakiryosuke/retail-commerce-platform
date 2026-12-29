@@ -14,6 +14,8 @@ UPDATE auth_sessions
       refresh_claim = NULL, refresh_deadline = NULL
   WHERE revoked_at IS NULL;
 UPDATE auth_session_gate
-  SET epoch = epoch + 1, server_started_at = pg_postmaster_start_time(), accepting = TRUE
+  -- Exclude the entire recovery second plus up to five seconds of IdP clock lead.
+  SET authenticated_after = GREATEST(authenticated_after, floor(extract(epoch FROM clock_timestamp()))::bigint + 5),
+      epoch = epoch + 1, server_started_at = pg_postmaster_start_time(), accepting = TRUE
   WHERE singleton;
 COMMIT;

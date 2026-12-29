@@ -33,7 +33,7 @@ export interface LoginTokens {
 }
 
 export type VerifiedLogin = Readonly<{
-  identity: { issuer: string; subject: string; sid: string; issuedAt: number };
+  identity: { issuer: string; subject: string; sid: string; authenticatedAt: number; issuedAt: number };
   tokens: Tokens;
   accessExpiry: Date;
 }>;
@@ -70,11 +70,13 @@ export class KeycloakTokens {
         typeof i.sub !== "string" || !i.sub || i.sub !== a.sub ||
         typeof i.sid !== "string" || !i.sid || i.sid !== a.sid ||
         !Number.isSafeInteger(i.iat) || typeof i.iat !== "number" ||
+        typeof i.auth_time !== "number" || !Number.isSafeInteger(i.auth_time) ||
+        i.auth_time <= 0 || i.auth_time > i.iat ||
         typeof a.exp !== "number") {
       throw new Error("Invalid customer login");
     }
     return {
-      identity: { issuer: this.#issuer, subject: i.sub, sid: i.sid, issuedAt: i.iat },
+      identity: { issuer: this.#issuer, subject: i.sub, sid: i.sid, authenticatedAt: i.auth_time, issuedAt: i.iat },
       tokens: { accessToken: account.access_token, refreshToken: account.refresh_token, idToken: account.id_token },
       accessExpiry: new Date(a.exp * 1_000),
     };

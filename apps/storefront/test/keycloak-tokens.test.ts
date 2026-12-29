@@ -13,7 +13,7 @@ const keys = await generateKeyPair("RS256");
 const pub = await exportJWK(keys.publicKey);
 const verifier = new KeycloakTokens(issuer, createLocalJWKSet({ keys: [{ ...pub, kid: "key-1" }] }));
 const base = { iss: issuer, sub: "subject", azp: "storefront", sid: "session" };
-const idFields = { ...base, typ: "ID", aud: "storefront", email_verified: true, email: "customer@example.test" };
+const idFields = { ...base, auth_time: Math.floor(Date.now() / 1000) - 30, typ: "ID", aud: "storefront", email_verified: true, email: "customer@example.test" };
 const accessFields = { ...base, typ: "Bearer", aud: "member-api", scope: "openid email" };
 async function signed(fields: JWTPayload) {
   return new SignJWT(fields).setProtectedHeader({ alg: "RS256", kid: "key-1" })
@@ -26,9 +26,10 @@ async function account(id: JWTPayload = idFields, access: JWTPayload = accessFie
 
 test("顧客Realmの確認済みメール、認証主体と対象APIの署名済みトークンだけを受け入れる", async () => {
   const actual = await verifier.verifyLogin(await account());
-  assert.deepEqual({ ...actual.identity, issuedAt: undefined }, { issuer, subject: "subject", sid: "session", issuedAt: undefined });
+  assert.deepEqual({ ...actual.identity, issuedAt: undefined }, { issuer, subject: "subject", sid: "session", authenticatedAt: idFields.auth_time, issuedAt: undefined });
   assert.ok(Number.isSafeInteger(actual.identity.issuedAt));
   for (const fields of [
+    { ...idFields, auth_time: undefined }, { ...idFields, auth_time: idFields.auth_time + 3600 },
     { ...idFields, email_verified: false }, { ...idFields, email_verified: "true" },
     { ...idFields, iss: "https://identity.example.test/realms/staff" },
     { ...idFields, aud: "other-client" }, { ...idFields, typ: "Bearer" },
@@ -55,7 +56,7 @@ test("固定された顧客RealmとBFF origin以外の設定を拒否する", ()
 });
 
 test("JWTは固定参照だけ、セッション応答は期限だけ、更新入力と外部リダイレクトを無視する", async () => {
-  const database: SessionDatabase = { async query() { return []; },
+  const database: SessionDatabase = { async query<Row>(sql: string) { return sql.includes("INSERT INTO auth_sessions") ? [{ inserted: true }] as Row[] : []; },
     async transaction<T>(work: (connection: SessionQuery) => Promise<T>) { return work(database); } };
   const store = new SessionStore(database, new TokenVault("v1", new Map([["v1", randomBytes(32)]])));
   const config = createAuthConfig({ issuer, origin: "https://storefront.example.test",

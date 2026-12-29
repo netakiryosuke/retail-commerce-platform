@@ -17,6 +17,7 @@ GRANT USAGE ON SCHEMA public TO storefront_auth_app;
 \ir migrations/001_auth_sessions.sql
 \ir migrations/002_auth_logout_events.sql
 \ir migrations/003_auth_session_gate.sql
+\ir migrations/004_authentication_boundary.sql
 GRANT SELECT, INSERT, UPDATE ON auth_sessions TO storefront_auth_app;
 GRANT SELECT, INSERT ON auth_logout_events TO storefront_auth_app;
 GRANT SELECT ON auth_session_gate TO storefront_auth_app;

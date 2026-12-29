@@ -1,0 +1,33 @@
+package com.netakiryosuke.member.infrastructure.dao;
+
+import com.netakiryosuke.member.domain.entity.MemberIdentityLink;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public class MemberIdentityLinkDao {
+    private final JdbcClient jdbcClient;
+
+    public MemberIdentityLinkDao(JdbcClient jdbcClient) {
+        this.jdbcClient = jdbcClient;
+    }
+
+    public Optional<UUID> selectMemberIdByIssuerAndSubject(String issuer, String subject) {
+        return jdbcClient.sql("""
+                SELECT member_id FROM identity_link WHERE issuer = :issuer AND subject = :subject
+                """).param("issuer", issuer).param("subject", subject).query(UUID.class).optional();
+    }
+
+    public void insert(MemberIdentityLink link) {
+        int rows = jdbcClient.sql("""
+                INSERT INTO identity_link (issuer, subject, member_id)
+                VALUES (:issuer, :subject, :memberId)
+                """).param("issuer", link.issuer()).param("subject", link.subject())
+                .param("memberId", link.memberId()).update();
+        if (rows != 1) {
+            throw new IllegalStateException("認証対応を保存できません");
+        }
+    }
+}

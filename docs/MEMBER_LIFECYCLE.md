@@ -38,7 +38,9 @@ stateDiagram-v2
 
 ## 2. 集約と永続化の提案
 
-Member 集約が状態遷移・必須値・同意・資格の規則を守る。Application Service が本人・権限・対象を検証し、外部照会とトランザクションを調整する。MemberRepository のインターフェースは Domain に置く。認証主体の解決・対応保存、IdP、EC 連携は Application の Port とする。いずれも Infrastructure が実装し、会員と認証対応の保存は Application Service が同一 DB トランザクションで束ねる。Member に subject・JWT・Spring 型を渡さない。同じモデルと DB で照会・更新し、CQRS は導入しない。
+Member 集約が状態遷移・必須値・同意・資格の規則を守る。Application Service が本人・権限・対象を検証し、外部照会とトランザクションを調整する。Member 集約とは独立した MemberIdentityLink 集約が、認証プロバイダに固有の型を持たず、発行者と主体の組で識別し memberId との対応を保持する（[PO 合意](https://github.com/netakiryosuke/retail-commerce-platform/pull/41#discussion_r5089672903)）。MemberRepository と MemberIdentityLinkRepository のインターフェースは Domain に置く。IdP、EC 連携は Application の Port とする。いずれも Infrastructure が実装し、会員と認証対応の保存は Application Service が同一 DB トランザクションで束ねる。Member に subject・JWT・Spring 型を渡さない。同じモデルと DB で照会・更新し、CQRS は導入しない。
+
+認証・認可は横断責務とし、トップレベルの `security` に `AuthenticatedIdentity`（検証済みの issuer・subject）を置く（[PO 合意](https://github.com/netakiryosuke/retail-commerce-platform/pull/41#discussion_r5089961493)）。#29 では Application Service の引数で受け取り、型自体は JWT を検証しない。#31 で Spring Security が JWT を検証した SecurityContext の主体を `AuthenticatedIdentityProvider` から取得する。未認証・無効主体や許可条件に不一致のトークンを拒否し、リクエスト本文などの任意の issuer・subject を信頼しない。認証を迂回する仮の本番 Bean は設けない。
 
 | 保存境界 | 制約と扱い |
 | --- | --- |

@@ -72,6 +72,7 @@ Keycloak の顧客 Realm とスタッフ Realm を分離し、OAuth 2.0 / OIDC �
 
 - `apps/storefront`、`apps/admin`、`apps/member-admin` は別々の Next.js アプリで、それぞれ BFF を兼ねる。EC 管理は出荷・返品・売上レポート、[会員管理](MEMBER_LIFECYCLE.md)は会員照会・代理退会を扱う。両管理アプリはスタッフ Realm を共有し、OIDC client・権限・認可境界を分ける。App Router の `app/` は Presentation、Server Actions は入力検証・認可と委譲に絞る。Application が画面向け処理と Port を定義し、Infrastructure が Port を実装して Spring API を呼ぶ。サーバー専用処理を Client Component に渡さない。単純な表示処理には専用の抽象層を増やさない。同一アプリ内の不要な REST、任意パスへの汎用プロキシは禁止する。
 - MIT 参考例の [README](https://github.com/netakiryosuke/nextjs-ddd-sample/blob/main/README.md) と [AGENTS.md](https://github.com/netakiryosuke/nextjs-ddd-sample/blob/main/AGENTS.md) から認証境界、依存方向、テスト方針を取り入れる。UI/BFF は DB を持たず、Prisma や業務ドメインを移植しない。金額計算と状態遷移は業務サービスに集約する。
+- Java モジュールは `com.netakiryosuke.<モジュール名>` を基本パッケージとし、Harness の `basePackage` にも同じ値を指定する。会員サービスでは `com.netakiryosuke.member` を使う。
 - `services/<サービス名>/` に実装・OpenAPI・単体起動用 Compose を置く。各サービスに専用 PostgreSQL DB と接続ユーザーを割り当て、共有 DB・他 DB 参照を禁止する。単体起動では HTTP 依存をモック化する（WireMock 候補）。`infra/local/` から全体を一括起動し、結合確認では実サービス、Keycloak、実 Kafka コンテナを使う。
 - CI は Spring の単体・契約・結合テスト、Next.js の ESLint・型検査・ビルド・サーバー境界と認可テスト、Playwright E2E を段階導入する。[作業合意](../WORKING_AGREEMENT.md) に従い独立レビューを行う。Next.js 専用ハーネスは違反が繰り返された時点で規則化を検討する。
 
@@ -79,7 +80,7 @@ Keycloak の顧客 Realm とスタッフ Realm を分離し、OAuth 2.0 / OIDC �
 
 | 組み合わせ | 固定前の確認 |
 | --- | --- |
-| [Java 25 LTS](https://www.oracle.com/java/technologies/java-se-support-roadmap.html)、[Spring Boot 4.2.x](https://docs.spring.io/spring-boot/system-requirements.html) | Java 対応範囲内。Security・Kafka は [Boot の依存管理](https://docs.spring.io/spring-boot/appendix/dependency-versions/coordinates.html)に合わせる。Spring API Harness 0.6.0 は Maven Central 公開済み。当リポジトリでの組み合わせは検証後に採否を決める |
+| [Java 25 LTS](https://www.oracle.com/java/technologies/java-se-support-roadmap.html)、[Spring Boot 4.2.x](https://docs.spring.io/spring-boot/system-requirements.html) | Java 対応範囲内。Security・Kafka は [Boot の依存管理](https://docs.spring.io/spring-boot/appendix/dependency-versions/coordinates.html)に合わせる。Spring API Harness 0.6.0 は Maven Central 公開済み。会員サービスで採用済み |
 | [Node.js 26 LTS](https://nodejs.org/en/about/previous-releases)、[Next.js 16.x](https://nextjs.org/support-policy) | [Node.js 最低要件](https://nextjs.org/docs/app/getting-started/installation)を満たす。[Auth.js v5](https://authjs.dev/getting-started/installation) はベータ版のため、[セッション](https://authjs.dev/concepts/session-strategies)・更新・ログアウトの結合試験と採用可否の PO 確認が必要 |
 | [Keycloak 26.8.x](https://www.keycloak.org/downloads)、[PostgreSQL 17](https://www.postgresql.org/support/versioning/) | [対応 DB](https://www.keycloak.org/server/db) と照合。Realm 分離とプロキシ経由の issuer 一致を試験 |
 | [Kafka 4.x](https://kafka.apache.org/downloads/)（KRaft） | Boot 管理のクライアントとの送受信・再送を確認し、AWS 候補の対応版とも照合 |
@@ -97,7 +98,7 @@ Keycloak の顧客 Realm とスタッフ Realm を分離し、OAuth 2.0 / OIDC �
 
 先行する独立レビューでは空のキャッシュから 0.6.0 を取得し、最小プロジェクトで Maven 3.10.2・JDK 25.0.5.1 の `check` と Java 21 向けの `verify`（class major 65）に成功した。既定では java 規約のみが実行され、spring・testing は SKIPPED だった。両規約を明示した違反例では `spring.jdbc-update-count` と `testing.no-discarded-assert-that` を検出し、ビルドが失敗した。
 
-CI は検査とコンパイル対象を Java 25 にそろえる案を #22 で検証する。適用する ruleset を明示し、違反例で期待した規約が検出されること、選択した検査の予期しない SKIPPED や解析エラーを合格扱いしないことを試験する。
+Java モジュールは Java 25 でコンパイルと検査を行い、[会員サービスの手順](../services/member/README.md)に合わせて Harness の全規約を対象とする。Java の全 ruleset、実効 POM、埋め込み SQL、SQL ファイル、OpenAPI 文書、PR の依存・設定差分を検査する。対象ファイルを必要とする Goal は導入時から実行する。適用可否は公式判定を使い、導入・更新時は違反例による検出と失敗終了、SKIPPED の理由を確認する。解析エラーを合格扱いしない。
 
 ## AWS への展開案
 

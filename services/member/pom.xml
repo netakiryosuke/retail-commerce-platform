@@ -5,7 +5,7 @@
     <artifactId>spring-boot-starter-parent</artifactId>
     <version>4.2.1</version>
   </parent>
-  <groupId>com.retailcommerce</groupId>
+  <groupId>com.netakiryosuke</groupId>
   <artifactId>member</artifactId>
   <version>0.1.0-SNAPSHOT</version>
   <properties>
@@ -91,9 +91,14 @@
         <artifactId>spring-api-harness-maven-plugin</artifactId>
         <version>0.6.0</version>
         <configuration>
+          <requireSpringBootManagement>true</requireSpringBootManagement>
+          <sqlDialect>postgres</sqlDialect>
+          <basePackage>com.netakiryosuke.member</basePackage>
           <ruleSets>
             <ruleSet>java</ruleSet>
             <ruleSet>java-quality</ruleSet>
+            <ruleSet>layered</ruleSet>
+            <ruleSet>ddd</ruleSet>
             <ruleSet>spring</ruleSet>
             <ruleSet>testing</ruleSet>
           </ruleSets>
@@ -104,10 +109,58 @@
         <executions>
           <execution>
             <phase>verify</phase>
-            <goals><goal>check</goal></goals>
+            <goals>
+              <goal>catalog</goal>
+              <goal>check</goal>
+              <goal>check-build</goal>
+            </goals>
+          </execution>
+          <execution>
+            <id>embedded-sql</id>
+            <phase>verify</phase>
+            <goals><goal>check-java-sql</goal></goals>
+          </execution>
+          <execution>
+            <id>migrations</id>
+            <phase>verify</phase>
+            <goals><goal>check-resources</goal></goals>
+            <configuration>
+              <resourceSet>sql</resourceSet>
+              <files>
+                <file>src/main/resources/db/migration/V1__create_member_schema.sql</file>
+                <file>src/main/resources/db/migration/V2__register_members.sql</file>
+              </files>
+            </configuration>
           </execution>
         </executions>
       </plugin>
     </plugins>
   </build>
+  <profiles>
+    <profile>
+      <id>openapi</id>
+      <activation>
+        <file><exists>src/main/openapi</exists></file>
+      </activation>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>io.github.netakiryosuke</groupId>
+            <artifactId>spring-api-harness-maven-plugin</artifactId>
+            <executions>
+              <execution>
+                <id>openapi</id>
+                <phase>verify</phase>
+                <goals><goal>check-resources</goal></goals>
+                <configuration>
+                  <resourceSet>openapi</resourceSet>
+                  <files><file>src/main/openapi/openapi.yaml</file></files>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 </project>

@@ -33,7 +33,8 @@ class ConsentDaoTest {
         Mockito.when(jdbc.sql(Mockito.anyString())).thenReturn(statement);
         Mockito.when(statement.query(Mockito.<RowMapper<Consent>>any())).thenAnswer(invocation -> {
             RowMapper<Consent> mapper = invocation.getArgument(0);
-            Mockito.when(query.optional()).thenReturn(Optional.of(mapper.mapRow(row, 0)));
+            Consent mapped = mapper.mapRow(row, 0);
+            Mockito.when(query.optional()).thenReturn(Optional.of(mapped));
             return query;
         });
         // When

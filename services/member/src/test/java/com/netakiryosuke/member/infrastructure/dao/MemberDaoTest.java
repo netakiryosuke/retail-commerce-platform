@@ -42,7 +42,8 @@ class MemberDaoTest {
         Mockito.when(jdbc.sql(Mockito.anyString())).thenReturn(statement);
         Mockito.when(statement.query(Mockito.<RowMapper<MemberDao.MemberRow>>any())).thenAnswer(invocation -> {
             RowMapper<MemberDao.MemberRow> mapper = invocation.getArgument(0);
-            Mockito.when(query.optional()).thenReturn(Optional.of(mapper.mapRow(row, 0)));
+            MemberDao.MemberRow mapped = mapper.mapRow(row, 0);
+            Mockito.when(query.optional()).thenReturn(Optional.of(mapped));
             return query;
         });
         // When

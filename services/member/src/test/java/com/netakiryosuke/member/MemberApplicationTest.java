@@ -1,4 +1,4 @@
-package com.retailcommerce.member;
+package com.netakiryosuke.member;
 
 import java.net.URI;
 import java.net.http.HttpClient;

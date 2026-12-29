@@ -23,3 +23,5 @@ For build, CI and verification script changes, trace the PR entry point through 
 ### Keep roles and grouping clear
 
 When writing or reviewing code, name dependencies by role. Prefer `MemberIdentityLinkDao memberIdentityLinkDao` over `MemberIdentityLinkDao dao` when the latter hides which data is handled. Keep related fields together. Treat unclear abbreviations and isolated blank lines that suggest a false grouping as low-priority readability suggestions only. Leave clear local names, `id`, established abbreviations and deliberate group boundaries alone.
+
+When writing or reviewing comments, omit restatements of the code. Explain non-obvious reasons, constraints or intent in Japanese. Preserve English proper names and verbatim external contracts. Treat comment style as a low-priority readability suggestion only.

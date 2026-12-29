@@ -33,7 +33,9 @@ export class PostgresSessionDatabase implements SessionDatabase {
     const client = await this.#pool.connect().catch(() => { throw new Error("Session database unavailable"); });
     let discard = false;
     try {
-      await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+      await client.query("BEGIN ISOLATION LEVEL READ COMMITTED").catch(() => {
+        throw new Error("Session database unavailable");
+      });
       const result = await work({
         async query<Row>(sql: string, values: readonly unknown[]): Promise<readonly Row[]> {
           try {
@@ -43,14 +45,13 @@ export class PostgresSessionDatabase implements SessionDatabase {
           }
         },
       });
-      await client.query("COMMIT");
+      await client.query("COMMIT").catch(() => {
+        throw new Error("Session database unavailable");
+      });
       return result;
     } catch (error) {
       try { await client.query("ROLLBACK"); } catch { discard = true; }
-      // Never propagate pg diagnostics containing SQL parameters.
-      if (error instanceof Error && ("code" in error || "severity" in error)) {
-        throw new Error("Session database unavailable");
-      }
+      // Both the SQL execution and transaction commands sanitize DB diagnostics.
       throw error;
     } finally {
       client.release(discard);

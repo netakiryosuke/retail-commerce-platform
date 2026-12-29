@@ -15,9 +15,9 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 class JdbcMemberRepositoryTest {
-    private final MemberDao members = Mockito.mock(MemberDao.class);
-    private final ConsentDao consents = Mockito.mock(ConsentDao.class);
-    private final JdbcMemberRepository repository = new JdbcMemberRepository(members, consents);
+    private final MemberDao memberDao = Mockito.mock(MemberDao.class);
+    private final ConsentDao consentDao = Mockito.mock(ConsentDao.class);
+    private final JdbcMemberRepository memberRepository = new JdbcMemberRepository(memberDao, consentDao);
     private final UUID id = UUID.randomUUID();
     private final UUID code = UUID.randomUUID();
     private final Consent consent = new Consent("v1", Instant.EPOCH);
@@ -27,11 +27,11 @@ class JdbcMemberRepositoryTest {
     @DisplayName("仮会員と同意を別のDAOから復元する")
     void provisional() {
         // Given
-        Mockito.when(members.selectById(id)).thenReturn(Optional.of(
+        Mockito.when(memberDao.selectById(id)).thenReturn(Optional.of(
                 new MemberDao.MemberRow(id, code, 0, "PROVISIONAL", null, null, null, null, null, null)));
-        Mockito.when(consents.selectByMemberId(id)).thenReturn(Optional.of(consent));
+        Mockito.when(consentDao.selectByMemberId(id)).thenReturn(Optional.of(consent));
         // When
-        Optional<Member> result = repository.findById(id);
+        Optional<Member> result = memberRepository.findById(id);
         // Then
         Assertions.assertThat(result).contains(new Member.Provisional(id, code, 0, consent));
     }
@@ -40,12 +40,12 @@ class JdbcMemberRepositoryTest {
     @DisplayName("会員が存在しないときは同意の照会をしない")
     void absent() {
         // Given
-        Mockito.when(members.selectById(id)).thenReturn(Optional.empty());
+        Mockito.when(memberDao.selectById(id)).thenReturn(Optional.empty());
         // When
-        Optional<Member> result = repository.findById(id);
+        Optional<Member> result = memberRepository.findById(id);
         // Then
         Assertions.assertThat(result).isEmpty();
-        Mockito.verifyNoInteractions(consents);
+        Mockito.verifyNoInteractions(consentDao);
     }
 
     @Test
@@ -53,16 +53,16 @@ class JdbcMemberRepositoryTest {
     void insert() {
         // Given
         Member.Full input = new Member.Full(id, code, 0, consent, profile);
-        Mockito.when(members.selectById(id)).thenReturn(Optional.of(
+        Mockito.when(memberDao.selectById(id)).thenReturn(Optional.of(
                 new MemberDao.MemberRow(id, code, 0, "FULL", profile.name(), profile.kana(),
                         profile.birthDate(), profile.phone(), profile.address(), profile.gender())));
-        Mockito.when(consents.selectByMemberId(id)).thenReturn(Optional.of(consent));
+        Mockito.when(consentDao.selectByMemberId(id)).thenReturn(Optional.of(consent));
         // When
-        Member result = repository.save(input);
+        Member result = memberRepository.save(input);
         // Then
         Assertions.assertThat(result).isEqualTo(input);
-        Mockito.verify(members).insert(input);
-        Mockito.verify(consents).insert(id, consent);
+        Mockito.verify(memberDao).insert(input);
+        Mockito.verify(consentDao).insert(id, consent);
     }
 
     @Test
@@ -70,16 +70,16 @@ class JdbcMemberRepositoryTest {
     void promote() {
         // Given
         Member.Full input = new Member.Full(id, code, 1, new Consent("v2", Instant.EPOCH), profile);
-        Mockito.when(members.selectById(id)).thenReturn(Optional.of(
+        Mockito.when(memberDao.selectById(id)).thenReturn(Optional.of(
                 new MemberDao.MemberRow(id, code, 1, "FULL", profile.name(), profile.kana(),
                         profile.birthDate(), profile.phone(), profile.address(), profile.gender())));
-        Mockito.when(consents.selectByMemberId(id)).thenReturn(Optional.of(consent));
+        Mockito.when(consentDao.selectByMemberId(id)).thenReturn(Optional.of(consent));
         // When
-        Member result = repository.save(input);
+        Member result = memberRepository.save(input);
         // Then
         Assertions.assertThat(result).isEqualTo(new Member.Full(id, code, 1, consent, profile));
-        Mockito.verify(members).updatePromotion(input);
-        Mockito.verify(consents, Mockito.never()).insert(Mockito.any(), Mockito.any());
+        Mockito.verify(memberDao).updatePromotion(input);
+        Mockito.verify(consentDao, Mockito.never()).insert(Mockito.any(), Mockito.any());
     }
 
     @Test
@@ -89,7 +89,7 @@ class JdbcMemberRepositoryTest {
         Member input = new Member.Provisional(id, code, 1, consent);
         // When
         // Then
-        Assertions.assertThatIllegalStateException().isThrownBy(() -> repository.save(input));
-        Mockito.verifyNoInteractions(members, consents);
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> memberRepository.save(input));
+        Mockito.verifyNoInteractions(memberDao, consentDao);
     }
 }

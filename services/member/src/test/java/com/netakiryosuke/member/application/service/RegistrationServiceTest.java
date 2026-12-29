@@ -20,9 +20,11 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 class RegistrationServiceTest {
-    private final MemberRepository members = Mockito.mock(MemberRepository.class);
-    private final MemberIdentityLinkRepository links = Mockito.mock(MemberIdentityLinkRepository.class);
-    private final RegistrationService service = new RegistrationService(members, links);
+    private final MemberRepository memberRepository = Mockito.mock(MemberRepository.class);
+    private final MemberIdentityLinkRepository memberIdentityLinkRepository =
+            Mockito.mock(MemberIdentityLinkRepository.class);
+    private final RegistrationService registrationService =
+            new RegistrationService(memberRepository, memberIdentityLinkRepository);
     private final VerifiedIdentity identity = new VerifiedIdentity("customer", "subject");
     private final Consent consent = new Consent("v1", Instant.EPOCH);
     private final Profile profile = new Profile("氏名", "カナ", LocalDate.of(2000, 1, 1), "000", "住所", null);
@@ -31,58 +33,61 @@ class RegistrationServiceTest {
     @DisplayName("仮登録した会員を認証主体と紐付ける")
     void provisional() {
         // Given
-        Mockito.when(members.save(Mockito.any(Member.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        Mockito.when(memberRepository.save(Mockito.any(Member.class))).thenAnswer(invocation -> invocation.getArgument(0));
         // When
-        Member result = service.registerProvisional(identity, consent);
+        Member result = registrationService.registerProvisional(identity, consent);
         // Then
         Assertions.assertThat(result).isInstanceOf(Member.Provisional.class);
         Assertions.assertThat(result.version()).isZero();
         Assertions.assertThat(result.registrationConsent()).isEqualTo(consent);
         Assertions.assertThat(result.id()).isNotEqualTo(result.code());
-        Mockito.verify(links).save(new MemberIdentityLink(identity.issuer(), identity.subject(), result.id()));
+        Mockito.verify(memberIdentityLinkRepository)
+                .save(new MemberIdentityLink(identity.issuer(), identity.subject(), result.id()));
     }
 
     @Test
     @DisplayName("直接本登録ではプロフィールと登録同意を保存する")
     void full() {
         // Given
-        Mockito.when(members.save(Mockito.any(Member.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        Mockito.when(memberRepository.save(Mockito.any(Member.class))).thenAnswer(invocation -> invocation.getArgument(0));
         // When
-        Member result = service.registerFull(identity, consent, profile);
+        Member result = registrationService.registerFull(identity, consent, profile);
         // Then
         Assertions.assertThat(result).isInstanceOf(Member.Full.class);
         Assertions.assertThat(((Member.Full) result).profile()).isEqualTo(profile);
         Assertions.assertThat(result.registrationConsent()).isEqualTo(consent);
-        Mockito.verify(links).save(new MemberIdentityLink(identity.issuer(), identity.subject(), result.id()));
+        Mockito.verify(memberIdentityLinkRepository)
+                .save(new MemberIdentityLink(identity.issuer(), identity.subject(), result.id()));
     }
 
     @Test
     @DisplayName("会員コードが衝突したときだけコードを変更して再試行する")
     void retry() {
         // Given
-        Mockito.when(members.save(Mockito.any(Member.class))).thenThrow(new MemberCodeConflictException())
+        Mockito.when(memberRepository.save(Mockito.any(Member.class))).thenThrow(new MemberCodeConflictException())
                 .thenAnswer(invocation -> invocation.getArgument(0));
         ArgumentCaptor<Member> attempts = ArgumentCaptor.forClass(Member.class);
         // When
-        Member result = service.registerProvisional(identity, consent);
+        Member result = registrationService.registerProvisional(identity, consent);
         // Then
-        Mockito.verify(members, Mockito.times(2)).save(attempts.capture());
+        Mockito.verify(memberRepository, Mockito.times(2)).save(attempts.capture());
         Assertions.assertThat(attempts.getAllValues().getFirst().id()).isEqualTo(result.id());
         Assertions.assertThat(attempts.getAllValues().getFirst().code()).isNotEqualTo(result.code());
-        Mockito.verify(links).save(new MemberIdentityLink(identity.issuer(), identity.subject(), result.id()));
+        Mockito.verify(memberIdentityLinkRepository)
+                .save(new MemberIdentityLink(identity.issuer(), identity.subject(), result.id()));
     }
 
     @Test
     @DisplayName("コード生成が三回衝突すると認証主体を紐付けずに失敗する")
     void retryExhausted() {
         // Given
-        Mockito.when(members.save(Mockito.any(Member.class))).thenThrow(new MemberCodeConflictException());
+        Mockito.when(memberRepository.save(Mockito.any(Member.class))).thenThrow(new MemberCodeConflictException());
         // When
         // Then
-        Assertions.assertThatThrownBy(() -> service.registerProvisional(identity, consent))
+        Assertions.assertThatThrownBy(() -> registrationService.registerProvisional(identity, consent))
                 .isInstanceOf(MemberCodeConflictException.class);
-        Mockito.verify(members, Mockito.times(3)).save(Mockito.any(Member.class));
-        Mockito.verifyNoInteractions(links);
+        Mockito.verify(memberRepository, Mockito.times(3)).save(Mockito.any(Member.class));
+        Mockito.verifyNoInteractions(memberIdentityLinkRepository);
     }
 
     @Test
@@ -90,16 +95,16 @@ class RegistrationServiceTest {
     void promote() {
         // Given
         Member initial = new Member.Provisional(UUID.randomUUID(), UUID.randomUUID(), 0, consent);
-        Mockito.when(links.findByIssuerAndSubject(identity.issuer(), identity.subject()))
+        Mockito.when(memberIdentityLinkRepository.findByIssuerAndSubject(identity.issuer(), identity.subject()))
                 .thenReturn(Optional.of(new MemberIdentityLink(identity.issuer(), identity.subject(), initial.id())));
-        Mockito.when(members.findById(initial.id())).thenReturn(Optional.of(initial));
-        Mockito.when(members.save(Mockito.any(Member.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        Mockito.when(memberRepository.findById(initial.id())).thenReturn(Optional.of(initial));
+        Mockito.when(memberRepository.save(Mockito.any(Member.class))).thenAnswer(invocation -> invocation.getArgument(0));
         // When
-        Member.Full result = service.promote(identity, 0, profile);
+        Member.Full result = registrationService.promote(identity, 0, profile);
         // Then
         Assertions.assertThat(result).isEqualTo(initial.promote(0, profile));
-        Mockito.verify(members).save(result);
-        Mockito.verify(links, Mockito.never()).save(Mockito.any());
+        Mockito.verify(memberRepository).save(result);
+        Mockito.verify(memberIdentityLinkRepository, Mockito.never()).save(Mockito.any());
     }
 
     @Test
@@ -107,24 +112,26 @@ class RegistrationServiceTest {
     void staleVersion() {
         // Given
         Member initial = new Member.Provisional(UUID.randomUUID(), UUID.randomUUID(), 0, consent);
-        Mockito.when(links.findByIssuerAndSubject(identity.issuer(), identity.subject()))
+        Mockito.when(memberIdentityLinkRepository.findByIssuerAndSubject(identity.issuer(), identity.subject()))
                 .thenReturn(Optional.of(new MemberIdentityLink(identity.issuer(), identity.subject(), initial.id())));
-        Mockito.when(members.findById(initial.id())).thenReturn(Optional.of(initial));
+        Mockito.when(memberRepository.findById(initial.id())).thenReturn(Optional.of(initial));
         // When
         // Then
-        Assertions.assertThatIllegalStateException().isThrownBy(() -> service.promote(identity, 1, profile));
-        Mockito.verify(members, Mockito.never()).save(Mockito.any());
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> registrationService.promote(identity, 1, profile));
+        Mockito.verify(memberRepository, Mockito.never()).save(Mockito.any());
     }
+
     @Test
     @DisplayName("紐付けが存在しない認証主体は会員を照会せずに昇格を拒否する")
     void unlinkedIdentity() {
         // Given
-        Mockito.when(links.findByIssuerAndSubject(identity.issuer(), identity.subject())).thenReturn(Optional.empty());
+        Mockito.when(memberIdentityLinkRepository.findByIssuerAndSubject(identity.issuer(), identity.subject()))
+                .thenReturn(Optional.empty());
         // When
         // Then
-        Assertions.assertThatThrownBy(() -> service.promote(identity, 0, profile))
+        Assertions.assertThatThrownBy(() -> registrationService.promote(identity, 0, profile))
                 .isInstanceOf(NoSuchElementException.class);
-        Mockito.verifyNoInteractions(members);
-        Mockito.verify(links, Mockito.never()).save(Mockito.any());
+        Mockito.verifyNoInteractions(memberRepository);
+        Mockito.verify(memberIdentityLinkRepository, Mockito.never()).save(Mockito.any());
     }
 }

@@ -8,21 +8,21 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 class JdbcMemberIdentityLinkRepository implements MemberIdentityLinkRepository {
-    private final MemberIdentityLinkDao dao;
+    private final MemberIdentityLinkDao memberIdentityLinkDao;
 
-    JdbcMemberIdentityLinkRepository(MemberIdentityLinkDao dao) {
-        this.dao = dao;
+    JdbcMemberIdentityLinkRepository(MemberIdentityLinkDao memberIdentityLinkDao) {
+        this.memberIdentityLinkDao = memberIdentityLinkDao;
     }
 
     @Override
     public Optional<MemberIdentityLink> findByIssuerAndSubject(String issuer, String subject) {
-        return dao.selectMemberIdByIssuerAndSubject(issuer, subject)
+        return memberIdentityLinkDao.selectMemberIdByIssuerAndSubject(issuer, subject)
                 .map(memberId -> new MemberIdentityLink(issuer, subject, memberId));
     }
 
     @Override
     public MemberIdentityLink save(MemberIdentityLink link) {
-        dao.insert(link);
+        memberIdentityLinkDao.insert(link);
         return link;
     }
 }

@@ -10,18 +10,20 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 class JdbcMemberIdentityLinkRepositoryTest {
-    private final MemberIdentityLinkDao dao = Mockito.mock(MemberIdentityLinkDao.class);
-    private final JdbcMemberIdentityLinkRepository repository = new JdbcMemberIdentityLinkRepository(dao);
+    private final MemberIdentityLinkDao memberIdentityLinkDao = Mockito.mock(MemberIdentityLinkDao.class);
+    private final JdbcMemberIdentityLinkRepository memberIdentityLinkRepository =
+            new JdbcMemberIdentityLinkRepository(memberIdentityLinkDao);
     private final MemberIdentityLink link = new MemberIdentityLink("issuer", "subject", UUID.randomUUID());
 
     @Test
     @DisplayName("発行者と主体の組から紐付け集約を復元する")
     void find() {
         // Given
-        Mockito.when(dao.selectMemberIdByIssuerAndSubject(link.issuer(), link.subject()))
+        Mockito.when(memberIdentityLinkDao.selectMemberIdByIssuerAndSubject(link.issuer(), link.subject()))
                 .thenReturn(Optional.of(link.memberId()));
         // When
-        Optional<MemberIdentityLink> result = repository.findByIssuerAndSubject(link.issuer(), link.subject());
+        Optional<MemberIdentityLink> result = memberIdentityLinkRepository
+                .findByIssuerAndSubject(link.issuer(), link.subject());
         // Then
         Assertions.assertThat(result).contains(link);
     }
@@ -30,10 +32,11 @@ class JdbcMemberIdentityLinkRepositoryTest {
     @DisplayName("存在しない主体からは集約を復元しない")
     void absent() {
         // Given
-        Mockito.when(dao.selectMemberIdByIssuerAndSubject(link.issuer(), link.subject()))
+        Mockito.when(memberIdentityLinkDao.selectMemberIdByIssuerAndSubject(link.issuer(), link.subject()))
                 .thenReturn(Optional.empty());
         // When
-        Optional<MemberIdentityLink> result = repository.findByIssuerAndSubject(link.issuer(), link.subject());
+        Optional<MemberIdentityLink> result = memberIdentityLinkRepository
+                .findByIssuerAndSubject(link.issuer(), link.subject());
         // Then
         Assertions.assertThat(result).isEmpty();
     }
@@ -43,9 +46,9 @@ class JdbcMemberIdentityLinkRepositoryTest {
     void save() {
         // Given
         // When
-        MemberIdentityLink result = repository.save(link);
+        MemberIdentityLink result = memberIdentityLinkRepository.save(link);
         // Then
         Assertions.assertThat(result).isEqualTo(link);
-        Mockito.verify(dao).insert(link);
+        Mockito.verify(memberIdentityLinkDao).insert(link);
     }
 }

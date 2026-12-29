@@ -17,10 +17,10 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 class MemberDaoTest {
-    private final JdbcClient jdbc = Mockito.mock(JdbcClient.class);
+    private final JdbcClient jdbcClient = Mockito.mock(JdbcClient.class);
     private final JdbcClient.StatementSpec statement =
             Mockito.mock(JdbcClient.StatementSpec.class, Mockito.RETURNS_SELF);
-    private final MemberDao dao = new MemberDao(jdbc);
+    private final MemberDao memberDao = new MemberDao(jdbcClient);
     private final Member.Provisional provisional = new Member.Provisional(UUID.randomUUID(), UUID.randomUUID(),
             0, new Consent("v1", Instant.EPOCH));
     private final Profile profile = new Profile("名", "カナ", LocalDate.of(2000, 1, 1), "000", "住所", null);
@@ -29,25 +29,25 @@ class MemberDaoTest {
     @DisplayName("会員テーブルから氏名と任意項目を含む一行を読み取る")
     void select() throws Exception {
         // Given
-        ResultSet row = Mockito.mock(ResultSet.class);
-        Mockito.when(row.getObject("id", UUID.class)).thenReturn(provisional.id());
-        Mockito.when(row.getObject("code", UUID.class)).thenReturn(provisional.code());
-        Mockito.when(row.getString("status")).thenReturn("FULL");
-        Mockito.when(row.getString("name")).thenReturn(profile.name());
-        Mockito.when(row.getString("kana")).thenReturn(profile.kana());
-        Mockito.when(row.getObject("birth_date", LocalDate.class)).thenReturn(profile.birthDate());
-        Mockito.when(row.getString("phone")).thenReturn(profile.phone());
-        Mockito.when(row.getString("address")).thenReturn(profile.address());
+        ResultSet resultSet = Mockito.mock(ResultSet.class);
+        Mockito.when(resultSet.getObject("id", UUID.class)).thenReturn(provisional.id());
+        Mockito.when(resultSet.getObject("code", UUID.class)).thenReturn(provisional.code());
+        Mockito.when(resultSet.getString("status")).thenReturn("FULL");
+        Mockito.when(resultSet.getString("name")).thenReturn(profile.name());
+        Mockito.when(resultSet.getString("kana")).thenReturn(profile.kana());
+        Mockito.when(resultSet.getObject("birth_date", LocalDate.class)).thenReturn(profile.birthDate());
+        Mockito.when(resultSet.getString("phone")).thenReturn(profile.phone());
+        Mockito.when(resultSet.getString("address")).thenReturn(profile.address());
         JdbcClient.MappedQuerySpec<MemberDao.MemberRow> query = Mockito.mock();
-        Mockito.when(jdbc.sql(Mockito.anyString())).thenReturn(statement);
+        Mockito.when(jdbcClient.sql(Mockito.anyString())).thenReturn(statement);
         Mockito.when(statement.query(Mockito.<RowMapper<MemberDao.MemberRow>>any())).thenAnswer(invocation -> {
             RowMapper<MemberDao.MemberRow> mapper = invocation.getArgument(0);
-            MemberDao.MemberRow mapped = mapper.mapRow(row, 0);
+            MemberDao.MemberRow mapped = mapper.mapRow(resultSet, 0);
             Mockito.when(query.optional()).thenReturn(Optional.of(mapped));
             return query;
         });
         // When
-        Optional<MemberDao.MemberRow> result = dao.selectById(provisional.id());
+        Optional<MemberDao.MemberRow> result = memberDao.selectById(provisional.id());
         // Then
         Assertions.assertThat(result).contains(new MemberDao.MemberRow(provisional.id(), provisional.code(), 0,
                 "FULL", profile.name(), profile.kana(), profile.birthDate(), profile.phone(),
@@ -59,12 +59,12 @@ class MemberDaoTest {
     @DisplayName("仮登録は識別子とコードを束縛して一行を挿入する")
     void insertProvisional() {
         // Given
-        Mockito.when(jdbc.sql(Mockito.anyString())).thenReturn(statement);
+        Mockito.when(jdbcClient.sql(Mockito.anyString())).thenReturn(statement);
         Mockito.when(statement.update()).thenReturn(1);
         // When
-        dao.insert(provisional);
+        memberDao.insert(provisional);
         // Then
-        Mockito.verify(jdbc).sql(Mockito.contains("VALUES (:id, :code, 'PROVISIONAL', 0)"));
+        Mockito.verify(jdbcClient).sql(Mockito.contains("VALUES (:id, :code, 'PROVISIONAL', 0)"));
         Mockito.verify(statement).param("id", provisional.id());
         Mockito.verify(statement).param("code", provisional.code());
         Mockito.verify(statement).update();
@@ -74,11 +74,11 @@ class MemberDaoTest {
     @DisplayName("会員コードの一意制約による未挿入を競合として返す")
     void codeConflict() {
         // Given
-        Mockito.when(jdbc.sql(Mockito.anyString())).thenReturn(statement);
+        Mockito.when(jdbcClient.sql(Mockito.anyString())).thenReturn(statement);
         Mockito.when(statement.update()).thenReturn(0);
         // When
         // Then
-        Assertions.assertThatThrownBy(() -> dao.insert(provisional)).isInstanceOf(MemberCodeConflictException.class);
+        Assertions.assertThatThrownBy(() -> memberDao.insert(provisional)).isInstanceOf(MemberCodeConflictException.class);
     }
 
     @Test
@@ -87,10 +87,10 @@ class MemberDaoTest {
         // Given
         Member.Full member = new Member.Full(provisional.id(), provisional.code(), 0,
                 provisional.registrationConsent(), profile);
-        Mockito.when(jdbc.sql(Mockito.anyString())).thenReturn(statement);
+        Mockito.when(jdbcClient.sql(Mockito.anyString())).thenReturn(statement);
         Mockito.when(statement.update()).thenReturn(1);
         // When
-        dao.insert(member);
+        memberDao.insert(member);
         // Then
         Mockito.verify(statement).param("name", profile.name());
         Mockito.verify(statement).param("kana", profile.kana());
@@ -105,14 +105,14 @@ class MemberDaoTest {
     void promotionConflict() {
         // Given
         Member.Full promoted = provisional.promote(0, profile);
-        Mockito.when(jdbc.sql(Mockito.anyString())).thenReturn(statement);
+        Mockito.when(jdbcClient.sql(Mockito.anyString())).thenReturn(statement);
         Mockito.when(statement.update()).thenReturn(0);
         // When
         // Then
-        Assertions.assertThatIllegalStateException().isThrownBy(() -> dao.updatePromotion(promoted));
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> memberDao.updatePromotion(promoted));
         Mockito.verify(statement).param("expected", 0L);
         Mockito.verify(statement).param("id", provisional.id());
         Mockito.verify(statement).param("code", provisional.code());
-        Mockito.verify(jdbc).sql(Mockito.contains("status = 'PROVISIONAL' AND version = :expected"));
+        Mockito.verify(jdbcClient).sql(Mockito.contains("status = 'PROVISIONAL' AND version = :expected"));
     }
 }

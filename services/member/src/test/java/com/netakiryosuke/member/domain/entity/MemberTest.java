@@ -10,10 +10,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 class MemberTest {
-    private final LocalDate birth = LocalDate.of(2000, 1, 1);
-    private final Profile profile = new Profile("氏名", "カナ", birth, "000", "住所", null);
-    private final Consent terms = new Consent("v1", Instant.EPOCH);
-    private final Member.Provisional provisional = new Member.Provisional(UUID.randomUUID(), UUID.randomUUID(), 0, terms);
+    private final LocalDate birthDate = LocalDate.of(2000, 1, 1);
+    private final Profile profile = new Profile("氏名", "カナ", birthDate, "000", "住所", null);
+    private final Consent registrationConsent = new Consent("v1", Instant.EPOCH);
+    private final Member.Provisional provisional =
+            new Member.Provisional(UUID.randomUUID(), UUID.randomUUID(), 0, registrationConsent);
 
     @Test
     @DisplayName("仮会員は住所不要で販促は初期拒否、昇格時に識別子とコードを維持する")
@@ -47,14 +48,14 @@ class MemberTest {
     @DisplayName("直接本登録でも性別を削除できるが生年月日は変更できない")
     void birthDate() {
         // Given
-        Member.Full full = new Member.Full(UUID.randomUUID(), UUID.randomUUID(), 0, terms,
-                new Profile("氏名", "カナ", birth, "000", "住所", "回答あり"));
+        Member.Full full = new Member.Full(UUID.randomUUID(), UUID.randomUUID(), 0, registrationConsent,
+                new Profile("氏名", "カナ", birthDate, "000", "住所", "回答あり"));
         // When
         Member.Full revised = full.revise(profile);
         // Then
         Assertions.assertThat(revised.profile().gender()).isNull();
         Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
-                full.revise(new Profile("氏名", "カナ", birth.plusDays(1), "000", "住所", null)));
+                full.revise(new Profile("氏名", "カナ", birthDate.plusDays(1), "000", "住所", null)));
     }
 
     @Test
@@ -65,13 +66,13 @@ class MemberTest {
         // When
         UUID code = provisional.code();
         // Then
-        Assertions.assertThatNullPointerException().isThrownBy(() -> new Member.Full(id, code, 0, terms, null));
+        Assertions.assertThatNullPointerException().isThrownBy(() -> new Member.Full(id, code, 0, registrationConsent, null));
         Assertions.assertThatNullPointerException().isThrownBy(() -> provisional.promote(0, null));
         Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Consent(" ", Instant.EPOCH));
-        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Profile("", "カナ", birth, "0", "住所", null));
-        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Profile("名", " ", birth, "0", "住所", null));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Profile("", "カナ", birthDate, "0", "住所", null));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Profile("名", " ", birthDate, "0", "住所", null));
         Assertions.assertThatNullPointerException().isThrownBy(() -> new Profile("名", "カナ", null, "0", "住所", null));
-        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Profile("名", "カナ", birth, "", "住所", null));
-        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Profile("名", "カナ", birth, "0", " ", null));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Profile("名", "カナ", birthDate, "", "住所", null));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Profile("名", "カナ", birthDate, "0", " ", null));
     }
 }

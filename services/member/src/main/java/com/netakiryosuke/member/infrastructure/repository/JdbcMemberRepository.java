@@ -12,7 +12,6 @@ import org.springframework.stereotype.Repository;
 @Repository
 class JdbcMemberRepository implements MemberRepository {
     private final MemberDao memberDao;
-
     private final ConsentDao consentDao;
 
     JdbcMemberRepository(MemberDao memberDao, ConsentDao consentDao) {

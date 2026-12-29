@@ -1,0 +1,50 @@
+package com.netakiryosuke.member.infrastructure.repository;
+
+import com.netakiryosuke.member.domain.entity.MemberIdentityLink;
+import com.netakiryosuke.member.infrastructure.dao.MemberIdentityLinkDao;
+import java.util.Optional;
+import java.util.UUID;
+import org.assertj.core.api.Assertions;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+
+class JdbcMemberIdentityLinkRepositoryTest {
+    private final MemberIdentityLinkDao dao = Mockito.mock(MemberIdentityLinkDao.class);
+    private final JdbcMemberIdentityLinkRepository repository = new JdbcMemberIdentityLinkRepository(dao);
+    private final MemberIdentityLink link = new MemberIdentityLink("issuer", "subject", UUID.randomUUID());
+
+    @Test
+    @DisplayName("発行者と主体の組から紐付け集約を復元する")
+    void find() {
+        // Given
+        Mockito.when(dao.selectMemberIdByIssuerAndSubject(link.issuer(), link.subject()))
+                .thenReturn(Optional.of(link.memberId()));
+        // When
+        Optional<MemberIdentityLink> result = repository.findByIssuerAndSubject(link.issuer(), link.subject());
+        // Then
+        Assertions.assertThat(result).contains(link);
+    }
+
+    @Test
+    @DisplayName("存在しない主体からは集約を復元しない")
+    void absent() {
+        // Given
+        Mockito.when(dao.selectMemberIdByIssuerAndSubject(link.issuer(), link.subject()))
+                .thenReturn(Optional.empty());
+        // When
+        Optional<MemberIdentityLink> result = repository.findByIssuerAndSubject(link.issuer(), link.subject());
+        // Then
+        Assertions.assertThat(result).isEmpty();
+    }
+
+    @Test
+    @DisplayName("紐付け集約をDAOに記録する")
+    void save() {
+        // Given
+        // When
+        repository.save(link);
+        // Then
+        Mockito.verify(dao).insert(link);
+    }
+}

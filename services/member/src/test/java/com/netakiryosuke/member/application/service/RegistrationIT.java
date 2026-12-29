@@ -1,8 +1,9 @@
 package com.netakiryosuke.member.application.service;
 
-import com.netakiryosuke.member.application.port.IdentityLinkRepository;
 import com.netakiryosuke.member.application.port.contract.VerifiedIdentity;
 import com.netakiryosuke.member.domain.entity.Member;
+import com.netakiryosuke.member.domain.entity.MemberIdentityLink;
+import com.netakiryosuke.member.domain.repository.MemberIdentityLinkRepository;
 import com.netakiryosuke.member.domain.repository.MemberRepository;
 import com.netakiryosuke.member.domain.valueobject.Consent;
 import com.netakiryosuke.member.domain.valueobject.Profile;
@@ -26,7 +27,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 class RegistrationIT {
     private final RegistrationService registrationService;
     private final MemberRepository memberRepository;
-    private final IdentityLinkRepository identityLinkRepository;
+    private final MemberIdentityLinkRepository memberIdentityLinkRepository;
     private final JdbcClient jdbcClient;
     private final VerifiedIdentity identity = new VerifiedIdentity("customer", UUID.randomUUID().toString());
     private final Consent consent = new Consent("v1", Instant.EPOCH, true, false);
@@ -34,10 +35,10 @@ class RegistrationIT {
 
     @Autowired
     RegistrationIT(RegistrationService registrationService, MemberRepository memberRepository,
-                   IdentityLinkRepository identityLinkRepository, JdbcClient jdbcClient) {
+                   MemberIdentityLinkRepository memberIdentityLinkRepository, JdbcClient jdbcClient) {
         this.registrationService = registrationService;
         this.memberRepository = memberRepository;
-        this.identityLinkRepository = identityLinkRepository;
+        this.memberIdentityLinkRepository = memberIdentityLinkRepository;
         this.jdbcClient = jdbcClient;
     }
 
@@ -68,6 +69,8 @@ class RegistrationIT {
         Assertions.assertThat(memberRepository.findById(initial.id()).orElseThrow()).isEqualTo(full);
         Assertions.assertThat(full.code()).isEqualTo(initial.code());
         Assertions.assertThat(full.version()).isEqualTo(1);
+        Assertions.assertThat(memberIdentityLinkRepository.findByIssuerAndSubject(identity.issuer(), identity.subject()))
+                .contains(new MemberIdentityLink(identity.issuer(), identity.subject(), initial.id()));
     }
 
     @Test
@@ -81,7 +84,7 @@ class RegistrationIT {
                 .isInstanceOf(DuplicateKeyException.class);
         // Then
         Assertions.assertThat(counts()).isEqualTo(before);
-        Assertions.assertThat(memberRepository.findById(identityLinkRepository.resolve(identity)).orElseThrow()).isEqualTo(first);
+        Assertions.assertThat(memberRepository.findById(memberIdentityLinkRepository.findByIssuerAndSubject(identity.issuer(), identity.subject()).orElseThrow().memberId()).orElseThrow()).isEqualTo(first);
         Assertions.assertThat(jdbcClient.sql("""
                 SELECT COUNT(*) FROM registration_consent
                 WHERE member_id = :memberId AND terms_version = 'v1' AND accepted_at = TO_TIMESTAMP(0)
@@ -108,7 +111,26 @@ class RegistrationIT {
         Assertions.assertThat(provisionalWon).isNotEqualTo(fullWon);
         Assertions.assertThat(counts()).isEqualTo(new Counts(before.members() + 1,
                 before.consents() + 1, before.links() + 1));
-        Assertions.assertThat(memberRepository.findById(identityLinkRepository.resolve(identity)).orElseThrow()).isNotNull();
+        Assertions.assertThat(memberRepository.findById(memberIdentityLinkRepository.findByIssuerAndSubject(identity.issuer(), identity.subject()).orElseThrow().memberId()).orElseThrow()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("同じ主体でも発行者が異なれば別会員となり一会員への別主体の紐付けを拒否する")
+    void identityUniqueness() {
+        // Given
+        Member first = registrationService.registerProvisional(identity, consent);
+        VerifiedIdentity anotherIssuer = new VerifiedIdentity("another-issuer", identity.subject());
+        // When
+        Member second = registrationService.registerFull(anotherIssuer, consent, profile);
+        // Then
+        Assertions.assertThat(second.id()).isNotEqualTo(first.id());
+        Assertions.assertThat(memberIdentityLinkRepository.findByIssuerAndSubject(identity.issuer(), identity.subject()))
+                .contains(new MemberIdentityLink(identity.issuer(), identity.subject(), first.id()));
+        Assertions.assertThat(memberIdentityLinkRepository.findByIssuerAndSubject(anotherIssuer.issuer(), anotherIssuer.subject()))
+                .contains(new MemberIdentityLink(anotherIssuer.issuer(), anotherIssuer.subject(), second.id()));
+        Assertions.assertThatThrownBy(() -> memberIdentityLinkRepository.save(
+                new MemberIdentityLink(identity.issuer(), UUID.randomUUID().toString(), first.id())))
+                .isInstanceOf(DuplicateKeyException.class);
     }
 
     private boolean attempt(CyclicBarrier start, boolean full) throws Exception {

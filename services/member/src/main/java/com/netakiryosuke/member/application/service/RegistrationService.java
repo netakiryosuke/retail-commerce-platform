@@ -1,9 +1,10 @@
 package com.netakiryosuke.member.application.service;
 
-import com.netakiryosuke.member.application.port.IdentityLinkRepository;
 import com.netakiryosuke.member.application.port.contract.VerifiedIdentity;
 import com.netakiryosuke.member.domain.entity.Member;
+import com.netakiryosuke.member.domain.entity.MemberIdentityLink;
 import com.netakiryosuke.member.domain.exception.MemberCodeConflictException;
+import com.netakiryosuke.member.domain.repository.MemberIdentityLinkRepository;
 import com.netakiryosuke.member.domain.repository.MemberRepository;
 import com.netakiryosuke.member.domain.valueobject.Consent;
 import com.netakiryosuke.member.domain.valueobject.Profile;
@@ -16,11 +17,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class RegistrationService {
     private final MemberRepository memberRepository;
-    private final IdentityLinkRepository identityLinkRepository;
+    private final MemberIdentityLinkRepository memberIdentityLinkRepository;
 
-    public RegistrationService(MemberRepository memberRepository, IdentityLinkRepository identityLinkRepository) {
+    public RegistrationService(MemberRepository memberRepository, MemberIdentityLinkRepository memberIdentityLinkRepository) {
         this.memberRepository = memberRepository;
-        this.identityLinkRepository = identityLinkRepository;
+        this.memberIdentityLinkRepository = memberIdentityLinkRepository;
     }
 
     @Transactional
@@ -47,14 +48,16 @@ public class RegistrationService {
                 }
                 continue;
             }
-            identityLinkRepository.link(identity, savedMember.id());
+            memberIdentityLinkRepository.save(new MemberIdentityLink(identity.issuer(), identity.subject(), savedMember.id()));
             return savedMember;
         }
     }
 
     @Transactional
     public Member.Full promote(VerifiedIdentity identity, long version, Profile profile) {
-        Member current = memberRepository.findById(identityLinkRepository.resolve(identity)).orElseThrow();
+        MemberIdentityLink link = memberIdentityLinkRepository.findByIssuerAndSubject(identity.issuer(), identity.subject())
+                .orElseThrow();
+        Member current = memberRepository.findById(link.memberId()).orElseThrow();
         Member.Full promoted = current.promote(version, profile);
         return (Member.Full) memberRepository.save(promoted);
     }

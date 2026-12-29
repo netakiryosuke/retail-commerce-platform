@@ -80,7 +80,7 @@ Keycloak の顧客 Realm とスタッフ Realm を分離し、OAuth 2.0 / OIDC �
 
 | 組み合わせ | 固定前の確認 |
 | --- | --- |
-| [Java 25 LTS](https://www.oracle.com/java/technologies/java-se-support-roadmap.html)、[Spring Boot 4.2.x](https://docs.spring.io/spring-boot/system-requirements.html) | Java 対応範囲内。Security・Kafka は [Boot の依存管理](https://docs.spring.io/spring-boot/appendix/dependency-versions/coordinates.html)に合わせる。Spring API Harness 0.6.0 は Maven Central 公開済み。当リポジトリでの組み合わせは検証後に採否を決める |
+| [Java 25 LTS](https://www.oracle.com/java/technologies/java-se-support-roadmap.html)、[Spring Boot 4.2.x](https://docs.spring.io/spring-boot/system-requirements.html) | Java 対応範囲内。Security・Kafka は [Boot の依存管理](https://docs.spring.io/spring-boot/appendix/dependency-versions/coordinates.html)に合わせる。Spring API Harness 0.6.0 は Maven Central 公開済み。会員サービスで採用済み |
 | [Node.js 26 LTS](https://nodejs.org/en/about/previous-releases)、[Next.js 16.x](https://nextjs.org/support-policy) | [Node.js 最低要件](https://nextjs.org/docs/app/getting-started/installation)を満たす。[Auth.js v5](https://authjs.dev/getting-started/installation) はベータ版のため、[セッション](https://authjs.dev/concepts/session-strategies)・更新・ログアウトの結合試験と採用可否の PO 確認が必要 |
 | [Keycloak 26.8.x](https://www.keycloak.org/downloads)、[PostgreSQL 17](https://www.postgresql.org/support/versioning/) | [対応 DB](https://www.keycloak.org/server/db) と照合。Realm 分離とプロキシ経由の issuer 一致を試験 |
 | [Kafka 4.x](https://kafka.apache.org/downloads/)（KRaft） | Boot 管理のクライアントとの送受信・再送を確認し、AWS 候補の対応版とも照合 |
@@ -98,7 +98,7 @@ Keycloak の顧客 Realm とスタッフ Realm を分離し、OAuth 2.0 / OIDC �
 
 先行する独立レビューでは空のキャッシュから 0.6.0 を取得し、最小プロジェクトで Maven 3.10.2・JDK 25.0.5.1 の `check` と Java 21 向けの `verify`（class major 65）に成功した。既定では java 規約のみが実行され、spring・testing は SKIPPED だった。両規約を明示した違反例では `spring.jdbc-update-count` と `testing.no-discarded-assert-that` を検出し、ビルドが失敗した。
 
-CI は検査とコンパイル対象を Java 25 にそろえる案を #22 で検証する。適用する ruleset を明示し、違反例で期待した規約が検出されること、選択した検査の予期しない SKIPPED や解析エラーを合格扱いしないことを試験する。
+Java モジュールは Java 25 でコンパイルと検査を行い、[会員サービスの手順](../services/member/README.md)に合わせて Harness の全規約を対象とする。Java の全 ruleset、実効 POM、埋め込み SQL、SQL ファイル、OpenAPI 文書、PR の依存・設定差分を検査する。対象ファイルを必要とする Goal は導入時から実行する。適用可否は公式判定を使い、導入・更新時は違反例による検出と失敗終了、SKIPPED の理由を確認する。解析エラーを合格扱いしない。
 
 ## AWS への展開案
 

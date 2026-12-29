@@ -6,16 +6,18 @@
 
 ## CI と同じ確認
 
-Linux、JDK 25、Python 3.9 以上、Bash、OpenSSL、curl、Docker Compose v2（検証版 2.40.3）を使用する。以下は `services/member` で実行する。初回は Maven Central と Docker Hub に接続する。厳しい umask の環境では、秘密値を含まない `init.sql` がコンテナの postgres ユーザーから読めることを確認する。
+完全な Git 履歴、Linux、JDK 25、tar、gzip、Bash、OpenSSL、curl、Docker Compose v2（検証版 2.40.3）を使用する。以下は `services/member` で実行する。初回は Maven Central、GitHub Releases、PyPI、Docker Hub に接続する。厳しい umask の環境では、秘密値を含まない `init.sql` がコンテナの postgres ユーザーから読めることを確認する。
 
 ```bash
 ./mvnw -B -ntp clean verify
-python3 check-harness.py
 ./smoke.sh
+./mvnw -B -ntp io.github.netakiryosuke:spring-api-harness-maven-plugin:0.6.0:check-diff \
+  -Dharness.repository="$(git rev-parse --show-toplevel)" \
+  -Dharness.base="$(git rev-parse origin/main)" -Dharness.head="$(git rev-parse HEAD)"
 ```
 
 - Maven Wrapper 3.4.0 は Maven 3.10.3 の SHA-256 を検証する。Spring Boot 4.2.1 のテストでは DB 接続失敗を模擬し、実 HTTP で 503 と詳細非表示を検証する。
-- smoke.sh は一時的な Compose プロジェクトで実 DB、Flyway の適用履歴、非スーパーユーザー、ヘルス応答と管理情報の非公開を確認し、専用ボリュームごと片付ける。試験時のみ DB をループバックの動的ポートで公開し、`RegistrationIT` を同じ DB に接続して並行登録・ロールバック・昇格を確認する。
+- smoke.sh は一時的な Compose プロジェクトで実 DB、再起動前後のヘルスと Flyway の適用履歴、非スーパーユーザー、ヘルス応答と管理情報の非公開を確認し、専用ボリュームごと片付ける。試験時のみ DB をループバックの動的ポートで公開し、`RegistrationIT` を同じ DB に接続して並行登録・ロールバック・昇格を確認する。
 
 ## 規約の適用範囲
 
@@ -23,16 +25,23 @@ python3 check-harness.py
 [パッケージ規約](https://github.com/netakiryosuke/spring-api-harness/blob/v0.6.0/docs/architecture.md)に合わせ、`com.netakiryosuke.member` 配下の Domain に entity・valueobject・repository、Application に service・port・port.contract を置く。
 Repository は Spring Data 形式の `findById` と `save` を公開し、実装は JDBC を使う。版 0 は同意を含む新規登録、既存会員は版と会員コードが一致する仮会員の昇格に限る。
 
-[公式規約一覧](https://github.com/netakiryosuke/spring-api-harness/blob/v0.6.0/docs/rules.md)の48件を固定し、44件の PASS と次の4件の SKIPPED（理由も一致）を照合する。規約の無効化や例外承認はない。適用条件や版を変更したら `check-harness.py` の期待値も見直す。
+登録時の規約版・同意日時・販促選択は登録の証跡として会員と一緒に保存し、昇格で書き換えない。後日の販促設定変更は別に扱う。`JdbcMemberRepository` が保存順を決め、`MemberDao` が SQL と復元を担う。保存結果は同一トランザクションで再取得し、登録時の同意や DB の時刻精度を反映する。
+`IdentityLinkRepository` は同じ DB の認証対応だけを読み書きする。検証済み主体を扱う契約は Application の port に置き、実装は Infrastructure に置く。外部通信は行わない。Domain の会員と MemberRepository は issuer・subject に依存せず、認証基盤を替えても会員 ID を維持する。
 
-| 規約 | 現在の対象と見直す時点 |
-| --- | --- |
-| layered.four-layers | 業務 HTTP 層は #31 で導入するため、四層必須の設定はその時点で有効化する。依存方向は現在も検査する |
-| layered.module-internals | 単独モジュールで他モジュールの内部パッケージ指定がない。連携対象追加時に見直す |
-| ddd.enum-persistence | 永続化する Java enum がなく保存方式は未設定。導入時に方式を決める |
-| testing.data-jdbc-sql | DataJdbcTest の @Sql 参照がない。実 DB では Flyway と SpringBootTest を使う |
+`verify` で [公式 SQL 検査](https://github.com/netakiryosuke/spring-api-harness/blob/v0.6.0/docs/resource-checks.md) も PostgreSQL 方言で実行する。初回と clean 後は Harness が CPython 3.12.16 と SQLFluff 4.5.0 をハッシュ検証して取得する。取得先に接続できない場合は同版の SQLFluff が入った Python を `-Dharness.python=/絶対パス/python` で指定できる。
 
-別 Goal の範囲は次のとおり。dependencies は Maven 実効設定や Git 差分の検査で、依存追加のない今回は適用せず、比較元の取得と承認手順を含めて CI 設計時に検討する。SQL は JDBC と Flyway が対象になり得るが、SQLFluff 等の取得・実行環境と PostgreSQL 方言の設定を別途検討する。現状は更新件数の検査と実 DB 試験を行い、SQL 静的検査は未実施。OpenAPI は契約ファイル導入時に対象を決める。
+- `check-java-sql` は main の JDBC 呼び出しを検査する。テスト Java と smoke.sh の SQL は抽出対象外で、実 DB で検証する。単体試験は対象型、結合試験はトランザクション境界の RegistrationService と同じパッケージに置く。
+- `check-resources` は Flyway の SQL を検査する。migration を追加するときは pom.xml の migrations の files にも追加する。
+- 各 Goal の FAIL・ERROR でビルドを停止する。適用可否は Harness に委ね、固定の規約数や SKIPPED 一覧を別実装で照合しない。実行した Goal と対象は Maven ログと `target/spring-api-harness/*.sarif` で確認する。規約の無効化・例外承認はない。
+- `catalog` で規約一覧を生成し、dependencies のうち実効 POM は `check-build` で Boot の依存管理を要求する。直接依存はすべて Boot 管理下で、独自の版プロパティを強制する座標はない。
+- [差分検査](https://github.com/netakiryosuke/spring-api-harness/blob/v0.6.0/docs/ci-governance.md) の `check-diff` はコミット後に実行する。ローカルでは事前に origin/main を更新し、CI では PR イベントの base/head の完全な SHA を使う。依存・ビルド・検査範囲・CI 変更の指摘は [作業合意](../../WORKING_AGREEMENT.md) に従って扱う。
+- OpenAPI は `src/main/openapi/openapi.yaml` の単一文書とする。0.6.0 は空の files を ERROR とするため、ディレクトリ作成時に Maven プロファイルで検査を開始する。文書がない現段階では実行されない。導入時は Node.js 26.15.1 で次の準備を verify の前に行う。CI も同じ条件で導入する。
+
+```bash
+tools="$(mktemp -d)"
+npm install --prefix "$tools" --ignore-scripts @stoplight/spectral-cli@6.17.1
+export MAVEN_ARGS="-Dharness.spectralPackage=$tools/node_modules/@stoplight/spectral-cli/package.json"
+```
 
 ## 手元で起動を維持する
 
@@ -47,7 +56,7 @@ curl -fsS http://127.0.0.1:8080/actuator/health
 
 正常時は HTTP 200 と `{"status":"UP"}` を返す。DB のポートは公開しない。停止は `docker compose down`。既存データを再利用するときは同じ認証情報が必要。ローカル DB を破棄してよい場合だけ `docker compose down -v` を使う。JAR を再ビルドしたらコンテナを再作成する。
 
-初期化時だけ `init.sql` で専用ロールを作る。以降は Flyway が起動時に `src/main/resources/db/migration/V<連番>__<説明>.sql` を適用する。履歴は public、業務用スキーマは member。適用済み SQL は編集せず、修正も次の版に追加する。
+初期化時だけ `init.sql` で専用ロールを作る。以降は Flyway が起動時に `src/main/resources/db/migration/V<連番>__<説明>.sql` を適用する。履歴と会員テーブルは専用 DB の public に置く。V1 が作った空の member スキーマは V2 で削除する。中にオブジェクトがあれば RESTRICT で停止する。適用済み SQL は編集せず、修正も次の版に追加する。
 
 ## 版の更新時
 

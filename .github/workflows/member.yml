@@ -15,6 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Install Temurin 25.0.5.1+2
         run: |
@@ -24,6 +25,24 @@ jobs:
           tar xzf "$jdk/jdk.tar.gz" -C "$jdk" --strip-components=1
           echo "JAVA_HOME=$jdk" >> "$GITHUB_ENV"
           echo "$jdk/bin" >> "$GITHUB_PATH"
-      - run: ./mvnw -B -ntp clean verify
-      - run: python3 check-harness.py
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: hashFiles('services/member/src/main/openapi/**') != ''
+        with:
+          node-version: '26.15.1'
+          package-manager-cache: false
+      - name: Prepare Spectral for OpenAPI
+        if: hashFiles('services/member/src/main/openapi/**') != ''
+        run: |
+          npm install --prefix "$RUNNER_TEMP/spectral" --ignore-scripts @stoplight/spectral-cli@6.17.1
+          echo "MAVEN_ARGS=-Dharness.spectralPackage=$RUNNER_TEMP/spectral/node_modules/@stoplight/spectral-cli/package.json" >> "$GITHUB_ENV"
+      - name: Verify Java, Maven build, SQL and API contracts
+        run: ./mvnw -B -ntp clean verify
       - run: ./smoke.sh
+      - name: Check dependency, build and CI changes
+        if: ${{ !cancelled() }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          ./mvnw -B -ntp io.github.netakiryosuke:spring-api-harness-maven-plugin:0.6.0:check-diff \
+            -Dharness.repository="$GITHUB_WORKSPACE" -Dharness.base="$BASE_SHA" -Dharness.head="$HEAD_SHA"

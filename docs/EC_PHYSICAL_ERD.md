@@ -306,6 +306,7 @@ erDiagram
     uuid payment_method_id
     uuid psp_authorization_id
     uuid point_reservation_id
+    varchar(32) point_reservation_decision
     jsonb external_operation_keys
     uuid process_lease_id
     timestamptz process_lease_until
@@ -314,7 +315,7 @@ erDiagram
   }
 ```
 
-CheckoutのOPEN前はreservation/expires/delivery未確定可。delivery_snapshotは配送先スキーマで検証。外部参照はFKなし。payment_attemptsの稼働中1件は部分UNIQUE。商品ID/版・価格/税/ポイント版は固定値。Checkoutと受付の新規生成を同一TXに置く。
+CheckoutのOPEN前はreservation/expires/delivery未確定可。delivery_snapshotは配送先スキーマで検証し、COMPLETED/EXPIRED/CANCELLEDへの遷移TXでNULL（成立は注文配送先への転記と同TX、未成立終端は補償中も不要）。CHECKで終端stateのsnapshot NULLを保証。外部参照はFKなし。payment_attemptsの稼働中1件は部分UNIQUE。point_reservation_decisionはNOT_REQUIRED/RESERVATION_ALLOWED/NON_ACCEPTANCE_DECIDED/ORDER_ACCEPTED/ORDER_CANCELLATION_DECIDED、成立・非成立・取消決定の不可逆条件と同一TXは本文UC69参照。商品ID/版・価格/税/ポイント版は固定値。Checkoutと受付の新規生成を同一TXに置く。
 
 ## 4. 注文明細・出荷・配送PII
 
@@ -590,11 +591,13 @@ erDiagram
     timestamptz lease_until
     bigint version
     varchar(200) last_error_code
+    varchar(200) verified_case_reference UK
   }
   recovery_replays {
     uuid replay_id PK
     uuid operation_id FK
     varchar(200) actor_ref
+    varchar(200) verified_case_reference
     varchar(200) reason_code
     varchar(128) request_key UK
     varchar(32) state
@@ -620,5 +623,5 @@ erDiagram
   }
 ```
 
-ec_operations UNIQUE(client_scope,operation,idem_key_hash)、操作と元対象参照は整合させる。結果不明のまま別キー起動不可。recovery_replaysは担当者による元操作再試行の記録、Kafka DLTとは別。OUTBOX UNIQUE(order_id,order_sequence)、順序連続、event_id/business_key/payload不変。閉鎖準備は会員単位で1件に排他、旧ID復活不可。
+ec_operations UNIQUE(client_scope,operation,idem_key_hash)、操作と元対象参照は整合させる。結果不明のまま別キー起動不可。recovery_replaysは担当者による元操作再試行の記録、Kafka DLTとは別。ec_operations.verified_case_referenceはNULL許容UNIQUE、最初の手動受付で操作に固定。同一操作に対応する参照のみrecovery_replaysへ監査保存、MFA/権限・ケース照合必須。OUTBOX UNIQUE(order_id,order_sequence)、順序連続、event_id/business_key/payload不変。閉鎖準備は会員単位で1件に排他、旧ID復活不可。
 

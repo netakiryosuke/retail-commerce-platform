@@ -102,6 +102,7 @@
 |---|---|---|
 | [取引受付閉鎖準備](create-member-transaction-closure.md) | POST | `/member-transaction-closures` |
 | [取引受付閉鎖照会](lookup-member-transaction-closure.md) | GET | `/member-transaction-closures/{requestId}` |
+| [ポイント予約・解放判断照会](lookup-point-reservation-context.md) | GET | `/checkouts/{checkoutId}/payment-attempts/{attemptId}/point-reservation-context` |
 | [取引受付閉鎖確定・取引受付閉鎖準備取消](update-member-transaction-closure.md) | PATCH | `/member-transaction-closures/{requestId}` |
 
 ## RECOVERY

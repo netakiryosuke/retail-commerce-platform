@@ -56,7 +56,7 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 | `expiresAt` | 文字列 / null | 必須 |  |
 | `quoteVersion` | 整数 | 必須、最小0 | 状態版 |
 | `lines` | CheckoutLine[] | 必須、最小1件、最大100件 |  |
-| `deliveryDestination` | DeliveryDestination / null | 必須 |  |
+| `deliveryDestination` | DeliveryDestination / null | 必須 | 終端（COMPLETED/EXPIRED/CANCELLED）は必ずnull。 |
 | `amounts` | オブジェクト | 必須 |  |
 | `version` | 整数 | 必須、最小0 | 状態版 |
 | `orderId` | 文字列 / null | 必須 |  |

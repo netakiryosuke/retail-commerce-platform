@@ -13,7 +13,7 @@
 
 ## 概要
 
-権限/MFA、元の外部冪等キーを維持、任意状態書換なし。
+権限/MFA、確認済み運用ケース参照と対象照合・監査保存、元の外部冪等キーを維持、任意状態書換なし。担当者が運用記録と対象操作を確認してケース参照を入力する。ECは対象操作・actor権限と復旧可能状態を照合し、最初の受付で参照を固定する。他操作の参照・同一操作への異なる参照は409。外部ケース管理連携はデモ対象外。
 
 Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態を照合。本人指定のmemberIdは信用しない。
 
@@ -40,6 +40,7 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 | 項目名 | 型 | 必須・書式 | 説明 |
 |---|---|---|---|
 | `operationId` | 文字列 | 必須、uuid | 対象復旧操作 |
+| `verifiedCaseReference` | 文字列 | 必須、1〜200文字 | 確認済み運用ケース参照（非PII） |
 | `reasonCode` | 文字列 | 必須 | 監査理由 |
 
 #### リクエスト例
@@ -47,6 +48,7 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 ```json
 {
   "operationId": "44444444-4444-4444-8444-444444444444",
+  "verifiedCaseReference": "INCIDENT-DEMO-001",
   "reasonCode": "RECOVER"
 }
 ```
@@ -65,6 +67,7 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 |---|---|---|---|
 | `id` | 文字列 | 必須、uuid | リソースID |
 | `operationId` | 文字列 | 必須、uuid | 元操作 |
+| `verifiedCaseReference` | 文字列 | 必須、1〜200文字 | 対象操作に固定された運用ケース参照（監査用） |
 | `state` | 文字列 | 必須、`ACCEPTED` / `RUNNING` / `CONFIRMED` / `FAILED` | 再試行記録 |
 | `createdAt` | 文字列 | 必須、date-time | 受付時刻 |
 
@@ -89,6 +92,7 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 {
   "id": "22222222-2222-4222-8222-222222222222",
   "operationId": "44444444-4444-4444-8444-444444444444",
+  "verifiedCaseReference": "INCIDENT-DEMO-001",
   "state": "ACCEPTED",
   "createdAt": "2026-12-30T10:00:00Z"
 }

@@ -137,9 +137,9 @@ flowchart LR
 | 35 | CustomerPaymentMethodApplicationService | CustomerPaymentMethod lookup(PaymentMethodId paymentMethodId) | 本人所有、秘密情報なし。 |
 | 36 | CustomerPaymentMethodApplicationService | void remove(PaymentMethodId paymentMethodId, IdempotencyKey idempotencyKey) | 本人の保存利用を停止、PSP無効化/追跡。元決済参照保持。 |
 | 37 | CheckoutApplicationService | Checkout start(CartId cartId, List<SkuId> skuIds, IdempotencyKey idempotencyKey) | 本人資格・購入受付・固定明細、全SKU同期引当。未知は確認中。 |
-| 38 | CheckoutApplicationService | Checkout lookup(CheckoutId checkoutId) | 本人、期限・見積もり・現在結果。 |
+| 38 | CheckoutApplicationService | Checkout lookup(CheckoutId checkoutId) | 本人、期限・見積もり・現在結果。終端の配送先はNULL。 |
 | 39 | CheckoutApplicationService | Checkout update(Checkout checkout, long expectedCheckoutVersion, IdempotencyKey idempotencyKey) | 配送先/選択ポイントによる再見積もり。状態別取消は別UC。 |
-| 40 | CheckoutApplicationService | Checkout cancel(CheckoutId checkoutId, long expectedCheckoutVersion, IdempotencyKey idempotencyKey) | 未成立で補償を永続化、カートに戻る。成立後はOrder取消。 |
+| 40 | CheckoutApplicationService | Checkout cancel(CheckoutId checkoutId, long expectedCheckoutVersion, IdempotencyKey idempotencyKey) | 未成立で補償を永続化、終端確定時に配送先消去しカートに戻る。成立後はOrder取消。 |
 | 41 | CheckoutApplicationService | PaymentAttempt pay(CheckoutId checkoutId, Optional<PaymentMethodId> paymentMethodId, long expectedCheckoutVersion, IdempotencyKey idempotencyKey) | 金額固定、PSP/pt予約/正式引当、Order原子成立/状態確認。 |
 | 42 | CheckoutApplicationService | Page<PaymentAttempt> searchAttempts(CheckoutId checkoutId, Pageable pageable) | 本人の試行結果。 |
 | 43 | CheckoutApplicationService | PaymentAttempt lookupAttempt(CheckoutId checkoutId, AttemptId paymentAttemptId) | 注文ID/確認中/結果、不明なら再請求不可。 |
@@ -209,6 +209,9 @@ flowchart LR
       U60(["UC60 取引受付閉鎖確定"])
       U61(["UC61 取引受付閉鎖準備取消"])
     end
+    subgraph S33["CheckoutApplicationService（M2M照合）"]
+      U69(["UC69 ポイント予約・解放判断照会"])
+    end
     subgraph S31["RecoveryApplicationService"]
       U62(["UC62 復旧対象検索"])
       U63(["UC63 復旧対象照会"])
@@ -221,7 +224,7 @@ flowchart LR
     end
   end
   M --> U58 & U59 & U60 & U61
-  P --> U59
+  P --> U59 & U69
   A --> U62 & U63 & U64 & U65 & U66 & U67
 ```
 
@@ -233,10 +236,11 @@ flowchart LR
 | 61 | MemberTransactionClosureApplicationService | MemberTransactionClosure abort(WithdrawalRequestId withdrawalRequestId, IdempotencyKey idempotencyKey) | 未確定準備の取消のみ。確定後の復活不可。 |
 | 62 | RecoveryApplicationService | Page<RecoveryOperation> search(RecoveryStatus recoveryStatus, Pageable pageable) | 運用専用、個人情報/生token非公開。 |
 | 63 | RecoveryApplicationService | RecoveryOperation lookup(OperationId operationId) | 操作正本状態、結果不明/次回追跡。 |
-| 64 | RecoveryApplicationService | RecoveryReplay retry(OperationId operationId, String reasonCode, IdempotencyKey idempotencyKey) | 権限/MFA、元の外部冪等キーを維持、任意状態書換なし。 |
+| 64 | RecoveryApplicationService | RecoveryReplay retry(OperationId operationId, VerifiedCaseReference verifiedCaseReference, String reasonCode, IdempotencyKey idempotencyKey) | 権限/MFA、確認済み運用ケース参照と対象照合・監査保存、元の外部冪等キーを維持、任意状態書換なし。 |
 | 65 | RecoveryApplicationService | RecoveryReplay lookupReplay(ReplayId replayId) | 再投入結果と業務成功を区別。 |
 | 66 | PrivacyErasureApplicationService | PrivacyErasureCase register(OrderId orderId, VerifiedCaseReference verifiedCaseReference, String reasonCode, IdempotencyKey idempotencyKey) | 資格ある窓口、本人確認・保全を再評価、必要範囲だけマスク。 |
 | 67 | PrivacyErasureApplicationService | PrivacyErasureCase lookup(ErasureCaseId erasureCaseId) | 検索結果に消去済みPIIなし、監査状態。 |
+| 69 | CheckoutApplicationService | PointReservationContext lookupPointReservationContext(CheckoutId checkoutId, AttemptId paymentAttemptId) | ポイント基盤M2Mのみ、対象試行・会員・受付・固定ポイント、不可逆非成立/取消決定の照合。取引PII非公開。 |
 
 匿名カート引継ぎの流れと復旧対象の具体例は [EC_DATA_MODEL.md](EC_DATA_MODEL.md) を参照する。SKUは商品マスタの一意なSkuIdをそのまま使い、EcSkuはEC固有の掲載・販売属性モデルであり、新たなSKU識別体系ではない。EcProductId・EcCategoryIdはEC固有、共通商品マスタのProductId・CategoryIdとは区別。親IDを指定するAPI/Serviceでは親子所属を検証する。仮引数の命名も情報を落とさず、型のEC境界や対象リソースを明確にする。
 

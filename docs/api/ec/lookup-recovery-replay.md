@@ -51,6 +51,7 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 |---|---|---|---|
 | `id` | 文字列 | 必須、uuid | リソースID |
 | `operationId` | 文字列 | 必須、uuid | 元操作 |
+| `verifiedCaseReference` | 文字列 | 必須、1〜200文字 | 対象操作に固定された運用ケース参照（監査用） |
 | `state` | 文字列 | 必須、`ACCEPTED` / `RUNNING` / `CONFIRMED` / `FAILED` | 再試行記録 |
 | `createdAt` | 文字列 | 必須、date-time | 受付時刻 |
 
@@ -72,6 +73,7 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 {
   "id": "22222222-2222-4222-8222-222222222222",
   "operationId": "44444444-4444-4444-8444-444444444444",
+  "verifiedCaseReference": "INCIDENT-DEMO-001",
   "state": "ACCEPTED",
   "createdAt": "2026-12-30T10:00:00Z"
 }

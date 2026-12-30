@@ -12,7 +12,7 @@
 
 ## 概要
 
-PATCHはRELEASED遷移だけ。CHECKOUT_COMPENSATION（注文未成立）、ORDER_CANCELLED（注文ID必須）、EC永続状態を照合し、成立済を未成立補償で解除しない。期限後の旧世代分は即時失効。消費済との競合409。
+PATCHはRELEASED遷移だけ。CHECKOUT_COMPENSATION（注文未成立）、ORDER_CANCELLED（注文ID必須）、[ECの用途限定M2M照会](../ec/lookup-point-reservation-context.md) で対象試行と正規注文ID、永続的な非成立/取消決定を照合し、成立済を未成立補償で解除しない。期限後の旧世代分は即時失効。消費済との競合409。
 
 閉域API。Method Securityで対象・用途を認可。BFF以外のブラウザ接続はなし。 [ポイント基盤詳細設計](../../POINT_API_ERD_USECASES.md)
 

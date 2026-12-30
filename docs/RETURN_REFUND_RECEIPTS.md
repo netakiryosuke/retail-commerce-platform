@@ -13,8 +13,8 @@
 
 | モデル案 | 責務 |
 |---|---|
-| ReturnRequest | 独立ID、元Order ID/会員ID、申請/代理受付の区分、理由・申請日、状態、版、案件ID・操作者/監査 |
-| ReturnLine | 元OrderLine ID、申請/承認/却下数量・固定数量内通番、現物受領・検品結果/再販可数量、値引後返金・税・ポイント帰属 |
+| OrderReturn | 独立ID、元Order ID/会員ID、申請/代理受付の区分、理由・申請日、状態、版、案件ID・操作者/監査 |
+| OrderReturnLine | 元OrderLine ID、申請/承認/却下数量・固定数量内通番、現物受領・検品結果/再販可数量、値引後返金・税・ポイント帰属 |
 | RefundOperation | 返金ID、元Capture参照、額、通貨、冪等キー、試行/結果、返金確定時刻、処理権/版 |
 | RestockOperation | 元出荷ID・返品明細/数量、再販可の実入庫量、冪等キー、結果照会/復旧 |
 | Document | 領収書/返金明細番号、元Order/Return ID、確定取引・税の不変snapshot、object key、hash、生成状態、文書版・発行日時 |

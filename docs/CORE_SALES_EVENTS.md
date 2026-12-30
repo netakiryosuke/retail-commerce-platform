@@ -43,6 +43,8 @@ flowchart LR
   P["商品マスタ原価API"]
   subgraph CORE["基幹売上基盤"]
     subgraph SA["売上サービス / SalesApplicationService"]
+      U11(["UC11 注文成立受信記録"])
+      U12(["UC12 注文取消受信記録"])
       U01(["UC01 出荷売上計上"])
       U02(["UC02 返品赤伝計上"])
       U03(["UC03 売上集計レポート照会"])
@@ -57,7 +59,7 @@ flowchart LR
       U10(["UC10 再投入結果照会"])
     end
   end
-  E --> U01 & U02
+  E --> U11 & U12 & U01 & U02
   U01 --> P
   B --> U03 & U04 & U05
   G --> U06
@@ -66,7 +68,9 @@ flowchart LR
 
 | UC | ApplicationServiceとメソッド署名案 | 責務 |
 |---|---|---|
-| 01 | SalesApplicationService / void postShipment(ShipmentEvent event) | イベント検証、同一業務キー、確定値と取得原価版のDomain台帳、冪等 |
+| 11 | SalesApplicationService / void recordOrderEvent(OrderAcceptedEvent event) | 売上未計上、注文sequence開始・業務キーの受信記録のみ、冪等 |
+| 12 | 同上 / void recordOrderEvent(OrderCancelledEvent event) | 売上未計上、注文成立後の取消を順序付き受信記録、冪等 |
+| 01 | 同上 / void postShipment(ShipmentEvent event) | イベント検証、同一業務キー、確定値と取得原価版のDomain台帳、冪等 |
 | 02 | 同上 / void postReturn(ReturnEvent event) | イベント検証、同一業務キー、元明細・元原価/数量の返品台帳、冪等 |
 | 03 | 同上 / Page<SalesSummary> summarize(LocalDate from, LocalDate to, SalesGrouping groupBy, Optional<SkuId> skuId, Optional<CategoryId> categoryId, Pageable pageable) | 売上/返品台帳のDomain集計・業務日、通常売上閲覧、原価非開示 |
 | 04 | 同上 / Page<SalesDocument> searchDocuments(LocalDate from, LocalDate to, Optional<OrderId> orderId, Optional<DocumentKind> kind, Pageable pageable) | 売上/返品伝票検索、通常売上閲覧、原価非開示 |
@@ -77,7 +81,7 @@ flowchart LR
 | 09 | 同上 / EventReplay retry(FailureId id, String reasonCode, IdempotencyKey key) | 明示手動再投入、監査、不変payload・元キー |
 | 10 | 同上 / EventReplay lookupReplay(ReplayId id) | 再投入・計上確認の結果状態照会 |
 
-基幹のUCと公開業務メソッドを利用目的ごとに一対一（10件）とする。UC01から呼ぶ商品マスタ原価参照は外部基盤のUC（商品マスタ SkuCostApplicationService / List<SkuCost> lookupEffectiveCosts(List<SkuId> ids, Instant occurredAt)）であり、基幹自身のUCとして重複計上しない。基幹側Application Port CostLookupPortで抽象化し#116と整合する。
+基幹のUCと公開業務メソッドを利用目的ごとに一対一（12件）とする。UC01から呼ぶ商品マスタ原価参照は外部基盤のUC（商品マスタ SkuCostApplicationService / List<SkuCost> lookupEffectiveCosts(List<SkuId> ids, Instant occurredAt)）であり、基幹自身のUCとして重複計上しない。基幹側Application Port CostLookupPortで抽象化し#116と整合する。
 
 SalesApplicationServiceは売上Domain単位に凝集し、CRUD/レポートを理由に別のQuery Serviceを立てない。集計はDomainのSalesSummary/MarginSummaryを扱い、RepositoryのSQL集計結果もDomain値へ変換する。Controllerは業務リソースのHTTP表現を作成し、通常の表示整形はBFF。ApplicationServiceのMethod Security（@PreAuthorize）で従業員・機械の用途/対象・scopeを照合し、主体はSecurityContextから取得。イベント受口はInfrastructure、Kafka topic/group/schemaを検証の上ApplicationServiceを呼ぶ（外部HTTP計上APIを持たない）。原価API通信はDB TX外、台帳・受信冪等記録は同一TX。原価照会やraw DLTは経路別の許可権限、ECや通常売上スタッフに原価を公開しない。
 
@@ -89,11 +93,13 @@ erDiagram
   SALE_DOCUMENT ||--o{ RETURN_DOCUMENT : original
   RETURN_DOCUMENT ||--|{ RETURN_LINE : includes
   SALE_LINE ||--o{ RETURN_LINE : original
+  ORDER_EVENT_PROGRESS ||--o{ INBOUND_EVENT : tracks
   INBOUND_EVENT o|--o| SALE_DOCUMENT : confirms
   INBOUND_EVENT o|--o| RETURN_DOCUMENT : confirms
   SALE_DOCUMENT {
     uuid id PK
     text order_id UK
+    text source_shipment_id UK
     text event_id UK
     date business_date
     timestamptz occurred_at
@@ -155,8 +161,16 @@ erDiagram
     bigint earned_points_revoked
     bigint return_loss
   }
+  ORDER_EVENT_PROGRESS {
+    text order_id PK
+    bigint last_sequence
+    text state
+    timestamptz updated_at
+  }
   INBOUND_EVENT {
     text event_id PK
+    text order_id FK
+    bigint order_sequence
     text business_key UK
     text payload_hash
     text event_type
@@ -180,7 +194,7 @@ erDiagram
   }
 ```
 
-INBOUND_EVENTは正常処理済みイベントのみ。DLT未解決は成功記録に入れない。REPLAY_AUDITは元event未処理でも作成するためsource_event_idの物理FKなし、リカバリキー一意。売上伝票のorder IDとevent ID各一意、sale lineのUNIQUE(sale_document_id,source_line_id)、return IDとevent ID各一意。返品行は元sale lineと元明細数量内の単位・業務キー一意、元売上行ロックの下で累積返品絶対数量・金額/税/原価が上限以内。符号・再販数量<=返品絶対数・返品損失>=0・値引上限等CHECK。送料行はSKU/分類・原価版Nullable、原価0、別line_type。商品は分類/名前/ID/数量/原価版必須（未分類値は明示）。INDEX(business_date)、SKU/分類/税率、元伝票/元明細参照・複合業務キー、期間集計の必要索引。業務外部識別子は他DB FKなし。売上/赤伝の元値は不変、台帳・受信記録の同一TX、先行待ちを成功扱いしない。顧客PIIを不要に保存しない。
+INBOUND_EVENTは正常処理済みイベントのみ（売上を計上しないOrderAccepted/OrderCancelledの受信記録も含む）。DLT未解決は成功記録に入れない。UNIQUE(order_id,order_sequence)、sequence>=1、order_idはORDER_EVENT_PROGRESSへのFK。注文進捗行を作成・ロックし、last_sequence（初期0）+1のみを新規適用する。成功済みの同一eventId/業務キー/sequence・同一内容の再送はno-op、欠番は保留、同sequenceで別内容は不整合として隔離。状態INITIAL/ACCEPTED/CANCELLED/SHIPPEDを保持、成立→取消または出荷、出荷後は返品（SHIPPEDのまま）。異なる業務キーによる二重出荷・取消後出荷・出荷前返品は拒否。ORDER_EVENT_PROGRESSの更新とINBOUND_EVENT・必要な売上/返品伝票作成は同一TX。REPLAY_AUDITは元event未処理でも作成するためsource_event_idの物理FKなし、リカバリキー一意。売上伝票のorder ID・source_shipment_id（出荷イベントshipmentId、NOT NULL）・event ID各一意。売上伝票API sourceIdはsource_shipment_idを返す。返品のoriginalShipmentIdは永続化済み元出荷IDと注文ID・元行が一致することを検証し、不一致を孤立返品として隔離する。return伝票のsourceIdはsource_return_id。sale lineのUNIQUE(sale_document_id,source_line_id)、return IDとevent ID各一意。返品行は元sale lineと元明細数量内の単位・業務キー一意、元売上行ロックの下で累積返品絶対数量・金額/税/原価が上限以内。符号・再販数量<=返品絶対数・返品損失>=0・値引上限等CHECK。送料行はSKU/分類・原価版Nullable、原価0、別line_type。商品は分類/名前/ID/数量/原価版必須（未分類値は明示）。INDEX(business_date)、SKU/分類/税率、元伝票/元明細参照・複合業務キー、期間集計の必要索引。業務外部識別子は他DB FKなし。売上/赤伝の元値は不変、台帳・受信記録の同一TX、先行待ちを成功扱いしない。顧客PIIを不要に保存しない。
 
 ## 5. API定義案（基幹＋商品原価参照）
 
@@ -209,7 +223,7 @@ INBOUND_EVENTは正常処理済みイベントのみ。DLT未解決は成功記�
 | retail.point.order-events.dlt.v1 | point consumer | 同上。基幹失敗とは別 |
 | retail.member.lifecycle.v1（後続で必要な場合） | member Outbox / 限定groups | memberId、旧会員・退会requestId。#14/#17のprepare/commitを置換しない、必要時だけ追加 |
 
-dev公式apache/kafka JVM版単一KRaft、partitions=3, RF1/minISR1、broker非公開、producer/consumerを用途別に分離。prod想定MSK複数AZ/RF3/minISR2、TLS/IAM/ACL等は#24と実際のバージョン互換確認。topic dev保持7日、DLT30日の初期案、本番は復旧・再投入運用と停滞監視に応じ設定。Kafka保持と証憑法定保存は別。注文成立/取消は基幹売上計上しない。基幹は出荷/金融返品イベントを受け台帳計上、ポイントは別groupで注文成立/出荷/取消/返品を順序どおり処理。OrderAcceptedは予約の会員・checkout・使用ptを照合してorderIdを固定し、利用0ptでも受信順序を記録（売上/ポイント残高変動なし）。ポイント側は先行注文sequence未適用の後続イベントを保留・再送し、予約紐付けとsequence記録を同一TX。基幹側は成立/取消で売上を計上しない。schemaはUTF-8 JSON、版1をGit管理し、互換性を壊す変更は新version。想定外schema/eventは黙って補完しない。
+dev公式apache/kafka JVM版単一KRaft、partitions=3, RF1/minISR1、broker非公開、producer/consumerを用途別に分離。prod想定MSK複数AZ/RF3/minISR2、TLS/IAM/ACL等は#24と実際のバージョン互換確認。topic dev保持7日、DLT30日の初期案、本番は復旧・再投入運用と停滞監視に応じ設定。Kafka保持と証憑法定保存は別。注文成立/取消は基幹売上計上しない。基幹は出荷/金融返品イベントを受け台帳計上、ポイントは別groupで注文成立/出荷/取消/返品を順序どおり処理。OrderAcceptedは予約の会員・checkout・使用ptを照合してorderIdを固定し、利用0ptでも受信順序を記録（売上/ポイント残高変動なし）。ポイント側は先行注文sequence未適用の後続イベントを保留・再送し、予約紐付けとsequence記録を同一TX。基幹側は成立/取消で売上を計上しないがUC11/UC12で順序を永続記録する。schemaはUTF-8 JSON、版1をGit管理し、互換性を壊す変更は新version。想定外schema/eventは黙って補完しない。
 
 ### イベント項目契約
 
@@ -245,7 +259,7 @@ flowchart LR
 
 Outbox列案：event_id UUID PK、order_id、order_sequence UNIQUE(order_id,sequence)、business_key UNIQUE、event_type/schema_version、payload不変、occurred_at、state PENDING/CLAIMED/SENT、attempt_count,next_attempt_at、lease_id/lease_until（対）、sent_at,last_error_code。INDEX(state,next_attempt_at)。外部通信なしの業務TXで確定取引と同時追加。配信は短いDB TXでclaimし、外部送信・Kafka ack確認後、同じ処理権/版でSENT更新。応答喪失/DB障害なら同じeventId・payloadの再送、注文内先行未送信を追い越さない。旧担当の遅延応答は新世代を上書きしない。Kafka idempotent producer・acks=all、DB/Kafka分散TXは求めずat-least-once。送信枯渇や滞留は検知し未送信記録を失わない。
 
-Consumer：schema/イベントID・業務キー/元取引・金額を検証、必要原価参照はDB TXの外、元売上行ロック下で再照合・台帳+dedupを同じTX、その後offset確定。DB commit済みoffset未確定は同一業務の冪等結果。同一eventId別payload・別eventId同一業務キー不一致・原価欠損・元売上未計上は不整合を成功扱いしない。ポイント側も同一履歴TX。有限backoff（例1s,5s,30s、max.poll.interval等を検証）、恒久不正即DLT。上限超過後は該当group専用DLTへのpublish ackを確認してから元offset確定。DLT発行不明/不通の場合は元offsetを進めない。元売上失敗後の後着返品も保留/失敗隔離。
+Consumer：schema/イベントID・業務キー/元取引・金額を検証、必要原価参照はDB TXの外、注文進捗行のロックと元売上行ロック下で再照合・台帳+dedup+順序記録を同じTX、その後offset確定。注文内sequence=1の成立から連続適用し、DLT等で欠番がある場合は後続を保留（再試行上限超過ならDLT）。同じ元出荷/明細の一部返品が複数ある場合も前の返品の処理を飛ばさない。DB commit済みoffset未確定は同一業務の冪等結果。同一eventId別payload・別eventId同一業務キー不一致・原価欠損・元売上未計上は不整合を成功扱いしない。ポイント側も同一履歴TX。有限backoff（例1s,5s,30s、max.poll.interval等を検証）、恒久不正即DLT。上限超過後は該当group専用DLTへのpublish ackを確認してから元offset確定。DLT発行不明/不通の場合は元offsetを進めない。元売上失敗後の後着返品も保留/失敗隔離。
 
 監視：Outbox未送信数/最古時刻、consumer lag、DLT件数・最古・原価エラー・滞留。原因対応後、権限限定の担当が同じ元topicへ同一orderId/key/eventId/businessKey/payloadで手動再投入（元売上を先に再投入し後続返品を確認）。replayAttemptをheader等に付与し監査、元payloadを書換えない。別groupに再配送されても冪等、再投入成功≠計上成功を区別して実状態を照合する。壊れたpayload/業務金額の訂正は別の承認済み業務訂正イベント設計。元DLTの二重処理/監査の重複を防ぐ。原価同期専用バッチや自動無限DLTループは増やさない。
 

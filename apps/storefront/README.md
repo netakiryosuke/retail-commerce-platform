@@ -29,3 +29,39 @@ npm start
 [Node.js LTS](https://nodejs.org/en/about/previous-releases) と [Next.js のサポート期間](https://nextjs.org/support-policy) を確認し、固定版・ロックファイルを更新して `npm audit` と上記の検証を行う。Next.js が開発時に独自の AGENTS.md を生成しないよう、エージェント向け規則の生成とアップグレード通知を無効にしている。
 
 ESLint 10 に未対応の peer 依存を避けるため、[Next.js 公式プラグイン](https://nextjs.org/docs/app/api-reference/config/eslint) を直接使用する。React Hooks と TypeScript の推奨設定を組み合わせ、peer 依存の厳密チェックを有効にする。
+
+## 認証セッションストア（#30）
+
+認証ストア単独の開発・結合試験には PostgreSQL 17.12 の新規ローカル専用インスタンスを用意する。既存の業務 DB や Keycloak DB に初期化スクリプトを実行してはならない。管理者ロールは初期化のみ使用し、アプリは専用論理 DB `storefront_auth` の非所有者ロール `storefront_auth_app` で接続する。物理配置は接続設定から独立しており、本番のロール・マイグレーション管理は別途設計する。
+
+```sh
+# PGHOST/PGPORT/PGUSER/PGPASSWORD はローカルの新規インスタンス管理者へ設定
+# 使い捨てローカル試験専用パスワード（本番では使用しない）
+app_password="$(openssl rand -hex 24)"
+psql -X -d postgres -v "app_password=$app_password" -f db/init-local.sql
+STOREFRONT_AUTH_TEST_DATABASE_URL="postgres://storefront_auth_app:$app_password@$PGHOST:$PGPORT/storefront_auth" \
+STOREFRONT_AUTH_TEST_ADMIN_DATABASE_URL="postgres://$PGUSER:$PGPASSWORD@$PGHOST:$PGPORT/storefront_auth" npm run test:postgres
+```
+
+初期化は新規 DB に対して一度だけ実施する。通常の `npm test` とは別に明示的に起動する結合試験であり、接続情報がない場合は失敗させる。実 DB ジョブの CI 追加は別変更で扱う。
+
+### 共有ストア障害からの復旧（認証専用オペレーター）
+
+DB の `auth_session_gate` に受付可否・世代・PostgreSQL起動時刻を保存する。BFF の全セッションSQLは共通の共有トランザクションロック下でゲートを読み、受付停止・前回承認されたDB起動時刻と異なる場合を拒否する。アプリDBロールはゲートをSELECTできるだけで、受付を変更できない。DBエラーを観測したプロセスでは同じ世代での再開を拒否する。エラー発生前に世代を把握していなかったプロセスは、管理復旧が確認できるまで再起動しない。DBの起動時刻を利用するため単なるネットワーク断の全インスタンス自動検出は不可能であり、外部の障害監視・通信遮断・復旧責任者は別途必要。
+
+**運用手順（DB復旧時に実施、アプリの通常機能ではない）**
+
+1. 障害検知の時点で独立した運用者がすべてのBFFへの認証・保護操作の受付を外部入口で遮断し、可能な限り処理中要求を停止する。DBに到達できない間は失効要求の成功を返さない。通信断を観測できなかったBFFや再起動したBFFだけで障害を判定しない。
+2. DB が復旧しても外部入口を閉じたまま、専用DBメンテナンス所有者として `psql -X -v ON_ERROR_STOP=1 -d storefront_auth -f db/operations/close.sql` を実行する。これは排他ロック下で受付を停止する。DBに直接到達できなければ次に進まない。
+3. 同じ専用DB所有者で `psql -X -v ON_ERROR_STOP=1 -d storefront_auth -f db/operations/recover.sql` を実行する。停止を確認し、全旧セッションの永続失効・進行中refresh取消・世代更新・現在のDB起動時刻の記録・受付再開を同じトランザクションにまとめる。中断時は全体がロールバックされる。旧Cookieの世代は復活しない。
+4. 障害を観測したBFFのローカルラッチが新世代を確認していることを確認する（起動前にDB障害を観測し旧世代を把握できなかったものは、この操作完了後に管理者が再起動する）。各BFFから旧参照拒否と新ログインを確認した後、外部入口を再開する。
+5. バックアップ復元でも同じ手順で全旧セッションを無効化する。認証入口との結合は後続変更で扱う。
+
+実 DB 結合試験は使い捨てDBに限り、上記 `STOREFRONT_AUTH_TEST_ADMIN_DATABASE_URL` の管理者接続で受付の停止・復旧を実行する。業務 DB、共有された実DBでは実行しない。
+
+### 復旧前の認証情報を持ち越さないための契約
+
+- 既存の 003 適用済み DB は外部入口を閉じ、旧 BFF を停止して所有者が `db/migrations/004_authentication_boundary.sql` を一度適用する。受付は停止したまま上記の復旧手順へ進む。旧版との混在運用は禁止。
+- 復旧時に DB 時刻の秒単位の整数部に 5 秒を加えた値を受付下限として世代と同時に保存する。過去の下限は下げない。IdP と DB の時計差が 5 秒以内と確認できなければ再開しない。復旧中は IdP 側の進行中の認可も終了させ、BFF の旧 state・PKCE Cookie を無効化してから新しい認証フローを開始する。
+- `create` の authenticatedAt と issuedAt は、署名・発行元・宛先・nonce 等を検証した ID token の auth_time と iat（Unix 秒）からそれぞれ取得する。欠落時は拒否する。リクエストの自己申告値、受信時刻、更新時の iat で認証時刻を代用しない。復旧下限と同じ秒も拒否するため、IdP の時計が下限を超えてから再認証する。
+- 作成処理は共有ロック下で受付下限を検査し、同じ SQL で世代を取得して保存する。先に保存済みなら復旧で無効化され、復旧を待った旧認証なら保存できない。BCL が届かない場合の保護操作には別途 IdP への現行性照会が必要。

@@ -79,8 +79,8 @@ flowchart LR
 | 02 | 同上 | Member.Full registerFull(AuthenticatedIdentity identity, RegistrationConsentInput consent, Profile profile, IdempotencyKey key) | 直接本登録、必須profile |
 | 03 | 同上 | Member.Full promote(AuthenticatedIdentity identity, long expectedVersion, Profile profile, IdempotencyKey key) | 仮会員のみ、元ID/code保持、版・受付競合 |
 | 04 | MemberProfileService | OwnMemberProfile getOwnProfile(AuthenticatedIdentity identity) | 本人解決、Memberと現在の確認済メール取得。Profileが存在しない仮会員も扱う |
-| 05 | 同上 | Member.Full updateProfile(AuthenticatedIdentity identity, long expectedVersion, ProfileUpdate input) | 本会員の編集可能項目、DOB不変、同意と同じ版競合 |
-| 06 | 同上 | Member changeMarketingConsent(AuthenticatedIdentity identity, long expectedVersion, MarketingConsentInput input) | 仮/本、本人のみ、規約履歴は改変せず両販促同意の変更履歴を保存 |
+| 05 | 同上 | Member updateOwn(AuthenticatedIdentity identity, long expectedVersion, MemberPatch input) | 本会員の編集可能項目、DOB不変、同意と同じ版競合 |
+| 06 | 同上 | Member updateOwn(AuthenticatedIdentity identity, long expectedVersion, MemberPatch input) | 仮/本、本人のみ、規約履歴は改変せず両販促同意の変更履歴を保存 |
 | 07 | MemberProfileService（確認後照会） | VerifiedEmail getVerifiedEmail(AuthenticatedIdentity identity) | Keycloakの変更フローに誘導するのはBFF。PATCHのemailは禁止、確認完了まで旧メール |
 | 08 | WithdrawalService | WithdrawalDraft issueRequest(AuthenticatedIdentity identity) / WithdrawalResult withdrawSelf(AuthenticatedIdentity identity, WithdrawalId requestId, long expectedVersion, IdempotencyKey key) / WithdrawalStatus getOwnWithdrawal(AuthenticatedIdentity identity, WithdrawalId requestId) | 同一本人、パスワード直近再認証、依頼ID、準備/確定/中止の永続状態 |
 | 09 | MemberAdministrationService | List<MemberSearchResult> search(StaffIdentity staff, MemberCode code) | search権限、完全一致、最小マスク結果、監査 |
@@ -116,7 +116,7 @@ OwnMemberProfileはMember集約と確認済emailを含むApplication結果（メ
 | 13 | POST /internal/registered-address | 200 AddressCandidate | checkout.address、本人checkoutの信頼済み参照 |
 | 14 | POST /internal/notification-destination | 200 NotificationDestination / 204 送信不可 | order/marketing別scope、通知相関ID・用途。確認待ちは旧確認済み送信先 |
 
-PATCHでname/kana/phone/address/genderとmarketingConsentを同時に指定した場合、MemberProfileServiceに `Member updateOwn(AuthenticatedIdentity, long, MemberPatch)` を公開メソッドとして置き、単一TX/版で状態別にプロフィール・販促履歴を確定する。上表のupdateProfile/changeMarketingConsentは内部責務の境界であって、複数ApplicationServiceをControllerが別TXで呼ぶ意味ではない。既存Member.Full.reviseを拡張してDomainが版・状態・生年月日の不変条件を守る。
+PATCHでname/kana/phone/address/genderとmarketingConsentを同時に指定した場合、MemberProfileServiceに `Member updateOwn(AuthenticatedIdentity, long, MemberPatch)` を公開メソッドとして置き、単一TX/版で状態別にプロフィール・販促履歴を確定する。内部ではプロフィール変更と販促同意の変更を別責務として評価するが、複数ApplicationServiceをControllerが別TXで呼ぶ意味ではない。既存Member.Full.reviseを拡張してDomainが版・状態・生年月日の不変条件を守る。
 
 メール変更/パスワード再認証はKeycloakの承認済フローへBFFで誘導し、会員APIに生パスワードやメールの直接更新経路を置かない。認証・認可エラー、状態競合・版不一致・入力不備・依存障害/結果不明、レート制限を区別し、PIIや生tokenをエラー/ログに載せない。本人の204退会成立と後続削除完了は別段階。詳細認証強度・Keycloak採用設定は#30/#37の実検証で確定する。
 
@@ -165,7 +165,7 @@ erDiagram
   MEMBERS ||--o{ MARKETING_CONSENT_HISTORY : revisions
   MEMBERS ||--o{ WITHDRAWAL_REQUEST : requests
   WITHDRAWAL_REQUEST ||--o{ WITHDRAWAL_ACTION : durable_actions
-  MEMBERS ||--o{ IDEMPOTENCY_RECORD : result_reference
+  MEMBERS o|--o{ IDEMPOTENCY_RECORD : result_reference
   MEMBERS ||--o{ MEMBER_AUDIT : audit
   MEMBERS ||--o| RETIRED_IDENTITY : tombstone
   MEMBERS {

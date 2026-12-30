@@ -1,5 +1,5 @@
 import "server-only";
-import { createRemoteJWKSet, decodeJwt, jwtVerify, type JWTVerifyGetKey } from "jose";
+import { createRemoteJWKSet, decodeJwt, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from "jose";
 import type { Tokens } from "../session/token-vault.ts";
 import type { RefreshClaim } from "../session/session-store.ts";
 
@@ -15,6 +15,14 @@ export function customerIssuer(value: string): string {
     throw new Error("Invalid customer issuer configuration");
   }
   return value;
+}
+
+function checkIssuedAt(token: JWTPayload): asserts token is JWTPayload & { iat: number; exp: number } {
+  const { iat, exp } = token;
+  if (typeof iat !== "number" || !Number.isSafeInteger(iat) || iat <= 0 ||
+      typeof exp !== "number" || iat >= exp || iat * 1000 > Date.now() + 5_000) {
+    throw new Error("Invalid token issue time");
+  }
 }
 
 function scopes(value: unknown): Set<string> {
@@ -59,16 +67,16 @@ export class KeycloakTokens {
     ]);
     const i = id.payload;
     const a = access.payload;
+    checkIssuedAt(i);
+    checkIssuedAt(a);
     scopes(a.scope);
     if (i.typ !== "ID" || a.typ !== "Bearer" ||
         i.azp !== CUSTOMER_CLIENT_ID || a.azp !== CUSTOMER_CLIENT_ID ||
         i.email_verified !== true || typeof i.email !== "string" || !i.email ||
         typeof i.sub !== "string" || !i.sub || i.sub !== a.sub ||
         typeof i.sid !== "string" || !i.sid || i.sid !== a.sid ||
-        !Number.isSafeInteger(i.iat) || typeof i.iat !== "number" ||
         typeof i.auth_time !== "number" || !Number.isSafeInteger(i.auth_time) ||
-        i.auth_time <= 0 || i.auth_time > i.iat ||
-        typeof a.exp !== "number") {
+        i.auth_time <= 0 || i.auth_time > i.iat) {
       throw new Error("Invalid customer login");
     }
     return {
@@ -85,6 +93,7 @@ export class KeycloakTokens {
     }
     const common = { issuer: this.#issuer, algorithms: ["RS256"], requiredClaims: ["iss", "sub", "aud", "exp", "iat"] };
     const { payload: access } = await jwtVerify(account.access_token, this.#keys, { ...common, audience: MEMBER_API_AUDIENCE });
+    checkIssuedAt(access);
     // 期限切れの旧トークンは権限拡大の検出にだけ使い、認可には使わない。
     const previous = decodeJwt(claim.tokens.accessToken);
     const previousScopes = scopes(previous.scope);
@@ -95,12 +104,12 @@ export class KeycloakTokens {
         [...refreshedScopes].some(scope => !previousScopes.has(scope)) ||
         access.typ !== "Bearer" || access.azp !== CUSTOMER_CLIENT_ID ||
         access.sub !== claim.identity.subject || access.sid !== claim.identity.sid ||
-        typeof access.exp !== "number" || access.exp * 1000 <= Date.now() + 30_000 ||
-        !Number.isSafeInteger(access.iat) || typeof access.iat !== "number" || access.iat * 1000 > Date.now() + 5_000) {
+        access.exp * 1000 <= Date.now() + 30_000) {
       throw new Error("Invalid customer refresh");
     }
     if (account.id_token) {
       const { payload: id } = await jwtVerify(account.id_token, this.#keys, { ...common, audience: CUSTOMER_CLIENT_ID });
+      checkIssuedAt(id);
       if (id.typ !== "ID" || id.azp !== CUSTOMER_CLIENT_ID || id.sub !== claim.identity.subject ||
           id.sid !== claim.identity.sid || id.email_verified !== true) {
         throw new Error("Invalid refreshed identity");

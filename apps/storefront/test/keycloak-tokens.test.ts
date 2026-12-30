@@ -79,3 +79,14 @@ test("JWTは固定参照だけ、セッション応答は期限だけ、更新�
   assert.equal(await callbacks.redirect!({ url: "https://evil.example.test/", baseUrl: "https://evil.example.test" }),
     "https://storefront.example.test");
 });
+
+test("初回認証で署名が正しくても未来・期限以降・整数でない発行時刻を拒否する", async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const login = await account();
+  for (const iat of [now + 60, now + 4, now + 5, now - 0.5, 0, String(now)]) {
+    const exp = iat === now + 4 || iat === now + 5 ? now + 4 : now + 300;
+    const access_token = await new SignJWT({ ...accessFields, iat, exp } as JWTPayload)
+      .setProtectedHeader({ alg: "RS256", kid: "key-1" }).sign(keys.privateKey);
+    await assert.rejects(verifier.verifyLogin({ ...login, access_token }));
+  }
+});

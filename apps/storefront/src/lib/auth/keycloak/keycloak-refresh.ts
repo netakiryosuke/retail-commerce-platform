@@ -8,13 +8,13 @@ function formEncode(value: string): string {
 }
 
 export class KeycloakRefresh implements RefreshProvider {
-  readonly #endpoint: string;
+  readonly #issuer: string;
   readonly #authorization: string;
   readonly #verifier: KeycloakTokens;
   readonly #fetch: typeof fetch;
 
   constructor(issuer: string, clientSecret: string, verifier: KeycloakTokens, fetcher: typeof fetch = fetch) {
-    this.#endpoint = customerIssuer(issuer) + "/protocol/openid-connect/token";
+    this.#issuer = customerIssuer(issuer);
     this.#authorization = "Basic " + Buffer.from(
       formEncode(CUSTOMER_CLIENT_ID) + ":" + formEncode(clientSecret), "utf8").toString("base64");
     this.#verifier = verifier;
@@ -22,8 +22,9 @@ export class KeycloakRefresh implements RefreshProvider {
   }
 
   async refresh(claim: RefreshClaim): Promise<RefreshResult> {
+    if (claim.identity.issuer !== this.#issuer) throw new Error("Unexpected refresh issuer");
     // 応答喪失後は旧トークンを再送できない。
-    const response = await this.#fetch(this.#endpoint, {
+    const response = await this.#fetch(this.#issuer + "/protocol/openid-connect/token", {
       method: "POST",
       headers: { Authorization: this.#authorization },
       body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: claim.tokens.refreshToken }),

@@ -64,3 +64,23 @@ test("通信失敗や拒否時に旧refreshを自動再送しない", async () =
     async () => Response.json({ error: "invalid_grant" }, { status: 400 }));
   await assert.rejects(rejected.refresh(claim));
 });
+
+test("保存した発行元が設定と異なると更新トークンを送信しない", async () => {
+  let calls = 0;
+  const provider = new KeycloakRefresh(issuer, "test-secret", verifier, async () => {
+    calls++;
+    throw new Error("unexpected request");
+  });
+  await assert.rejects(provider.refresh({ ...claim, identity: { ...identity, issuer: issuer + "/" } }),
+    /Unexpected refresh issuer/);
+  assert.equal(calls, 0);
+});
+
+test("更新時に署名が正しくても発行時刻が不正なアクセストークンを拒否する", async () => {
+  const now = Math.floor(Date.now() / 1000);
+  for (const iat of [now + 60, now + 300, now + 301, now - 0.5, 0, String(now)]) {
+    const access_token = await new SignJWT({ ...fields, iat, exp: now + 300 } as JWTPayload)
+      .setProtectedHeader({ alg: "RS256", kid: "key-1" }).sign(keys.privateKey);
+    await assert.rejects(verifier.verifyRefresh({ access_token, refresh_token: "new-refresh" }, claim));
+  }
+});

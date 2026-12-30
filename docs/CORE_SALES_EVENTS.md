@@ -36,25 +36,38 @@
 
 ```mermaid
 flowchart LR
-  E["EC Producer"] --> S(["UC1 売上出荷イベント計上"])
-  E --> R(["UC2 返品赤伝計上"])
-  S --> C(["UC3 商品マスタ原価参照"])
-  B["売上閲覧スタッフ"] --> V(["UC4 日/月/期間・分類/SKU/税率別売上を見る"])
-  G["原価閲覧スタッフ"] --> M(["UC5 想定原価・粗利・損失を見る"])
-  O["連携運用担当"] --> P(["UC6 DLT照会・手動再投入"])
-  S -. "有限retry後" .-> D(["失敗隔離"])
-  R -. "有限retry後" .-> D
-  P --> D
+  E["EC Producer"]
+  B["売上閲覧スタッフ"]
+  G["原価閲覧スタッフ"]
+  O["連携運用担当"]
+  P["商品マスタ"]
+  subgraph CORE["基幹売上基盤"]
+    subgraph SA["売上サービス / SalesApplicationService"]
+      U1(["UC1 売上出荷イベント計上"])
+      U2(["UC2 返品赤伝計上"])
+      U4(["UC4 売上レポート・伝票検索/照会"])
+      U5(["UC5 想定原価・粗利・損失レポート"])
+    end
+    subgraph IA["イベント復旧サービス / IntegrationRecoveryApplicationService"]
+      U6(["UC6 DLT照会・手動再投入と結果照会"])
+    end
+  end
+  E --> U1 & U2
+  U1 --> P
+  B --> U4
+  G --> U5
+  O --> U6
 ```
 
 | UC | ApplicationServiceとメソッド署名案 | 責務 |
 |---|---|---|
-| 1/2 | SalesPostingService.postShipment(ShipmentEvent event): PostingResult / postReturn(ReturnEvent event): PostingResult | イベント検証、業務キー・確定値・原価/元明細、冪等計上 |
-| 3 | 商品マスタ CostService.getEffectiveCosts(MachineIdentity caller, CostLookup request): List<CostVersion> | 商品の原価版読取専用、基幹側Application Port CostLookupPort |
-| 4/5 | SalesReportService.summarize(StaffIdentity actor, SalesReportCriteria criteria): SalesReport / listDocuments(StaffIdentity actor, SalesDocumentCriteria criteria): Page<SalesDocument> | 台帳の集計、原価閲覧権限で出力を分離、業務日付・索引/ページング |
-| 6 | IntegrationRecoveryService.listFailures(StaffIdentity actor, FailedEventCriteria criteria): FailedEventPage / replay(StaffIdentity actor, FailedEventId id, String reason, IdempotencyKey key): ReplayResult | 原因確認後の権限限定再投入、監査、不変payload・元キー |
+| 1/2 | SalesApplicationService / void postShipment(ShipmentEvent event) / void postReturn(ReturnEvent event) | イベント検証、同一業務キー、確定値/原価/元明細のDomain台帳、冪等 |
+| 3 | 商品マスタ SkuCostApplicationService / List<SkuCost> lookupEffectiveCosts(List<SkuId> ids, Instant occurredAt) | 原価版参照・基幹側Application Port CostLookupPort。#116と整合 |
+| 4 | SalesApplicationService / Page<SalesSummary> summarize(LocalDate from, LocalDate to, SalesGrouping groupBy, Optional<SkuId> skuId, Optional<CategoryId> categoryId, Pageable pageable) / Page<SalesDocument> searchDocuments(LocalDate from, LocalDate to, Optional<OrderId> orderId, Optional<DocumentKind> kind, Pageable pageable) / SalesDocument lookupDocument(DocumentId id) | 売上/返品台帳のDomain集計・業務日、通常売上閲覧、原価非開示 |
+| 5 | 同上 / Page<MarginSummary> summarizeMargins(LocalDate from, LocalDate to, SalesGrouping groupBy, Optional<SkuId> skuId, Optional<CategoryId> categoryId, Pageable pageable) | 原価/粗利専用権限、元版/返品損失、想定粗利 |
+| 6 | IntegrationRecoveryApplicationService / Page<FailedEvent> search(ConsumerGroup group, FailureStatus status, Instant from, Instant to, Pageable pageable) / FailedEvent lookup(FailureId id) / EventReplay retry(FailureId id, String reasonCode, IdempotencyKey key) / EventReplay lookupReplay(ReplayId id) | 有限retry後の原因確認、明示手動再投入、監査、不変payload・元キー、結果状態 |
 
-Producer配信・Consumer受口はInfrastructure、Application Serviceを呼ぶ。RepositoryからDomain集約/Domainの集計結果を返し、DB由来DTOを横断させない。原価API通信はEC/基幹DB TX外、台帳・受信冪等記録は同一TX。
+SalesApplicationServiceは売上Domain単位に凝集し、CRUD/レポートを理由に別のQuery Serviceを立てない。集計はDomainのSalesSummary/MarginSummaryを扱い、RepositoryのSQL集計結果もDomain値へ変換する。Controllerは業務リソースのHTTP表現を作成し、通常の表示整形はBFF。ApplicationServiceのMethod Security（@PreAuthorize）で従業員・機械の用途/対象・scopeを照合し、主体はSecurityContextから取得。イベント受口はInfrastructure、Kafka topic/group/schemaを検証の上ApplicationServiceを呼ぶ（外部HTTP計上APIを持たない）。原価API通信はDB TX外、台帳・受信冪等記録は同一TX。原価照会やraw DLTは経路別の許可権限、ECや通常売上スタッフに原価を公開しない。
 
 ## 4. 基幹DB ERD（設計案）
 
@@ -93,6 +106,9 @@ erDiagram
     bigint discount_amount
     bigint net_amount
     bigint tax_amount
+    bigint charge_amount
+    bigint used_points
+    bigint earned_points
     int tax_rate_basis_points
     bigint unit_cost
     text cost_version
@@ -103,7 +119,10 @@ erDiagram
     text source_return_id UK
     text event_id UK
     date business_date
+    timestamptz occurred_at
     timestamptz posted_at
+    bigint gross_amount
+    bigint discount_amount
     bigint net_amount
     bigint tax_amount
     bigint card_amount
@@ -114,9 +133,14 @@ erDiagram
     uuid sale_line_id FK
     int signed_quantity
     int resellable_quantity
+    bigint signed_gross_amount
+    bigint signed_discount_amount
+    bigint signed_charge_amount
     bigint signed_net_amount
     bigint signed_tax_amount
     bigint signed_cost_amount
+    bigint used_points_returned
+    bigint earned_points_revoked
     bigint return_loss
   }
   INBOUND_EVENT {
@@ -134,26 +158,35 @@ erDiagram
     int original_partition
     bigint original_offset
     text actor_ref
-    text reason
+    text reason_code
+    text idempotency_key_hash UK
+    text failure_id
+    text state
     timestamptz occurred_at
+    timestamptz updated_at
     text result
   }
 ```
 
 INBOUND_EVENTは正常処理済みイベントのみ。DLT未解決は成功記録に入れない。REPLAY_AUDITは元event未処理でも作成するためsource_event_idの物理FKなし、リカバリキー一意。売上伝票のorder IDとevent ID各一意、sale lineのUNIQUE(sale_document_id,source_line_id)、return IDとevent ID各一意。返品行は元sale lineと元明細数量内の単位・業務キー一意、元売上行ロックの下で累積返品絶対数量・金額/税/原価が上限以内。符号・再販数量<=返品絶対数・返品損失>=0・値引上限等CHECK。送料行はSKU/分類・原価版Nullable、原価0、別line_type。商品は分類/名前/ID/数量/原価版必須（未分類値は明示）。INDEX(business_date)、SKU/分類/税率、元伝票/元明細参照・複合業務キー、期間集計の必要索引。業務外部識別子は他DB FKなし。売上/赤伝の元値は不変、台帳・受信記録の同一TX、先行待ちを成功扱いしない。顧客PIIを不要に保存しない。
 
-## 5. API定義案
+## 5. API定義案（基幹＋商品原価参照）
+
+[基幹API一覧](api/core/README.md) ／ [OpenAPI](api/core.openapi.json)。閉域API、役割別prefixなし、Method Security。顧客・ECスタッフ・別Realm clientの資格を拒否。GETはqueryによる検索条件、ページ0始まり、size上限100、期間最大366日（JST業務日）、安定sort。金額は税抜/税込の意味を明示した符号付き整数円。通常売上閲覧、原価/粗利閲覧、連携運用を分離。
 
 | 呼出元/audience | Method/path | 入出力・成功 | 認可・異常 |
 |---|---|---|---|
-| core M2M/product-internal | POST /internal/costs/lookup | [{skuId, occurredAt}] → [{skuId, unitCost, effectiveFrom, effectiveTo, version}] 200 | cost.read専用、EC client拒否、欠損404/不整合409/障害503 |
-| staff/core-api | GET /admin/sales/reports | fromDate,toDate,groupBy=day/month/sku/category/taxRate, optional SKU/分類、page,size → 集計/asOf/遅延注意 200 | sales.read、期間/ページ/sort上限。原価・粗利を返さない |
-| staff/core-api | GET /admin/sales/reports/margins | 同条件→想定原価・粗利・返品損失 200 | sales.margin.read、権限なし403 |
-| staff/core-api | GET /admin/sales/documents/{ref} | 伝票/元明細の符号付き金額・税・状態 | sales.read、原価はmargin権限のみ |
-| operator/core-api | GET /admin/integration/failures | group/status/period/page→失敗最小メタデータ | integration.read、任意topicや生ログ閲覧不可 |
-| operator/core-api | POST /admin/integration/failures/{ref}/replay | reason、Idempotency-Key→202受付 | integration.replay、MFA再確認、監査、同一key別payload/再処理競合409 |
+| core M2M/product-internal | GET /sku-costs?skuId=…&effectiveAt=… | SKU ID繰返し1〜100、出荷確定時刻、page=0 size=SKU数 → 全原価版のSkuCostPage | core.cost.read専用、EC不可、欠損404/重複409/障害503。#116商品側OpenAPI |
+| staff/core-api | GET /sales-reports | from,to,groupBy=DAY/MONTH/SKU/CATEGORY/TAX_RATE、skuId/categoryId任意、page,size→Page<SalesSummary>＋asOf/連携状態 | sales.read、通常売上/返品/送料/税/カード、原価や粗利なし |
+| staff/core-api | GET /sales-margin-reports | 同条件→Page<MarginSummary>＋asOf/連携状態 | sales.margin.read（通常売上だけでは不可）、想定原価・粗利・返品損失 |
+| staff/core-api | GET /sales-documents | from/to、orderId/kind任意、page,size→Page<SalesDocument> | sales.read、符号付売上/赤伝、原価なし |
+| staff/core-api | GET /sales-documents/{documentId} | →SalesDocument/元伝票参照・明細 | sales.read、原価なし |
+| operator/core-api | GET /integration-failures | group/status/from/to/page,size→Page<FailedEvent> | integration.read、許可済groupのみ、raw payload不可 |
+| operator/core-api | GET /integration-failures/{failureId} | →失敗最小メタデータ | integration.read、許可group |
+| operator/core-api | POST /integration-replays | failureId, reasonCode、Idempotency-Key→202 EventReplay、Location | integration.replay、MFA再確認、監査、同一key別入力/再処理競合409 |
+| operator/core-api | GET /integration-replays/{replayId} | →再投入と計上確認状態 | integration.read、許可group、再投入と処理成功は別 |
 
-基幹別Next.js BFFは従業員Realm専用client/audience・個別session DB/鍵、MFA。通常売上閲覧・原価/粗利・運用再処理権限を区別。画面の非表示だけでなく基幹API側でissuer/audience/scope/role・対象範囲を検証し、EC管理のCookie/tokenや顧客資格を拒否。エラー安全コード/相関IDのみ、401/403/404/409/422/429/503区別。OpenAPI詳細は実装前レビューで確定。
+基幹専用Next BFF staff Realm client/audience、個別セッションDB/鍵、MFA。原価なしのSalesReportと機微なSalesMarginReportは異なる業務リソースと認可。閲覧範囲はMethod Security、HTTP表現に通常レポートの原価字段を作らない。統合失敗は対象groupのDLTから読み取り、利用者には最小メタデータと不透明failureIdだけを返す。再投入リソースは監査DBに作成後、元Topic/キー/ペイロード不変で再投入し、応答喪失は同一replayId/操作キーで追跡。ACCEPTED/PUBLISHED/CONFIRMED/FAILEDを区別し、Kafka ackだけで計上成功とは扱わない。DLT元offset/イベントID・groupの一意性、同じ元失敗の並行replay禁止。PIIや原価値を生ログに載せない。
 
 ## 6. Kafkaトピック定義（候補）
 
@@ -172,12 +205,12 @@ dev公式apache/kafka JVM版単一KRaft、partitions=3, RF1/minISR1、broker非�
 
 | イベント | payload |
 |---|---|
-| OrderAccepted | orderId/checkoutId・pointReservationIdと予約額（使用時のみ）。売上なし |
-| OrderCancelled | orderId/cancellationId、元ポイント予約ID/数。必要な解除。売上なし |
+| OrderAccepted | checkoutId, pointReservationId（使用時のみ/null）, reservedPoints。orderIdはenvelope。売上なし |
+| OrderCancelled | cancellationId, pointReservationId, reservedPoints。orderIdはenvelope。必要な解除、売上なし |
 | OrderShipped | shipmentId, currency=JPY, pointReservationId（使用時のみ）, grossAmount, pointDiscountAmount, chargeAmount（値引後税込請求）, taxAmount, netSalesAmount, earnedPoints, earnRuleVersion, lines |
 | ReturnRefunded | returnId, originalShipmentId, currency=JPY, 元取引配賦に基づくgross/pointDiscount/charge refund/tax/netSalesAmounts, usedPointsReturned, earnedPointsRevoked, lines |
 
-出荷line：lineId, lineType PRODUCT/SHIPPING, skuId/skuName/commonCategoryId/categoryName（商品行）, quantity, grossAmount, pointDiscountAmount, chargeAmount, netSalesAmount, taxAmount, taxRateBasisPoints, usedPoints, earnedPoints。返品line：originalLineId, same lineType, quantity, resellableQuantity, 元配賦amounts/taxRateBasisPoints, usedPointsReturned, earnedPointsRevoked。送料行は別区分（quantity=1、SKUなし、使用/付与0）。税率bps 1000=10%、800=8%、100=1%。非負整数円・数量/金額・元明細配賦/合計一致を検証し、返品の負符号は基幹で一度だけ変換。原価、配送PII、領収書PDF、生token、PAN/CVCは送信しない。schema/fixtureは [order-event schema](events/order-event.v1.schema.json) に定義。
+出荷line：lineId, lineType PRODUCT/SHIPPING, skuId/skuName/commonCategoryId/categoryName（商品行）, quantity, grossAmount, pointDiscountAmount, chargeAmount, netSalesAmount, taxAmount, taxRateBasisPoints, usedPoints, earnedPoints。返品line：originalLineId, same lineType, quantity, resellableQuantity, 元配賦amounts/taxRateBasisPoints, usedPointsReturned, earnedPointsRevoked。送料行は別区分（quantity=1、SKUなし、使用/付与0）。税率bps 1000=10%、800=8%、100=1%。非負整数円・数量/金額・元明細配賦/合計一致を検証し、返品の負符号は基幹で一度だけ変換。原価、配送PII、領収書PDF、生token、PAN/CVCは送信しない。schemaは [order-event schema](events/order-event.v1.schema.json)、サンプルは [fixtures](events/fixtures/README.md) に定義。
 
 ## 7. Outbox・Consumer・復旧
 

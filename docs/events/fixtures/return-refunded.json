@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "eventId": "44444444-4444-4444-8444-444444444444",
+  "eventType": "ReturnRefunded",
+  "source": "ec",
+  "orderId": "order-example-001",
+  "memberId": "member-example-001",
+  "orderSequence": 3,
+  "occurredAt": "2026-12-31T10:00:00Z",
+  "businessKey": "returnrefunded:order-example-001",
+  "correlationId": "correlation-example-001",
+  "payload": {
+    "returnId": "return-example-001",
+    "originalShipmentId": "shipment-example-001",
+    "currency": "JPY",
+    "grossAmount": 1080,
+    "pointDiscountAmount": 80,
+    "chargeAmount": 1000,
+    "taxAmount": 74,
+    "netSalesAmount": 926,
+    "usedPointsReturned": 80,
+    "earnedPointsRevoked": 9,
+    "lines": [
+      {
+        "originalLineId": "line-1",
+        "lineType": "PRODUCT",
+        "quantity": 1,
+        "resellableQuantity": 1,
+        "grossAmount": 1080,
+        "pointDiscountAmount": 80,
+        "chargeAmount": 1000,
+        "netSalesAmount": 926,
+        "taxAmount": 74,
+        "taxRateBasisPoints": 800,
+        "usedPointsReturned": 80,
+        "earnedPointsRevoked": 9
+      }
+    ]
+  }
+}

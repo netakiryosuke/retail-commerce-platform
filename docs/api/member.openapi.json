@@ -1,0 +1,2708 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Member Service API",
+    "version": "0.1.0-design",
+    "description": "#115 設計レビュー候補。内部 API。既存 #14 の業務契約を具体化し、PO 承認後に実装。生JWT、認証秘密、外部公開経路を記録しない。権限名は設計候補で、Keycloak設定と実認可をテストする。"
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "paths": {
+    "/me/registrations": {
+      "post": {
+        "operationId": "registerMember",
+        "summary": "仮・直接本登録",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-audience": "member-api",
+        "x-required-permissions": [
+          "member.register"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Idempotency"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "登録成立",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberRegistration"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "認証不能またはトークン不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "権限不足、現在の資格なし、確認不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "本人未登録または開示不可の対象",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状態・冪等キー競合または未完了取引",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "版不一致",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "入力/業務制約違反",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "過剰試行",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存サービス障害、結果照会必要",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me/promotion": {
+      "post": {
+        "operationId": "promoteMember",
+        "summary": "本会員昇格",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-audience": "member-api",
+        "x-required-permissions": [
+          "member.promote"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/Idempotency"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Profile"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "昇格",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberProfile"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "会員版を表す強いETag"
+              }
+            }
+          },
+          "401": {
+            "description": "認証不能またはトークン不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "権限不足、現在の資格なし、確認不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "本人未登録または開示不可の対象",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状態・冪等キー競合または未完了取引",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "版不一致",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "入力/業務制約違反",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "過剰試行",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存サービス障害、結果照会必要",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me": {
+      "get": {
+        "operationId": "getOwnMember",
+        "summary": "本人会員情報照会",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-audience": "member-api",
+        "x-required-permissions": [
+          "member.read"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "本人会員情報",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberProfile"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "会員版を表す強いETag"
+              }
+            }
+          },
+          "401": {
+            "description": "認証不能またはトークン不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "権限不足、現在の資格なし、確認不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "本人未登録または開示不可の対象",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状態・冪等キー競合または未完了取引",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "版不一致",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "入力/業務制約違反",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "過剰試行",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存サービス障害、結果照会必要",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateOwnMember",
+        "summary": "本人プロフィール・販促同意変更",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-audience": "member-api",
+        "x-required-permissions": [
+          "member.edit"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "更新",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberProfile"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "会員版を表す強いETag"
+              }
+            }
+          },
+          "401": {
+            "description": "認証不能またはトークン不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "権限不足、現在の資格なし、確認不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "本人未登録または開示不可の対象",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状態・冪等キー競合または未完了取引",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "版不一致",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "入力/業務制約違反",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "過剰試行",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存サービス障害、結果照会必要",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-notes": "退会準備中拒否。PROVISIONALはmarketingConsentのみ。birthDate/email/statusは入力不可。同時指定時も一TX。"
+      }
+    },
+    "/me/withdrawal-requests": {
+      "post": {
+        "operationId": "issueWithdrawalRequest",
+        "summary": "退会確認用の受付番号発行",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-audience": "member-api",
+        "x-required-permissions": [
+          "member.withdraw"
+        ],
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "受付番号",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WithdrawalDraft"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "認証不能またはトークン不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "権限不足、現在の資格なし、確認不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "本人未登録または開示不可の対象",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状態・冪等キー競合または未完了取引",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "版不一致",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "入力/業務制約違反",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "過剰試行",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存サービス障害、結果照会必要",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me/withdrawals": {
+      "post": {
+        "operationId": "withdrawSelf",
+        "summary": "本人退会",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-audience": "member-api",
+        "x-required-permissions": [
+          "member.withdraw"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/Idempotency"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WithdrawalInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "調整中",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WithdrawalStatus"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "退会成立"
+          },
+          "401": {
+            "description": "認証不能またはトークン不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "権限不足、現在の資格なし、確認不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "本人未登録または開示不可の対象",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状態・冪等キー競合または未完了取引",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "版不一致",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "入力/業務制約違反",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "過剰試行",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存サービス障害、結果照会必要",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-requires-recent-password-authentication": true
+      }
+    },
+    "/me/withdrawals/{requestId}": {
+      "get": {
+        "operationId": "getOwnWithdrawal",
+        "summary": "本人退会依頼の状況",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-audience": "member-api",
+        "x-required-permissions": [
+          "member.withdraw"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WithdrawalId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "処理状況",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WithdrawalStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "認証不能またはトークン不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "権限不足、現在の資格なし、確認不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "本人未登録または開示不可の対象",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状態・冪等キー競合または未完了取引",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "版不一致",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "入力/業務制約違反",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "過剰試行",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存サービス障害、結果照会必要",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-notes": "退会成立後は本人照会不可。窓口の本人確認済み照会へ。"
+      }
+    },
+    "/admin/members/search": {
+      "post": {
+        "operationId": "searchMembers",
+        "summary": "会員コード完全一致検索",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-audience": "member-admin-api",
+        "x-required-permissions": [
+          "member.admin.search"
+        ],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "最小マスク一覧",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResults"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "認証不能またはトークン不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "権限不足、現在の資格なし、確認不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "本人未登録または開示不可の対象",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状態・冪等キー競合または未完了取引",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "版不一致",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "入力/業務制約違反",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "過剰試行",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存サービス障害、結果照会必要",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/members/{ref}/status": {
+      "get": {
+        "operationId": "getMemberStatus",
+        "summary": "会員の状態照会",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-audience": "member-admin-api",
+        "x-required-permissions": [
+          "member.admin.status"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/MemberRef"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "状態",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "認証不能またはトークン不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "権限不足、現在の資格なし、確認不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "本人未登録または開示不可の対象",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状態・冪等キー競合または未完了取引",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "版不一致",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "入力/業務制約違反",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "過剰試行",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存サービス障害、結果照会必要",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/members/{ref}": {
+      "get": {
+        "operationId": "getMemberDetail",
+        "summary": "会員の詳細照会",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-audience": "member-admin-api",
+        "x-required-permissions": [
+          "member.admin.detail"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/MemberRef"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "権限範囲に応じた詳細",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberDetail"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "会員版を表す強いETag"
+              }
+            }
+          },
+          "401": {
+            "description": "認証不能またはトークン不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "権限不足、現在の資格なし、確認不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "本人未登録または開示不可の対象",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状態・冪等キー競合または未完了取引",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "版不一致",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "入力/業務制約違反",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "過剰試行",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存サービス障害、結果照会必要",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/members/{ref}/withdrawals": {
+      "post": {
+        "operationId": "withdrawDelegated",
+        "summary": "本人確認済依頼の代理退会",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-audience": "member-admin-api",
+        "x-required-permissions": [
+          "member.admin.delegated-withdraw"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/MemberRef"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/Idempotency"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DelegationCase"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "調整中",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WithdrawalStatus"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "退会成立"
+          },
+          "401": {
+            "description": "認証不能またはトークン不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "権限不足、現在の資格なし、確認不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "本人未登録または開示不可の対象",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状態・冪等キー競合または未完了取引",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "版不一致",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "入力/業務制約違反",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "過剰試行",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存サービス障害、結果照会必要",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-requires-mfa-reconfirmation": true
+      }
+    },
+    "/admin/members/{ref}/withdrawals/{requestId}": {
+      "get": {
+        "operationId": "getDelegatedWithdrawal",
+        "summary": "本人確認済窓口の退会状況照会",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-audience": "member-admin-api",
+        "x-required-permissions": [
+          "member.admin.withdrawal-inquiry"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/MemberRef"
+          },
+          {
+            "$ref": "#/components/parameters/WithdrawalId"
+          },
+          {
+            "$ref": "#/components/parameters/CaseRef"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "処理状況の最小範囲",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WithdrawalStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "認証不能またはトークン不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "権限不足、現在の資格なし、確認不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "本人未登録または開示不可の対象",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状態・冪等キー競合または未完了取引",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "版不一致",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "入力/業務制約違反",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "過剰試行",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存サービス障害、結果照会必要",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-requires-mfa-reconfirmation": true,
+        "x-audit": "本人確認案件・担当・対象・日時"
+      }
+    },
+    "/internal/resolve": {
+      "post": {
+        "operationId": "resolveMember",
+        "summary": "ECの検証済顧客主体からmemberId解決",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-audience": "member-internal",
+        "x-required-permissions": [
+          "ec.member.resolve"
+        ],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "会員ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResolvedMember"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "認証不能またはトークン不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "権限不足、現在の資格なし、確認不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "本人未登録または開示不可の対象",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状態・冪等キー競合または未完了取引",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "版不一致",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "入力/業務制約違反",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "過剰試行",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存サービス障害、結果照会必要",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/eligibility": {
+      "post": {
+        "operationId": "getEligibility",
+        "summary": "購入・ポイント資格の正本照会",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-audience": "member-internal",
+        "x-required-permissions": [
+          "ec.member.eligibility OR point.member.eligibility"
+        ],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EligibilityInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "目的別可否",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Eligibility"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "認証不能またはトークン不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "権限不足、現在の資格なし、確認不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "本人未登録または開示不可の対象",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状態・冪等キー競合または未完了取引",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "版不一致",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "入力/業務制約違反",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "過剰試行",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存サービス障害、結果照会必要",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-notes": "callerごとにPURCHASE/POINT_EARN/POINT_REDEEM許可範囲が異なる。依存障害は否定結果でなく503。"
+      }
+    },
+    "/internal/registered-address": {
+      "post": {
+        "operationId": "getRegisteredAddress",
+        "summary": "EC checkoutの登録住所候補",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-audience": "member-internal",
+        "x-required-permissions": [
+          "ec.checkout.address"
+        ],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddressInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "登録住所候補（ない場合present=false）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddressCandidate"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "認証不能またはトークン不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "権限不足、現在の資格なし、確認不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "本人未登録または開示不可の対象",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状態・冪等キー競合または未完了取引",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "版不一致",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "入力/業務制約違反",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "過剰試行",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存サービス障害、結果照会必要",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/notification-destination": {
+      "post": {
+        "operationId": "resolveNotificationDestination",
+        "summary": "送信直前に確認済通知先を照会",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-audience": "member-internal",
+        "x-required-permissions": [
+          "member.notification.order OR member.notification.marketing"
+        ],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "現在の確認済みメール",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationDestination"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "退会済み・販促同意なし等、送信不可"
+          },
+          "401": {
+            "description": "認証不能またはトークン不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "権限不足、現在の資格なし、確認不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "本人未登録または開示不可の対象",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状態・冪等キー競合または未完了取引",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "版不一致",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "入力/業務制約違反",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "過剰試行",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存サービス障害、結果照会必要",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-notes": "退会調整中・IdP不通・本人状態不明は保留503。ORDER/MARKETING scopeを個別確認。"
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "許可issuer/audience/client/scope、現在の資格、nonce/auth_time/認証強度等を用途ごとに検証。ID tokenやBFF JWEは不可。"
+      }
+    },
+    "parameters": {
+      "IfMatch": {
+        "name": "If-Match",
+        "in": "header",
+        "required": true,
+        "description": "直前に取得した強いETag（会員版）",
+        "schema": {
+          "type": "string",
+          "pattern": "^\"[0-9]+\"$"
+        }
+      },
+      "Idempotency": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128
+        },
+        "description": "同一主体・操作に対して一意。同じpayloadのみ再送可"
+      },
+      "MemberRef": {
+        "name": "ref",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "WithdrawalId": {
+        "name": "requestId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "CaseRef": {
+        "name": "caseRef",
+        "in": "query",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "description": "本人確認済み窓口案件"
+      }
+    },
+    "schemas": {
+      "ConsentInput": {
+        "type": "object",
+        "properties": {
+          "termsVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "newsletter": {
+            "type": "boolean",
+            "default": false
+          },
+          "directMail": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "termsVersion"
+        ],
+        "additionalProperties": false
+      },
+      "ConsentView": {
+        "type": "object",
+        "properties": {
+          "termsVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "acceptedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "newsletter": {
+            "type": "boolean"
+          },
+          "directMail": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "termsVersion",
+          "acceptedAt",
+          "newsletter",
+          "directMail"
+        ],
+        "additionalProperties": false
+      },
+      "Profile": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "kana": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "birthDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "phone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "address": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "gender": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 32
+          }
+        },
+        "required": [
+          "name",
+          "kana",
+          "birthDate",
+          "phone",
+          "address"
+        ],
+        "additionalProperties": false
+      },
+      "ProfilePatch": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "kana": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "phone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "address": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "gender": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 32
+          }
+        },
+        "required": [],
+        "additionalProperties": false,
+        "minProperties": 1
+      },
+      "MarketingPatch": {
+        "type": "object",
+        "properties": {
+          "newsletter": {
+            "type": "boolean"
+          },
+          "directMail": {
+            "type": "boolean"
+          }
+        },
+        "required": [],
+        "additionalProperties": false,
+        "minProperties": 1
+      },
+      "MemberPatch": {
+        "type": "object",
+        "properties": {
+          "profile": {
+            "$ref": "#/components/schemas/ProfilePatch"
+          },
+          "marketingConsent": {
+            "$ref": "#/components/schemas/MarketingPatch"
+          }
+        },
+        "required": [],
+        "additionalProperties": false,
+        "minProperties": 1
+      },
+      "RegisterRequest": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "PROVISIONAL"
+              },
+              "consent": {
+                "$ref": "#/components/schemas/ConsentInput"
+              }
+            },
+            "required": [
+              "kind",
+              "consent"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "FULL"
+              },
+              "consent": {
+                "$ref": "#/components/schemas/ConsentInput"
+              },
+              "profile": {
+                "$ref": "#/components/schemas/Profile"
+              }
+            },
+            "required": [
+              "kind",
+              "consent",
+              "profile"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "MemberRegistration": {
+        "type": "object",
+        "properties": {
+          "memberCode": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "enum": [
+              "PROVISIONAL",
+              "FULL"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "memberCode",
+          "status",
+          "version"
+        ],
+        "additionalProperties": false
+      },
+      "MemberProfile": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "memberCode": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "status": {
+                "const": "PROVISIONAL"
+              },
+              "version": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "verifiedEmail": {
+                "type": "string",
+                "format": "email"
+              },
+              "consent": {
+                "$ref": "#/components/schemas/ConsentView"
+              }
+            },
+            "required": [
+              "memberCode",
+              "status",
+              "version",
+              "verifiedEmail",
+              "consent"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "memberCode": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "status": {
+                "const": "FULL"
+              },
+              "version": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "verifiedEmail": {
+                "type": "string",
+                "format": "email"
+              },
+              "consent": {
+                "$ref": "#/components/schemas/ConsentView"
+              },
+              "profile": {
+                "$ref": "#/components/schemas/Profile"
+              }
+            },
+            "required": [
+              "memberCode",
+              "status",
+              "version",
+              "verifiedEmail",
+              "consent",
+              "profile"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "WithdrawalDraft": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "requestId",
+          "expiresAt"
+        ],
+        "additionalProperties": false
+      },
+      "WithdrawalInput": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "requestId"
+        ],
+        "additionalProperties": false
+      },
+      "DelegationCase": {
+        "type": "object",
+        "properties": {
+          "caseRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "reasonCode": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "caseRef",
+          "reasonCode"
+        ],
+        "additionalProperties": false
+      },
+      "WithdrawalStatus": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "PREPARING",
+              "ABORTING",
+              "REJECTED",
+              "COMMITTED"
+            ]
+          },
+          "reasonCode": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "requestId",
+          "status",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "SearchInput": {
+        "type": "object",
+        "properties": {
+          "memberCode": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "memberCode"
+        ],
+        "additionalProperties": false
+      },
+      "MemberSearchItem": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "memberCode": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "enum": [
+              "PROVISIONAL",
+              "FULL"
+            ]
+          },
+          "maskedName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "ref",
+          "memberCode",
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "SearchResults": {
+        "type": "object",
+        "properties": {
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemberSearchItem"
+            },
+            "maxItems": 1
+          }
+        },
+        "required": [
+          "members"
+        ],
+        "additionalProperties": false
+      },
+      "MemberStatus": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "enum": [
+              "PROVISIONAL",
+              "FULL",
+              "WITHDRAWN"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "withdrawalPending": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ref",
+          "status",
+          "version",
+          "withdrawalPending"
+        ],
+        "additionalProperties": false
+      },
+      "MemberDetail": {
+        "type": "object",
+        "properties": {
+          "member": {
+            "$ref": "#/components/schemas/MemberStatus"
+          },
+          "profile": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Profile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "consent": {
+            "$ref": "#/components/schemas/ConsentView"
+          },
+          "verifiedEmail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "email"
+          }
+        },
+        "required": [
+          "member",
+          "profile",
+          "consent",
+          "verifiedEmail"
+        ],
+        "additionalProperties": false
+      },
+      "ResolveInput": {
+        "type": "object",
+        "properties": {
+          "issuer": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 255
+          },
+          "subject": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          }
+        },
+        "required": [
+          "issuer",
+          "subject"
+        ],
+        "additionalProperties": false
+      },
+      "ResolvedMember": {
+        "type": "object",
+        "properties": {
+          "memberId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "memberId"
+        ],
+        "additionalProperties": false
+      },
+      "EligibilityInput": {
+        "type": "object",
+        "properties": {
+          "memberId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "purpose": {
+            "enum": [
+              "PURCHASE",
+              "POINT_EARN",
+              "POINT_REDEEM"
+            ]
+          }
+        },
+        "required": [
+          "memberId",
+          "purpose"
+        ],
+        "additionalProperties": false
+      },
+      "Eligibility": {
+        "type": "object",
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "reasonCode": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "allowed",
+          "version"
+        ],
+        "additionalProperties": false
+      },
+      "AddressInput": {
+        "type": "object",
+        "properties": {
+          "memberId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "checkoutId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "memberId",
+          "checkoutId"
+        ],
+        "additionalProperties": false
+      },
+      "AddressCandidate": {
+        "type": "object",
+        "properties": {
+          "present": {
+            "type": "boolean"
+          },
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "present",
+          "address"
+        ],
+        "additionalProperties": false
+      },
+      "NotificationInput": {
+        "type": "object",
+        "properties": {
+          "memberId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "purpose": {
+            "enum": [
+              "ORDER",
+              "MARKETING"
+            ]
+          },
+          "notificationId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "memberId",
+          "purpose",
+          "notificationId"
+        ],
+        "additionalProperties": false
+      },
+      "NotificationDestination": {
+        "type": "object",
+        "properties": {
+          "verifiedEmail": {
+            "type": "string",
+            "format": "email"
+          }
+        },
+        "required": [
+          "verifiedEmail"
+        ],
+        "additionalProperties": false
+      },
+      "Error": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "correlationId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "code": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
+              },
+              "required": [
+                "field",
+                "code"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 20
+          }
+        },
+        "required": [
+          "code",
+          "correlationId"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
+}

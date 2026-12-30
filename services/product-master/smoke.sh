@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+set -euo pipefail
+trap 'echo "失敗行 $LINENO" >&2' ERR
+cd "$(dirname "$0")"
+echo 'Flyway と OpenAPI の実ファイルが Harness の検査対象と一致する'
+python3 - <<'PY'
+from pathlib import Path
+from xml.etree import ElementTree
+
+pom = ElementTree.parse("pom.xml")
+for name, directory, pattern in [
+    ("migrations", Path("src/main/resources/db/migration"), "*.sql"),
+    ("openapi", Path("src/main/openapi"), "*"),
+]:
+    if name == "openapi" and not directory.exists():
+        continue
+    files = {path for path in directory.rglob(pattern) if path.is_file()}
+    execution = pom.find(f".//{{*}}execution[{{*}}id='{name}']")
+    if execution is None or "check-resources" not in [goal.text for goal in execution.findall("{*}goals/{*}goal")]:
+        raise SystemExit(f"{name} の check-resources がありません")
+    configured = {Path(item.text.strip()) for item in execution.findall("{*}configuration/{*}files/{*}file")}
+    if not files or files != configured:
+        raise SystemExit(f"{name} の検査対象を確認してください: {sorted(files ^ configured)}")
+PY
+
+export COMPOSE_PROJECT_NAME="product-master-check-$(openssl rand -hex 6)"
+export PRODUCT_MASTER_PORT=0
+export COMPOSE_FILE=compose.yaml
+DB_ADMIN_PASSWORD=$(openssl rand -hex 24)
+PRODUCT_MASTER_PASSWORD=$(openssl rand -hex 24)
+export DB_ADMIN_PASSWORD PRODUCT_MASTER_PASSWORD
+docker compose config --quiet
+trap 'docker compose down -v' EXIT
+docker compose up -d --wait --wait-timeout 180
+url="http://$(docker compose port product-master 8080)"
+echo '専用DBへの接続と初回マイグレーションが成功し、状態だけを返す'
+test "$(curl -fsS "$url/actuator/health")" = '{"status":"UP"}'
+test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/actuator/env")" = 404
+test "$(docker inspect -f '{{len .HostConfig.PortBindings}}' "$(docker compose ps -q db)")" = 0
+check_database() {
+  docker compose exec -T db psql -U product_master_app -d product_master -Atc "
+    SELECT COUNT(*) FROM public.flyway_schema_history
+    WHERE version = '1' AND success AND installed_by = current_user
+      AND current_database() = 'product_master' AND current_schema() = 'product_master'
+      AND NOT (SELECT rolsuper OR rolcreatedb OR rolcreaterole FROM pg_roles WHERE rolname = current_user)
+  " | grep -qx 1
+}
+check_database
+docker compose restart product-master
+docker compose up -d --wait --wait-timeout 180
+url="http://$(docker compose port product-master 8080)"
+test "$(curl -fsS "$url/actuator/health")" = '{"status":"UP"}'
+check_database

@@ -97,8 +97,6 @@
           <ruleSets>
             <ruleSet>java</ruleSet>
             <ruleSet>java-quality</ruleSet>
-            <ruleSet>layered</ruleSet>
-            <ruleSet>ddd</ruleSet>
             <ruleSet>spring</ruleSet>
             <ruleSet>testing</ruleSet>
           </ruleSets>

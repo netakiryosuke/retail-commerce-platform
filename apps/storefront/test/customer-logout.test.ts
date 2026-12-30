@@ -2,10 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { encode } from "next-auth/jwt";
-import { SessionStore, type SessionDatabase } from "../src/infrastructure/auth/session-store.ts";
-import { TokenVault, newSessionReference } from "../src/infrastructure/auth/token-vault.ts";
-import { customerLogout } from "../src/infrastructure/auth/customer-logout.ts";
-import { sessionCookieName, sessionReference } from "../src/infrastructure/auth/session-cookie.ts";
+import { SessionStore, type SessionDatabase } from "../src/lib/auth/session/session-store.ts";
+import { TokenVault, newSessionReference } from "../src/lib/auth/session/token-vault.ts";
+import { customerLogout } from "../src/lib/auth/authjs/customer-logout.ts";
+import { sessionCookieName, sessionReference } from "../src/lib/auth/authjs/session-cookie.ts";
 
 const configuration = { origin: "https://storefront.example.test", issuer: "https://identity.example.test/realms/customer",
   cookieSecret: randomBytes(32).toString("base64url") };

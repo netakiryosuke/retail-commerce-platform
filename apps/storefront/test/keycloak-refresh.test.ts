@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWTPayload } from "jose";
-import { KeycloakTokens } from "../src/infrastructure/auth/keycloak-tokens.ts";
-import { KeycloakRefresh } from "../src/infrastructure/auth/keycloak-refresh.ts";
-import type { RefreshClaim } from "../src/infrastructure/auth/session-store.ts";
+import { KeycloakTokens } from "../src/lib/auth/keycloak/keycloak-tokens.ts";
+import { KeycloakRefresh } from "../src/lib/auth/keycloak/keycloak-refresh.ts";
+import type { RefreshClaim } from "../src/lib/auth/session/session-store.ts";
 
 const issuer = "https://identity.example.test/realms/customer";
 const keys = await generateKeyPair("RS256");

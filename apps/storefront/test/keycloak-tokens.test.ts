@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWTPayload } from "jose";
-import { customerIssuer, KeycloakTokens } from "../src/infrastructure/auth/keycloak-tokens.ts";
-import { authOrigin, createAuthConfig } from "../src/infrastructure/auth/auth-config.ts";
-import { SessionStore, type SessionDatabase, type SessionQuery } from "../src/infrastructure/auth/session-store.ts";
-import { TokenVault } from "../src/infrastructure/auth/token-vault.ts";
+import { customerIssuer, KeycloakTokens } from "../src/lib/auth/keycloak/keycloak-tokens.ts";
+import { authOrigin, createAuthConfig } from "../src/lib/auth/authjs/auth-config.ts";
+import { SessionStore, type SessionDatabase, type SessionQuery } from "../src/lib/auth/session/session-store.ts";
+import { TokenVault } from "../src/lib/auth/session/token-vault.ts";
 import { randomBytes } from "node:crypto";
 import type { Account } from "next-auth";
 

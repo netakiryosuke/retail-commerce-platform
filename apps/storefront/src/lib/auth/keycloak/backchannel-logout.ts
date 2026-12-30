@@ -1,7 +1,7 @@
 import "server-only";
 import { errors } from "jose";
 import { KeycloakTokens } from "./keycloak-tokens.ts";
-import { InvalidLogoutEvent, SessionStore } from "./session-store.ts";
+import { InvalidLogoutEvent, SessionStore } from "../session/session-store.ts";
 
 const MAX_FORM_BYTES = 16_384;
 

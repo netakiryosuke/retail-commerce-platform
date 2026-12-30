@@ -1,10 +1,10 @@
 import "server-only";
 import type { NextAuthConfig } from "next-auth";
 import Keycloak from "next-auth/providers/keycloak";
-import { CUSTOMER_CLIENT_ID, KeycloakTokens } from "./keycloak-tokens.ts";
-import { SessionStore } from "./session-store.ts";
-import { SessionAccess } from "./session-access.ts";
-import { KeycloakRefresh } from "./keycloak-refresh.ts";
+import { CUSTOMER_CLIENT_ID, KeycloakTokens } from "../keycloak/keycloak-tokens.ts";
+import { SessionStore } from "../session/session-store.ts";
+import { SessionAccess } from "../session/session-access.ts";
+import { KeycloakRefresh } from "../keycloak/keycloak-refresh.ts";
 
 const ABSOLUTE_SECONDS = 8 * 60 * 60;
 const IDLE_SECONDS = 30 * 60;

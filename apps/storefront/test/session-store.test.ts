@@ -1,8 +1,9 @@
+import { spawnSync } from "node:child_process";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { SessionStore, type SessionDatabase, type SessionQuery } from "../src/infrastructure/auth/session-store.ts";
-import { TokenVault, newSessionReference, referenceHash } from "../src/infrastructure/auth/token-vault.ts";
+import { SessionStore, type SessionDatabase, type SessionQuery } from "../src/lib/auth/session/session-store.ts";
+import { TokenVault, newSessionReference, referenceHash } from "../src/lib/auth/session/token-vault.ts";
 
 const tokens = { accessToken: "example-access", refreshToken: "example-refresh", idToken: "example-id" };
 const key = randomBytes(32);
@@ -72,4 +73,12 @@ test("更新権のない結果やDBエラーで処理を成功扱いしない", 
   await assert.rejects(failed.acquireRefresh(reference, 10, 15));
   await assert.rejects(failed.readAccess(reference, 60));
   await assert.rejects(failed.revoke(reference));
+});
+
+test("サーバー条件なしでは認証ストアと DB 接続を読み込めない", () => {
+  for (const module of ["session/session-store.ts", "postgres-session-database.ts"]) {
+    const result = spawnSync(process.execPath, [`src/lib/auth/${module}`], { encoding: "utf8" });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /cannot be imported from a Client Component/);
+  }
 });

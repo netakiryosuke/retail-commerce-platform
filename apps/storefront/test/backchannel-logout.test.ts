@@ -2,10 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWTPayload } from "jose";
-import { KeycloakTokens, LOGOUT_EVENT } from "../src/infrastructure/auth/keycloak-tokens.ts";
-import { backchannelLogout } from "../src/infrastructure/auth/backchannel-logout.ts";
-import { SessionStore, type SessionDatabase, type SessionQuery } from "../src/infrastructure/auth/session-store.ts";
-import { TokenVault } from "../src/infrastructure/auth/token-vault.ts";
+import { KeycloakTokens, LOGOUT_EVENT } from "../src/lib/auth/keycloak/keycloak-tokens.ts";
+import { backchannelLogout } from "../src/lib/auth/keycloak/backchannel-logout.ts";
+import { SessionStore, type SessionDatabase, type SessionQuery } from "../src/lib/auth/session/session-store.ts";
+import { TokenVault } from "../src/lib/auth/session/token-vault.ts";
 
 const issuer = "https://identity.example.test/realms/customer";
 const keys = await generateKeyPair("RS256");

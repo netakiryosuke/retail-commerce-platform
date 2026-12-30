@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
-import { handlers } from "../../../../infrastructure/auth/customer-auth.ts";
+import { handlers } from "../../../../lib/auth/customer-auth.ts";
 
 export const runtime = "nodejs";
 

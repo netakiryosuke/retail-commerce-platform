@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Client } from "pg";
-import { PostgresSessionDatabase } from "../src/infrastructure/auth/postgres-session-database.ts";
-import { SessionAccess } from "../src/infrastructure/auth/session-access.ts";
-import { SessionStore } from "../src/infrastructure/auth/session-store.ts";
-import { TokenVault, referenceHash } from "../src/infrastructure/auth/token-vault.ts";
+import { PostgresSessionDatabase } from "../src/lib/auth/postgres-session-database.ts";
+import { SessionAccess } from "../src/lib/auth/session/session-access.ts";
+import { SessionStore } from "../src/lib/auth/session/session-store.ts";
+import { TokenVault, referenceHash } from "../src/lib/auth/session/token-vault.ts";
 
 const connectionString = process.env.STOREFRONT_AUTH_TEST_DATABASE_URL;
 if (!connectionString) throw new Error("STOREFRONT_AUTH_TEST_DATABASE_URL is required");

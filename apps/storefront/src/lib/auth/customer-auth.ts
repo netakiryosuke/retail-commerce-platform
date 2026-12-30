@@ -1,13 +1,15 @@
 import "server-only";
+import { backchannelLogout as handleBackchannelLogout } from "./keycloak/backchannel-logout.ts";
+import { customerLogout as handleCustomerLogout } from "./authjs/customer-logout.ts";
 import NextAuth from "next-auth";
-import { authOrigin, createAuthConfig } from "./auth-config.ts";
-import { customerIssuer, KeycloakTokens } from "./keycloak-tokens.ts";
+import { authOrigin, createAuthConfig } from "./authjs/auth-config.ts";
+import { customerIssuer, KeycloakTokens } from "./keycloak/keycloak-tokens.ts";
 import { PostgresSessionDatabase } from "./postgres-session-database.ts";
-import { SessionStore } from "./session-store.ts";
-import { TokenVault } from "./token-vault.ts";
-import { SessionAccess } from "./session-access.ts";
-import { KeycloakRefresh } from "./keycloak-refresh.ts";
-import { sessionReference } from "./session-cookie.ts";
+import { SessionStore } from "./session/session-store.ts";
+import { TokenVault } from "./session/token-vault.ts";
+import { SessionAccess } from "./session/session-access.ts";
+import { KeycloakRefresh } from "./keycloak/keycloak-refresh.ts";
+import { sessionReference } from "./authjs/session-cookie.ts";
 
 function required(name: string): string {
   const value = process.env[name];
@@ -18,7 +20,7 @@ function required(name: string): string {
 let runtime: { configuration: ReturnType<typeof createAuthConfig>; store: SessionStore; verifier: KeycloakTokens;
   access: SessionAccess; origin: string; issuer: string; cookieSecret: string } | undefined;
 
-export function loadCustomerAuth() {
+function loadCustomerAuth() {
   if (runtime) return runtime;
   const origin = authOrigin(required("AUTH_URL"));
   const issuer = customerIssuer(required("STOREFRONT_KEYCLOAK_ISSUER"));
@@ -51,3 +53,13 @@ export async function customerAccessToken(request: Request): Promise<string | nu
 // Lazy initialization: the existing anonymous storefront can still build and
 // run without the authentication DB or secrets. Auth routes cannot.
 export const { handlers } = NextAuth(() => loadCustomerAuth().configuration);
+
+export async function customerLogout(request: Request): Promise<Response> {
+  const { store, origin, issuer, cookieSecret } = loadCustomerAuth();
+  return handleCustomerLogout(request, { origin, issuer, cookieSecret }, store);
+}
+
+export async function backchannelLogout(request: Request): Promise<Response> {
+  const { store, verifier } = loadCustomerAuth();
+  return handleBackchannelLogout(request, verifier, store);
+}

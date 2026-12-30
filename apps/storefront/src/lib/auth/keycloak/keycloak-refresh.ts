@@ -1,7 +1,7 @@
 import "server-only";
 import { CUSTOMER_CLIENT_ID, customerIssuer, KeycloakTokens } from "./keycloak-tokens.ts";
-import type { RefreshClaim } from "./session-store.ts";
-import type { RefreshProvider, RefreshResult } from "./session-access.ts";
+import type { RefreshClaim } from "../session/session-store.ts";
+import type { RefreshProvider, RefreshResult } from "../session/session-access.ts";
 
 function formEncode(value: string): string {
   return new URLSearchParams({ v: value }).toString().slice(2);

@@ -1,7 +1,7 @@
 import "server-only";
-import { SessionStore } from "./session-store.ts";
+import { SessionStore } from "../session/session-store.ts";
 import { clearSessionCookie, sessionReference } from "./session-cookie.ts";
-import { CUSTOMER_CLIENT_ID, customerIssuer } from "./keycloak-tokens.ts";
+import { CUSTOMER_CLIENT_ID, customerIssuer } from "../keycloak/keycloak-tokens.ts";
 
 type Configuration = Readonly<{ origin: string; issuer: string; cookieSecret: string }>;
 

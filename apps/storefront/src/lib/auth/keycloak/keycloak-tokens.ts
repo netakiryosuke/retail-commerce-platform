@@ -1,7 +1,7 @@
 import "server-only";
 import { createRemoteJWKSet, decodeJwt, jwtVerify, type JWTVerifyGetKey } from "jose";
-import type { Tokens } from "./token-vault.ts";
-import { InvalidLogoutEvent, type RefreshClaim, type VerifiedLogout } from "./session-store.ts";
+import type { Tokens } from "../session/token-vault.ts";
+import { InvalidLogoutEvent, type RefreshClaim, type VerifiedLogout } from "../session/session-store.ts";
 
 export const LOGOUT_EVENT = "http://schemas.openid.net/event/backchannel-logout";
 

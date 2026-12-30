@@ -4,7 +4,7 @@ import { Buffer } from "node:buffer";
 import assert from "node:assert/strict";
 import { decode } from "next-auth/jwt";
 import pg from "pg";
-import { referenceHash, TokenVault } from "../../src/infrastructure/auth/token-vault.ts";
+import { referenceHash, TokenVault } from "../../src/lib/auth/session/token-vault.ts";
 
 let serialized = "";
 for await (const chunk of process.stdin) serialized += chunk;

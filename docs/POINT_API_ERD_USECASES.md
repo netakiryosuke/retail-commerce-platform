@@ -22,6 +22,7 @@ flowchart LR
       U05(["UC05 予約検索"])
       U06(["UC06 予約照会"])
       U07(["UC07 予約解除"])
+      U20(["UC20 注文成立で予約紐付け"])
       U08(["UC08 出荷で消費・付与"])
       U09(["UC09 取消で解放"])
       U10(["UC10 返品で返還・取消"])
@@ -40,7 +41,7 @@ flowchart LR
   end
   C --> U01 & U02 & U03
   E --> U01 & U04 & U05 & U06 & U07 & U16
-  K --> U08 & U09 & U10
+  K --> U20 & U08 & U09 & U10
   A --> U01 & U02 & U03 & U11
   M --> U12 & U13 & U14 & U15
   R --> U16 & U17 & U18 & U19
@@ -57,6 +58,7 @@ PointAccount集約に予約・履歴・期限世代・調整・退会精算の�
 | 05 | 同上 / List<PointReservation> searchReservations(CheckoutId checkoutId, AttemptId attemptId) | EC M2M、応答喪失時に一意なcheckout/attemptで検索 |
 | 06 | 同上 / PointReservation lookupReservation(ReservationId id) | EC M2M、予約IDから確定状態を照会 |
 | 07 | 同上 / PointReservation release(ReservationId id, ReleaseReason reason, Optional<OrderId> orderId, IdempotencyKey key) | EC M2M、成立/非成立時の補償競合、同一業務キー |
+| 20 | 同上 / void updateFrom(OrderAcceptedEvent event) | Consumer専用、元予約・会員・checkout・使用pt照合、orderId固定と順序記録を同一TX。0ptなら受信済み順序のみ |
 | 08 | 同上 / void updateFrom(ShipmentEvent event) | Consumer専用、受信認証/イベント検証・元業務キー・予約消費/付与を同一TX |
 | 09 | 同上 / void updateFrom(CancellationEvent event) | Consumer専用、受信認証/イベント検証・元業務キー・予約解放を同一TX |
 | 10 | 同上 / void updateFrom(ReturnEvent event) | Consumer専用、受信認証/イベント検証・元業務キー・元配賦/数量照合と返還/取消を同一TX |
@@ -70,11 +72,11 @@ PointAccount集約に予約・履歴・期限世代・調整・退会精算の�
 | 18 | 同上 / EarnRule register(EarnRule rule, IdempotencyKey key) | スタッフ管理権限、永続版の重複禁止・有効期間 |
 | 19 | 同上 / EarnRule updateFuture(EarnRule rule, long expectedVersion, IdempotencyKey key) | スタッフ管理権限、将来版のみ・採用版不変 |
 
-HTTP操作とUCは必ずしも一対一ではない。退会処理のCOMMITTED/ABORTED更新は同一PATCHで受け付け、入力状態からUC14/UC15のメソッドを選択する。UC08〜10はイベント経由のためHTTP API一覧に載らない。ポイント口座の更新元であるイベントを引数とする updateFrom のオーバーロードとし、各イベント型の業務目的と副作用はUCで区別する（出荷は消費・付与、取消は予約解放のみ、返品は返還・付与取消）。
+HTTP操作とUCは必ずしも一対一ではない。退会処理のCOMMITTED/ABORTED更新は同一PATCHで受け付け、入力状態からUC14/UC15のメソッドを選択する。UC20・UC08〜10はイベント経由のためHTTP API一覧に載らない。ポイント口座の更新元であるイベントを引数とする updateFrom のオーバーロードとし、各イベント型の業務目的と副作用はUCで区別する（注文成立は予約紐付け、出荷は消費・付与、取消は予約解放のみ、返品は返還・付与取消）。
 
 口座閉鎖準備（UC12）でポイント口座の新規利用を止め、他基盤の条件も成立したら確定（UC14）で精算・閉鎖する。会員基盤が退会を中止する場合のみ未確定の準備を取り消す（UC15）。通信断で結果が不明な場合は照会（UC13）で確認し、確定済み退会を取り消すことはない。顧客の退会後の復活機能ではなく、退会処理の整合性を保つM2M業務操作である。PointAccountClosure（ポイント口座閉鎖処理）はHTTP DTOではなく、会員基盤からの依頼と確定/取消までの状態を保持するDomainエンティティ。requestIdは会員基盤の退会受付IDを使用する。通常の有効期限失効とは別の業務。
 
-ApplicationService・RepositoryはDomain（PointAccount/PointReservation/PointTransaction/EarnRule/PointAccountClosure）と意味ある値を返す。ControllerはHTTP Request/Response変換、普通のオーバーフェッチはBFF、履歴の操作者/監査詳細は認可されたスタッフのみ。外部資格照合・EC静穏照合はポイントDBロック外、同一口座の状態/版、予約、履歴、冪等記録は同一TXで検証・更新。参照は利用可能額の状態評価のみ、期限到来後の次回状態変更時に失効履歴を同じロック下で永続化。操作途中の別基盤障害を成功扱いしない。
+ApplicationService・RepositoryはDomain（PointAccount/PointReservation/PointTransaction/EarnRule/PointAccountClosure）と意味ある値を返す。ControllerはHTTP Request/Response変換、普通のオーバーフェッチはBFF、履歴の操作者/監査詳細は認可されたスタッフのみ。外部資格照合・EC静穏照合はポイントDBロック外、同一口座の状態/版、予約、履歴、冪等記録は同一TXで検証・更新。参照は利用可能額の状態評価のみ、期限到来後の次回状態変更時に失効履歴を同じロック下で永続化。予約rと実在元原資cを区別。失効のみでDを増やさず、閉鎖世代の解除は最新cだけを失効、保証r−cの解放は残高減算しない。出荷はr全額消費、c不足はA/Dで精算。詳細はPOINT_LIFECYCLE §4。操作途中の別基盤障害を成功扱いしない。
 
 ## 2. ERD（物理候補）
 
@@ -83,6 +85,8 @@ erDiagram
   POINT_ACCOUNT ||--o{ POINT_VALIDITY_PERIOD : owns
   POINT_ACCOUNT ||--o{ POINT_RESERVATION : holds
   POINT_ACCOUNT ||--o{ POINT_TRANSACTION : records
+  POINT_TRANSACTION ||--o{ POINT_RESERVATION_PRINCIPAL_CHANGE : records
+  POINT_RESERVATION ||--o{ POINT_RESERVATION_PRINCIPAL_CHANGE : changes
   POINT_VALIDITY_PERIOD ||--o{ POINT_RESERVATION : protects
   POINT_ACCOUNT ||--o{ POINT_ORDER_ALLOCATION : tracks
   POINT_ACCOUNT ||--o{ POINT_ACCOUNT_CLOSURE : closes
@@ -91,6 +95,8 @@ erDiagram
   POINT_ACCOUNT {
     uuid member_id PK
     bigint balance
+    bigint available_principal
+    bigint realized_debt
     bigint reserved
     text state
     bigint version
@@ -111,6 +117,8 @@ erDiagram
     text attempt_id
     text order_id
     bigint amount
+    bigint protected_principal
+    timestamptz reserved_at
     bigint epoch
     text state
     bigint version
@@ -123,12 +131,20 @@ erDiagram
     text kind
     bigint balance_delta
     bigint reserved_delta
+    bigint available_principal_delta
+    bigint realized_debt_delta
     bigint resulting_balance
     bigint resulting_reserved
     bigint epoch
     timestamptz occurred_at
     text actor_ref
     text reason
+  }
+  POINT_RESERVATION_PRINCIPAL_CHANGE {
+    uuid transaction_id FK
+    uuid reservation_id FK
+    bigint principal_delta
+    bigint resulting_principal
   }
   EARN_RULE {
     uuid id PK
@@ -158,6 +174,7 @@ erDiagram
     uuid source_allocation_id FK
     text return_id
     int quantity
+    int first_unit_ordinal
     bigint used_points_returned
     bigint earned_points_revoked
   }
@@ -172,6 +189,8 @@ erDiagram
     uuid member_id FK
     text kind
     text business_key
+    text order_id
+    bigint order_sequence
     text input_hash
     text result_ref
     timestamptz completed_at
@@ -179,12 +198,12 @@ erDiagram
 ```
 
 制約・索引：
-- 会員IDは他サービスID、DB横断FKなし。口座1件/会員、state ACTIVE/PREPARED/CLOSED。閉鎖した旧IDで再作成しない。reserved>=0、balanceは符号付き。行ロック下で予約合計・履歴差分と照合。state・current_epoch・versionを一貫更新。
-- validityはPK(member_id,epoch)、closed_at nullable、open世代は口座ごと最大1件。口座 current_epoch は初期未付与NULL可。reservation amount>0、(member_id,epoch) FK、HELD/CONSUMED/RELEASED、order_id は未成立時NULL・成立後固定。Checkout/attemptとreservation keyを一意化、同一注文に複数HELD/CONSUMED禁止。
-- transaction UNIQUE(operation_key,sequence)、追記のみ。結果値と差分・epoch、因果キー、理由/操作者を保存。INDEX(member_id,occurred_at,id)。epochなしの操作はNULL可。元の履歴・監査を更新しない。
+- 会員IDは他サービスID、DB横断FKなし。口座1件/会員、state ACTIVE/PREPARED/CLOSED。閉鎖した旧IDで再作成しない。reserved>=0、balanceは符号付き、available_principal(A)>=0、realized_debt(D)>=0、AとDが同時に正不可。行ロック下でB=A+Σc−D、R=Σr（HELDのみ）、0<=c<=r、履歴差分と照合する。state・current_epoch・versionを一貫更新。
+- validityはPK(member_id,epoch)、closed_at nullable、open世代は口座ごと最大1件。口座 current_epoch は初期未付与NULL可。reservation amount(r)>0、protected_principal(c) 0〜amount、予約日時を固定し取消時のcの減額順序を決定、終端状態ではc=0、(member_id,epoch) FK、HELD/CONSUMED/RELEASED、order_id は未成立時NULL・成立後固定。Checkout/attemptとreservation keyを一意化、同一注文に複数HELD/CONSUMED禁止。
+- transaction UNIQUE(operation_key,sequence)、追記のみ。結果値と差分・epoch、因果キー、理由/操作者を保存。INDEX(member_id,occurred_at,id)。epochなしの操作はNULL可。A/D差分を同一transactionへ、cの増減はPOINT_RESERVATION_PRINCIPAL_CHANGE（PK transaction_id/reservation_id）に追記。全差分からB/R/A/D/cを再構成・同一口座制約を検証する。元の履歴・監査を更新しない。
 - EARN_RULE有効時間帯非重複（排他制約/直列化）、unit_yen>0、points>=0。採用版は参照可能、不変。終了時刻設定以外に採用済み版を変更しない。
-- 出荷元の使用/付与・数量は非負、UNIQUE(shipment_id,source_line_id)、元版・旧世代を保存。送料対象外。返品 UNIQUE(return_id,source_allocation_id)、返品の累積数量/ptが元値内か原行ロックで検証。金額や税の再計算はECの責務。
-- 操作キーと入力hashを保存し、同一キー別入力拒否。イベントIDは操作キーのnamespaceに区別、イベント種別/業務キーも一意（同じ内容の別IDは重複扱い、矛盾は隔離）。重要操作結果と履歴同一TX。PointAccountClosureはabort/commit競合を防ぎ、口座あたり未確定最大1件。履歴・注文割当は個人情報を保存しない。
+- 出荷元の使用/付与・数量は非負、UNIQUE(shipment_id,source_line_id)、元版・旧世代を保存。送料対象外。返品 UNIQUE(return_id,source_allocation_id)、first_unit_ordinal は元明細で確定した未返品通番の先頭（1始まり）、quantity は今回連続して使用する通番件数。原行ロック下で先行金融イベント適用・同一returnId冪等性・通番範囲の重複/欠落不可・累計数量<=元Qを検証。使用/付与それぞれの元明細合計Pに対しF(k)=floor(P/Q)×k+min(k,P mod Q)、今回pt=F(k+n)−F(k)（k=既済数量、n=今回数量）をイベント値と照合し、全量で元配賦と一致させる。金額や税の再計算はECの責務。
+- 操作キーと入力hashを保存し、同一キー別入力拒否。イベントIDは操作キーのnamespaceに区別、イベント種別/業務キーも一意（同じ内容の別IDは重複扱い、矛盾は隔離）。注文イベントはorder_id/order_sequenceを同一TXで記録し、イベントに限り組を一意化。注文内先行sequence未適用なら保留、同期操作は両値NULL。重要操作結果と履歴同一TX。PointAccountClosureはabort/commit競合を防ぎ、口座あたり未確定最大1件。履歴・注文割当は個人情報を保存しない。
 
 ## 3. API定義（private Spring API）
 
@@ -208,5 +227,5 @@ erDiagram
 | 13 | GET /point-account-closures/{requestId} | 会員M2M | 200 PointAccountClosure |
 | 14/15 | PATCH /point-account-closures/{requestId} | 会員M2M、status=COMMITTED/ABORTEDの許可遷移のみ | 200 PointAccountClosure |
 
-予約解除と消費は口座ロックと予約状態比較で一方だけ。EC側の成立/取消/補償の永続業務状態を照合し、成立済みのOrderが未成立補償で解除されない。#19 order eventでOrderAcceptedを予約に結び付け、順序逆転/リトライで状態を復活させない。GET予約検索は二つの一意条件で照会するため最大1件、通常の履歴コレクション検索とは区別。予約の同じキーで再送も可能。付与ruleは開始含む/終了含まない、直前OPENを同一TXで閉じ未来版を登録。採用済み版を遡及変更しない。EarnRuleの安定ID/一意versionCodeを採用版としてイベントで扱い、未来版の楽観revisionは別値。支払/付与額の計算は#17業務、イベント契約は#19。非同期Consumerからイベント型に応じたupdateFromを呼び、HTTP経由の任意増減/出荷偽装経路は設けない。PointAccount残高・監査・有効期限・申請状態を同一TXで守る。
+予約解除と消費は口座ロックと予約状態比較で一方だけ。EC側の成立/取消/補償の永続業務状態を照合し、成立済みのOrderが未成立補償で解除されない。UC20のOrderAcceptedで正規のreservationId/memberId/checkoutId/使用ptを照合し orderId を不変に固定する。同一eventId/業務キーの再送はno-op、別orderIdや矛盾は隔離。PointAccountの同一TXで業務キーと注文sequenceを保存する。0pt成立も受信済み順序を記録する。OrderAccepted未処理で後続出荷・取消・返品が先着した場合は保留し再試行、順序を飛ばして成功扱いしない。未成立補償の同期解除はECの永続的非成立/補償決定を照合するので成立通知未到着だけで解除しない。GET予約検索は二つの一意条件で照会するため最大1件、通常の履歴コレクション検索とは区別。予約の同じキーで再送も可能。付与ruleは開始含む/終了含まない、直前OPENを同一TXで閉じ未来版を登録。採用済み版を遡及変更しない。EarnRuleの安定ID/一意versionCodeを採用版としてイベントで扱い、未来版の楽観revisionは別値。支払/付与額の計算は#17業務、イベント契約は#19。非同期Consumerからイベント型に応じたupdateFromを呼び、HTTP経由の任意増減/出荷偽装経路は設けない。PointAccount残高・監査・有効期限・申請状態を同一TXで守る。
 

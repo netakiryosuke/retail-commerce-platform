@@ -57,20 +57,22 @@ PointAccount集約に予約・履歴・期限世代・調整・退会精算の�
 | 05 | 同上 / List<PointReservation> searchReservations(CheckoutId checkoutId, AttemptId attemptId) | EC M2M、応答喪失時に一意なcheckout/attemptで検索 |
 | 06 | 同上 / PointReservation lookupReservation(ReservationId id) | EC M2M、予約IDから確定状態を照会 |
 | 07 | 同上 / PointReservation release(ReservationId id, ReleaseReason reason, Optional<OrderId> orderId, IdempotencyKey key) | EC M2M、成立/非成立時の補償競合、同一業務キー |
-| 08 | 同上 / void applyShipment(ShipmentEvent event) | Consumer専用、受信認証/イベント検証・元業務キー・予約消費/付与を同一TX |
-| 09 | 同上 / void applyCancellation(CancellationEvent event) | Consumer専用、受信認証/イベント検証・元業務キー・予約解放を同一TX |
-| 10 | 同上 / void applyReturn(ReturnEvent event) | Consumer専用、受信認証/イベント検証・元業務キー・元配賦/数量照合と返還/取消を同一TX |
+| 08 | 同上 / void updateFrom(ShipmentEvent event) | Consumer専用、受信認証/イベント検証・元業務キー・予約消費/付与を同一TX |
+| 09 | 同上 / void updateFrom(CancellationEvent event) | Consumer専用、受信認証/イベント検証・元業務キー・予約解放を同一TX |
+| 10 | 同上 / void updateFrom(ReturnEvent event) | Consumer専用、受信認証/イベント検証・元業務キー・元配賦/数量照合と返還/取消を同一TX |
 | 11 | 同上 / PointTransaction adjust(MemberId memberId, long delta, AdjustmentKind kind, String reasonCode, IdempotencyKey key) | 従業員専用調整権限/MFA、監査/状態/期限。不正な任意残高書換えなし |
 | 12 | 同上 / PointWithdrawal prepareWithdrawal(WithdrawalRequestId id, MemberId memberId, EcQuiescenceReference reference, IdempotencyKey key) | 会員基盤M2M、正規requestId、EC取引静穏確認、口座準備 |
 | 13 | 同上 / PointWithdrawal lookupWithdrawal(WithdrawalRequestId id) | 会員基盤M2M、正規requestIdの進捗・結果照会 |
 | 14 | 同上 / PointWithdrawal commitWithdrawal(WithdrawalRequestId id, IdempotencyKey key) | 会員基盤M2M、正規requestId・閉鎖・精算・再送 |
-| 15 | 同上 / PointWithdrawal abortWithdrawal(WithdrawalRequestId id, IdempotencyKey key) | 会員基盤M2M、正規requestId・未確定準備の取消・再送 |
+| 15 | 同上 / PointWithdrawal abortWithdrawal(WithdrawalRequestId id, IdempotencyKey key) | 会員基盤M2M、正規requestId・退会未確定の準備取消・再送。別基盤の準備不成立等で会員側が退会を中止した場合にPREPARED→ACTIVEへ戻す。COMMITTED後の再開・タイムアウトによる自動取消は不可 |
 | 16 | EarnRuleApplicationService / Page<EarnRule> search(Instant effectiveAt, Pageable pageable) | EC M2Mの有効版選択、管理者の通常検索、安定順ページング |
 | 17 | 同上 / EarnRule lookup(EarnRuleId id) | スタッフ管理権限、単一版の照会 |
 | 18 | 同上 / EarnRule register(EarnRule rule, IdempotencyKey key) | スタッフ管理権限、永続版の重複禁止・有効期間 |
 | 19 | 同上 / EarnRule updateFuture(EarnRule rule, long expectedVersion, IdempotencyKey key) | スタッフ管理権限、将来版のみ・採用版不変 |
 
-HTTP操作とUCは必ずしも一対一ではない。退会処理のCOMMITTED/ABORTED更新は同一PATCHで受け付け、入力状態からUC14/UC15のメソッドを選択する。UC08〜10はイベント経由のためHTTP API一覧に載らない。
+HTTP操作とUCは必ずしも一対一ではない。退会処理のCOMMITTED/ABORTED更新は同一PATCHで受け付け、入力状態からUC14/UC15のメソッドを選択する。UC08〜10はイベント経由のためHTTP API一覧に載らない。ポイント口座の更新元であるイベントを引数とする updateFrom のオーバーロードとし、各イベント型の業務目的と副作用はUCで区別する（出荷は消費・付与、取消は予約解放のみ、返品は返還・付与取消）。
+
+退会準備（UC12）でポイント口座の新規利用を止め、他基盤の条件も成立したら確定（UC14）で精算・閉鎖する。会員基盤が退会を中止する場合のみ未確定の準備を取り消す（UC15）。通信断で結果が不明な場合は照会（UC13）で確認し、確定済み退会を取り消すことはない。顧客の退会後の復活機能ではなく、退会処理の整合性を保つM2M業務操作である。
 
 ApplicationService・RepositoryはDomain（PointAccount/PointReservation/PointTransaction/EarnRule/PointWithdrawal）と意味ある値を返す。ControllerはHTTP Request/Response変換、普通のオーバーフェッチはBFF、履歴の操作者/監査詳細は認可されたスタッフのみ。外部資格照合・EC静穏照合はポイントDBロック外、同一口座の状態/版、予約、履歴、冪等記録は同一TXで検証・更新。参照は利用可能額の状態評価のみ、期限到来後の次回状態変更時に失効履歴を同じロック下で永続化。操作途中の別基盤障害を成功扱いしない。
 
@@ -206,5 +208,5 @@ erDiagram
 | 13 | GET /point-withdrawals/{requestId} | 会員M2M | 200 PointWithdrawal |
 | 14/15 | PATCH /point-withdrawals/{requestId} | 会員M2M、status=COMMITTED/ABORTEDの許可遷移のみ | 200 PointWithdrawal |
 
-予約解除と消費は口座ロックと予約状態比較で一方だけ。EC側の成立/取消/補償の永続業務状態を照合し、成立済みのOrderが未成立補償で解除されない。#19 order eventでOrderAcceptedを予約に結び付け、順序逆転/リトライで状態を復活させない。GET予約検索は二つの一意条件で照会するため最大1件、通常の履歴コレクション検索とは区別。予約の同じキーで再送も可能。付与ruleは開始含む/終了含まない、直前OPENを同一TXで閉じ未来版を登録。採用済み版を遡及変更しない。EarnRuleの安定ID/一意versionCodeを採用版としてイベントで扱い、未来版の楽観revisionは別値。支払/付与額の計算は#17業務、イベント契約は#19。非同期ConsumerからapplyShipment/cancellation/returnを呼び、HTTP経由の任意増減/出荷偽装経路は設けない。PointAccount残高・監査・有効期限・申請状態を同一TXで守る。
+予約解除と消費は口座ロックと予約状態比較で一方だけ。EC側の成立/取消/補償の永続業務状態を照合し、成立済みのOrderが未成立補償で解除されない。#19 order eventでOrderAcceptedを予約に結び付け、順序逆転/リトライで状態を復活させない。GET予約検索は二つの一意条件で照会するため最大1件、通常の履歴コレクション検索とは区別。予約の同じキーで再送も可能。付与ruleは開始含む/終了含まない、直前OPENを同一TXで閉じ未来版を登録。採用済み版を遡及変更しない。EarnRuleの安定ID/一意versionCodeを採用版としてイベントで扱い、未来版の楽観revisionは別値。支払/付与額の計算は#17業務、イベント契約は#19。非同期Consumerからイベント型に応じたupdateFromを呼び、HTTP経由の任意増減/出荷偽装経路は設けない。PointAccount残高・監査・有効期限・申請状態を同一TXで守る。
 

@@ -8,11 +8,11 @@
 | ステータス | 設計レビュー候補（未実装） |
 | エンドポイント | `GET /products/{productId}/skus/{skuId}` |
 | Audience | `product-api` |
-| 必要権限 | `product.read` |
+| 必要権限 | `product.read`（管理BFF）または `inventory.product.read`（在庫M2M限定） |
 
 ## 概要
 
-当該Productに属するSKUの表現とSKU版ETag。原価なし。
+当該Productに属するSKUの表現とSKU版ETag。原価なし。在庫基盤M2Mは初回在庫登録時のSKU存在/所属確認のみを許可し、原価や更新権限なし。在庫基盤にはSKU IDだけ保持。
 
 閉域API。ApplicationServiceのMethod Securityで対象・操作を認可。顧客ブラウザは直接接続せず、ECの販売情報・実在庫は別基盤。 [商品詳細設計](../../PRODUCT_API_ERD_USECASES.md)
 

@@ -850,7 +850,7 @@
       "get": {
         "operationId": "getSku",
         "summary": "SKU照会",
-        "description": "当該Productに属するSKUの表現とSKU版ETag。原価なし。",
+        "description": "当該Productに属するSKUの表現とSKU版ETag。原価なし。 在庫基盤M2Mは在庫登録時のSKU存在・所属確認に限定。",
         "security": [
           {
             "bearerAuth": []
@@ -860,7 +860,8 @@
           "product-api"
         ],
         "x-required-permissions": [
-          "product.read"
+          "product.read",
+          "inventory.product.read"
         ],
         "parameters": [
           {
@@ -959,7 +960,8 @@
               }
             }
           }
-        }
+        },
+        "x-permission-mode": "anyOf (caller-specific: staff/EC admin product.read, inventory M2M inventory.product.read only)"
       },
       "patch": {
         "operationId": "updateSku",

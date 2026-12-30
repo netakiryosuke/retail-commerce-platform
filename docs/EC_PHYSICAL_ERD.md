@@ -2,7 +2,7 @@
 
 [全体の業務・TX・制約](EC_DATA_MODEL.md) ／ [UC/API](EC_API_ERD_USECASES.md)
 
-各図はレビューしやすいよう業務群で分割している。別図に出る関連表はPKのみの参照用スタブ（本体は該当図を参照）。PK/FK/UKは列単位、複合キー・部分UNIQUE・NULL条件は図下およびEC_DATA_MODEL.mdを正本とする。図内の表名は現行候補の単数形で表現し、物理表名の統一は別途PO合意に従う。型はPostgreSQL、UUID・日時、金額・数量はbigint、上限付き文字列はVARCHAR(n)。
+各図はレビューしやすいよう業務群で分割している。別図に出る関連表はPKのみの参照用スタブ（本体は該当図を参照）。PK/FK/UKは列単位、複合キー・部分UNIQUE・NULL条件は図下およびEC_DATA_MODEL.mdを正本とする。物理表名はPO合意により複数形snake_case、Domainクラスは単数形。公開投影はPG論理レプリケーションの送受信で同一のスキーマ・テーブル名を使用し、#131で商品基盤の命名・列型と同時に確定する。型はPostgreSQL、UUID・日時、金額・数量はbigint、上限付き文字列はVARCHAR(n)。
 
 ## 1. 共通マスタ公開投影・EC商品掲載
 
@@ -10,16 +10,16 @@
 
 ```mermaid
 erDiagram
-  PRODUCT_PUBLIC_PROJECTION ||--o| EC_PRODUCT : published
-  SKU_PUBLIC_PROJECTION ||--o| EC_SKU : lists
-  EC_PRODUCT ||--o{ EC_SKU : contains
-  EC_SKU ||--o{ EC_PRICE : prices
-  EC_CATEGORY o|--o{ EC_CATEGORY : parent
-  EC_PRODUCT ||--o{ EC_CATEGORY_LINK : categorizes
-  EC_CATEGORY ||--o{ EC_CATEGORY_LINK : includes
-  EC_PRODUCT ||--o{ EC_IMAGE_LINK : links
-  CATALOG_IMAGE ||--o{ EC_IMAGE_LINK : image
-  PRODUCT_PUBLIC_PROJECTION {
+  products ||--o| ec_products : published
+  skus ||--o| ec_skus : lists
+  ec_products ||--o{ ec_skus : contains
+  ec_skus ||--o{ ec_prices : prices
+  ec_categories o|--o{ ec_categories : parent
+  ec_products ||--o{ ec_category_links : categorizes
+  ec_categories ||--o{ ec_category_links : includes
+  ec_products ||--o{ ec_image_links : links
+  catalog_images ||--o{ ec_image_links : image
+  products {
     uuid id PK
     varchar(64) code UK
     varchar(200) name
@@ -29,7 +29,7 @@ erDiagram
     bigint version
     timestamptz updated_at
   }
-  SKU_PUBLIC_PROJECTION {
+  skus {
     uuid id PK
     uuid product_id
     varchar(64) code UK
@@ -45,7 +45,7 @@ erDiagram
     bigint version
     timestamptz updated_at
   }
-  BRAND_PUBLIC_PROJECTION {
+  brands {
     uuid id PK
     varchar(64) code UK
     varchar(100) name
@@ -53,7 +53,7 @@ erDiagram
     bigint version
     timestamptz updated_at
   }
-  PRODUCT_CATEGORY_PUBLIC_PROJECTION {
+  product_categories {
     uuid id PK
     varchar(64) code UK
     varchar(100) name
@@ -62,7 +62,7 @@ erDiagram
     bigint version
     timestamptz updated_at
   }
-  TAX_CLASSIFICATION_PROJECTION {
+  tax_classifications {
     uuid id PK
     varchar(64) code UK
     varchar(100) name
@@ -70,7 +70,7 @@ erDiagram
     bigint version
     timestamptz updated_at
   }
-  TAX_RATE_PROJECTION {
+  tax_rates {
     uuid id PK
     uuid tax_classification_id
     varchar(16) sales_form
@@ -80,12 +80,12 @@ erDiagram
     bigint version
     timestamptz updated_at
   }
-  REPLICATION_HEARTBEAT {
+  replication_heartbeats {
     varchar(64) stream PK
     bigint watermark
     timestamptz published_at
   }
-  EC_PRODUCT {
+  ec_products {
     uuid id PK
     uuid master_product_id UK
     varchar(150) title
@@ -96,7 +96,7 @@ erDiagram
     uuid representative_sku_id
     bigint version
   }
-  EC_SKU {
+  ec_skus {
     uuid ec_product_id PK, FK
     uuid sku_id PK, UK
     boolean sell_enabled
@@ -105,7 +105,7 @@ erDiagram
     varchar(32) state
     bigint version
   }
-  EC_PRICE {
+  ec_prices {
     uuid price_id PK
     uuid ec_product_id FK
     uuid sku_id FK
@@ -115,7 +115,7 @@ erDiagram
     timestamptz effective_to
     bigint version
   }
-  EC_CATEGORY {
+  ec_categories {
     uuid id PK
     uuid parent_id FK
     varchar(50) code UK
@@ -124,11 +124,11 @@ erDiagram
     varchar(32) state
     bigint version
   }
-  EC_CATEGORY_LINK {
+  ec_category_links {
     uuid ec_product_id PK, FK
     uuid category_id PK, FK
   }
-  CATALOG_IMAGE {
+  catalog_images {
     uuid id PK
     varchar(256) object_key UK
     varchar(32) mime_type
@@ -137,7 +137,7 @@ erDiagram
     varchar(32) state
     timestamptz created_at
   }
-  EC_IMAGE_LINK {
+  ec_image_links {
     uuid ec_product_id PK, FK
     uuid image_id PK, FK
     integer position PK
@@ -145,7 +145,7 @@ erDiagram
   }
 ```
 
-複合FK EC_PRICE(ec_product_id,sku_id)→EC_SKU。同一SKUのEC掲載は一件（sku_id UNIQUE）。代表SKU/画像SKUは同一商品所属、代表未設定はDRAFTのみ。商品、SKU、税等の投影はローカルに届いた公開列だけ、原価なし。投影の型は#116/#131確定DDLを正本とし、本図の候補値と合わせる。価格期間重複・親カテゴリ循環・画像位置一意はEC_DATA_MODEL.md参照。
+複合FK ec_prices(ec_product_id,sku_id)→ec_skus。同一SKUのEC掲載は一件（sku_id UNIQUE）。代表SKU/画像SKUは同一商品所属、代表未設定はDRAFTのみ。商品、SKU、税等の投影はローカルに届いた公開列だけ、原価なし。投影の型は#116/#131確定DDLを正本とし、本図の候補値と合わせる。価格期間重複・親カテゴリ循環・画像位置一意はEC_DATA_MODEL.md参照。
 
 ## 2. カート・配送先・支払手段
 
@@ -153,12 +153,12 @@ BFF経由、外部会員/PSP IDはuuid参照。匿名能力証明はdigestのみ
 
 ```mermaid
 erDiagram
-  CART ||--o{ CART_ITEM : contains
-  CART ||--o| CART_CLAIM : claimed
-  MEMBER_TRADE_GATE ||--o{ DELIVERY_ADDRESS : owns
-  MEMBER_TRADE_GATE ||--o| EC_PAYMENT_CUSTOMER : maps
-  EC_PAYMENT_CUSTOMER ||--o{ EC_PAYMENT_METHOD : stores
-  CART {
+  carts ||--o{ cart_items : contains
+  carts ||--o| cart_claims : claimed
+  member_trade_gates ||--o{ delivery_addresses : owns
+  member_trade_gates ||--o| ec_payment_customers : maps
+  ec_payment_customers ||--o{ ec_payment_methods : stores
+  carts {
     uuid id PK
     uuid owner_member_id
     varchar(64) capability_hash
@@ -168,25 +168,25 @@ erDiagram
     timestamptz created_at
     timestamptz updated_at
   }
-  CART_ITEM {
+  cart_items {
     uuid cart_id PK, FK
     uuid sku_id PK
     bigint quantity
     bigint line_version
   }
-  CART_CLAIM {
+  cart_claims {
     uuid claim_id PK
     uuid cart_id FK, UK
     uuid member_id
     timestamptz claimed_at
   }
-  MEMBER_TRADE_GATE {
+  member_trade_gates {
     uuid member_id PK
     varchar(32) state
     uuid active_closure_id
     bigint version
   }
-  DELIVERY_ADDRESS {
+  delivery_addresses {
     uuid address_id PK
     uuid member_id FK
     varchar(100) recipient_name
@@ -199,14 +199,14 @@ erDiagram
     bigint version
     timestamptz updated_at
   }
-  EC_PAYMENT_CUSTOMER {
+  ec_payment_customers {
     uuid member_id PK, FK
     uuid merchant_reference UK
     uuid psp_customer_id UK
     varchar(32) status
     varchar(128) operation_key UK
   }
-  EC_PAYMENT_METHOD {
+  ec_payment_methods {
     uuid id PK
     uuid member_id FK
     uuid psp_method_id UK
@@ -217,7 +217,7 @@ erDiagram
   }
 ```
 
-匿名のowner_member_id NULL、会員所有後はcapability_hash/key_versionを無効化。cart_claim.cart_id UNIQUE、member_id本人照合。address_line2 NULL可、退会時保存配送先/PSP手段の停止・削除は別操作。PSPの生token/PAN/CVCは列なし。
+匿名のowner_member_id NULL、会員所有後はcapability_hash/key_versionを無効化。cart_claims.cart_id UNIQUE、member_id本人照合。address_line2 NULL可、退会時保存配送先/PSP手段の停止・削除は別操作。PSPの生token/PAN/CVCは列なし。
 
 ## 3. 購入受付・Checkout・決済試行
 
@@ -225,21 +225,21 @@ erDiagram
 
 ```mermaid
 erDiagram
-  MEMBER_TRADE_GATE ||--o{ PURCHASE_ADMISSION : gates
-  CART ||--o{ CHECKOUT : starts
-  CHECKOUT ||--o| PURCHASE_ADMISSION : admitted
-  CHECKOUT ||--|{ CHECKOUT_LINE : contains
-  CHECKOUT ||--o{ PAYMENT_ATTEMPT : retries
-  MEMBER_TRADE_GATE {
+  member_trade_gates ||--o{ purchase_admissions : gates
+  carts ||--o{ checkouts : starts
+  checkouts ||--o| purchase_admissions : admitted
+  checkouts ||--|{ checkout_lines : contains
+  checkouts ||--o{ payment_attempts : retries
+  member_trade_gates {
     uuid member_id PK
     varchar(32) state
     uuid active_closure_id
     bigint version
   }
-  CART {
+  carts {
     uuid id PK
   }
-  PURCHASE_ADMISSION {
+  purchase_admissions {
     uuid admission_id PK
     uuid member_id FK
     uuid checkout_id FK, UK
@@ -248,7 +248,7 @@ erDiagram
     varchar(128) operation_key
     bigint version
   }
-  CHECKOUT {
+  checkouts {
     uuid id PK
     uuid cart_id FK
     uuid member_id
@@ -269,7 +269,7 @@ erDiagram
     timestamptz created_at
     bigint version
   }
-  CHECKOUT_LINE {
+  checkout_lines {
     uuid checkout_id PK, FK
     uuid line_id PK
     uuid cart_id
@@ -294,7 +294,7 @@ erDiagram
     bigint net_yen
     bigint earned_points
   }
-  PAYMENT_ATTEMPT {
+  payment_attempts {
     uuid id PK
     uuid checkout_id FK
     uuid order_candidate_id UK
@@ -314,7 +314,7 @@ erDiagram
   }
 ```
 
-CheckoutのOPEN前はreservation/expires/delivery未確定可。delivery_snapshotは配送先スキーマで検証。外部参照はFKなし。payment_attemptの稼働中1件は部分UNIQUE。商品ID/版・価格/税/ポイント版は固定値。Checkoutと受付の新規生成を同一TXに置く。
+CheckoutのOPEN前はreservation/expires/delivery未確定可。delivery_snapshotは配送先スキーマで検証。外部参照はFKなし。payment_attemptsの稼働中1件は部分UNIQUE。商品ID/版・価格/税/ポイント版は固定値。Checkoutと受付の新規生成を同一TXに置く。
 
 ## 4. 注文明細・出荷・配送PII
 
@@ -322,20 +322,20 @@ CheckoutのOPEN前はreservation/expires/delivery未確定可。delivery_snapsho
 
 ```mermaid
 erDiagram
-  CHECKOUT ||--o| EC_ORDER : completes
-  PAYMENT_ATTEMPT ||--o| EC_ORDER : accepts
-  EC_ORDER ||--|{ ORDER_LINE : contains
-  EC_ORDER ||--o| ORDER_SHIPMENT : ships
-  ORDER_SHIPMENT ||--|{ SHIPMENT_LINE : contains
-  EC_ORDER ||--o| ORDER_DELIVERY_PII : delivers
-  ORDER_LINE o|--o| SHIPMENT_LINE : product_source
-  CHECKOUT {
+  checkouts ||--o| ec_orders : completes
+  payment_attempts ||--o| ec_orders : accepts
+  ec_orders ||--|{ order_lines : contains
+  ec_orders ||--o| order_shipments : ships
+  order_shipments ||--|{ shipment_lines : contains
+  ec_orders ||--o| order_delivery_pii_records : delivers
+  order_lines o|--o| shipment_lines : product_source
+  checkouts {
     uuid id PK
   }
-  PAYMENT_ATTEMPT {
+  payment_attempts {
     uuid id PK
   }
-  EC_ORDER {
+  ec_orders {
     uuid id PK
     varchar(64) order_number UK
     uuid checkout_id FK, UK
@@ -355,7 +355,7 @@ erDiagram
     timestamptz accepted_at
     bigint version
   }
-  ORDER_LINE {
+  order_lines {
     uuid order_id PK, FK
     uuid line_id PK
     uuid source_checkout_line_id
@@ -376,7 +376,7 @@ erDiagram
     bigint allocated_discount
     bigint charge_amount
   }
-  ORDER_DELIVERY_PII {
+  order_delivery_pii_records {
     uuid order_id PK, FK
     varchar(100) recipient_name
     varchar(10) postal_code
@@ -387,7 +387,7 @@ erDiagram
     varchar(32) phone
     timestamptz masked_at
   }
-  ORDER_SHIPMENT {
+  order_shipments {
     uuid shipment_id PK
     uuid order_id FK, UK
     varchar(32) state
@@ -404,7 +404,7 @@ erDiagram
     bigint earned_points
     bigint version
   }
-  SHIPMENT_LINE {
+  shipment_lines {
     uuid shipment_id PK, FK
     uuid line_id PK
     uuid source_order_line_id
@@ -434,23 +434,23 @@ erDiagram
 
 ```mermaid
 erDiagram
-  EC_ORDER ||--o{ ORDER_RETURN : returns
-  ORDER_RETURN ||--|{ ORDER_RETURN_LINE : includes
-  SHIPMENT_LINE ||--o{ ORDER_RETURN_LINE : original
-  ORDER_RETURN ||--o{ RETURN_FINANCE : processes
-  ORDER_RETURN ||--o| RETURN_RESTOCK : restocks
-  EC_ORDER ||--o{ TRANSACTION_DOCUMENT : evidence
-  ORDER_RETURN o|--o{ TRANSACTION_DOCUMENT : refund_statement
-  EC_ORDER ||--o{ PRIVACY_ERASURE_CASE : tracks
-  EC_ORDER ||--o{ ORDER_PRIVACY_HOLD : retains
-  EC_ORDER {
+  ec_orders ||--o{ order_returns : returns
+  order_returns ||--|{ order_return_lines : includes
+  shipment_lines ||--o{ order_return_lines : original
+  order_returns ||--o{ return_finance_operations : processes
+  order_returns ||--o| return_restock_operations : restocks
+  ec_orders ||--o{ transaction_documents : evidence
+  order_returns o|--o{ transaction_documents : refund_statement
+  ec_orders ||--o{ privacy_erasure_cases : tracks
+  ec_orders ||--o{ order_privacy_holds : retains
+  ec_orders {
     uuid id PK
   }
-  SHIPMENT_LINE {
+  shipment_lines {
     uuid shipment_id PK
     uuid line_id PK
   }
-  ORDER_RETURN {
+  order_returns {
     uuid id PK
     uuid order_id FK
     uuid member_id
@@ -464,7 +464,7 @@ erDiagram
     varchar(200) decision_reason
     bigint version
   }
-  ORDER_RETURN_LINE {
+  order_return_lines {
     uuid return_id PK, FK
     uuid line_id PK
     uuid original_shipment_id FK
@@ -482,7 +482,7 @@ erDiagram
     bigint allocated_earned_pt
     bigint first_unit_ordinal
   }
-  RETURN_FINANCE {
+  return_finance_operations {
     uuid id PK
     uuid return_id FK
     uuid capture_id
@@ -498,7 +498,7 @@ erDiagram
     timestamptz lease_until
     bigint version
   }
-  RETURN_RESTOCK {
+  return_restock_operations {
     uuid id PK
     uuid return_id FK, UK
     uuid original_shipment_id
@@ -509,7 +509,7 @@ erDiagram
     timestamptz lease_until
     bigint version
   }
-  TRANSACTION_DOCUMENT {
+  transaction_documents {
     uuid id PK
     varchar(64) document_number UK
     uuid order_id FK
@@ -524,7 +524,7 @@ erDiagram
     timestamptz generated_at
     date retention_until
   }
-  PRIVACY_ERASURE_CASE {
+  privacy_erasure_cases {
     uuid id PK
     uuid order_id FK
     varchar(200) verified_case_reference UK
@@ -534,7 +534,7 @@ erDiagram
     timestamptz occurred_at
     bigint version
   }
-  ORDER_PRIVACY_HOLD {
+  order_privacy_holds {
     uuid hold_id PK
     uuid order_id FK
     varchar(200) reason_code
@@ -544,7 +544,7 @@ erDiagram
   }
 ```
 
-複合FK ORDER_RETURN_LINE(original_shipment_id,original_shipment_line_id)→SHIPMENT_LINE。同一元注文の行のみ、申請時数量予約・承認数量/固定通番/額は確定後不変。処理結果不明の原返金操作は新キー禁止。返金操作は履歴保持し同一返品で成功1件以下。証憑のkindごと部分UNIQUE（ORDER_IDで原本1、RETURN_IDで返金明細1）、storage_key/hashはREADY時必須。保全・マスク監査に生PIIを複製しない。
+複合FK order_return_lines(original_shipment_id,original_shipment_line_id)→shipment_lines。同一元注文の行のみ、申請時数量予約・承認数量/固定通番/額は確定後不変。処理結果不明の原返金操作は新キー禁止。返金操作は履歴保持し同一返品で成功1件以下。証憑のkindごと部分UNIQUE（ORDER_IDで原本1、RETURN_IDで返金明細1）、storage_key/hashはREADY時必須。保全・マスク監査に生PIIを複製しない。
 
 ## 6. 会員取引受付閉鎖・外部操作復旧・Outbox
 
@@ -552,16 +552,16 @@ erDiagram
 
 ```mermaid
 erDiagram
-  MEMBER_TRADE_GATE ||--o{ MEMBER_TRANSACTION_CLOSURE : closes
-  EC_OPERATION ||--o{ RECOVERY_REPLAY : retries
-  EC_ORDER ||--o{ OUTBOX_EVENT : emits
-  MEMBER_TRADE_GATE {
+  member_trade_gates ||--o{ member_transaction_closures : closes
+  ec_operations ||--o{ recovery_replays : retries
+  ec_orders ||--o{ outbox_events : emits
+  member_trade_gates {
     uuid member_id PK
   }
-  EC_ORDER {
+  ec_orders {
     uuid id PK
   }
-  MEMBER_TRANSACTION_CLOSURE {
+  member_transaction_closures {
     uuid request_id PK
     uuid member_id FK
     varchar(32) state
@@ -570,7 +570,7 @@ erDiagram
     uuid quiescence_ref
     timestamptz updated_at
   }
-  EC_OPERATION {
+  ec_operations {
     uuid id PK
     varchar(128) client_scope
     varchar(64) operation
@@ -591,7 +591,7 @@ erDiagram
     bigint version
     varchar(200) last_error_code
   }
-  RECOVERY_REPLAY {
+  recovery_replays {
     uuid replay_id PK
     uuid operation_id FK
     varchar(200) actor_ref
@@ -601,7 +601,7 @@ erDiagram
     timestamptz created_at
     timestamptz updated_at
   }
-  OUTBOX_EVENT {
+  outbox_events {
     uuid event_id PK
     uuid order_id FK
     bigint order_sequence
@@ -620,5 +620,5 @@ erDiagram
   }
 ```
 
-EC_OPERATION UNIQUE(client_scope,operation,idem_key_hash)、操作と元対象参照は整合させる。結果不明のまま別キー起動不可。recovery_replayは担当者による元操作再試行の記録、Kafka DLTとは別。OUTBOX UNIQUE(order_id,order_sequence)、順序連続、event_id/business_key/payload不変。閉鎖準備は会員単位で1件に排他、旧ID復活不可。
+ec_operations UNIQUE(client_scope,operation,idem_key_hash)、操作と元対象参照は整合させる。結果不明のまま別キー起動不可。recovery_replaysは担当者による元操作再試行の記録、Kafka DLTとは別。OUTBOX UNIQUE(order_id,order_sequence)、順序連続、event_id/business_key/payload不変。閉鎖準備は会員単位で1件に排他、旧ID復活不可。
 

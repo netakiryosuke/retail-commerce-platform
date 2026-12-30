@@ -224,7 +224,9 @@ erDiagram
 | 金額・残高・数量・版 | bigint。直接のAPI/event値は既存上限9007199254740991、balance/差分は符号付き、その他の非負値・正値と調整非ゼロは契約通り。quantityとfirst_unit_ordinalはイベントv1の上限と固定通番を表現できるbigint。履歴内sequenceはinteger（同一操作内の順番）、注文sequenceはbigint。集約計算・累積・積でoverflowを検出し、既存不変条件のまま拒否 |
 | 日時 | 有効期間/履歴/予約/閉鎖/完了時刻はtimestamptz、有効期限の業務日はdate。従来の有効期間終了・世代なし・未閉鎖等のNULL条件は維持 |
 
-共有[event schema](events/order-event.v1.schema.json)のmemberId/orderId/checkoutIdは外部文字列契約で、ポイント同期APIとEC物理ERDの実IDはUUID。イベントの形式検証と業務の対象照合を分け、メンバーは正本会員UUID、OrderAcceptedの予約紐付けは正規EC UUIDと既存予約のcheckout/order/member/使用数に照合する。実在しない値・UUIDとして照合不能な値・別対象は成功扱いせず既存の矛盾隔離。イベントがUUIDを文字列として表す箇所は正本EC/会員の標準UUID表記（小文字ハイフン付き）と照合し、表現揺れによる別業務キー/別注文sequenceの新規登録を許さない。UUID同値性の照合と、外部不透明文字列の完全一致を混同せず、既存の正規IDとの矛盾を隔離して未知IDから口座/予約/注文参照を新規作成しない。同期操作のUUIDとイベントの外部文字列を突き合わせる際は同じ正本ID・予約・会員・注文の整合を先に検証する。注文順序/業務重複のイベント外部参照はVARCHAR(200)として保持し、勝手な変換や切捨てを行わない。共有schemaのformatや既存schema検証fixtureは変更しない（非UUIDの例はschema検証用、実業務試験ではEC/会員正本のUUIDに対応する入力を用いる）。静穏参照ecQuiescenceRefも既存APIの1〜128文字の不透明値として検証し、既存の用途限定EC静穏GETを維持する。予約・解除時の逆向きGETは追加しない。
+共有[event schema](events/order-event.v1.schema.json)のmemberId/orderId/checkoutIdは外部文字列契約で、ポイント同期APIとEC物理ERDの実IDはUUID。形式検証と業務の対象照合を分ける。信頼済みEC Consumerが受信したイベントのmemberId/orderId、OrderAcceptedのcheckoutId、およびUUID型のeventId/pointReservationIdは標準UUID表記（小文字ハイフン付き）を要求する。非標準表記・UUID解析不能は業務上の矛盾として隔離し、新規キーとして登録しない（共有wire schemaの変更ではない）。同期APIのUUID型の値は標準UUID表記に変換して照合する。注文順序用のpoint_operations.order_idと割当のorder_idは標準表記をVARCHAR(200)で保持し、全イベントで同一のorderIdを使用して注文sequenceの一意性・先行順序・冪等性を判定する。イベントIDのnamespace、イベント種別/業務キー、注文ID/sequenceの一意制約を併用し、別eventId/業務キーで同じ注文sequenceを重ねない。同内容の再送は既存の重複扱い、矛盾する内容は隔離。shipmentId/lineId/returnId等はイベントの不透明値として文字列完全一致で照合し、任意の大小文字変換や切捨てを行わない。
+
+予約ありのOrderAcceptedは正規会員UUID/checkoutId/予約ID/使用数を既存予約に照合し、未固定なら認証済み注文IDを初回固定する（既に固定済みなら一致必須）。予約なし0ptでも、信頼済みECからの最初の有効なOrderAcceptedで正規UUID、正本会員との対応、reservedPoints=0かつpointReservationId=null、初回sequence=1、重複/競合なしを満たせば、その注文の参照・受信済み順序を正当に初回記録する。予約生成や架空の会員口座生成はせず、0ptでの成立に予約・EC注文の事前存在確認を要求しない。ECへの逆照会は行わない。後続イベントだけで未知注文の初回参照を作らず、OrderAcceptedや先行sequenceが未適用なら保留、既存対象と矛盾または不正なら隔離する。既存予約の遅延OrderAccepted・取消との固定ID整合も従来どおり照合する。共有schemaのformat、既存のConsumer結合テストのベースであるfixtureおよびREADMEの位置付けは変更しない。現fixtureの非UUID例と実業務UUID契約を両立する、実UUID正本参照のpoint/core共通業務結合fixture追加は別課題でPO判断を得る。静穏参照ecQuiescenceRefも既存APIの1〜128文字の不透明値として検証し、既存の用途限定EC静穏GETを維持する。予約・解除時の逆向きGETは追加しない。
 
 Unicodeの文字数はOpenAPI/JSON SchemaとPostgreSQL UTF-8のVARCHAR/char_lengthに合わせてコードポイント数。JavaのString.length()や標準@SizeのUTF-16コード単位数をそのまま用いず、再利用可能なBean Validationのコードポイント長制約を適用。NUL/不正Unicodeを拒否し、識別値はtrim/大小文字変換・正規化・切捨てをしない。必須値の下限/NULL、許可値、数字等は別に検証。
 
@@ -232,7 +234,7 @@ Unicodeの文字数はOpenAPI/JSON SchemaとPostgreSQL UTF-8のVARCHAR/char_leng
 
 PointAccount、PointReservation、PointTransaction、PointAccountClosure、EarnRuleと各Value Objectに適切な@NotNull/@Pattern/数値制約/@Validと上記長さ制約を適用。共通DomainValidatorはValidatorFactory/Validatorを再利用し、Spring非依存で初期化済みフィールドを明示検証。record compact constructorで暗黙代入前のthisを検証せず、明示canonical constructorで代入後に検証する等の方式を取る。HTTP、Consumer、Repository復元、更新経路で同一不変条件を検証し、nullable属性の意味を変えない。B/R/A/D/c、予約終端、期限世代、固定通番、元イベント照合、順序・一意性、退会静穏/閉鎖状態等の相関/状態条件を既存Domain/ロック/DB制約に維持し、単項目アノテーションで置き換えない。既存の422/409等へ安全に変換し、拒否値や生キー・PIIを例外/ログに出さない。復元不正は内部整合性障害として扱う。
 
-#145は先に設計POレビュー、業務実装Issueへ引継ぎ。既存業務表がある場合は既存値検査・切捨てなし・適用済みmigrationの書換えなしの前方migration。直接生成/復元/更新、Unicode補助文字/結合文字と境界+1、UUIDと外部参照の区別、金額/数量/通番の境界とoverflow、実DB制約、同一キー別入力/イベント順序/重複、予約解除と消費や閉鎖prepareとの競合を独立/公式/CI/Harnessで検証する。共有イベントschema、HTTPパス/JSON、ポイントの業務判断/静穏契約は変更しない。
+#145は先に設計POレビュー、業務実装Issueへ引継ぎ。既存業務表がある場合は既存値検査・切捨てなし・適用済みmigrationの書換えなしの前方migration。直接生成/復元/更新、Unicode補助文字/結合文字と境界+1、UUIDと外部参照の区別、金額/数量/通番の境界とoverflow、実DB制約、同一キー別入力/イベント順序/重複、0ptの正常な初回OrderAccepted→初回付与、遅延・未知注文の保留/矛盾隔離、UUID大文字表現の業務隔離、同eventId異payloadの隔離、予約解除と消費や閉鎖prepareとの競合を独立/公式/CI/Harnessで検証する。共有イベントschema、HTTPパス/JSON、ポイントの業務判断/静穏契約は変更しない。
 
 ## 3. API定義（private Spring API）
 

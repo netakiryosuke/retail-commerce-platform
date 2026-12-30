@@ -33,7 +33,7 @@ export function createAuthConfig(configuration: Configuration, store: SessionSto
   return {
     basePath: "/api/auth",
     secret: configuration.cookieSecret,
-    trustHost: true, // 入口で AUTH_URL を固定する前提。
+    trustHost: true,
     useSecureCookies: secure,
     session: { strategy: "jwt", maxAge: ABSOLUTE_SECONDS },
     providers: [Keycloak({
@@ -70,7 +70,6 @@ export function createAuthConfig(configuration: Configuration, store: SessionSto
         }
       },
     },
-    // プロバイダーの応答をログに残さない。
     logger: {
       error() { console.error("Storefront authentication failed"); },
       warn() { console.warn("Storefront authentication warning"); },

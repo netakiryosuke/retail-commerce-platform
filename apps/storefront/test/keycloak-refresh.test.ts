@@ -7,8 +7,8 @@ import type { RefreshClaim } from "../src/lib/auth/session/session-store.ts";
 
 const issuer = "https://identity.example.test/realms/customer";
 const keys = await generateKeyPair("RS256");
-const pub = await exportJWK(keys.publicKey);
-const verifier = new KeycloakTokens(issuer, createLocalJWKSet({ keys: [{ ...pub, kid: "key-1" }] }));
+const publicKeyJwk = await exportJWK(keys.publicKey);
+const verifier = new KeycloakTokens(issuer, createLocalJWKSet({ keys: [{ ...publicKeyJwk, kid: "key-1" }] }));
 const identity = { issuer, subject: "subject", sid: "sid" };
 const fields = { iss: issuer, aud: "member-api", azp: "storefront", sub: "subject", sid: "sid",
   typ: "Bearer", scope: "openid email" };

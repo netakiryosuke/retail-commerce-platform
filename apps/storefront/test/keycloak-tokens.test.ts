@@ -10,8 +10,8 @@ import type { Account } from "next-auth";
 
 const issuer = "https://identity.example.test/realms/customer";
 const keys = await generateKeyPair("RS256");
-const pub = await exportJWK(keys.publicKey);
-const verifier = new KeycloakTokens(issuer, createLocalJWKSet({ keys: [{ ...pub, kid: "key-1" }] }));
+const publicKeyJwk = await exportJWK(keys.publicKey);
+const verifier = new KeycloakTokens(issuer, createLocalJWKSet({ keys: [{ ...publicKeyJwk, kid: "key-1" }] }));
 const base = { iss: issuer, sub: "subject", azp: "storefront", sid: "session" };
 const idFields = { ...base, auth_time: Math.floor(Date.now() / 1000) - 30, typ: "ID", aud: "storefront", email_verified: true, email: "customer@example.test" };
 const accessFields = { ...base, typ: "Bearer", aud: "member-api", scope: "openid email" };
@@ -19,9 +19,10 @@ async function signed(fields: JWTPayload) {
   return new SignJWT(fields).setProtectedHeader({ alg: "RS256", kid: "key-1" })
     .setIssuedAt().setExpirationTime("5m").sign(keys.privateKey);
 }
-async function account(id: JWTPayload = idFields, access: JWTPayload = accessFields): Promise<Account> {
+async function account(idTokenPayload: JWTPayload = idFields,
+    accessTokenPayload: JWTPayload = accessFields): Promise<Account> {
   return { provider: "keycloak", providerAccountId: "subject", type: "oidc",
-    id_token: await signed(id), access_token: await signed(access), refresh_token: "test-refresh" };
+    id_token: await signed(idTokenPayload), access_token: await signed(accessTokenPayload), refresh_token: "test-refresh" };
 }
 
 test("顧客Realmの確認済みメール、認証主体と対象APIの署名済みトークンだけを受け入れる", async () => {

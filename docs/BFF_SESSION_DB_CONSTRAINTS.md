@@ -91,14 +91,14 @@ TokenVaultは `JSON.stringify(Tokens)` のUTF-8バイトをAES-256-GCMで暗号�
 
 ## 5. 既存データ・運用を保持する追加migration案（実装別PR）
 
-1. #30の現在の公開ルート/E2Eと変更順序をPM/PLで調整し、PO承認済みの上限のみ対象にする。実稼働キー/トークンの値や個人データを出さず、最大長・上限超件数・形式不一致件数、PK/索引制約、既存暗号文復号可否、NULL、鍵版の有効性を確認。上限超が1件でもあれば移行を停止、容量/契約を再設計する。無条件truncate、substring、再ハッシュ、暗号文再暗号化、行消去で合わせない。
+1. #30の現在の公開ルート/E2Eと変更順序をPM/PLで調整し、PO承認済みの上限のみ対象にする。実稼働キー/トークンの値や個人データを出さず、最大長・上限超件数・形式不一致件数、PK/索引制約、NULL、鍵版の有効性を確認。復号試験は復号可能であるべき未失効・有効セッション（移行前、外部入口遮断中）および旧鍵版のテストfixtureに限定する。現行revoke/revokeIdentity/recoverは失効時にgenerationだけを増やして暗号文を変更しないため、失効済み行は現generationのAADで復号できないのが正常である。失効済み行は復号の復活・再暗号化を求めず、暗号文のbyte同一性と旧参照拒否を確認する。上限超が1件でもあれば移行を停止、容量/契約を再設計する。無条件truncate、substring、再ハッシュ、暗号文再暗号化、行消去で合わせない。
 2. 001〜004は変更せず、一意な次番号の追加migrationを用意する。旧BFFの混在は不可。外部入口を閉じ、専用DB所有者で現行close.sqlの排他ロック `pg_advisory_xact_lock(48130,1)` と同じキーを使用し、受付を閉じたまま既存値検証、auth_session_gate→auth_session_gatesのRENAME（データ保持）、承認済みVARCHAR/CHECKの追加をトランザクションで実施する。ゲートのsingleton行とepoch/authenticated_afterを初期化しない。文字列への明示キャストでPGが超過値を切り捨てる可能性を避け、長さ検証後に型変更し、件数/内容・hash/暗号文/索引/制約を照合する。失敗時rollbackし旧受付を勝手に開かない。
 3. [init-local.sql](../apps/storefront/db/init-local.sql)、[close.sql](../apps/storefront/db/operations/close.sql)、[recover.sql](../apps/storefront/db/operations/recover.sql)、SessionStoreの全ゲート参照、PostgresSessionDatabaseのゲートSELECT、README・unit/real-PG testのSQLを同一実装変更で同期。新規DBへのmigration順と既存DB 004→次版を両方確認する。DBは専用論理DB、PUBLICから接続/スキーマ権限撤去。現行の非所有 `storefront_auth_app` はauth_sessions SELECT/INSERT/UPDATE、auth_logout_events SELECT/INSERT、gate SELECTのみ。RENAME後も権限・所有者維持をACLで確認する（現行に明示RLSはなし）。顧客/従業員も別DB/ロール/鍵/設定/クッキー、Keycloakや会員DBと共有しない。
-4. 旧BFF/IdP進行中の認可終了、旧state/PKCE Cookie無効化、時計差5秒以内を確認して、既存recover.sqlの意味（全旧session失効、generation増加・refresh_claim取消、epoch増加、起動時刻と単調なauthenticated_after更新、受付再開を同一TX）を維持した新表名の運用で復旧する。旧Cookie・旧auth_timeの遅延create・遅延refresh拒否と新ログイン成功を各BFFで確認後に外部入口を開く。BCLを記録できない間は成功扱いしない。失効データ・鍵・暗号文は承認済み保持方針のまま。復旧により既存旧セッションが失効することは既存契約であり、移行時に利用者が再認証を要する点を事前に運用合意する。
+4. 旧BFF/IdP進行中の認可終了、旧state/PKCE Cookie無効化、時計差5秒以内を確認して、既存recover.sqlの意味（全旧session失効、generation増加・refresh_claim取消、epoch増加、起動時刻と単調なauthenticated_after更新、受付再開を同一TX）を維持した新表名の運用で復旧する。[現行READMEの復旧手順](../apps/storefront/README.md)に従い、障害前のepochを未観測だったBFFは管理復旧後に再起動する。旧Cookie・旧auth_timeの遅延create・遅延refresh拒否と、復旧下限を厳密に超える新auth_timeの再認証（同じ秒も拒否）による新ログイン成功を各BFFで確認後に外部入口を開く。BCLを記録できない間は成功扱いしない。失効データ・鍵・暗号文は承認済み保持方針のまま。復旧により既存旧セッションが失効することは既存契約であり、移行時に利用者が再認証を要する点を事前に運用合意する。
 
 ## 6. POレビュー・実装の受入条件
 
 - 物理名・hashの厳密制約は提案可。255 issuer/初回subject、1024 sid、128鍵版、暗号文/HTTP応答上限は上記の契約・測定・PO承認なしに有効化しない。特にBCLの1024 UTF-16と16,384byteフォーム、既存会員255 codepointを混同しない。未検証な索引上限の解消方式と失効通知到達性を別途確認する。
-- 現行の試験（SessionStore/TokenVault、KeycloakTokens/Refresh、BCL、実PG 17.12）に加え、255/256コードポイント、1023/1024/1025 UTF-16単位、補助文字/結合文字、UTF-8 byte境界、hash64/63/65・非16進、鍵版・暗号文形式/サイズ境界、既存長い行を切捨てないmigration失敗、鍵ローテーション/旧暗号文復号を検証する。ログには入力値でなく安全な分類・件数のみ。
-- 実PGで新規/既存migration、全ACLと索引、BCL sidのみ/subのみ/両者/欠落/相違/再送、並行refresh（1回のみ）、logoutと遅延create/refresh、DB障害・再起動・復旧epoch・auth_time境界、旧Cookie拒否を確認する。実Keycloak・HTTPS公開routeでメール確認/ログイン、BCL失効・通信障害、tokenサイズ境界を検証する。#30の既存受入を減らさない。
+- 現行の試験（SessionStore/TokenVault、KeycloakTokens/Refresh、BCL、実PG 17.12）に加え、255/256コードポイント、1023/1024/1025 UTF-16単位、補助文字/結合文字、UTF-8 byte境界、hash64/63/65・非16進、鍵版・暗号文形式/サイズ境界、既存長い行を切捨てないmigration失敗、鍵ローテーション/復号可能であるべき未失効・有効セッションと旧鍵fixtureでの旧暗号文復号を検証する。移行前から失効済みの行、およびrecoverで失効した行は復号成功を要求せず、暗号文のbyte同一性・旧参照拒否を検証する。ログには入力値でなく安全な分類・件数のみ。
+- 実PGで新規/既存migration、全ACLと索引、BCL sidのみ/subのみ/両者/欠落/相違/再送、並行refresh（1回のみ）、logoutと遅延create/refresh、DB障害・再起動・復旧epoch（障害前未観測BFFの管理復旧後再起動を含む）・auth_time境界（下限超の新認証のみ受理）、旧Cookie拒否を確認する。実Keycloak・HTTPS公開routeでメール確認/ログイン、BCL失効・通信障害、tokenサイズ境界を検証する。#30の既存受入を減らさない。
 - 本書はソース・契約の点検と暗号長の計算であり、実DB/Keycloak/HTTPS/既存データ量/実鍵版・索引限界は未計測。後続の実装と通常の独立/公式レビュー、CI、PO明示レビューを必要とする。

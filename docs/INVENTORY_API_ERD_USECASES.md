@@ -63,7 +63,7 @@ flowchart LR
 | 17 | InventoryReturnApplicationService / InventoryReturn receive(ReturnId returnId, ShipmentId originalShipmentId, List<InventoryReturnLine> lines, IdempotencyKey key) | 再販可能・受領済み数量のみ、元出荷と累積上限を照合して実在庫加算 |
 | 18 | 同上 / InventoryReturn lookup(ReturnId returnId) | 入庫応答喪失時の結果照会 |
 
-在庫登録時の商品SKU存在確認は用途限定商品マスタAPI GET /products/{productId}/skus/{skuId}（商品#116のSKU照会に inventory M2M の参照権限を追加する候補、原価/価格管理権限なし）をDB TX外で実施。登録入力のproductIdはSKUの所属照合用で、在庫の正本キーはSKU IDのみ。未知・所属不一致SKUには登録不可、販売可否自体はECが商品マスタの最新公開情報・掲載状態を検証。登録済みSKUの在庫を商品廃止で破壊しない。ECが指定するcheckout/order/shipment/return IDは認可されたEC backendの永続参照。顧客データ・価格・原価は保持しない。
+在庫登録時の商品SKU存在確認は用途限定商品マスタAPI GET /products/{productId}/skus/{skuId}（承認済み#116のSKU照会に用途限定の inventory.product.read M2M権限、原価/価格管理権限なし）をDB TX外で実施。登録入力のproductIdはSKUの所属照合用で、在庫の正本キーはSKU IDのみ。未知・所属不一致SKUには登録不可、販売可否自体はECが商品マスタの最新公開情報・掲載状態を検証。登録済みSKUの在庫を商品廃止で破壊しない。ECが指定するcheckout/order/shipment/return IDは認可されたEC backendの永続参照。顧客データ・価格・原価は保持しない。
 
 ## 2. 状態・同時実行
 
@@ -116,20 +116,20 @@ erDiagram
     uuid sku_id FK
     bigint delta
     bigint resulting_on_hand
-    text kind
-    text reason_code
-    text actor_ref
+    varchar(16) kind
+    varchar(128) reason_code
+    varchar(128) actor_ref
     timestamptz occurred_at
   }
   INVENTORY_RESERVATION {
     uuid id PK
     uuid checkout_id UK
     uuid order_id UK
-    text state
+    varchar(16) state
     timestamptz created_at
     timestamptz expires_at
     bigint version
-    text release_reason
+    varchar(32) release_reason
   }
   INVENTORY_RESERVATION_LINE {
     uuid reservation_id FK
@@ -167,12 +167,12 @@ erDiagram
     bigint quantity
   }
   INVENTORY_OPERATION {
-    text client_scope PK
-    text operation PK
-    text key_hash PK
-    text input_hash
-    text result_ref
-    text result_status
+    varchar(128) client_scope PK
+    varchar(64) operation PK
+    varchar(64) key_hash PK
+    varchar(64) input_hash
+    varchar(128) result_ref
+    varchar(32) result_status
     timestamptz completed_at
   }
 ```
@@ -180,6 +180,7 @@ erDiagram
 - INVENTORY.sku_idは商品基盤外部ID、同一DB横断FKなし。on_hand>=0、version>=0。調整は追記、delta≠0、kind/actor/reason必須。INDEX(sku_id,occurred_at,id)。状態操作に伴う数量変更は出荷/返品履歴から再構成・監査可能。
 - 予約order_idは正式引当前NULL、非NULL部分UNIQUE・確定後不変。expires_at>=created_at, expires_at<=created_at+20分。COMMITTED/SHIPPEDは上下の有効期限評価対象外。状態更新のversion増加、release_reasonは解放時必須。INDEX(state,expires_at)、明細PK(reservation_id,sku_id), INDEX(sku_id,reservation_id)。期限判定と残高集計・変更を同一ロック下で実施。
 - 延長UNIQUE(reservation_id,attempt_id)、初回結果不変。出荷reservation_id/order_id各一意、注文ID照合。出荷明細PK(shipment_id,sku_id)・数量正・予約明細と一致。返品return_id一意、明細PK(return_id,sku_id)・FK(shipment_id,sku_id)→元出荷、shipment_idが親元出荷と一致する複合FK/制約。元出荷数量以内を元出荷行＋SKUロックで累積検証。INDEX(shipment_id,sku_id)。履歴不変、個人情報なし。
+- #131共通方針：業務文字列上限はERDのVARCHAR(n)とAPI/Domainで整合（reason_code/actor_ref最大128、状態/種別/理由は列長に加えて許可値CHECK）。キー・入力digestはSHA-256の小文字16進64文字、検証済みclientの用途分離キーは最大128、operation最大64、結果参照最大128、結果分類最大32。Domainのローカル制約はJakarta Bean Validationと初期化後のDomainValidatorで保証し、状態・数量・集約不変条件は引き続きDomainで検証。構築・復元・不正値・実DB境界試験を行う。
 - 操作記録は上記PK、入力digestと確定時刻、結果参照を保存、生Bearer/PIIを保存しない。API応答喪失時も同じ業務IDで結果を照会できる。操作ログの保持は取引復旧期間と合わせて運用設計。
 
 ## 4. APIと異常系

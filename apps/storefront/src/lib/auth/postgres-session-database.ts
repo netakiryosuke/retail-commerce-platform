@@ -1,6 +1,6 @@
 import "server-only";
 import { Pool, type PoolConfig } from "pg";
-import type { SessionDatabase, SessionQuery } from "./session-store.ts";
+import type { SessionDatabase, SessionQuery } from "./session/session-store.ts";
 
 type GateRow = { accepting: boolean; epoch: string; same_server: boolean };
 

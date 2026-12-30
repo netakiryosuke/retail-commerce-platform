@@ -16,6 +16,6 @@
 | [ポイント付与ルール版登録](create-earn-rule.md) | POST | `/point-earn-rules` |
 | [ポイント付与ルール照会](lookup-earn-rule.md) | GET | `/point-earn-rules/{ruleId}` |
 | [ポイント付与ルール将来版更新](update-future-earn-rule.md) | PATCH | `/point-earn-rules/{ruleId}` |
-| [ポイント退会準備](create-point-withdrawal.md) | POST | `/point-withdrawals` |
-| [ポイント退会状態照会](lookup-point-withdrawal.md) | GET | `/point-withdrawals/{requestId}` |
-| [ポイント退会処理状態更新](update-point-withdrawal.md) | PATCH | `/point-withdrawals/{requestId}` |
+| [ポイント口座閉鎖準備](create-point-account-closure.md) | POST | `/point-account-closures` |
+| [ポイント口座閉鎖状態照会](lookup-point-account-closure.md) | GET | `/point-account-closures/{requestId}` |
+| [ポイント口座閉鎖処理状態更新](update-point-account-closure.md) | PATCH | `/point-account-closures/{requestId}` |

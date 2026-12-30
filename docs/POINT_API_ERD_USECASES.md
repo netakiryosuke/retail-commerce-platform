@@ -26,10 +26,10 @@ flowchart LR
       U09(["UC09 取消で解放"])
       U10(["UC10 返品で返還・取消"])
       U11(["UC11 ポイント調整"])
-      U12(["UC12 退会準備"])
-      U13(["UC13 退会状態照会"])
-      U14(["UC14 退会確定"])
-      U15(["UC15 退会取消"])
+      U12(["UC12 口座閉鎖準備"])
+      U13(["UC13 口座閉鎖状態照会"])
+      U14(["UC14 口座閉鎖確定"])
+      U15(["UC15 口座閉鎖準備取消"])
     end
     subgraph ER["付与ルールサービス / EarnRuleApplicationService"]
       U16(["UC16 付与ルール検索"])
@@ -61,10 +61,10 @@ PointAccount集約に予約・履歴・期限世代・調整・退会精算の�
 | 09 | 同上 / void updateFrom(CancellationEvent event) | Consumer専用、受信認証/イベント検証・元業務キー・予約解放を同一TX |
 | 10 | 同上 / void updateFrom(ReturnEvent event) | Consumer専用、受信認証/イベント検証・元業務キー・元配賦/数量照合と返還/取消を同一TX |
 | 11 | 同上 / PointTransaction adjust(MemberId memberId, long delta, AdjustmentKind kind, String reasonCode, IdempotencyKey key) | 従業員専用調整権限/MFA、監査/状態/期限。不正な任意残高書換えなし |
-| 12 | 同上 / PointWithdrawal prepareWithdrawal(WithdrawalRequestId id, MemberId memberId, EcQuiescenceReference reference, IdempotencyKey key) | 会員基盤M2M、正規requestId、EC取引静穏確認、口座準備 |
-| 13 | 同上 / PointWithdrawal lookupWithdrawal(WithdrawalRequestId id) | 会員基盤M2M、正規requestIdの進捗・結果照会 |
-| 14 | 同上 / PointWithdrawal commitWithdrawal(WithdrawalRequestId id, IdempotencyKey key) | 会員基盤M2M、正規requestId・閉鎖・精算・再送 |
-| 15 | 同上 / PointWithdrawal abortWithdrawal(WithdrawalRequestId id, IdempotencyKey key) | 会員基盤M2M、正規requestId・退会未確定の準備取消・再送。別基盤の準備不成立等で会員側が退会を中止した場合にPREPARED→ACTIVEへ戻す。COMMITTED後の再開・タイムアウトによる自動取消は不可 |
+| 12 | 同上 / PointAccountClosure prepareClosure(WithdrawalRequestId id, MemberId memberId, EcQuiescenceReference reference, IdempotencyKey key) | 会員基盤M2M、正規requestId、EC取引静穏確認、口座準備 |
+| 13 | 同上 / PointAccountClosure lookupClosure(WithdrawalRequestId id) | 会員基盤M2M、正規requestIdの進捗・結果照会 |
+| 14 | 同上 / PointAccountClosure commitClosure(WithdrawalRequestId id, IdempotencyKey key) | 会員基盤M2M、正規requestId・閉鎖・精算・再送 |
+| 15 | 同上 / PointAccountClosure abortClosure(WithdrawalRequestId id, IdempotencyKey key) | 会員基盤M2M、正規requestId・退会未確定の準備取消・再送。別基盤の準備不成立等で会員側が退会を中止した場合にPREPARED→ACTIVEへ戻す。COMMITTED後の再開・タイムアウトによる自動取消は不可 |
 | 16 | EarnRuleApplicationService / Page<EarnRule> search(Instant effectiveAt, Pageable pageable) | EC M2Mの有効版選択、管理者の通常検索、安定順ページング |
 | 17 | 同上 / EarnRule lookup(EarnRuleId id) | スタッフ管理権限、単一版の照会 |
 | 18 | 同上 / EarnRule register(EarnRule rule, IdempotencyKey key) | スタッフ管理権限、永続版の重複禁止・有効期間 |
@@ -72,9 +72,9 @@ PointAccount集約に予約・履歴・期限世代・調整・退会精算の�
 
 HTTP操作とUCは必ずしも一対一ではない。退会処理のCOMMITTED/ABORTED更新は同一PATCHで受け付け、入力状態からUC14/UC15のメソッドを選択する。UC08〜10はイベント経由のためHTTP API一覧に載らない。ポイント口座の更新元であるイベントを引数とする updateFrom のオーバーロードとし、各イベント型の業務目的と副作用はUCで区別する（出荷は消費・付与、取消は予約解放のみ、返品は返還・付与取消）。
 
-退会準備（UC12）でポイント口座の新規利用を止め、他基盤の条件も成立したら確定（UC14）で精算・閉鎖する。会員基盤が退会を中止する場合のみ未確定の準備を取り消す（UC15）。通信断で結果が不明な場合は照会（UC13）で確認し、確定済み退会を取り消すことはない。顧客の退会後の復活機能ではなく、退会処理の整合性を保つM2M業務操作である。
+口座閉鎖準備（UC12）でポイント口座の新規利用を止め、他基盤の条件も成立したら確定（UC14）で精算・閉鎖する。会員基盤が退会を中止する場合のみ未確定の準備を取り消す（UC15）。通信断で結果が不明な場合は照会（UC13）で確認し、確定済み退会を取り消すことはない。顧客の退会後の復活機能ではなく、退会処理の整合性を保つM2M業務操作である。PointAccountClosure（ポイント口座閉鎖処理）はHTTP DTOではなく、会員基盤からの依頼と確定/取消までの状態を保持するDomainエンティティ。requestIdは会員基盤の退会受付IDを使用する。通常の有効期限失効とは別の業務。
 
-ApplicationService・RepositoryはDomain（PointAccount/PointReservation/PointTransaction/EarnRule/PointWithdrawal）と意味ある値を返す。ControllerはHTTP Request/Response変換、普通のオーバーフェッチはBFF、履歴の操作者/監査詳細は認可されたスタッフのみ。外部資格照合・EC静穏照合はポイントDBロック外、同一口座の状態/版、予約、履歴、冪等記録は同一TXで検証・更新。参照は利用可能額の状態評価のみ、期限到来後の次回状態変更時に失効履歴を同じロック下で永続化。操作途中の別基盤障害を成功扱いしない。
+ApplicationService・RepositoryはDomain（PointAccount/PointReservation/PointTransaction/EarnRule/PointAccountClosure）と意味ある値を返す。ControllerはHTTP Request/Response変換、普通のオーバーフェッチはBFF、履歴の操作者/監査詳細は認可されたスタッフのみ。外部資格照合・EC静穏照合はポイントDBロック外、同一口座の状態/版、予約、履歴、冪等記録は同一TXで検証・更新。参照は利用可能額の状態評価のみ、期限到来後の次回状態変更時に失効履歴を同じロック下で永続化。操作途中の別基盤障害を成功扱いしない。
 
 ## 2. ERD（物理候補）
 
@@ -85,7 +85,7 @@ erDiagram
   POINT_ACCOUNT ||--o{ POINT_TRANSACTION : records
   POINT_VALIDITY_PERIOD ||--o{ POINT_RESERVATION : protects
   POINT_ACCOUNT ||--o{ POINT_ORDER_ALLOCATION : tracks
-  POINT_ACCOUNT ||--o{ POINT_WITHDRAWAL : closes
+  POINT_ACCOUNT ||--o{ POINT_ACCOUNT_CLOSURE : closes
   POINT_ACCOUNT ||--o{ POINT_OPERATION : deduplicates
   POINT_ORDER_ALLOCATION ||--o{ POINT_RETURN_ALLOCATION : source
   POINT_ACCOUNT {
@@ -161,7 +161,7 @@ erDiagram
     bigint used_points_returned
     bigint earned_points_revoked
   }
-  POINT_WITHDRAWAL {
+  POINT_ACCOUNT_CLOSURE {
     uuid request_id PK
     uuid member_id FK
     text state
@@ -184,7 +184,7 @@ erDiagram
 - transaction UNIQUE(operation_key,sequence)、追記のみ。結果値と差分・epoch、因果キー、理由/操作者を保存。INDEX(member_id,occurred_at,id)。epochなしの操作はNULL可。元の履歴・監査を更新しない。
 - EARN_RULE有効時間帯非重複（排他制約/直列化）、unit_yen>0、points>=0。採用版は参照可能、不変。終了時刻設定以外に採用済み版を変更しない。
 - 出荷元の使用/付与・数量は非負、UNIQUE(shipment_id,source_line_id)、元版・旧世代を保存。送料対象外。返品 UNIQUE(return_id,source_allocation_id)、返品の累積数量/ptが元値内か原行ロックで検証。金額や税の再計算はECの責務。
-- 操作キーと入力hashを保存し、同一キー別入力拒否。イベントIDは操作キーのnamespaceに区別、イベント種別/業務キーも一意（同じ内容の別IDは重複扱い、矛盾は隔離）。重要操作結果と履歴同一TX。withdrawal requestはrollback/commit競合を防ぎ、口座あたり未確定最大1件。履歴・注文割当は個人情報を保存しない。
+- 操作キーと入力hashを保存し、同一キー別入力拒否。イベントIDは操作キーのnamespaceに区別、イベント種別/業務キーも一意（同じ内容の別IDは重複扱い、矛盾は隔離）。重要操作結果と履歴同一TX。PointAccountClosureはabort/commit競合を防ぎ、口座あたり未確定最大1件。履歴・注文割当は個人情報を保存しない。
 
 ## 3. API定義（private Spring API）
 
@@ -204,9 +204,9 @@ erDiagram
 | 19 | PATCH /point-earn-rules/{ruleId} | スタッフ管理権限、将来版のみ。If-Match | 200 EarnRule |
 | 11 | POST /point-transactions | スタッフ調整専用権限＋MFA、memberId,delta,kind,reasonCode。手動調整の種別だけ許可 | 201 PointTransaction（監査・残高）、Location |
 | 03 | GET /point-transactions/{transactionId} | 本人/対象権限あるスタッフ。Location解決・単一履歴 | 200 PointTransaction |
-| 12 | POST /point-withdrawals | 会員M2M、requestId,memberId,EC静穏参照 | 201 PointWithdrawal（PREPARED） |
-| 13 | GET /point-withdrawals/{requestId} | 会員M2M | 200 PointWithdrawal |
-| 14/15 | PATCH /point-withdrawals/{requestId} | 会員M2M、status=COMMITTED/ABORTEDの許可遷移のみ | 200 PointWithdrawal |
+| 12 | POST /point-account-closures | 会員M2M、requestId,memberId,EC静穏参照 | 201 PointAccountClosure（PREPARED） |
+| 13 | GET /point-account-closures/{requestId} | 会員M2M | 200 PointAccountClosure |
+| 14/15 | PATCH /point-account-closures/{requestId} | 会員M2M、status=COMMITTED/ABORTEDの許可遷移のみ | 200 PointAccountClosure |
 
 予約解除と消費は口座ロックと予約状態比較で一方だけ。EC側の成立/取消/補償の永続業務状態を照合し、成立済みのOrderが未成立補償で解除されない。#19 order eventでOrderAcceptedを予約に結び付け、順序逆転/リトライで状態を復活させない。GET予約検索は二つの一意条件で照会するため最大1件、通常の履歴コレクション検索とは区別。予約の同じキーで再送も可能。付与ruleは開始含む/終了含まない、直前OPENを同一TXで閉じ未来版を登録。採用済み版を遡及変更しない。EarnRuleの安定ID/一意versionCodeを採用版としてイベントで扱い、未来版の楽観revisionは別値。支払/付与額の計算は#17業務、イベント契約は#19。非同期Consumerからイベント型に応じたupdateFromを呼び、HTTP経由の任意増減/出荷偽装経路は設けない。PointAccount残高・監査・有効期限・申請状態を同一TXで守る。
 

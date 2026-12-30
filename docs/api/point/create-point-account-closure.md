@@ -1,4 +1,4 @@
-# ポイント退会準備
+# ポイント口座閉鎖準備
 
 | 項目 | 内容 |
 | --- | --- |
@@ -6,7 +6,7 @@
 | サービスタイプ | API |
 | 実装タイプ | Spring Boot |
 | ステータス | 設計レビュー候補（未実装） |
-| エンドポイント | `POST /point-withdrawals` |
+| エンドポイント | `POST /point-account-closures` |
 | Audience | `point-internal` |
 | 必要権限 | `member.point.withdraw` |
 

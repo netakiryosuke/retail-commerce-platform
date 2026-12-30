@@ -1,4 +1,4 @@
-# ポイント退会処理状態更新
+# ポイント口座閉鎖処理状態更新
 
 | 項目 | 内容 |
 | --- | --- |
@@ -6,7 +6,7 @@
 | サービスタイプ | API |
 | 実装タイプ | Spring Boot |
 | ステータス | 設計レビュー候補（未実装） |
-| エンドポイント | `PATCH /point-withdrawals/{requestId}` |
+| エンドポイント | `PATCH /point-account-closures/{requestId}` |
 | Audience | `point-internal` |
 | 必要権限 | `member.point.withdraw` |
 

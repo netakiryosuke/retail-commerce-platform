@@ -1519,10 +1519,10 @@
         }
       }
     },
-    "/point-withdrawals": {
+    "/point-account-closures": {
       "post": {
-        "operationId": "createPointWithdrawal",
-        "summary": "ポイント退会準備",
+        "operationId": "createPointAccountClosure",
+        "summary": "ポイント口座閉鎖準備",
         "description": "会員基盤の正規退会requestId・対象会員・EC静穏参照。未消費予約/未反映の取引イベントがあれば退会準備を確定しない。",
         "security": [
           {
@@ -1545,7 +1545,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PointWithdrawalCreate"
+                "$ref": "#/components/schemas/PointAccountClosureCreate"
               }
             }
           }
@@ -1556,7 +1556,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PointWithdrawal"
+                  "$ref": "#/components/schemas/PointAccountClosure"
                 }
               }
             },
@@ -1652,10 +1652,10 @@
         }
       }
     },
-    "/point-withdrawals/{requestId}": {
+    "/point-account-closures/{requestId}": {
       "get": {
-        "operationId": "lookupPointWithdrawal",
-        "summary": "ポイント退会状態照会",
+        "operationId": "lookupPointAccountClosure",
+        "summary": "ポイント口座閉鎖状態照会",
         "description": "会員基盤M2M専用。正規requestIdの状態。",
         "security": [
           {
@@ -1679,7 +1679,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PointWithdrawal"
+                  "$ref": "#/components/schemas/PointAccountClosure"
                 }
               }
             }
@@ -1757,8 +1757,8 @@
         }
       },
       "patch": {
-        "operationId": "updatePointWithdrawal",
-        "summary": "ポイント退会処理状態更新",
+        "operationId": "updatePointAccountClosure",
+        "summary": "ポイント口座閉鎖処理状態更新",
         "description": "PREPARED→COMMITTED/ABORTEDのみ。確定時正負残高精算、旧口座閉鎖。旧IDの再活性化なし。",
         "security": [
           {
@@ -1784,7 +1784,7 @@
           "content": {
             "application/merge-patch+json": {
               "schema": {
-                "$ref": "#/components/schemas/PointWithdrawalPatch"
+                "$ref": "#/components/schemas/PointAccountClosurePatch"
               }
             }
           }
@@ -1795,7 +1795,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PointWithdrawal"
+                  "$ref": "#/components/schemas/PointAccountClosure"
                 }
               }
             }
@@ -2338,7 +2338,7 @@
         ],
         "additionalProperties": false
       },
-      "PointWithdrawalCreate": {
+      "PointAccountClosureCreate": {
         "type": "object",
         "properties": {
           "requestId": {
@@ -2362,7 +2362,7 @@
         ],
         "additionalProperties": false
       },
-      "PointWithdrawalPatch": {
+      "PointAccountClosurePatch": {
         "type": "object",
         "properties": {
           "status": {
@@ -2377,7 +2377,7 @@
         ],
         "additionalProperties": false
       },
-      "PointWithdrawal": {
+      "PointAccountClosure": {
         "type": "object",
         "properties": {
           "requestId": {

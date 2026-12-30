@@ -1,4 +1,4 @@
-# ポイント退会状態照会
+# ポイント口座閉鎖状態照会
 
 | 項目 | 内容 |
 | --- | --- |
@@ -6,7 +6,7 @@
 | サービスタイプ | API |
 | 実装タイプ | Spring Boot |
 | ステータス | 設計レビュー候補（未実装） |
-| エンドポイント | `GET /point-withdrawals/{requestId}` |
+| エンドポイント | `GET /point-account-closures/{requestId}` |
 | Audience | `point-internal` |
 | 必要権限 | `member.point.withdraw` |
 

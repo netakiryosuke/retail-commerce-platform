@@ -113,22 +113,22 @@ erDiagram
   CAPTURE ||--o{ REFUND : refunds
   PAYMENT_CUSTOMER {
     uuid id PK
-    text merchant_id
+    varchar(128) merchant_id
     uuid merchant_reference
   }
   PAYMENT_METHOD {
     uuid id PK
     uuid customer_id FK
-    text mock_instrument_code
-    text state
-    text brand
-    text last_four
+    varchar(32) mock_instrument_code
+    varchar(32) state
+    varchar(128) brand
+    varchar(4) last_four
     timestamptz created_at
   }
   MOCK_VERIFICATION {
     uuid id PK
-    text token_digest UK
-    text key_version
+    varchar(64) token_digest UK
+    varchar(32) key_version
     uuid method_id FK
     timestamptz expires_at
     timestamptz used_at
@@ -136,52 +136,52 @@ erDiagram
   AUTHORIZATION {
     uuid id PK
     uuid method_id FK
-    text merchant_id
+    varchar(128) merchant_id
     uuid merchant_attempt_id
     bigint amount
-    text currency
-    text state
-    text final_outcome
+    varchar(3) currency
+    varchar(32) state
+    varchar(32) final_outcome
     timestamptz effective_at
     timestamptz expires_at
-    text failure_code
+    varchar(128) failure_code
     bigint version
   }
   AUTHORIZATION_VOID {
     uuid authorization_id PK
-    text state
-    text final_outcome
+    varchar(32) state
+    varchar(32) final_outcome
     timestamptz effective_at
-    text failure_code
+    varchar(128) failure_code
   }
   CAPTURE {
     uuid id PK
     uuid authorization_id UK
     bigint amount
-    text currency
-    text state
-    text final_outcome
+    varchar(3) currency
+    varchar(32) state
+    varchar(32) final_outcome
     timestamptz effective_at
-    text failure_code
+    varchar(128) failure_code
   }
   REFUND {
     uuid id PK
     uuid capture_id FK
-    text merchant_id
+    varchar(128) merchant_id
     uuid merchant_refund_reference
     bigint amount
-    text currency
-    text state
-    text final_outcome
+    varchar(3) currency
+    varchar(32) state
+    varchar(32) final_outcome
     timestamptz effective_at
-    text failure_code
+    varchar(128) failure_code
   }
   PSP_OPERATION {
-    text merchant_id PK
-    text operation PK
-    text key_hash PK
-    text input_hash
-    text result_ref
+    varchar(128) merchant_id PK
+    varchar(64) operation PK
+    varchar(64) key_hash PK
+    varchar(64) input_hash
+    varchar(128) result_ref
     timestamptz created_at
   }
 ```
@@ -190,6 +190,7 @@ erDiagram
 - MOCK_VERIFICATION token_digestは一方向、method所有者/merchantから束縛確認、期限/使用済み nullable。与信初回受理と使用済み更新を同一TX。必要に応じfixtureの発行時刻/テスト環境設定を保持。
 - AUTHORIZATION merchant_attempt_id はmerchant内一意（merchant_id非NULLを認証値から固定し複合UNIQUE、PAYMENT_CUSTOMER→METHOD経由の所属と一致をDB制約/ロックで保証）。正額JPY、期限なしは未確定/拒否、成功時のみ固定。capture.authorization_id/void.authorization_id 各一意・排他（Authorization行ロック）。pending結果は時刻+固定outcomeから評価し、変更TXで実効stateを確定。状態・失敗コードは許可値のみ。
 - CAPTUREのamount=元authorization額、一件のみ、merchantを親から照合。REFUNDのmerchant_refund_referenceはmerchant内一意（REFUNDにもmerchant_idを固定保持し元capture所属と一致）、正額JPY、PENDING/SUCCEEDEDの累積<=元capture額（元capture行ロック）、FAILEDは合計に含めない。INDEX(capture_id,state/effective_at)、返金の元参照不変。
+- #131共通方針：業務文字列上限はVARCHAR(n)とAPI・Domainで整合（brand/failure_code最大128、last_fourは4桁数字、currencyはJPY、状態・fixture・outcomeは許可値CHECK）。検証済merchant ID最大128、key_version最大32、operation最大64、result_ref最大128。token/key/input digestはSHA-256の小文字16進64文字として保持し、生tokenを永続化しない。DomainはJakarta Bean Validation＋初期化後DomainValidatorでローカル制約、状態遷移・元取引上限等は既存Domain不変条件として担保する。
 - PSP_OPERATIONのキー/入力digest/結果参照は追記で一意。元リソースは永続化し、同じキーで別金額/手段/元取引は拒否。結果照会の認可を再確認。業務失敗も永続記録、受付前失敗と状態不明を区別。currencyはJPY、金額範囲と加算overflowを検証。確定時刻はeffective_atと監査時刻を区別。ログは相関ID・状態/許可コード中心、生mock token・資格情報なし。
 
 ## 5. 手段別API

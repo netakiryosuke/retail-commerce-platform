@@ -101,27 +101,81 @@ async function collect(request, previous) {
 
 const ref = n => '#' + n;
 const list = numbers => numbers.map(ref).join('、') || '—';
-const feature = n => n >= 29 && n <= 39;
+// Issueの所属はタイトル変更に左右されない。新規・未分類のIssueは「その他」で必ず表示する。
+const sections = [
+  { title: '会員・認証', numbers: [14, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 115, 141, 147] },
+  { title: '商品マスタ・ECカタログ・税', numbers: [15, 47, 50, 51, 53, 54, 55, 57, 58, 59, 60, 116, 129, 136, 142] },
+  { title: '在庫', numbers: [49, 52, 56, 61, 70, 118, 143] },
+  { title: '注文・決済・PSP', numbers: [16, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 117, 119, 144] },
+  { title: 'ポイント', numbers: [17, 85, 86, 87, 88, 89, 90, 91, 92, 145] },
+  { title: '返品・領収書', numbers: [18, 95, 96, 97, 98, 99, 100, 101, 102, 103] },
+  { title: '基幹売上・Kafka', numbers: [19, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 146] },
+  { title: '共通基盤・品質・インフラ', numbers: [2, 3, 4, 5, 6, 7, 22, 23, 24, 44, 45, 48, 62, 63, 67, 68, 69, 94, 131, 140, 148, 149, 150] },
+];
+const fallbackTitle = 'その他（未分類）';
+const bodyLinks = [[2, 3], [3, 6], [4, 6], [5, 6]];
+const colors = { done: '#ddf4e7', active: '#fff0cf', review: '#ecdfff', ready: '#dcecff',
+  waiting: '#ffdede', backlog: '#edf1f5', unknown: '#ffffff', final: '#eadfce' };
 
-function graph(tasks, members) {
-  const main = tasks.filter(i => members === feature(i.number));
-  const included = new Set(main.flatMap(i => [i.number, ...i.deps]));
-  if (members) included.add(14);
+function overview() {
+  return ['```mermaid', 'flowchart LR',
+    '  C["共通基盤・品質・インフラ"]',
+    '  M["会員・認証"]',
+    '  P["商品マスタ・ECカタログ・税"]',
+    '  S["在庫"]',
+    '  O["注文・決済・PSP"]',
+    '  L["ポイント"]',
+    '  R["返品・領収書"]',
+    '  K["基幹売上・Kafka"]',
+    '  X["その他"]',
+    '  C --> M', '  C --> P', '  C --> S', '  M --> O', '  P --> O', '  S --> O',
+    '  O --> L', '  O --> R', '  O --> K', '  R --> K', '```'].join('\n');
+}
+
+function bodyDeps(issue) {
+  return bodyLinks.filter(([from, to]) => to === issue.number && !issue.deps.includes(from))
+    .map(([from]) => from);
+}
+
+function referencedNumbers(issues) {
+  return new Set(issues.flatMap(issue => [issue.number, ...issue.deps, ...bodyDeps(issue)]));
+}
+
+function splitDetails(issues) {
+  if (!issues.length) return [];
+  // 外部先行Issueも数えて分割する。ただし1件に多くの依存があっても省略しない。
+  if (issues.length === 1 || (issues.length <= 16 && referencedNumbers(issues).size <= 24)) return [issues];
+  const middle = Math.ceil(issues.length / 2);
+  return [...splitDetails(issues.slice(0, middle)), ...splitDetails(issues.slice(middle))];
+}
+
+function detailGroups(tasks) {
+  const assigned = new Set(sections.flatMap(section => section.numbers));
+  const grouped = sections.map(section => ({
+    title: section.title, tasks: tasks.filter(issue => section.numbers.includes(issue.number)),
+  }));
+  grouped.push({ title: fallbackTitle, tasks: tasks.filter(issue => !assigned.has(issue.number)) });
+  return grouped.flatMap(group => {
+    const chunks = splitDetails(group.tasks);
+    return chunks.map((issues, index) => ({
+      title: group.title + (chunks.length > 1 ? '（' + (index + 1) + '/' + chunks.length + '）' : ''), issues,
+    }));
+  });
+}
+
+function graph(tasks, main) {
+  const mainNumbers = new Set(main.map(issue => issue.number));
+  const included = referencedNumbers(main);
   const lines = ['```mermaid', 'flowchart LR'];
-  for (const i of tasks.filter(i => included.has(i.number))) {
-    const short = Array.from(i.label).slice(0, 18).join('');
-    lines.push(`  I${i.number}["#${i.number} ${short}"]:::${i.phase}`);
+  for (const issue of tasks.filter(issue => included.has(issue.number))) {
+    const short = Array.from(issue.label).slice(0, 18).join('');
+    const reference = mainNumbers.has(issue.number) ? '' : '（参照）';
+    lines.push(`  I${issue.number}["#${issue.number} ${short}${reference}"]:::${issue.phase}`);
   }
-  for (const i of main) {
-    for (const d of i.deps) lines.push(`  I${d} --> I${i.number}`);
+  for (const issue of main) {
+    for (const dependency of issue.deps) lines.push(`  I${dependency} --> I${issue.number}`);
+    for (const dependency of bodyDeps(issue)) lines.push(`  I${dependency} -.-> I${issue.number}`);
   }
-  if (!members) {
-    for (const [from, to] of [[2, 3], [3, 6], [4, 6], [5, 6]]) {
-      if (!main.find(i => i.number === to).deps.includes(from)) lines.push(`  I${from} -.-> I${to}`);
-    }
-  }
-  const colors = { done: '#ddf4e7', active: '#fff0cf', review: '#ecdfff', ready: '#dcecff',
-    waiting: '#ffdede', backlog: '#edf1f5', unknown: '#ffffff', final: '#eadfce' };
   for (const [key, fill] of Object.entries(colors)) {
     lines.push(`  classDef ${key} fill:${fill},stroke:#516070,color:#152535`);
   }
@@ -140,15 +194,17 @@ function render(tasks) {
     '- **着手可能**　' + summary('ready'),
     '- **依存待ちの Todo**　' + summary('waiting'),
     '- #7 はプロジェクト終了時に実施。', '',
-    '実線は GitHub の先行 Issue → 後続 Issue、点線は初期の本文上の関係（着手判定外）。',
+    '詳細図の実線は GitHub の先行 Issue → 後続 Issue、点線は初期の本文上の関係（着手判定外）。',
+    '（参照）は別図で扱う先行 Issue。全依存は末尾の一覧でも確認できます。',
     '🟢 完了　🟠 進行中　🟣 レビュー中　🔵 着手可能　🔴 依存待ち　灰色 Backlog　白 未登録・その他　茶色 終了時',
-    '', '### 全体（会員実装の詳細は次図）', '', graph(tasks, false),
-    '', '### 会員・認証（#14 の分割）', '', graph(tasks, true),
-    '', '### 個別 Issue 一覧', '', '| Issue | 状態 | 先行 Issue（登録済み） |', '|---|---|---|',
+    '', '### 全体（基盤間の概念図）', '',
+    '主要な業務の流れを示す概念図です。実際の Issue の依存関係・着手判定は下の詳細図と一覧を参照してください。', '', overview(),
+    ...detailGroups(tasks).flatMap(group => ['', '### ' + group.title, '', graph(tasks, group.issues)]),
+    '', '### 個別 Issue 一覧', '', '| Issue | 状態 | 先行 Issue（登録済み） | 本文上の先行（参考） |', '|---|---|---|---|',
   ];
   for (const i of tasks) {
     const url = 'https://github.com/' + repo + '/issues/' + i.number;
-    lines.push(`| [#${i.number} ${i.label}](${url}) | ${labels[i.phase]} | ${list(i.deps)} |`);
+    lines.push(`| [#${i.number} ${i.label}](${url}) | ${labels[i.phase]} | ${list(i.deps)} | ${list(bodyDeps(i))} |`);
   }
   return lines.join('\n');
 }

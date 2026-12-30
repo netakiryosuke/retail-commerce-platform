@@ -48,6 +48,30 @@ check_database() {
   " | grep -qx 1
 }
 check_database
+
+echo '実DB停止時に情報を漏らさず503を返し、DBのみ再開後に同じアプリで回復する'
+application_container=$(docker compose ps -q mock-psp)
+application_started=$(docker inspect -f '{{.State.StartedAt}}' "$application_container")
+wait_for_health() {
+  local expected_status="$1" expected_body="$2"
+  local attempt response
+  for attempt in {1..6}; do
+    response=$(curl -sS --max-time 35 -w '\n%{http_code}' "$url/actuator/health") || response=''
+    if [[ "$response" == "$expected_body"$'\n'"$expected_status" ]]; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+docker compose stop db
+wait_for_health 503 '{"status":"DOWN"}'
+docker compose start db
+wait_for_health 200 '{"status":"UP"}'
+test "$(docker compose ps -q mock-psp)" = "$application_container"
+test "$(docker inspect -f '{{.State.StartedAt}}' "$application_container")" = "$application_started"
+check_database
+
 docker compose restart mock-psp
 docker compose up -d --wait --wait-timeout 180
 url="http://$(docker compose port mock-psp 8080)"

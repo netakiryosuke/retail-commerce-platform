@@ -6648,7 +6648,8 @@
                           "taxRateBps": 1000,
                           "priceVersion": "55555555-5555-4555-8555-555555555555",
                           "pointEarnAllowed": true,
-                          "pointRedeemAllowed": true
+                          "pointRedeemAllowed": true,
+                          "shipmentLineId": null
                         }
                       ],
                       "amounts": {
@@ -6747,7 +6748,7 @@
       "get": {
         "operationId": "lookupOrder",
         "summary": "注文照会",
-        "description": "本人/適切なスタッフ、元確定明細。",
+        "description": "本人/適切なスタッフ、元確定明細。 確定出荷後のOrderLine.shipmentLineIdを返品申請に使う。",
         "security": [
           {
             "bearerAuth": []
@@ -6800,9 +6801,9 @@
                 "example": {
                   "id": "77777777-7777-4777-8777-777777777777",
                   "orderNumber": "DEMO-001",
-                  "state": "ACCEPTED",
-                  "acceptedAt": "2026-12-30T10:00:00Z",
-                  "shippedAt": null,
+                  "state": "SHIPPED",
+                  "acceptedAt": "2026-12-30T09:55:00Z",
+                  "shippedAt": "2026-12-30T09:58:00Z",
                   "lines": [
                     {
                       "lineId": "44444444-4444-4444-8444-444444444444",
@@ -6816,7 +6817,8 @@
                       "taxRateBps": 1000,
                       "priceVersion": "55555555-5555-4555-8555-555555555555",
                       "pointEarnAllowed": true,
-                      "pointRedeemAllowed": true
+                      "pointRedeemAllowed": true,
+                      "shipmentLineId": "88888888-8888-4888-8888-888888888888"
                     }
                   ],
                   "amounts": {
@@ -7000,7 +7002,8 @@
                       "taxRateBps": 1000,
                       "priceVersion": "55555555-5555-4555-8555-555555555555",
                       "pointEarnAllowed": true,
-                      "pointRedeemAllowed": true
+                      "pointRedeemAllowed": true,
+                      "shipmentLineId": null
                     }
                   ],
                   "amounts": {
@@ -7560,7 +7563,7 @@
                       "state": "REQUESTED",
                       "lines": [
                         {
-                          "originalLineId": "44444444-4444-4444-8444-444444444444",
+                          "originalLineId": "88888888-8888-4888-8888-888888888888",
                           "requestedQuantity": 1,
                           "approvedQuantity": null,
                           "resellableQuantity": null
@@ -7646,7 +7649,7 @@
       "post": {
         "operationId": "createOrderReturn",
         "summary": "返品依頼登録",
-        "description": "本人14日内、スタッフ例外は確認済みケース必須。数量排他。",
+        "description": "本人14日内、スタッフ例外は確認済みケース必須。数量排他。 originalLineIdはGET注文照会のshipmentLineId、同一注文の確定出荷PRODUCT行に限定。",
         "security": [
           {
             "bearerAuth": []
@@ -7710,7 +7713,7 @@
                   "state": "REQUESTED",
                   "lines": [
                     {
-                      "originalLineId": "44444444-4444-4444-8444-444444444444",
+                      "originalLineId": "88888888-8888-4888-8888-888888888888",
                       "requestedQuantity": 1,
                       "approvedQuantity": null,
                       "resellableQuantity": null
@@ -7817,7 +7820,7 @@
                 "orderId": "77777777-7777-4777-8777-777777777777",
                 "lines": [
                   {
-                    "originalLineId": "44444444-4444-4444-8444-444444444444",
+                    "originalLineId": "88888888-8888-4888-8888-888888888888",
                     "quantity": 1
                   }
                 ],
@@ -7888,7 +7891,7 @@
                   "state": "REQUESTED",
                   "lines": [
                     {
-                      "originalLineId": "44444444-4444-4444-8444-444444444444",
+                      "originalLineId": "88888888-8888-4888-8888-888888888888",
                       "requestedQuantity": 1,
                       "approvedQuantity": null,
                       "resellableQuantity": null
@@ -8047,7 +8050,7 @@
                   "state": "APPROVED",
                   "lines": [
                     {
-                      "originalLineId": "44444444-4444-4444-8444-444444444444",
+                      "originalLineId": "88888888-8888-4888-8888-888888888888",
                       "requestedQuantity": 1,
                       "approvedQuantity": null,
                       "resellableQuantity": null
@@ -8172,7 +8175,7 @@
                 "state": "APPROVED",
                 "lines": [
                   {
-                    "originalLineId": "44444444-4444-4444-8444-444444444444",
+                    "originalLineId": "88888888-8888-4888-8888-888888888888",
                     "approvedQuantity": 1,
                     "resellableQuantity": 1,
                     "reasonCode": "CHECKED"
@@ -11735,7 +11738,7 @@
           "lines": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/CheckoutLine"
+              "$ref": "#/components/schemas/OrderLine"
             },
             "minItems": 1,
             "maxItems": 100
@@ -11947,7 +11950,7 @@
           "originalLineId": {
             "type": "string",
             "format": "uuid",
-            "description": "元出荷明細ID"
+            "description": "元出荷PRODUCT明細ID（OrderLine.shipmentLineId、注文明細IDではない）"
           },
           "quantity": {
             "type": "integer",
@@ -12004,7 +12007,7 @@
           "originalLineId": {
             "type": "string",
             "format": "uuid",
-            "description": "元出荷明細ID"
+            "description": "元出荷PRODUCT明細ID（OrderLine.shipmentLineId、注文明細IDではない）"
           },
           "approvedQuantity": {
             "type": "integer",
@@ -12095,7 +12098,7 @@
           "originalLineId": {
             "type": "string",
             "format": "uuid",
-            "description": "元出荷明細ID"
+            "description": "元出荷PRODUCT明細ID（OrderLine.shipmentLineId、注文明細IDではない）"
           },
           "requestedQuantity": {
             "type": "integer",
@@ -13200,6 +13203,105 @@
           "pointReservationId",
           "orderId",
           "pointReservationDecision"
+        ]
+      },
+      "OrderLine": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "lineId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "永続注文明細ID（Checkout・出荷明細IDを兼ねない）"
+          },
+          "skuId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "SKU ID"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "商品名"
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "数量"
+          },
+          "grossAmount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "税込商品額"
+          },
+          "usedPoints": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "ポイント値引配賦"
+          },
+          "chargeAmount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "値引後税込額"
+          },
+          "taxAmount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "見積税額"
+          },
+          "taxRateBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "税率basis points"
+          },
+          "priceVersion": {
+            "type": "string",
+            "format": "uuid",
+            "description": "採用価格版ID"
+          },
+          "pointEarnAllowed": {
+            "type": "boolean",
+            "description": "付与可"
+          },
+          "pointRedeemAllowed": {
+            "type": "boolean",
+            "description": "利用可"
+          },
+          "shipmentLineId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "description": "同注文の確定出荷PRODUCT明細ID（返品申請のoriginalLineId用）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "出荷確定まではnull。送料行は対象外。"
+          }
+        },
+        "required": [
+          "lineId",
+          "skuId",
+          "name",
+          "quantity",
+          "grossAmount",
+          "usedPoints",
+          "chargeAmount",
+          "taxAmount",
+          "taxRateBps",
+          "priceVersion",
+          "pointEarnAllowed",
+          "pointRedeemAllowed",
+          "shipmentLineId"
         ]
       }
     }

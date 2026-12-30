@@ -83,7 +83,7 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
   "state": "REQUESTED",
   "lines": [
     {
-      "originalLineId": "44444444-4444-4444-8444-444444444444",
+      "originalLineId": "88888888-8888-4888-8888-888888888888",
       "requestedQuantity": 1,
       "approvedQuantity": null,
       "resellableQuantity": null

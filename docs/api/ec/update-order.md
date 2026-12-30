@@ -86,7 +86,7 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 | `state` | 文字列 | 必須、`ACCEPTED` / `CANCEL_PENDING` / `CANCELLED` / `PREPARING` / `SHIPPING_PENDING` / `PAYMENT_ATTENTION` / `SHIPPED` / `DELIVERED` | 注文状態 |
 | `acceptedAt` | 文字列 | 必須、date-time | 成立時刻 |
 | `shippedAt` | 文字列 / null | 必須 |  |
-| `lines` | CheckoutLine[] | 必須、最小1件、最大100件 |  |
+| `lines` | OrderLine[] | 必須、最小1件、最大100件 | 注文明細ID lineId と、確定後のShipment PRODUCT明細ID shipmentLineId（未確定null）。 |
 | `amounts` | オブジェクト | 必須 |  |
 | `version` | 整数 | 必須、最小0 | 状態版 |
 | `deliveryDestination` | DeliveryDestination / null | 任意 |  |
@@ -128,7 +128,8 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
       "taxRateBps": 1000,
       "priceVersion": "55555555-5555-4555-8555-555555555555",
       "pointEarnAllowed": true,
-      "pointRedeemAllowed": true
+      "pointRedeemAllowed": true,
+      "shipmentLineId": null
     }
   ],
   "amounts": {

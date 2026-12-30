@@ -54,7 +54,7 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 
 | 項目名 | 型 | 必須・書式 | 説明 |
 |---|---|---|---|
-| `content` | Order[] | 必須、最小0件、最大100件 |  |
+| `content` | Order[] | 必須、最小0件、最大100件 | Order.linesはOrderLine[]。shipmentLineIdは確定出荷商品明細ID、未確定null。 |
 | `number` | 整数 | 必須、最小0 | ページ番号 |
 | `size` | 整数 | 必須、最小1 | ページサイズ |
 | `totalElements` | 整数 | 必須、最小0 | 全件数 |
@@ -96,7 +96,8 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
           "taxRateBps": 1000,
           "priceVersion": "55555555-5555-4555-8555-555555555555",
           "pointEarnAllowed": true,
-          "pointRedeemAllowed": true
+          "pointRedeemAllowed": true,
+          "shipmentLineId": null
         }
       ],
       "amounts": {

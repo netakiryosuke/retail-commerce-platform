@@ -13,7 +13,7 @@
 
 ## 概要
 
-本人14日内、スタッフ例外は確認済みケース必須。数量排他。
+本人14日内、スタッフ例外は確認済みケース必須。数量排他。`lines[].originalLineId` は [注文照会](lookup-order.md) の `Order.lines[].shipmentLineId`（確定出荷PRODUCT明細ID）。注文明細のlineIdではない。他注文・未確定・送料行のIDは拒否する。
 
 Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態を照合。本人指定のmemberIdは信用しない。
 
@@ -52,7 +52,7 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
   "orderId": "77777777-7777-4777-8777-777777777777",
   "lines": [
     {
-      "originalLineId": "44444444-4444-4444-8444-444444444444",
+      "originalLineId": "88888888-8888-4888-8888-888888888888",
       "quantity": 1
     }
   ],
@@ -106,7 +106,7 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
   "state": "REQUESTED",
   "lines": [
     {
-      "originalLineId": "44444444-4444-4444-8444-444444444444",
+      "originalLineId": "88888888-8888-4888-8888-888888888888",
       "requestedQuantity": 1,
       "approvedQuantity": null,
       "resellableQuantity": null

@@ -180,14 +180,14 @@ flowchart LR
 | UC | ApplicationService | メソッド署名 | 責務 |
 |---|---|---|---|
 | 44 | OrderApplicationService | Page<Order> search(Optional<OrderStatus> orderStatus, Optional<Instant> acceptedAtFrom, Optional<Instant> acceptedAtTo, Pageable pageable) | 本人/権限あるスタッフ、検索結果の個人情報限定。 |
-| 45 | OrderApplicationService | Order lookup(OrderId orderId) | 本人/適切なスタッフ、元確定明細。 |
+| 45 | OrderApplicationService | Order lookup(OrderId orderId) | 本人/適切なスタッフ、元確定注文明細と確定出荷明細ID（返品入力用）。 |
 | 46 | OrderApplicationService | Order prepareShipment(OrderId orderId, long expectedOrderVersion, IdempotencyKey idempotencyKey) | スタッフ権限、本人取消と排他。 |
 | 47 | OrderApplicationService | Order cancel(OrderId orderId, long expectedOrderVersion, IdempotencyKey idempotencyKey) | 本人、準備前のみ。補償確定まで取消処理中。 |
 | 68 | OrderApplicationService | Order completeDelivery(OrderId orderId, long expectedOrderVersion, IdempotencyKey idempotencyKey) | スタッフによる配送完了の記録（デモ手動確認）、注文受付完了、退会競合 |
 | 48 | OrderApplicationService | Shipment ship(OrderId orderId, long expectedOrderVersion, IdempotencyKey idempotencyKey) | 固定顧客総額、税・capture/在庫確保、Outbox一括。 |
 | 49 | OrderApplicationService | Shipment lookupShipment(ShipmentId shipmentId) | 出荷確定/処理中/支払注意、再送照会。 |
 | 50 | OrderReturnApplicationService | Page<OrderReturn> search(Optional<OrderId> orderId, Optional<ReturnStatus> returnStatus, Pageable pageable) | 本人/スタッフ、受付/返金状態。独立返品取引として注文IDで検索でき、スタッフは複数注文を横断するためトップレベル `/order-returns` を使用する。 |
-| 51 | OrderReturnApplicationService | OrderReturn register(OrderId orderId, List<OrderReturnLine> orderReturnLines, String returnReason, Optional<VerifiedCaseReference> verifiedCaseReference, IdempotencyKey idempotencyKey) | 本人14日内、スタッフ例外は確認済みケース必須。数量排他。 |
+| 51 | OrderReturnApplicationService | OrderReturn register(OrderId orderId, List<OrderReturnLine> orderReturnLines, String returnReason, Optional<VerifiedCaseReference> verifiedCaseReference, IdempotencyKey idempotencyKey) | 本人14日内、スタッフ例外は確認済みケース必須。注文照会で取得したshipmentLineIdをoriginalLineIdとして受け、同注文の確定出荷PRODUCT行の所属・数量排他。 |
 | 52 | OrderReturnApplicationService | OrderReturn lookup(ReturnId returnId) | 本人/権限・ケース、状態・明細。 |
 | 53 | OrderReturnApplicationService | OrderReturn inspect(ReturnId returnId, List<InspectedOrderReturnLine> inspectedOrderReturnLines, String reasonCode, long expectedOrderReturnVersion, IdempotencyKey idempotencyKey) | スタッフ検品、承認・一部・却下、返金と再入庫操作を固定。 |
 | 54 | OrderReturnApplicationService | OrderReturn cancel(ReturnId returnId, long expectedOrderReturnVersion, IdempotencyKey idempotencyKey) | 本人、検品承認/金融開始前のみ。 |

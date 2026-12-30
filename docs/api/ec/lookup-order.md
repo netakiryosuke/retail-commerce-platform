@@ -13,7 +13,7 @@
 
 ## 概要
 
-本人/適切なスタッフ、元確定明細。
+本人/適切なスタッフ、元確定明細。出荷確定済みのOrderLine.shipmentLineIdを返品申請のoriginalLineIdに使用する。注文明細ID（lineId）とは別。
 
 Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態を照合。本人指定のmemberIdは信用しない。
 
@@ -57,7 +57,7 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 | `state` | 文字列 | 必須、`ACCEPTED` / `CANCEL_PENDING` / `CANCELLED` / `PREPARING` / `SHIPPING_PENDING` / `PAYMENT_ATTENTION` / `SHIPPED` / `DELIVERED` | 注文状態 |
 | `acceptedAt` | 文字列 | 必須、date-time | 成立時刻 |
 | `shippedAt` | 文字列 / null | 必須 |  |
-| `lines` | CheckoutLine[] | 必須、最小1件、最大100件 |  |
+| `lines` | OrderLine[] | 必須、最小1件、最大100件 | 注文明細ID lineId と、確定後のShipment PRODUCT明細ID shipmentLineId（未確定null）。 |
 | `amounts` | オブジェクト | 必須 |  |
 | `version` | 整数 | 必須、最小0 | 状態版 |
 | `deliveryDestination` | DeliveryDestination / null | 任意 |  |
@@ -80,9 +80,9 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 {
   "id": "77777777-7777-4777-8777-777777777777",
   "orderNumber": "DEMO-001",
-  "state": "ACCEPTED",
-  "acceptedAt": "2026-12-30T10:00:00Z",
-  "shippedAt": null,
+  "state": "SHIPPED",
+  "acceptedAt": "2026-12-30T09:55:00Z",
+  "shippedAt": "2026-12-30T09:58:00Z",
   "lines": [
     {
       "lineId": "44444444-4444-4444-8444-444444444444",
@@ -96,7 +96,8 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
       "taxRateBps": 1000,
       "priceVersion": "55555555-5555-4555-8555-555555555555",
       "pointEarnAllowed": true,
-      "pointRedeemAllowed": true
+      "pointRedeemAllowed": true,
+      "shipmentLineId": "88888888-8888-4888-8888-888888888888"
     }
   ],
   "amounts": {

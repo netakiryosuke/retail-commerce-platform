@@ -16,36 +16,58 @@ flowchart LR
   CORE["基幹Consumer"]
   subgraph P["商品マスタ基盤"]
     subgraph PA["商品サービス / ProductApplicationService"]
-      U01(["UC01 商品/SKU検索・照会"])
-      U02(["UC02 商品・初期SKU登録"])
-      U03(["UC03 商品・SKU情報/標準価格/ポイント制約更新"])
-      U04(["UC04 SKU追加・廃止、商品廃止"])
+      U01(["UC01 商品検索"])
+      U02(["UC02 商品照会"])
+      U03(["UC03 商品・初期SKU登録"])
+      U04(["UC04 商品更新"])
+      U05(["UC05 SKU更新"])
+      U06(["UC06 SKU追加"])
+      U07(["UC07 SKU照会"])
+      U08(["UC08 SKU廃止"])
+      U09(["UC09 商品廃止"])
     end
     subgraph BA["ブランドサービス / BrandApplicationService"]
-      U05(["UC05 ブランド検索・照会・登録・更新・廃止"])
+      U10(["UC10 ブランド検索"])
+      U11(["UC11 ブランド照会"])
+      U12(["UC12 ブランド登録"])
+      U13(["UC13 ブランド更新"])
+      U14(["UC14 ブランド廃止"])
     end
     subgraph CA["共通分類サービス / ProductCategoryApplicationService"]
-      U06(["UC06 共通商品分類の検索・照会・登録・更新・廃止"])
+      U15(["UC15 共通分類検索"])
+      U16(["UC16 共通分類照会"])
+      U17(["UC17 共通分類登録"])
+      U18(["UC18 共通分類更新"])
+      U19(["UC19 共通分類廃止"])
     end
     subgraph TA["税マスタサービス / TaxApplicationService"]
-      U07(["UC07 税分類検索・照会・登録・更新・廃止"])
-      U08(["UC08 税率版検索・照会・改定登録・将来版修正"])
+      U20(["UC20 税分類検索"])
+      U21(["UC21 税分類照会"])
+      U22(["UC22 税分類登録"])
+      U23(["UC23 税分類更新"])
+      U24(["UC24 税分類廃止"])
+      U25(["UC25 税率版検索"])
+      U26(["UC26 税率版照会"])
+      U27(["UC27 税率版登録"])
+      U28(["UC28 将来税率版更新"])
     end
     subgraph CO["SKU原価サービス / SkuCostApplicationService"]
-      U09(["UC09 原価版検索・照会"])
-      U10(["UC10 原価版の登録・将来版修正"])
-      U11(["UC11 売上時点の不変原価版照会"])
+      U29(["UC29 原価版検索"])
+      U30(["UC30 原価版照会"])
+      U31(["UC31 出荷時点原価一括照会"])
+      U32(["UC32 原価版登録"])
+      U33(["UC33 将来原価版更新"])
     end
   end
-  A --> U01 & U02 & U03 & U04
-  C --> U05 & U06
-  T --> U07 & U08
-  K --> U09 & U10
-  E --> U01 & U05 & U06 & U07 & U08
-  CORE --> U11
+  A --> U01 & U02 & U03 & U04 & U05 & U06 & U07 & U08 & U09
+  C --> U10 & U11 & U12 & U13 & U14 & U15 & U16 & U17 & U18 & U19
+  T --> U20 & U21 & U22 & U23 & U24 & U25 & U26 & U27 & U28
+  K --> U29 & U30 & U32 & U33
+  E --> U01 & U02 & U07 & U10 & U11 & U15 & U16 & U20 & U21 & U25 & U26
+  CORE --> U31
 ```
 
-業務上の主語・集約でクラスを凝集する。ProductはSKUを内包する集約。SKUだけの処理もProductApplicationServiceで扱い、別Domain集約にしない。原価版はSKU IDで関連する別業務リソース（原価権限・非公開DB・不変期間）、TaxClassificationとTaxRateは税計算ルールを維持する凝集。クラスをCRUD・画面別に増やさない。ブランド・分類は独立で、商品から参照。ECは公開レプリカで読むためマスタDB直接アクセスせず、管理BFFだけが権限別のSpring APIへ。EC顧客の閲覧はEC基盤自身の責務。
+業務上の主語・集約でクラスを凝集する。UCは利用目的ごとに公開業務メソッドと原則一対一（33件）、検索と単一照会、登録・変更・廃止を区別する。原価コレクションGETは権限と条件に応じて通常検索（UC29）または基幹向け厳格一括照会（UC31）へ振り分ける。ProductはSKUを内包する集約。SKUだけの処理もProductApplicationServiceで扱い、別Domain集約にしない。原価版はSKU IDで関連する別業務リソース（原価権限・非公開DB・不変期間）、TaxClassificationとTaxRateは税計算ルールを維持する凝集。クラスをCRUD・画面別に増やさない。ブランド・分類は独立で、商品から参照。ECは公開レプリカで読むためマスタDB直接アクセスせず、管理BFFだけが権限別のSpring APIへ。EC顧客の閲覧はEC基盤自身の責務。
 
 ## 2. ApplicationServiceメソッド署名
 
@@ -53,16 +75,39 @@ flowchart LR
 
 | UC | クラス | メソッド署名案 | 役割・境界 |
 |---|---|---|---|
-| 01 | ProductApplicationService | Page<Product> search(ProductCode code, String name, BrandId brandId, CategoryId categoryId, ProductStatus status, Pageable pageable) / Product lookup(ProductId id) | 共通商品検索。SKU情報内包、原価を含めない |
-| 02 | 同上 | Product register(Product product, IdempotencyKey key) | 初期SKU1件以上、一意コード/JAN/分類、原子的作成 |
-| 03 | 同上 | Product update(Product product, long expectedVersion, IdempotencyKey key) / Sku updateSku(ProductId id, Sku sku, long expectedSkuVersion, IdempotencyKey key) | 商品/SKUの許可属性、税分類、標準価格、ポイント制約。参照整合、集約版 |
-| 04 | 同上 | Sku addSku(ProductId id, Sku sku, IdempotencyKey key) / Sku lookupSku(ProductId id, SkuId skuId) / void retireSku(ProductId id, SkuId skuId, long expectedSkuVersion, IdempotencyKey key) / void retire(ProductId id, long expectedVersion, IdempotencyKey key) | 稼働中商品の最終有効SKUを除去しない。廃止は不可逆、新規販売不可、論理削除 |
-| 05 | BrandApplicationService | Page<Brand> search(BrandCode code, String name, MasterStatus status, Pageable pageable) / Brand lookup(BrandId id) / Brand register(Brand brand, IdempotencyKey key) / Brand update(Brand brand, long expectedVersion, IdempotencyKey key) / void retire(BrandId id, long expectedVersion, IdempotencyKey key) | 稼働中商品が参照するブランド廃止は拒否 |
-| 06 | ProductCategoryApplicationService | Page<ProductCategory> search(CategoryCode code, String name, CategoryId parentId, MasterStatus status, Pageable pageable) / ProductCategory lookup(CategoryId id) / ProductCategory register(ProductCategory category, IdempotencyKey key) / ProductCategory update(ProductCategory category, long expectedVersion, IdempotencyKey key) / void retire(CategoryId id, long expectedVersion, IdempotencyKey key) | 親子の循環・消滅参照拒否、現行商品/子が参照する分類は退役不可 |
-| 07 | TaxApplicationService | Page<TaxClassification> searchClassifications(TaxClassificationCode code, MasterStatus status, Pageable pageable) / TaxClassification lookupClassification(TaxClassificationId id) / TaxClassification registerClassification(TaxClassification item, IdempotencyKey key) / TaxClassification updateClassification(TaxClassification item, long expectedVersion, IdempotencyKey key) / void retireClassification(TaxClassificationId id, long expectedVersion, IdempotencyKey key) | 商品税分類の独立維持、SKU参照中は廃止不可 |
-| 08 | 同上 | Page<TaxRate> searchRates(TaxClassificationId id, SalesForm form, LocalDate effectiveOn, Pageable pageable) / TaxRate lookupRate(TaxRateId id) / TaxRate registerRate(TaxRate rate, IdempotencyKey key) / TaxRate updateFutureRate(TaxRate rate, long expectedVersion, IdempotencyKey key) | 有効版、改定境界、過去版不変。税額計算自体はEC/POS |
-| 09/11 | SkuCostApplicationService | Page<SkuCost> search(SkuId skuId, Instant effectiveAt, Pageable pageable) / SkuCost lookup(SkuCostId id) / List<SkuCost> lookupEffectiveCosts(List<SkuId> skuIds, Instant occurredAt) | 原価管理権限、基幹M2Mの場合はSKU集合＋出荷時点の厳格照会のみ |
-| 10 | 同上 | SkuCost register(SkuCost cost, IdempotencyKey key) / SkuCost updateFuture(SkuCost cost, long expectedVersion, IdempotencyKey key) | 税抜整数円、期間重複拒否、採用済み版を保持 |
+| 01 | ProductApplicationService | Page<Product> search(ProductCode code, String name, BrandId brandId, CategoryId categoryId, ProductStatus status, Pageable pageable) | 共通商品検索、SKU内包、原価非公開 |
+| 02 | 同上 | Product lookup(ProductId id) | 単一商品、SKU内包、原価非公開 |
+| 03 | 同上 | Product register(Product product, IdempotencyKey key) | 初期SKU1件以上、一意コード/JAN/分類、原子的作成 |
+| 04 | 同上 | Product update(Product product, long expectedVersion, IdempotencyKey key) | 商品許可属性、参照整合、集約版 |
+| 05 | 同上 | Sku updateSku(ProductId id, Sku sku, long expectedSkuVersion, IdempotencyKey key) | SKU許可属性、税分類、標準価格、ポイント制約、集約版 |
+| 06 | 同上 | Sku addSku(ProductId id, Sku sku, IdempotencyKey key) | 親商品状態・SKU一意性、集約ロック |
+| 07 | 同上 | Sku lookupSku(ProductId id, SkuId skuId) | 親所属・単一SKU版確認 |
+| 08 | 同上 | void retireSku(ProductId id, SkuId skuId, long expectedSkuVersion, IdempotencyKey key) | 最終有効SKUを除去しない、論理廃止 |
+| 09 | 同上 | void retire(ProductId id, long expectedVersion, IdempotencyKey key) | 商品と所属SKUの原子的論理廃止、不可逆 |
+| 10 | BrandApplicationService | Page<Brand> search(BrandCode code, String name, MasterStatus status, Pageable pageable) | ブランド検索、頁 |
+| 11 | 同上 | Brand lookup(BrandId id) | 単一ブランド照会 |
+| 12 | 同上 | Brand register(Brand brand, IdempotencyKey key) | ブランド一意コード登録 |
+| 13 | 同上 | Brand update(Brand brand, long expectedVersion, IdempotencyKey key) | ブランド許可属性・版更新 |
+| 14 | 同上 | void retire(BrandId id, long expectedVersion, IdempotencyKey key) | 稼働中商品が参照するブランド廃止拒否 |
+| 15 | ProductCategoryApplicationService | Page<ProductCategory> search(CategoryCode code, String name, CategoryId parentId, MasterStatus status, Pageable pageable) | 共通分類検索、頁 |
+| 16 | 同上 | ProductCategory lookup(CategoryId id) | 単一分類照会 |
+| 17 | 同上 | ProductCategory register(ProductCategory category, IdempotencyKey key) | 分類登録、親子関係確認 |
+| 18 | 同上 | ProductCategory update(ProductCategory category, long expectedVersion, IdempotencyKey key) | 分類更新、親子循環・消滅参照拒否 |
+| 19 | 同上 | void retire(CategoryId id, long expectedVersion, IdempotencyKey key) | 現行商品/子が参照する分類は廃止不可 |
+| 20 | TaxApplicationService | Page<TaxClassification> searchClassifications(TaxClassificationCode code, MasterStatus status, Pageable pageable) | 税分類検索、頁 |
+| 21 | 同上 | TaxClassification lookupClassification(TaxClassificationId id) | 単一税分類照会 |
+| 22 | 同上 | TaxClassification registerClassification(TaxClassification item, IdempotencyKey key) | 独立税分類登録 |
+| 23 | 同上 | TaxClassification updateClassification(TaxClassification item, long expectedVersion, IdempotencyKey key) | 税分類許可属性・版更新 |
+| 24 | 同上 | void retireClassification(TaxClassificationId id, long expectedVersion, IdempotencyKey key) | SKU参照中は廃止不可 |
+| 25 | 同上 | Page<TaxRate> searchRates(TaxClassificationId id, SalesForm form, LocalDate effectiveOn, Pageable pageable) | 分類・販売形態・適用日で有効版検索 |
+| 26 | 同上 | TaxRate lookupRate(TaxRateId id) | 単一税率版照会 |
+| 27 | 同上 | TaxRate registerRate(TaxRate rate, IdempotencyKey key) | 改定版登録、期間境界・非重複 |
+| 28 | 同上 | TaxRate updateFutureRate(TaxRate rate, long expectedVersion, IdempotencyKey key) | 未来版のみ変更、過去版不変 |
+| 29 | SkuCostApplicationService | Page<SkuCost> search(SkuId skuId, Instant effectiveAt, Pageable pageable) | 原価管理権限・原価版検索 |
+| 30 | 同上 | SkuCost lookup(SkuCostId id) | 原価管理権限・単一版照会 |
+| 31 | 同上 | List<SkuCost> lookupEffectiveCosts(List<SkuId> skuIds, Instant occurredAt) | 基幹M2M限定、SKU集合＋出荷時点の厳格照会 |
+| 32 | 同上 | SkuCost register(SkuCost cost, IdempotencyKey key) | 税抜整数円、期間重複拒否 |
+| 33 | 同上 | SkuCost updateFuture(SkuCost cost, long expectedVersion, IdempotencyKey key) | 将来版のみ、採用済み版不変 |
 
 Product登録のHTTP bodyにクライアント由来ID/版/監査時刻を含めない。Controllerは登録候補からDomain生成に必要な値へmappingし、サーバーがID/時刻を割当（Domain invariantを守る）。同様に他Aggregateでサーバー管理の項目はAPI inputに持たせない。PATCHはapplication/merge-patch+json、商品SKU配列全体を置き換えるPATCHは不可。SKUの追加・変更・廃止はProductの子URIに対する操作として同じ集約ロックで排他。PATCH/DELETEのIf-Matchは対象SKU自身の版、Product.versionも更新。POST追加はproduct親のロック・状態確認と冪等キーで排他。参照変更と有効状態の再確認は同じ短いTX。原価APIにはProduct DTOや顧客向け情報を混在させない。ProductのGETでSKUを埋込み取得する。SKUの子GETは、POSTのLocation解決・単一SKU管理時のETag取得のために提供する（独立のSKU集約/別の上位コレクションは作らない）。
 

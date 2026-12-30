@@ -1,0 +1,209 @@
+# 在庫基盤 詳細設計候補：API・ERD・ユースケース
+
+[Issue #118](https://github.com/netakiryosuke/retail-commerce-platform/issues/118) ／ [#15 商品・在庫](PRODUCT_PRICE_TAX_INVENTORY.md) ／ [#16 注文・決済](ORDER_PAYMENT_SHIPMENT.md) ／ [API定義一覧](api/inventory/README.md) ／ [OpenAPI](api/inventory.openapi.json)
+
+#18の返品業務合意と整合し、同Issueの正式承認後に業務実装開始。EC販売用SKU単一在庫プール。店舗・倉庫・入荷連携、分割出荷、取り寄せは対象外。商品マスタはSKUの正本、在庫基盤は数量/引当/出荷取引の正本、ECはCheckout/注文/返品の正本。ブラウザからSpring APIへ直接接続しない。既存EC管理BFF、EC backendから用途別認証。独立DB、サービス間DB横断参照/FK禁止。
+
+## 1. ユースケースとApplicationService
+
+```mermaid
+flowchart LR
+  A["在庫管理スタッフ"]
+  E["EC backend"]
+  subgraph I["在庫基盤"]
+    subgraph S["在庫サービス / InventoryApplicationService"]
+      U01(["UC01 在庫検索"])
+      U02(["UC02 在庫照会"])
+      U03(["UC03 SKU在庫登録"])
+      U04(["UC04 販売可能数検索"])
+      U05(["UC05 調整履歴検索"])
+      U06(["UC06 調整履歴照会"])
+      U07(["UC07 入荷・在庫調整"])
+    end
+    subgraph R["引当サービス / InventoryReservationApplicationService"]
+      U08(["UC08 一括一時引当"])
+      U09(["UC09 引当検索"])
+      U10(["UC10 引当照会"])
+      U11(["UC11 期限延長"])
+      U12(["UC12 延長結果照会"])
+      U13(["UC13 正式引当"])
+      U14(["UC14 引当解除"])
+      U15(["UC15 一括出荷"])
+      U16(["UC16 出荷結果照会"])
+    end
+    subgraph V["返品入庫サービス / InventoryReturnApplicationService"]
+      U17(["UC17 再販可能返品入庫"])
+      U18(["UC18 返品入庫結果照会"])
+    end
+  end
+  A --> U01 & U02 & U03 & U05 & U06 & U07
+  E --> U04 & U08 & U09 & U10 & U11 & U12 & U13 & U14 & U15 & U16 & U17 & U18
+```
+
+各UCと公開業務メソッドを原則一対一。SKU残高・在庫調整はInventory集約、全SKU引当と一括出荷はInventoryReservation集約、出荷済み数量に対する返品入庫はInventoryReturn集約。複数集約の残高・履歴更新を単一DB TXで排他するApplicationService。Method Security＋SecurityContextから主体を取得、認証済issuer/aud/client/role/対象用途の検証、DomainはSpring/JWT非依存。Repository/ApplicationServiceはDomainと意味のある値を返す。ControllerはAPI表現変換、JSON Merge Patchの許可入力を検証。BFFでの通常の整形と、APIでの権限境界を混同しない。
+
+| UC | ApplicationService / Java署名案 | 責務 |
+|---|---|---|
+| 01 | InventoryApplicationService / Page<Inventory> search(Optional<SkuId> skuId, Pageable pageable) | スタッフの残高・有効引当検索 |
+| 02 | 同上 / Inventory lookup(SkuId skuId) | 単一SKU残高・有効引当・版 |
+| 03 | 同上 / Inventory register(ProductId productId, SkuId skuId, IdempotencyKey key) | 商品マスタに存在するSKUをゼロ残高で登録、一意 |
+| 04 | 同上 / List<InventoryAvailability> searchAvailabilities(List<SkuId> skuIds) | EC M2Mへ最大100 SKU、販売可能数のみ（派生Domain値） |
+| 05 | 同上 / Page<InventoryAdjustment> searchAdjustments(Optional<SkuId> skuId, Instant from, Instant to, Pageable pageable) | スタッフ監査履歴検索 |
+| 06 | 同上 / InventoryAdjustment lookupAdjustment(AdjustmentId id) | スタッフ単一履歴 |
+| 07 | 同上 / InventoryAdjustment adjust(SkuId skuId, long delta, InventoryAdjustmentKind kind, String reasonCode, IdempotencyKey key) | 入荷/実棚調整、操作者/MFA、利用可能数量を下回らない |
+| 08 | InventoryReservationApplicationService / InventoryReservation reserve(CheckoutId checkoutId, List<InventoryReservationLine> lines, IdempotencyKey key) | 同期全SKU引当、15分、同じCheckoutへの二重引当防止 |
+| 09 | 同上 / List<InventoryReservation> search(CheckoutId checkoutId) | 正確なCheckoutの応答喪失時検索（最大1件） |
+| 10 | 同上 / InventoryReservation lookup(ReservationId id) | 有効期限評価済み状態照会 |
+| 11 | 同上 / InventoryReservationExtension extend(ReservationId id, AttemptId attemptId, IdempotencyKey key) | Heldのみ、残り5分確保・上限20分、操作結果の固定 |
+| 12 | 同上 / InventoryReservationExtension lookupExtension(ExtensionId id) | 延長操作結果照会 |
+| 13 | 同上 / InventoryReservation commit(ReservationId id, OrderId orderId, IdempotencyKey key) | 有効Heldから正式引当、候補注文ID固定 |
+| 14 | 同上 / InventoryReservation release(ReservationId id, ReleaseReason reason, Optional<OrderId> orderId, IdempotencyKey key) | ECが確定した未成立補償/注文取消のみ、二重解放防止 |
+| 15 | 同上 / InventoryShipment ship(ShipmentId shipmentId, ReservationId reservationId, OrderId orderId, IdempotencyKey key) | 正式引当全SKU出荷、一括減数、immutable shipment |
+| 16 | 同上 / InventoryShipment lookupShipment(ShipmentId id) | 出荷応答喪失時の結果照会 |
+| 17 | InventoryReturnApplicationService / InventoryReturn receive(ReturnId returnId, ShipmentId originalShipmentId, List<InventoryReturnLine> lines, IdempotencyKey key) | 再販可能・受領済み数量のみ、元出荷と累積上限を照合して実在庫加算 |
+| 18 | 同上 / InventoryReturn lookup(ReturnId returnId) | 入庫応答喪失時の結果照会 |
+
+在庫登録時の商品SKU存在確認は用途限定商品マスタAPI GET /products/{productId}/skus/{skuId}（商品#116のSKU照会に inventory M2M の参照権限を追加する候補、原価/価格管理権限なし）をDB TX外で実施。登録入力のproductIdはSKUの所属照合用で、在庫の正本キーはSKU IDのみ。未知・所属不一致SKUには登録不可、販売可否自体はECが商品マスタの最新公開情報・掲載状態を検証。登録済みSKUの在庫を商品廃止で破壊しない。ECが指定するcheckout/order/shipment/return IDは認可されたEC backendの永続参照。顧客データ・価格・原価は保持しない。
+
+## 2. 状態・同時実行
+
+実在庫 onHand >=0、effectiveReserved = 現時点における有効な HELD（expiresAt>now）＋COMMITTED の明細数量集計、available=onHand−effectiveReserved >=0。実在庫だけをSKU行に保持、引当済数と販売可能数は予約から導出し二重正本にしない。GETは一貫したスナップショット・1つの現在時刻で評価、期限経過HeldはEXPIREDと表示する（読取で状態変更・履歴追記しない）。予約への次の書込でEXPIREDを確定し、失効履歴を追記可。期限を過ぎた予約を再利用せず、期限切れ処理の遅延でも在庫販売を妨げない。常駐在庫ジョブなし。集計負荷が顕在化した場合のみ永続カウンタの導入を再設計する。
+
+```mermaid
+stateDiagram-v2
+  [*] --> HELD
+  HELD --> HELD: 延長
+  HELD --> EXPIRED: 期限到来
+  HELD --> COMMITTED: 正式引当
+  HELD --> RELEASED: 未成立補償
+  COMMITTED --> RELEASED: 永続的未成立補償/注文取消
+  COMMITTED --> SHIPPED: 一括出荷
+  SHIPPED --> [*]
+  EXPIRED --> [*]
+  RELEASED --> [*]
+```
+
+- 在庫の全変更はSKU行をSKU ID昇順ロック、次に該当予約/出荷行をロック。同じ順序で複数SKUを扱う。予約明細は生成後不変、変更対象SKU集合の読取り後、SKUロック→予約再読取で状態と期限を再評価。単一SKU調整も同じロック。外部呼出し/待機中にDBロック保持しない。新規SKU登録はPK一意。
+- 初回引当の作成時刻は全SKUロック確保後の信頼できるサーバー時刻（Clock、ノード時刻同期）。同一TXで全行の有効引当集計/不足確認→予約・全明細・操作結果。1SKUでも不足なら全体失敗。重複SKU行を拒否、1〜100SKU、正整数数量、MAX境界・算術overflowのチェック。初期15分。checkoutId一意、同じCheckoutに別キーで予約を積めない。失効後は新しいCheckout。
+- 延長は一つの決済開始試行につき一度の永続リソース。引当HELDかつnow<expiresAt、サーバー判定で existing expiry >= now+5分なら変更不要、そうでなければ min(initialCreatedAt+20分, max(existingExpiry, now+5分))。上限のため5分を確保できない場合は409とし延長/PSP開始なし。Idempotency-KeyとattemptId一意、再送では初回結果を返し延長時刻を再計算しない。Extension結果は延長なしも記録する。ECは返却expiresAt/serverNowと購入受付状態を確認。
+- 正式引当は有効HeldからCOMMITTED。注文IDはECが成立前に確保した固定候補、注文レコードは正式引当成功後のEC TXで成立。正式引当は期限なし。ECの期限/取消が先行し注文未成立なら、ECの永続補償決定の後にrelease（理由PRE_ORDER_COMPENSATION）。注文成立後は注文取消を確定したECからだけrelease（ORDER_CANCELLED とorderId必須）。同じ予約のorderId/checkoutIdは書換不可。未成立補償と注文成立の排他はEC #16。出荷・解除の競合は予約ロック・正しい状態で一方だけ確定。解放済／期限切れの同一解除は変化なし。SHIPPEDからの解除・EXPIREDからCOMMITTEDは禁止。
+- 出荷は既存COMMITTED予約を全量消費。shipmentId/orderId固定、一予約一shipment。一括でonHandを明細数量だけ減らし、同TXで予約SHIPPED・出荷明細履歴・冪等記録。effectiveReservedが同量減る。外部APIが結果不明なら同キー再送またはGET、成功を偽装しない。ECは出荷業務確定前にこれを含む全操作の成功を確認。
+- 手動調整は入荷(正delta)または棚差訂正(非0の正負delta)。onHand+deltaがeffectiveReserved未満なら409、負在庫不可。監査者・理由・差分・結果を追記。返品は別経路のみ。
+- 返品入庫はECの現物受領・検品確定した再販可数量のみ。元出荷IDとSKU、returnId、累積戻し<=元出荷数量、1返却ID1取引、同一SKU重複拒否。在庫は返品申請・金融返金を自ら実行しない。元出荷明細を参照し、SKU/元出荷行ロック・同TXで実在庫を加算、返品履歴追記。非再販品は0数量操作で送らず、返金結果が不明でもECは金融/再入庫を独立追跡。出荷数量を超える入庫・他出荷への付替え不可。再販品のみ加算であるため全返品数量/金融上限の正本はEC。
+- 操作の永続キーは用途・client・Idempotency-Key・正規化入力digestの組。別入力で同キー409、DB commit後応答喪失は元結果/関連リソースLocation返却、認可/所有を再確認。失敗結果を保存して同キーで成功しない場合、ECは元操作の確定結果確認後に新キーを使う。状態遷移・数量・操作結果・履歴は一つのTX。API/DB内部の障害は503等で業務拒否と区別。
+
+## 3. 物理ERD候補
+
+```mermaid
+erDiagram
+  INVENTORY ||--o{ INVENTORY_ADJUSTMENT : records
+  INVENTORY ||--o{ INVENTORY_RESERVATION_LINE : reserves
+  INVENTORY_RESERVATION ||--|{ INVENTORY_RESERVATION_LINE : contains
+  INVENTORY_RESERVATION ||--o{ INVENTORY_RESERVATION_EXTENSION : extends
+  INVENTORY_RESERVATION ||--o| INVENTORY_SHIPMENT : ships
+  INVENTORY_SHIPMENT ||--|{ INVENTORY_SHIPMENT_LINE : records
+  INVENTORY_SHIPMENT ||--o{ INVENTORY_RETURN : original
+  INVENTORY_RETURN ||--|{ INVENTORY_RETURN_LINE : contains
+  INVENTORY_SHIPMENT_LINE ||--o{ INVENTORY_RETURN_LINE : source
+  INVENTORY {
+    uuid sku_id PK
+    bigint on_hand
+    bigint version
+    timestamptz updated_at
+  }
+  INVENTORY_ADJUSTMENT {
+    uuid id PK
+    uuid sku_id FK
+    bigint delta
+    bigint resulting_on_hand
+    text kind
+    text reason_code
+    text actor_ref
+    timestamptz occurred_at
+  }
+  INVENTORY_RESERVATION {
+    uuid id PK
+    uuid checkout_id UK
+    uuid order_id UK
+    text state
+    timestamptz created_at
+    timestamptz expires_at
+    bigint version
+    text release_reason
+  }
+  INVENTORY_RESERVATION_LINE {
+    uuid reservation_id FK
+    uuid sku_id FK
+    bigint quantity
+  }
+  INVENTORY_RESERVATION_EXTENSION {
+    uuid id PK
+    uuid reservation_id FK
+    uuid attempt_id
+    timestamptz effective_expires_at
+    timestamptz evaluated_at
+    boolean extended
+  }
+  INVENTORY_SHIPMENT {
+    uuid shipment_id PK
+    uuid reservation_id UK
+    uuid order_id UK
+    timestamptz shipped_at
+  }
+  INVENTORY_SHIPMENT_LINE {
+    uuid shipment_id FK
+    uuid sku_id FK
+    bigint quantity
+  }
+  INVENTORY_RETURN {
+    uuid return_id PK
+    uuid original_shipment_id FK
+    timestamptz received_at
+  }
+  INVENTORY_RETURN_LINE {
+    uuid return_id FK
+    uuid shipment_id FK
+    uuid sku_id FK
+    bigint quantity
+  }
+  INVENTORY_OPERATION {
+    text client_scope PK
+    text operation PK
+    text key_hash PK
+    text input_hash
+    text result_ref
+    text result_status
+    timestamptz completed_at
+  }
+```
+
+- INVENTORY.sku_idは商品基盤外部ID、同一DB横断FKなし。on_hand>=0、version>=0。調整は追記、delta≠0、kind/actor/reason必須。INDEX(sku_id,occurred_at,id)。状態操作に伴う数量変更は出荷/返品履歴から再構成・監査可能。
+- 予約order_idは正式引当前NULL、非NULL部分UNIQUE・確定後不変。expires_at>=created_at, expires_at<=created_at+20分。COMMITTED/SHIPPEDは上下の有効期限評価対象外。状態更新のversion増加、release_reasonは解放時必須。INDEX(state,expires_at)、明細PK(reservation_id,sku_id), INDEX(sku_id,reservation_id)。期限判定と残高集計・変更を同一ロック下で実施。
+- 延長UNIQUE(reservation_id,attempt_id)、初回結果不変。出荷reservation_id/order_id各一意、注文ID照合。出荷明細PK(shipment_id,sku_id)・数量正・予約明細と一致。返品return_id一意、明細PK(return_id,sku_id)・FK(shipment_id,sku_id)→元出荷、shipment_idが親元出荷と一致する複合FK/制約。元出荷数量以内を元出荷行＋SKUロックで累積検証。INDEX(shipment_id,sku_id)。履歴不変、個人情報なし。
+- 操作記録は上記PK、入力digestと確定時刻、結果参照を保存、生Bearer/PIIを保存しない。API応答喪失時も同じ業務IDで結果を照会できる。操作ログの保持は取引復旧期間と合わせて運用設計。
+
+## 4. APIと異常系
+
+[API別定義一覧](api/inventory/README.md) を正本候補とする。Private Spring、用途のscope、staffは在庫閲覧/調整別、調整・登録はMFA。EC M2Mは販売可能数と自身のCheckout/Order/Shipment/Return用途、調整・全在庫履歴は不可。商品/SKU在庫未登録は販売可否を0として扱い、存在しない在庫を自動生成しない。検索Pageは0始まり、size最大100。Idempotency-Keyは状態変更必須、同じ内容だけ元操作の確定結果と同じLocationを再送。状態が進んだ可変リソースの現在状態はGETで確認する。201/Location、GET/PATCH 200、構文400/認証401/認可403/不明404/不足・競合409/不正数量422/依存障害503。予約の不足時は不足SKUと要求数/availableのみ返し、カートへ戻す。
+
+| UC | HTTP | リソース |
+|---|---|---|
+| 01/03 | GET/POST | /inventories |
+| 02 | GET | /inventories/{skuId} |
+| 04 | GET | /inventory-availabilities?skuId=… |
+| 05/07 | GET/POST | /inventory-adjustments |
+| 06 | GET | /inventory-adjustments/{adjustmentId} |
+| 08/09 | POST/GET | /inventory-reservations |
+| 10/13/14 | GET/PATCH | /inventory-reservations/{reservationId} |
+| 11 | POST | /inventory-reservation-extensions |
+| 12 | GET | /inventory-reservation-extensions/{extensionId} |
+| 15 | POST | /inventory-shipments |
+| 16 | GET | /inventory-shipments/{shipmentId} |
+| 17 | POST | /inventory-returns |
+| 18 | GET | /inventory-returns/{returnId} |
+
+/inventory-reservations/{reservationId} PATCHはJSON Merge PatchでCOMMITTED＋orderId または RELEASED＋reason（必要に応じorderId）の片方だけ受け入れる。HTTP mappingは1つ、内容からサービスメソッドを選択する。共通transition権限に加えCOMMITTEDならec.inventory.commit、RELEASEDならec.inventory.releaseを検証する。外部から予約明細/期限/確定済みorderIdを任意上書きさせない。期限延長は監査可能な別業務リソース（Extension）で、APIクライアントが任意のexpiresAtを指定しない。出荷/返品は個別の取引リソース。GETは副作用なし。
+
+## 5. 受入・依存
+
+#52：SKU登録・調整・照会、未知SKU/認可、負数・引当以下の調整、同時操作、audit/結果照会。#56：最後1点に対して同時引当、全SKU失敗rollback、期限境界/最大20分/再送、延長対失効、正式引当対解除、出荷対取消、Checkoutの応答喪失。#96：再販可数量だけ戻す、再送・並行過剰入庫拒否、違う元出荷/SKU拒否、金融完了と入庫進行状態の独立。各自実PG/Compose、M2MとStaffの認証認可、既存Harness/CI。#118の正式承認と#18成立前には業務実装を開始しない。

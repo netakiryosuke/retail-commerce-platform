@@ -209,7 +209,7 @@ INBOUND_EVENTは正常処理済みイベントのみ。DLT未解決は成功記�
 | retail.point.order-events.dlt.v1 | point consumer | 同上。基幹失敗とは別 |
 | retail.member.lifecycle.v1（後続で必要な場合） | member Outbox / 限定groups | memberId、旧会員・退会requestId。#14/#17のprepare/commitを置換しない、必要時だけ追加 |
 
-dev公式apache/kafka JVM版単一KRaft、partitions=3, RF1/minISR1、broker非公開、producer/consumerを用途別に分離。prod想定MSK複数AZ/RF3/minISR2、TLS/IAM/ACL等は#24と実際のバージョン互換確認。topic dev保持7日、DLT30日の初期案、本番は復旧・再投入運用と停滞監視に応じ設定。Kafka保持と証憑法定保存は別。注文成立/取消は基幹売上計上しない。基幹は出荷/金融返品イベントを受け台帳計上、ポイントは出荷/取消/返品を別groupで処理。OrderAcceptedは予約維持・追跡のみ。schemaはUTF-8 JSON、版1をGit管理し、互換性を壊す変更は新version。想定外schema/eventは黙って補完しない。
+dev公式apache/kafka JVM版単一KRaft、partitions=3, RF1/minISR1、broker非公開、producer/consumerを用途別に分離。prod想定MSK複数AZ/RF3/minISR2、TLS/IAM/ACL等は#24と実際のバージョン互換確認。topic dev保持7日、DLT30日の初期案、本番は復旧・再投入運用と停滞監視に応じ設定。Kafka保持と証憑法定保存は別。注文成立/取消は基幹売上計上しない。基幹は出荷/金融返品イベントを受け台帳計上、ポイントは別groupで注文成立/出荷/取消/返品を順序どおり処理。OrderAcceptedは予約の会員・checkout・使用ptを照合してorderIdを固定し、利用0ptでも受信順序を記録（売上/ポイント残高変動なし）。ポイント側は先行注文sequence未適用の後続イベントを保留・再送し、予約紐付けとsequence記録を同一TX。基幹側は成立/取消で売上を計上しない。schemaはUTF-8 JSON、版1をGit管理し、互換性を壊す変更は新version。想定外schema/eventは黙って補完しない。
 
 ### イベント項目契約
 
@@ -222,7 +222,7 @@ dev公式apache/kafka JVM版単一KRaft、partitions=3, RF1/minISR1、broker非�
 | OrderShipped | shipmentId, currency=JPY, pointReservationId（使用時のみ）, grossAmount, pointDiscountAmount, chargeAmount（値引後税込請求）, taxAmount, netSalesAmount, earnedPoints, earnRuleVersion, lines |
 | ReturnRefunded | returnId, originalShipmentId, currency=JPY, 元取引配賦に基づくgross/pointDiscount/charge refund/tax/netSalesAmounts, usedPointsReturned, earnedPointsRevoked, lines |
 
-出荷line：lineId, lineType PRODUCT/SHIPPING, skuId/skuName/commonCategoryId/categoryName（商品行）, quantity, grossAmount, pointDiscountAmount, chargeAmount, netSalesAmount, taxAmount, taxRateBasisPoints, usedPoints, earnedPoints。返品line：originalLineId, same lineType, quantity, resellableQuantity, 元配賦amounts/taxRateBasisPoints, usedPointsReturned, earnedPointsRevoked。送料行は別区分（quantity=1、SKUなし、使用/付与0）。税率bps 1000=10%、800=8%、100=1%。非負整数円・数量/金額・元明細配賦/合計一致を検証し、返品の負符号は基幹で一度だけ変換。原価、配送PII、領収書PDF、生token、PAN/CVCは送信しない。schemaは [order-event schema](events/order-event.v1.schema.json)、サンプルは [fixtures](events/fixtures/README.md) に定義。
+出荷line：lineId, lineType PRODUCT/SHIPPING, skuId/skuName/commonCategoryId/categoryName（商品行）, quantity, grossAmount, pointDiscountAmount, chargeAmount, netSalesAmount, taxAmount, taxRateBasisPoints, usedPoints, earnedPoints。返品line：originalLineId, same lineType, quantity, resellableQuantity, 元配賦amounts/taxRateBasisPoints, usedPointsReturned, earnedPointsRevoked。送料行は別区分（quantity=1、SKUなし、使用/付与0）。税率bps 1000=10%、800=8%、100=1%。非負整数円・数量/金額・元明細配賦/合計一致を検証する。#17のポイント配賦契約（PO合意・bc8733e）：元出荷明細の同一SKU数量Q、使用/付与それぞれの総pt Pについて固定通番1..Qへ均等整数配賦、余りは若い通番から1pt。ECは金融返品確定順に既済数量kから今回n個を採用し、F(k)=floor(P/Q)×k+min(k,P mod Q)による差F(k+n)−F(k)を使用返還/付与取消のイベント値とする。ポイント側は元明細P/Q・先行返品記録・今回数量で照合し、全量返品時に元Pと一致させる。例Q=2,P=1の1個ずつ返品は1pt,0pt。イベントの既存line合計とquantityで表現できるため追加wire項目は不要。返品確定順が逆転した場合は先行sequenceを待つ。返品の負符号は基幹で一度だけ変換。原価、配送PII、領収書PDF、生token、PAN/CVCは送信しない。schemaは [order-event schema](events/order-event.v1.schema.json)、サンプルは [fixtures](events/fixtures/README.md) に定義。
 
 ## 7. Outbox・Consumer・復旧
 

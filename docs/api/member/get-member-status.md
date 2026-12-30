@@ -1,0 +1,92 @@
+# 会員の状態照会
+
+| 項目 | 内容 |
+| --- | --- |
+| サブシステム | 会員基盤（member-service） |
+| サービスタイプ | API |
+| 実装タイプ | Spring Boot |
+| ステータス | 設計レビュー候補（未実装） |
+| エンドポイント | `GET /admin/members/{ref}/status` |
+| Audience | `member-admin-api` |
+| 必要権限 | `member.admin.status` |
+
+## 概要
+
+権限を持つスタッフが会員の状態と退会処理中かを照会します。
+
+閉域API。ブラウザから直接呼び出さない。認証認可・処理責務・トランザクションは [会員詳細設計](../../MEMBER_API_ERD_USECASES.md) を参照。
+
+## リクエスト
+
+### RequestHeader
+
+| | 項目名 | 型 | 必須・書式 | 説明 |
+| --- | --- | --- | --- | --- |
+| 1 | `Authorization` | 文字列 | 必須、Bearer <access token> | 用途別の検証済みOAuth2アクセストークン |
+
+### PathParameters
+
+| | 項目名 | 型 | 必須・書式 | 説明 |
+| --- | --- | --- | --- | --- |
+| 1 | `ref` | 文字列 | 必須、uuid | 事務処理用の会員参照ID |
+
+### QueryParameters
+
+なし
+
+### RequestBody
+
+なし
+
+## レスポンス
+
+### 正常系 ResponseHeader
+
+なし
+
+### 正常系 ResponseBody
+
+| | 項目名 | 型 | 説明（書式） |
+| --- | --- | --- | --- |
+| 1 | `ref` | 文字列 | 事務処理用の会員参照ID、uuid、必須 |
+| 2 | `status` | 文字列 | 会員または退会依頼の状態、`PROVISIONAL` / `FULL` / `WITHDRAWN`、必須 |
+| 3 | `version` | 整数 | 会員版（楽観ロック用）、int64、0以上、必須 |
+| 4 | `withdrawalPending` | 真偽値 | 退会手続き中か、必須 |
+
+### レスポンスステータス
+
+| HTTPステータス | 発生条件 |
+| --- | --- |
+| `200` | 状態 |
+| `401` | 認証不能またはトークン不正 |
+| `403` | 権限不足、現在の資格なし、確認不足 |
+| `404` | 本人未登録または開示不可の対象 |
+| `409` | 状態・冪等キー競合または未完了取引 |
+| `412` | 版不一致 |
+| `422` | 入力/業務制約違反 |
+| `429` | 過剰試行 |
+| `503` | 依存サービス障害、結果照会必要 |
+
+### 200 OK
+
+```json
+{
+  "ref": "33333333-3333-4333-8333-333333333333",
+  "status": "FULL",
+  "version": 1,
+  "withdrawalPending": false
+}
+```
+
+### 404 Not Found（エラー例）
+
+```json
+{
+  "code": "NOT_FOUND",
+  "correlationId": "request-example-001"
+}
+```
+
+エラーコードの名称は設計候補。実レスポンスはOpenAPIと共通エラー契約に整合させる。
+
+[OpenAPI定義書](../member.openapi.json) ／ [会員API一覧](README.md)

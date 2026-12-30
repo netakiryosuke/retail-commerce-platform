@@ -1,0 +1,6 @@
+\getenv password EC_PASSWORD
+CREATE ROLE ec_app LOGIN PASSWORD :'password';
+REVOKE CONNECT ON DATABASE ec FROM PUBLIC;
+GRANT CONNECT, CREATE ON DATABASE ec TO ec_app;
+GRANT CREATE ON SCHEMA public TO ec_app;
+ALTER ROLE ec_app IN DATABASE ec SET search_path TO ec, public;

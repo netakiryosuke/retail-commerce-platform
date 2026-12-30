@@ -2,19 +2,35 @@
 set -euo pipefail
 
 directory=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-project="retail-kafka-smoke-$$"
+project="retail-kafka-smoke-$(od -An -N16 -tx1 /dev/urandom | tr -d '[:space:]')"
+[[ "$project" =~ ^retail-kafka-smoke-[0-9a-f]{32}$ ]]
 compose=(docker compose -f "$directory/compose.yaml" -p "$project" --profile dev)
 order_topic=retail.ec.order-events.v1
 core_dlt=retail.core.order-events.dlt.v1
 point_dlt=retail.point.order-events.dlt.v1
 
-# 実業務group/データと混ざらない専用の一時Compose環境のみを破棄する。
+"${compose[@]}" config --quiet
+
+# PID再利用や既存の同名volume/networkによるデータ消去を防ぐ。
+label_filter="label=com.docker.compose.project=$project"
+existing_containers=$(docker ps -aq --filter "$label_filter")
+existing_networks=$(docker network ls -q --filter "$label_filter")
+existing_volumes=$(docker volume ls -q --filter "$label_filter")
+network_names=$(docker network ls --format '{{.Name}}')
+volume_names=$(docker volume ls --format '{{.Name}}')
+if [[ -n "$existing_containers$existing_networks$existing_volumes" ]] ||
+   grep -Fxq "${project}_events" <<< "$network_names" ||
+   grep -Fxq "${project}_data" <<< "$volume_names"; then
+  printf '既存Composeリソースと衝突したため中止します: %s\n' "$project" >&2
+  exit 1
+fi
+
+# 事前確認済みの一時Compose projectのみ、失敗時も破棄する。
 cleanup() {
-  "${compose[@]}" down -v --remove-orphans
+  "${compose[@]}" down -v
 }
 trap cleanup EXIT
 
-"${compose[@]}" config --quiet
 "${compose[@]}" up -d --wait --wait-timeout 180 kafka
 "${compose[@]}" run --rm kafka-topics
 "${compose[@]}" run --rm kafka-topics

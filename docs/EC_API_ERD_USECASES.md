@@ -160,7 +160,7 @@ flowchart LR
       U48(["UC48 出荷確定操作"])
       U49(["UC49 出荷結果照会"])
     end
-    subgraph S21["ReturnApplicationService"]
+    subgraph S21["OrderReturnApplicationService"]
       U50(["UC50 返品依頼検索"])
       U51(["UC51 返品依頼登録"])
       U52(["UC52 返品依頼照会"])
@@ -186,11 +186,11 @@ flowchart LR
 | 68 | OrderApplicationService | Order completeDelivery(OrderId id, long expectedVersion, IdempotencyKey key) | スタッフによる配送完了の記録（デモ手動確認）、注文受付完了、退会競合 |
 | 48 | OrderApplicationService | Shipment ship(OrderId id, long expectedVersion, IdempotencyKey key) | 固定顧客総額、税・capture/在庫確保、Outbox一括。 |
 | 49 | OrderApplicationService | Shipment lookupShipment(ShipmentId id) | 出荷確定/処理中/支払注意、再送照会。 |
-| 50 | ReturnApplicationService | Page<ReturnRequest> search(Optional<OrderId> orderId, Optional<ReturnStatus> status, Pageable pageable) | 本人/スタッフ、受付/返金状態。 |
-| 51 | ReturnApplicationService | ReturnRequest register(OrderId id, List<ReturnLine> lines, String reason, Optional<VerifiedCaseReference> caseRef, IdempotencyKey key) | 本人14日内、スタッフ例外は確認済みケース必須。数量排他。 |
-| 52 | ReturnApplicationService | ReturnRequest lookup(ReturnId id) | 本人/権限・ケース、状態・明細。 |
-| 53 | ReturnApplicationService | ReturnRequest inspect(ReturnId id, List<InspectedReturnLine> lines, String reasonCode, long expectedVersion, IdempotencyKey key) | スタッフ検品、承認・一部・却下、返金と再入庫操作を固定。 |
-| 54 | ReturnApplicationService | ReturnRequest cancel(ReturnId id, long expectedVersion, IdempotencyKey key) | 本人、検品承認/金融開始前のみ。 |
+| 50 | OrderReturnApplicationService | Page<OrderReturn> search(Optional<OrderId> orderId, Optional<ReturnStatus> status, Pageable pageable) | 本人/スタッフ、受付/返金状態。独立返品取引として注文IDで検索でき、スタッフは複数注文を横断するためトップレベル `/order-returns` を使用する。 |
+| 51 | OrderReturnApplicationService | OrderReturn register(OrderId id, List<OrderReturnLine> lines, String reason, Optional<VerifiedCaseReference> caseRef, IdempotencyKey key) | 本人14日内、スタッフ例外は確認済みケース必須。数量排他。 |
+| 52 | OrderReturnApplicationService | OrderReturn lookup(ReturnId id) | 本人/権限・ケース、状態・明細。 |
+| 53 | OrderReturnApplicationService | OrderReturn inspect(ReturnId id, List<InspectedOrderReturnLine> lines, String reasonCode, long expectedVersion, IdempotencyKey key) | スタッフ検品、承認・一部・却下、返金と再入庫操作を固定。 |
+| 54 | OrderReturnApplicationService | OrderReturn cancel(ReturnId id, long expectedVersion, IdempotencyKey key) | 本人、検品承認/金融開始前のみ。 |
 | 55 | TransactionDocumentApplicationService | Page<TransactionDocument> search(OrderId orderId, Pageable pageable) | 元領収書・返金明細、本人/確認済み窓口。 |
 | 56 | TransactionDocumentApplicationService | TransactionDocument lookup(DocumentId id) | 発行状態・不変番号・対象認可。 |
 | 57 | TransactionDocumentApplicationService | DocumentContent download(DocumentId id) | 発行済原本、非公開ストレージ、BFF中継。 |

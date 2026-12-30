@@ -1,4 +1,4 @@
-# 返品依頼検索
+# 返品依頼照会
 
 | 項目 | 内容 |
 |---|---|
@@ -6,14 +6,14 @@
 | サービスタイプ | API |
 | 実装タイプ | Spring Boot |
 | ステータス | 設計レビュー候補（未実装） |
-| エンドポイント | `GET /return-requests` |
+| エンドポイント | `GET /order-returns/{returnId}` |
 | Audience | `ec-api` |
 | 必要権限 | `return.read`（対象・actor権限を追加確認） |
-| UC | 50 |
+| UC | 52 |
 
 ## 概要
 
-本人/スタッフ、受付/返金状態。
+本人/権限・ケース、状態・明細。
 
 Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態を照合。本人指定のmemberIdは信用しない。
 
@@ -28,16 +28,13 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 
 ### PathParameters
 
-なし
+| 項目名 | 型 | 必須・書式 | 説明 |
+|---|---|---|---|
+| `returnId` | 文字列 | 必須、uuid | 対象ID |
 
 ### QueryParameters
 
-| 項目名 | 型 | 必須・書式 | 説明 |
-|---|---|---|---|
-| `orderId` | 文字列 | 任意、uuid | 注文ID |
-| `status` | 文字列 | 任意 | 返品状態 |
-| `page` | 整数 | 任意、最小0 | ページ番号 |
-| `size` | 整数 | 任意、最小1 | ページサイズ |
+なし
 
 ### RequestBody
 
@@ -47,17 +44,23 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 
 ### 正常系 ResponseHeader
 
-なし
+| 項目名 | 型 | 説明 |
+|---|---|---|
+| ETag | 文字列 | 対象版の強いETag、子明細更新は親版を照合 |
 
 ### 正常系 ResponseBody
 
 | 項目名 | 型 | 必須・書式 | 説明 |
 |---|---|---|---|
-| `content` | ReturnRequest[] | 必須、最小0件、最大100件 |  |
-| `number` | 整数 | 必須、最小0 | ページ番号 |
-| `size` | 整数 | 必須、最小1 | ページサイズ |
-| `totalElements` | 整数 | 必須、最小0 | 全件数 |
-| `totalPages` | 整数 | 必須、最小0 | 総ページ数 |
+| `id` | 文字列 | 必須、uuid | リソースID |
+| `orderId` | 文字列 | 必須、uuid | 元注文ID |
+| `state` | 文字列 | 必須、`REQUESTED` / `APPROVED` / `REJECTED` / `CANCELLED` / `REFUND_PENDING` / `REFUNDED` / `COMPLETED` | 状態 |
+| `lines` | OrderReturnLine[] | 必須、最小1件、最大100件 |  |
+| `reason` | 文字列 | 必須 | 返品理由 |
+| `refundAmount` | 整数 / null | 必須 |  |
+| `inventoryReturnState` | 文字列 | 必須、`NOT_REQUIRED` / `WAITING` / `PENDING` / `COMPLETED` / `FAILED` | 入庫結果 |
+| `version` | 整数 | 必須、最小0 | 状態版 |
+| `requestedAt` | 文字列 | 必須、date-time | 受付時刻 |
 
 ### レスポンスステータス
 
@@ -75,30 +78,22 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 
 ```json
 {
-  "content": [
+  "id": "99999999-9999-4999-8999-999999999999",
+  "orderId": "77777777-7777-4777-8777-777777777777",
+  "state": "REQUESTED",
+  "lines": [
     {
-      "id": "99999999-9999-4999-8999-999999999999",
-      "orderId": "77777777-7777-4777-8777-777777777777",
-      "state": "REQUESTED",
-      "lines": [
-        {
-          "originalLineId": "44444444-4444-4444-8444-444444444444",
-          "requestedQuantity": 1,
-          "approvedQuantity": null,
-          "resellableQuantity": null
-        }
-      ],
-      "reason": "都合による返品",
-      "refundAmount": null,
-      "inventoryReturnState": "WAITING",
-      "version": 1,
-      "requestedAt": "2026-12-30T10:00:00Z"
+      "originalLineId": "44444444-4444-4444-8444-444444444444",
+      "requestedQuantity": 1,
+      "approvedQuantity": null,
+      "resellableQuantity": null
     }
   ],
-  "number": 0,
-  "size": 20,
-  "totalElements": 1,
-  "totalPages": 1
+  "reason": "都合による返品",
+  "refundAmount": null,
+  "inventoryReturnState": "WAITING",
+  "version": 1,
+  "requestedAt": "2026-12-30T10:00:00Z"
 }
 ```
 

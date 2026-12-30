@@ -6,7 +6,7 @@
 | サービスタイプ | API |
 | 実装タイプ | Spring Boot |
 | ステータス | 設計レビュー候補（未実装） |
-| エンドポイント | `POST /return-requests` |
+| エンドポイント | `POST /order-returns` |
 | Audience | `ec-api` |
 | 必要権限 | `return.create`（対象・actor権限を追加確認） |
 | UC | 51 |
@@ -41,7 +41,7 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 | 項目名 | 型 | 必須・書式 | 説明 |
 |---|---|---|---|
 | `orderId` | 文字列 | 必須、uuid | 元注文ID |
-| `lines` | ReturnLineCreate[] | 必須、最小1件、最大100件 |  |
+| `lines` | OrderReturnLineCreate[] | 必須、最小1件、最大100件 |  |
 | `reason` | 文字列 | 必須 | 返品理由 |
 | `verifiedCaseRef` | 文字列 | 任意 | スタッフ代理時の本人確認ケース |
 
@@ -66,7 +66,7 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 
 | 項目名 | 型 | 説明 |
 |---|---|---|
-| Location | 文字列 | 作成resource参照：/return-requests/{returnId} |
+| Location | 文字列 | 作成resource参照：/order-returns/{returnId} |
 | ETag | 文字列 | 対象版の強いETag、子明細更新は親版を照合 |
 
 ### 正常系 ResponseBody
@@ -76,7 +76,7 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 | `id` | 文字列 | 必須、uuid | リソースID |
 | `orderId` | 文字列 | 必須、uuid | 元注文ID |
 | `state` | 文字列 | 必須、`REQUESTED` / `APPROVED` / `REJECTED` / `CANCELLED` / `REFUND_PENDING` / `REFUNDED` / `COMPLETED` | 状態 |
-| `lines` | ReturnLine[] | 必須、最小1件、最大100件 |  |
+| `lines` | OrderReturnLine[] | 必須、最小1件、最大100件 |  |
 | `reason` | 文字列 | 必須 | 返品理由 |
 | `refundAmount` | 整数 / null | 必須 |  |
 | `inventoryReturnState` | 文字列 | 必須、`NOT_REQUIRED` / `WAITING` / `PENDING` / `COMPLETED` / `FAILED` | 入庫結果 |

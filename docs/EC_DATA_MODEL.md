@@ -114,20 +114,20 @@ stateDiagram-v2
 
 ```mermaid
 erDiagram
-  EC_ORDER ||--o{ RETURN_REQUEST : returns
-  RETURN_REQUEST ||--|{ RETURN_LINE : includes
-  SHIPMENT_LINE ||--o{ RETURN_LINE : original
-  RETURN_REQUEST ||--o{ RETURN_FINANCE : processes
-  RETURN_REQUEST ||--o{ RETURN_RESTOCK : processes
+  EC_ORDER ||--o{ ORDER_RETURN : returns
+  ORDER_RETURN ||--|{ ORDER_RETURN_LINE : includes
+  SHIPMENT_LINE ||--o{ ORDER_RETURN_LINE : original
+  ORDER_RETURN ||--o{ RETURN_FINANCE : processes
+  ORDER_RETURN ||--o{ RETURN_RESTOCK : processes
   EC_ORDER ||--o{ TRANSACTION_DOCUMENT : evidence
-  RETURN_REQUEST o|--o{ TRANSACTION_DOCUMENT : refund_note
+  ORDER_RETURN o|--o{ TRANSACTION_DOCUMENT : refund_note
   EC_ORDER ||--o{ PRIVACY_ERASURE_CASE : tracks
 ```
 
 | 表 | PK/FK・主な列 | 制約 |
 |---|---|---|
-| return_request | id PK, order_id FK, member_id, request_status, requested_at, reason, requester_kind, verified_case_id NULL, inspected_by NULL, decided_at NULL, decision_reason NULL, version | REQUESTED/APPROVED/REJECTED/CANCELLED/REFUND_PENDING/REFUNDED/COMPLETED。本人の出荷日から14日、代理はケース・理由必須、旧IDの購入を復活させない。金額/数量確定後取消不可。 |
-| return_line | (return_id,line_id) PK/FK, original_shipment_line_id FK, requested_qty, approved_qty NULL, resellable_qty NULL, inspection_reason NULL, allocated_gross/discount/charge/tax/net/used_pt/earned_pt NULL, first_unit_ordinal NULL | 申請時元行の未返数量を仮確保、pending+確定合計<=元数量、原行ロック。一部承認で差分を解放、返金確定時の固定通番/累積差（#17/#19）を注文内金融確定順に固定。再販可<=実受領承認数。 |
+| order_return | id PK, order_id FK, member_id, status, requested_at, reason, requester_kind, verified_case_id NULL, inspected_by NULL, decided_at NULL, decision_reason NULL, version | REQUESTED/APPROVED/REJECTED/CANCELLED/REFUND_PENDING/REFUNDED/COMPLETED。本人の出荷日から14日、代理はケース・理由必須、旧IDの購入を復活させない。金額/数量確定後取消不可。 |
+| order_return_line | (return_id,line_id) PK/FK, original_shipment_line_id FK, requested_qty, approved_qty NULL, resellable_qty NULL, inspection_reason NULL, allocated_gross/discount/charge/tax/net/used_pt/earned_pt NULL, first_unit_ordinal NULL | 申請時元行の未返数量を仮確保、pending+確定合計<=元数量、原行ロック。一部承認で差分を解放、返金確定時の固定通番/累積差（#17/#19）を注文内金融確定順に固定。再販可<=実受領承認数。 |
 | return_finance | id PK, return_id FK, capture_id NULL, merchant_refund_reference UK, psp_refund_id NULL, amount/tax/point snapshot, state, operation_key UK, lease/version | 同一returnの返金処理は一意、0円はPSPなし。元captureに対する確定/不明累計上限、外部結果を永続追跡。 |
 | return_restock | id PK, return_id UK FK, original_shipment_id, inventory_return_id NULL, state, operation_key UK, lease/version | 再販可数量のみ、返金と独立状態、再販不可品の在庫増なし。 |
 | transaction_document | id PK, document_number UK, order_id FK, return_id NULL FK, kind, source_version, state, storage_key NULL UK, sha256 NULL, byte_size NULL, frozen_payload, generated_at NULL, retention_until | ORIGINAL_RECEIPTは出荷確定1件、REFUND_STATEMENTは金融返品確定取引1件（部分UNIQUE）。PENDING/READY/FAILED、READYのPDFハッシュ・内容・番号不変、元領収書を差替えない。原本をprivate保存。 |

@@ -83,10 +83,10 @@
 
 | API | Method | Endpoint |
 |---|---|---|
-| [返品依頼検索](search-return-requests.md) | GET | `/return-requests` |
-| [返品依頼登録](create-return-request.md) | POST | `/return-requests` |
-| [返品依頼照会](lookup-return-request.md) | GET | `/return-requests/{returnId}` |
-| [現品検品・承認・返品申請取消](update-return-request.md) | PATCH | `/return-requests/{returnId}` |
+| [返品依頼検索](search-order-returns.md) | GET | `/order-returns` |
+| [返品依頼登録](create-order-return.md) | POST | `/order-returns` |
+| [返品依頼照会](lookup-order-return.md) | GET | `/order-returns/{returnId}` |
+| [現品検品・承認・返品申請取消](update-order-return.md) | PATCH | `/order-returns/{returnId}` |
 
 ## DOC
 

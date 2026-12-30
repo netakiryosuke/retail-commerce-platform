@@ -6,7 +6,7 @@
 | サービスタイプ | API |
 | 実装タイプ | Spring Boot |
 | ステータス | 設計レビュー候補（未実装） |
-| エンドポイント | `PATCH /return-requests/{returnId}` |
+| エンドポイント | `PATCH /order-returns/{returnId}` |
 | Audience | `ec-api` |
 | 必要権限 | `return.transition`（対象・actor権限を追加確認） |
 | UC | 53 / 54 |
@@ -89,7 +89,7 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 | `id` | 文字列 | 必須、uuid | リソースID |
 | `orderId` | 文字列 | 必須、uuid | 元注文ID |
 | `state` | 文字列 | 必須、`REQUESTED` / `APPROVED` / `REJECTED` / `CANCELLED` / `REFUND_PENDING` / `REFUNDED` / `COMPLETED` | 状態 |
-| `lines` | ReturnLine[] | 必須、最小1件、最大100件 |  |
+| `lines` | OrderReturnLine[] | 必須、最小1件、最大100件 |  |
 | `reason` | 文字列 | 必須 | 返品理由 |
 | `refundAmount` | 整数 / null | 必須 |  |
 | `inventoryReturnState` | 文字列 | 必須、`NOT_REQUIRED` / `WAITING` / `PENDING` / `COMPLETED` / `FAILED` | 入庫結果 |

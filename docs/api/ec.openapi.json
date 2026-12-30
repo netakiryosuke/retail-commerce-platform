@@ -7470,9 +7470,9 @@
         }
       }
     },
-    "/return-requests": {
+    "/order-returns": {
       "get": {
-        "operationId": "searchReturnRequests",
+        "operationId": "searchOrderReturns",
         "summary": "返品依頼検索",
         "description": "本人/スタッフ、受付/返金状態。",
         "security": [
@@ -7644,7 +7644,7 @@
         }
       },
       "post": {
-        "operationId": "createReturnRequest",
+        "operationId": "createOrderReturn",
         "summary": "返品依頼登録",
         "description": "本人14日内、スタッフ例外は確認済みケース必須。数量排他。",
         "security": [
@@ -7702,7 +7702,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ReturnRequest"
+                  "$ref": "#/components/schemas/OrderReturn"
                 },
                 "example": {
                   "id": "99999999-9999-4999-8999-999999999999",
@@ -7828,9 +7828,9 @@
         }
       }
     },
-    "/return-requests/{returnId}": {
+    "/order-returns/{returnId}": {
       "get": {
-        "operationId": "lookupReturnRequest",
+        "operationId": "lookupOrderReturn",
         "summary": "返品依頼照会",
         "description": "本人/権限・ケース、状態・明細。",
         "security": [
@@ -7880,7 +7880,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ReturnRequest"
+                  "$ref": "#/components/schemas/OrderReturn"
                 },
                 "example": {
                   "id": "99999999-9999-4999-8999-999999999999",
@@ -7966,7 +7966,7 @@
         }
       },
       "patch": {
-        "operationId": "updateReturnRequest",
+        "operationId": "updateOrderReturn",
         "summary": "現品検品・承認・返品申請取消",
         "description": "スタッフ検品、承認・一部・却下、返金と再入庫操作を固定。 本人、検品承認/金融開始前のみ。",
         "security": [
@@ -8039,7 +8039,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ReturnRequest"
+                  "$ref": "#/components/schemas/OrderReturn"
                 },
                 "example": {
                   "id": "99999999-9999-4999-8999-999999999999",
@@ -8075,7 +8075,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ReturnRequest"
+                  "$ref": "#/components/schemas/OrderReturn"
                 }
               }
             }
@@ -11814,7 +11814,7 @@
           "amounts"
         ]
       },
-      "ReturnLineCreate": {
+      "OrderReturnLineCreate": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
@@ -11847,7 +11847,7 @@
           "lines": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/ReturnLineCreate"
+              "$ref": "#/components/schemas/OrderReturnLineCreate"
             },
             "minItems": 1,
             "maxItems": 100
@@ -11962,7 +11962,7 @@
           }
         ]
       },
-      "ReturnLine": {
+      "OrderReturnLine": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
@@ -12011,7 +12011,7 @@
           "resellableQuantity"
         ]
       },
-      "ReturnRequest": {
+      "OrderReturn": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
@@ -12041,7 +12041,7 @@
           "lines": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/ReturnLine"
+              "$ref": "#/components/schemas/OrderReturnLine"
             },
             "minItems": 1,
             "maxItems": 100
@@ -12852,7 +12852,7 @@
           "content": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/ReturnRequest"
+              "$ref": "#/components/schemas/OrderReturn"
             },
             "minItems": 0,
             "maxItems": 100

@@ -51,7 +51,6 @@ export async function backchannelLogout(request: Request, verifier: KeycloakToke
     await store.revokeIdentity(event);
     return response(200);
   } catch (error) {
-    // トークンや個人情報の漏えいを防ぐため、例外の詳細を応答やログに含めない。
     if (error instanceof InvalidLogoutEvent || (error instanceof errors.JOSEError && INVALID_CODES.has(error.code))) {
       return response(400);
     }

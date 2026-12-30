@@ -1917,7 +1917,7 @@
     },
     "/product-categories": {
       "get": {
-        "operationId": "listProductCategorys",
+        "operationId": "listProductCategories",
         "summary": "共通商品分類検索",
         "description": "会社共通分類検索（EC閲覧カテゴリとは別）。",
         "security": [

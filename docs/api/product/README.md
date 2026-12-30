@@ -18,7 +18,7 @@
 | [ブランド照会](get-brand.md) | GET | `/brands/{brandId}` |
 | [ブランド更新](update-brand.md) | PATCH | `/brands/{brandId}` |
 | [ブランド廃止](retire-brand.md) | DELETE | `/brands/{brandId}` |
-| [共通商品分類検索](list-product-categorys.md) | GET | `/product-categories` |
+| [共通商品分類検索](list-product-categories.md) | GET | `/product-categories` |
 | [共通商品分類登録](create-product-category.md) | POST | `/product-categories` |
 | [共通商品分類照会](get-product-category.md) | GET | `/product-categories/{categoryId}` |
 | [共通商品分類更新](update-product-category.md) | PATCH | `/product-categories/{categoryId}` |

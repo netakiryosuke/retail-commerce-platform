@@ -11,3 +11,17 @@ The project workflow is defined in [WORKING_AGREEMENT.md](WORKING_AGREEMENT.md).
 - Keep the App secret and all other credentials outside code, Issues, PRs, logs and artifacts. Never request that the PO post a credential.
 - For independent review, a reviewer separate from implementation reads the assigned Issue, full diff and exact HEAD. Use [independent-application-review](.agents/skills/independent-application-review/SKILL.md) for application code and application-side tooling. Use [independent-infrastructure-review](.agents/skills/independent-infrastructure-review/SKILL.md) for Terraform and infrastructure changes. If both are involved, review both applicable scopes without conflating them. The skills contain general review principles, not private source evidence. Apply the project-specific Harness and business rules independently. Report findings and recommendations only; PM verifies the actual review gates.
 - Raise design disagreements and justified improvements as separate suggestions or Issues when outside the current scope.
+
+## Code Review Rules
+
+Apply these rules to changed behavior. Cite the changed line, the affected contract, the consequence and a safe fix. Report ordinary bugs too. Codex findings supplement CI and independent review. Leave mechanical SQL, naming and formatting checks to Harness and linters.
+
+### Preserve effective verification
+
+For build, CI and verification script changes, trace the PR entry point through to the checks that actually run. Flag a required check that loses coverage or can fail while CI passes. For example, a green Maven build can omit layered/DDD rules or embedded SQL checks if the rule sets or goals are no longer bound. A moved step is safe if the same inputs and failures still reach a required gate. An absent OpenAPI directory can legitimately leave its conditional check inactive.
+
+### Keep roles and grouping clear
+
+When writing or reviewing code, name dependencies by role. Prefer `MemberIdentityLinkDao memberIdentityLinkDao` over `MemberIdentityLinkDao dao` when the latter hides which data is handled. Keep related fields together. Treat unclear abbreviations and isolated blank lines that suggest a false grouping as low-priority readability suggestions only. Leave clear local names, `id`, established abbreviations and deliberate group boundaries alone.
+
+When writing or reviewing comments, omit restatements of the code. Explain non-obvious reasons, constraints or intent in Japanese. Preserve English proper names and verbatim external contracts. Treat comment style as a low-priority readability suggestion only.

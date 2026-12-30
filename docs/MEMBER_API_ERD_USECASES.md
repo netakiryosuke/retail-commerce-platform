@@ -86,17 +86,17 @@ ApplicationServiceの全外部公開メソッドはSpring Method Security（例 
 
 | UC | クラス | Javaメソッド署名案 | 認可・責務 |
 |---|---|---|---|
-| 01 | MemberRegistrationApplicationService | Member.Provisional register(Consent consent, IdempotencyKey key) | 認証済み未登録本人、IdPメール確認、規約版、Member+IdentityLink同一TX |
-| 02 | 同上 | Member.Full register(Consent consent, Profile profile, IdempotencyKey key) | 直接本登録の必須profile、同一POST本文型によるオーバーロード |
-| 03 | 同上 | Member.Full promote(Member.Full member, long expectedVersion, IdempotencyKey key) | 仮会員本人、元ID/codeを保持し会員版を照合、Domainのpromoteを使用 |
-| 04/09 | MemberApplicationService | Page<Member> search(MemberCode code, MemberStatus status, Pageable pageable) | 顧客は本人だけ、従業員は認可範囲＋任意検索条件。null/未指定の条件は絞込なし。Criteria DTOなし |
+| 01 | MemberRegistrationApplicationService | Member.Provisional register(Consent consent, IdempotencyKey idempotencyKey) | 認証済み未登録本人、IdPメール確認、規約版、Member+IdentityLink同一TX |
+| 02 | 同上 | Member.Full register(Consent consent, Profile profile, IdempotencyKey idempotencyKey) | 直接本登録の必須profile、同一POST本文型によるオーバーロード |
+| 03 | 同上 | Member.Full promote(Member.Full member, long expectedVersion, IdempotencyKey idempotencyKey) | 仮会員本人、元ID/codeを保持し会員版を照合、Domainのpromoteを使用 |
+| 04/09 | MemberApplicationService | Page<Member> search(MemberCode memberCode, MemberStatus memberStatus, Pageable pageable) | 顧客は本人だけ、従業員は認可範囲＋任意検索条件。null/未指定の条件は絞込なし。Criteria DTOなし |
 | 04/10/13 | 同上 | Member lookup(UUID memberId) | 本人または権限ある従業員の照会、対象確認・監査。登録住所もこの本人照会の結果からBFFが候補表示 |
-| 05/06 | 同上 | Member update(Member member, long expectedVersion, IdempotencyKey key) | 本人のみ、プロフィール/販促同意をまとめて同一TX。ID/code/status/DOB等の不変項目をService/Domainで再確認 |
+| 05/06 | 同上 | Member update(Member member, long expectedVersion, IdempotencyKey idempotencyKey) | 本人のみ、プロフィール/販促同意をまとめて同一TX。ID/code/status/DOB等の不変項目をService/Domainで再確認 |
 | 07/10 | 同上 | Optional<VerifiedEmail> lookupVerifiedEmail(UUID memberId) | 本人/個人情報閲覧権限のある従業員のみ。IdP正本から現在の確認済み値 |
-| 08/11 | MemberWithdrawalApplicationService | WithdrawalRequest withdraw(UUID memberId, long expectedVersion, IdempotencyKey key) / WithdrawalRequest withdraw(UUID memberId, long expectedVersion, IdempotencyKey key, DelegationCase delegation) / WithdrawalRequest lookup(UUID memberId, WithdrawalId requestId, Optional<CaseReference> caseRef) | 本人・代理のオーバーロード、直近再認証/MFA、案件照合、承認制でなく意思確定時に退会、未完了取引/競合、永続処理状態 |
-| 12a | MemberIdentityApplicationService | Optional<MemberIdentityLink> lookup(VerifiedCustomerSubject subject) | EC M2M用途限定、検証済み顧客token由来のissuer/subject、退会済み拒否 |
+| 08/11 | MemberWithdrawalApplicationService | WithdrawalRequest withdraw(UUID memberId, long expectedVersion, IdempotencyKey idempotencyKey) / WithdrawalRequest withdraw(UUID memberId, long expectedVersion, IdempotencyKey idempotencyKey, DelegationCase delegation) / WithdrawalRequest lookup(UUID memberId, WithdrawalId withdrawalId, Optional<CaseReference> caseReference) | 本人・代理のオーバーロード、直近再認証/MFA、案件照合、承認制でなく意思確定時に退会、未完了取引/競合、永続処理状態 |
+| 12a | MemberIdentityApplicationService | Optional<MemberIdentityLink> lookup(VerifiedCustomerSubject verifiedCustomerSubject) | EC M2M用途限定、検証済み顧客token由来のissuer/subject、退会済み拒否 |
 | 12b | MemberApplicationService | MemberEligibility lookupEligibility(UUID memberId) | EC/point用途別機械権限、会員IDで識別する資格Domainモデル。状態とIdP最新資格から算出 |
-| 15 | MemberWithdrawalApplicationService | void recoverDueWithdrawals(Instant now, int limit) / void recoverAction(WithdrawalId requestId, WithdrawalActionId actionId) | 内部定期処理/限定運用権限、永続操作キーによる回復、旧ID再登録分離 |
+| 15 | MemberWithdrawalApplicationService | void recoverDueWithdrawals(Instant currentTime, int maxRequests) / void recoverAction(WithdrawalId withdrawalId, WithdrawalActionId actionId) | 内部定期処理/限定運用権限、永続操作キーによる回復、旧ID再登録分離 |
 
 検索はPage<Member>、単一照会・更新はMember、RepositoryもDomainを返す。検索条件が少数なので個々の直接引数。Javaでは不要なget接頭辞、クラス名で明らかな対象名を繰り返さない。JSONのAPI表現とDomainはControllerで変換するが、ユースケース別の表示用Application/Repository DTOを増やさない。通常のオーバーフェッチ（画面表示に不要な情報）は各BFFで整える。ただしスタッフのPII閲覧権限をAPI側で検証し、権限のないスタッフ・機械に個人情報は送信しない。認可済みメソッドの結果をControllerで許可範囲にマッピングする（単なるUI非表示に依存しない）。メールは会員Domain/DBへ複製しない。 
 
@@ -162,94 +162,94 @@ erDiagram
 
 ```mermaid
 erDiagram
-  MEMBERS ||--|| REGISTRATION_CONSENT : initial_consent
-  MEMBERS ||--o| IDENTITY_LINK : active_or_blocked
-  MEMBERS ||--o{ MARKETING_CONSENT_HISTORY : revisions
-  MEMBERS ||--o{ WITHDRAWAL_REQUEST : requests
-  WITHDRAWAL_REQUEST ||--o{ WITHDRAWAL_ACTION : durable_actions
-  MEMBERS o|--o{ IDEMPOTENCY_RECORD : result_reference
-  MEMBERS ||--o{ MEMBER_AUDIT : audit
-  MEMBERS ||--o| RETIRED_IDENTITY : tombstone
-  MEMBERS {
+  members ||--|| registration_consents : initial_consent
+  members ||--o| identity_links : active_or_blocked
+  members ||--o{ marketing_consent_histories : revisions
+  members ||--o{ withdrawal_requests : requests
+  withdrawal_requests ||--o{ withdrawal_actions : durable_actions
+  members o|--o{ idempotency_records : result_reference
+  members ||--o{ member_audits : audit
+  members ||--o| retired_identities : tombstone
+  members {
     uuid id PK
     uuid code UK
     bigint version
-    text status
-    text name
-    text kana
+    varchar(16) status
+    varchar(100) name
+    varchar(100) kana
     date birth_date
-    text phone
-    text address
-    text gender
+    varchar(32) phone
+    varchar(500) address
+    varchar(32) gender
     timestamptz withdrawn_at
   }
-  MARKETING_CONSENT_HISTORY {
+  marketing_consent_histories {
     uuid id PK
     uuid member_id FK
-    text channel
+    varchar(16) channel
     boolean granted
     timestamptz changed_at
     bigint member_version
   }
-  WITHDRAWAL_REQUEST {
+  withdrawal_requests {
     uuid id PK
     uuid member_id FK
-    text status
-    text requester_type
-    text actor_ref
-    text case_ref
-    text reason_code
+    varchar(16) status
+    varchar(16) requester_type
+    varchar(255) actor_ref
+    varchar(100) case_ref
+    varchar(64) reason_code
     bigint version
     bigint expected_member_version
     timestamptz created_at
     timestamptz decided_at
   }
-  WITHDRAWAL_ACTION {
+  withdrawal_actions {
     uuid id PK
     uuid request_id FK
-    text destination
-    text operation
-    text status
+    varchar(32) destination
+    varchar(64) operation
+    varchar(32) status
     int attempts
     timestamptz next_attempt_at
     uuid lease_id
     timestamptz lease_until
-    text error_code
+    varchar(64) error_code
   }
-  IDEMPOTENCY_RECORD {
-    text actor_scope_hash PK
-    text operation PK
-    text key_hash PK
-    text request_digest
+  idempotency_records {
+    varchar(64) actor_scope_hash PK
+    varchar(64) operation PK
+    varchar(64) key_hash PK
+    varchar(64) request_digest
     uuid member_id FK
     uuid result_ref
-    text status
+    varchar(32) status
     timestamptz expires_at
   }
-  MEMBER_AUDIT {
+  member_audits {
     uuid id PK
     uuid member_id FK
-    text actor_ref
-    text operation
-    text case_ref
-    text outcome
+    varchar(255) actor_ref
+    varchar(64) operation
+    varchar(100) case_ref
+    varchar(32) outcome
     timestamptz occurred_at
   }
-  RETIRED_IDENTITY {
+  retired_identities {
     uuid member_id PK, FK
-    text issuer_subject_hash UK
+    varchar(64) issuer_subject_hash UK
     timestamptz expires_at
   }
-  REGISTRATION_CONSENT {
+  registration_consents {
     uuid member_id PK, FK
-    text terms_version
+    varchar(64) terms_version
     timestamptz accepted_at
     boolean newsletter
     boolean direct_mail
   }
-  IDENTITY_LINK {
-    text issuer PK
-    text subject PK
+  identity_links {
+    varchar(255) issuer PK
+    varchar(255) subject PK
     uuid member_id UK, FK
   }
 ```
@@ -259,16 +259,37 @@ erDiagram
 | テーブル | 欄/変更、制約・索引 |
 |---|---|
 | members | status IN(PROVISIONAL,FULL,WITHDRAWN)。WITHDRAWNならプロフィール全NULL、withdrawn_at非NULL、activeはwithdrawn_at NULL。codeは内部再払い出し防止の既存UUIDを保持し外部利用/検索・表示は無効（保持必要性・鍵付き照合値置換の可否はレビュー論点）。version実更新のたび+1。 |
-| registration_consent | 規約同意日時/versionを初期履歴として固定。newsletter/direct_mailは現在値、変更履歴追記と会員版更新と同一TX。退会時両方false。 |
-| marketing_consent_history | UUID PK、member_id FK、channel enum、granted、changed_at、member_versionは必須。UNIQUE(member_id,channel,member_version)、INDEX(member_id,changed_at)。 |
-| identity_link | issuer/subject PK、member_id UNIQUE/FK。退会時から利用拒否（members.status を根拠）、IdP削除まで拒否専用対応を隔離後に行削除。 |
-| retired_identity | IdP削除確認後、元issuer/subjectの**鍵付きHMAC照合値** UNIQUE、旧対応と削除禁止期間を管理。生subjectの二重保管不可。原子的な登録/退会と照合、少なくとも旧token有効期限・登録リトライ・進行中要求が消えるまで保持。 |
-| idempotency_record | actor_scope_hash/operation/key_hash複合PK、request_digestは鍵付きダイジェスト、status、expires_at非NULL。member_id/result_refは作成前や非成功時Nullable。入力PII/応答本文を保管しない。 |
-| withdrawal_request | requestId PK、member_id FK、status PREPARING/ABORTING/REJECTED/COMMITTED、依頼版・DELETE時の対象会員版・操作区分を保持。会員版の照合と退会処理レコード開始を同一TXで行う。ACTIVE状態PREPARING/ABORTINGに会員別部分UNIQUE。DRAFTは作成しない。代理case_ref/reason_code必須、本人はNULL可。元成功は上書きしない。 |
-| withdrawal_action | UNIQUE(request_id,destination,operation)、attempts>=0、status・next_attempt_at、処理権leaseは両NULLまたは両非NULL。INDEX(status,next_attempt_at)。外部応答・PII/トークンは保存しない。 |
-| member_audit | 追記のみ、member_id FK、actor_ref・operation・outcome・occurred_at NOT NULL、case_refは目的によって必須。INDEX(member_id,occurred_at)、INDEX(case_ref)。本人確認書類/元PII/アクセスtokenを複製しない。 |
+| registration_consents | 規約同意日時/versionを初期履歴として固定。newsletter/direct_mailは現在値、変更履歴追記と会員版更新と同一TX。退会時両方false。 |
+| marketing_consent_histories | UUID PK、member_id FK、channel enum、granted、changed_at、member_versionは必須。UNIQUE(member_id,channel,member_version)、INDEX(member_id,changed_at)。 |
+| identity_links | issuer/subject PK、member_id UNIQUE/FK。退会時から利用拒否（members.status を根拠）、IdP削除まで拒否専用対応を隔離後に行削除。 |
+| retired_identities | IdP削除確認後、元issuer/subjectの**鍵付きHMAC照合値** UNIQUE、旧対応と削除禁止期間を管理。生subjectの二重保管不可。原子的な登録/退会と照合、少なくとも旧token有効期限・登録リトライ・進行中要求が消えるまで保持。 |
+| idempotency_records | actor_scope_hash/operation/key_hash複合PK、request_digestは鍵付きダイジェスト、status、expires_at非NULL。member_id/result_refは作成前や非成功時Nullable。入力PII/応答本文を保管しない。 |
+| withdrawal_requests | requestId PK、member_id FK、status PREPARING/ABORTING/REJECTED/COMMITTED、依頼版・DELETE時の対象会員版・操作区分を保持。会員版の照合と退会処理レコード開始を同一TXで行う。ACTIVE状態PREPARING/ABORTINGに会員別部分UNIQUE。DRAFTは作成しない。代理case_ref/reason_code必須、本人はNULL可。元成功は上書きしない。 |
+| withdrawal_actions | UNIQUE(request_id,destination,operation)、attempts>=0、status・next_attempt_at、処理権leaseは両NULLまたは両非NULL。INDEX(status,next_attempt_at)。外部応答・PII/トークンは保存しない。 |
+| member_audits | 追記のみ、member_id FK、actor_ref・operation・outcome・occurred_at NOT NULL、case_refは目的によって必須。INDEX(member_id,occurred_at)、INDEX(case_ref)。本人確認書類/元PII/アクセスtokenを複製しない。 |
 
 既存withdrawalのprepare/commit/abort契約に加え #17でポイント準備・精算との整合、#18でEC注文配送PIIの退会済みAND当該取引完了90日・保全なしの自動マスク。退会成立時にMember PII・marketing同意・旧IdentityLinkによる利用を停止する。EC/ポイントのprepareを同一requestIdで確認後、会員のWITHDRAWN/PIIマスク・監査・宛先後処理を同一TX確定。IdP/account削除、旧セッション失効・EC保存配送先/PSP保存手段解除、ポイント精算は各専用M2Mを使う。旧ID・旧requestIdで再送、メールで対象を検索しない。別DB間の外部参照はUUID/stringでありDB横断FKなし。IdP詳細テーブルには直接SQLを発行しない。
+
+### 5.2.1 共通命名・長さ制約（#141、設計変更案）
+
+5.1は適用済みV2の歴史的な状態であり、変更しない。物理名は複数形snake_case、Domainクラスは単数。既存 `registration_consent` / `identity_link` は追加マイグレーションで `registration_consents` / `identity_links` へ名称変更する。V2を編集せず、既存データとPK・FK・UQ・CHECKを保全する。変更は既存登録・昇格・復元のSQLと同一実装PRで同期し、適用中は旧版アプリを停止する。文字数超過・不適切な既存値を事前検出し、値の切捨てや無断補正はしない。違反があれば移行を停止し対象と件数をPII非露出の形で報告する。
+
+| 項目 | API/Domain/DBの意味的上限 |
+|---|---|
+| name、kana | 100文字、必須非空白 |
+| phone | 32文字、必須非空白 |
+| address | 500文字、必須非空白 |
+| gender | 32文字、任意。nullまたは空白は既存仕様どおりnullへ正規化 |
+| terms_version | 64文字、必須非空白 |
+| issuer、subject | 255文字、必須非空白。issuerは検証済みURI（認証境界で判定）、subjectは不透明な識別子。#147 BFF側と整合 |
+| case_ref、reason_code、error_code | 既存HTTPの窓口案件参照100・理由コード64、内部エラーコード64。自由記述PIIや外部生応答を保存しない |
+| status / channel / requester_type / destination / operation / outcome | 管理された業務コード用の16/32/64文字。各列の意味・許可値はDomainのenumまたは操作コードの契約とCHECKで制約（予約する上限であり自由入力を許さない） |
+| actor_ref | サービス内監査用の不透明な主体参照、255文字。issuerとsubjectの単純連結・メール・氏名等は不可。必要なら認証境界で安全な安定識別子を割当てる |
+| actor_scope_hash、key_hash、request_digest、issuer_subject_hash | SHA-256系の固定長64桁小文字16進表現を採用、HMACが必要な列は鍵付き。長さ/形式CHECK、照合値と生入力を分離 |
+
+文字数はOpenAPIのmaxLengthとPostgreSQL `VARCHAR(n)` のUnicodeコードポイント基準に合わせる。Javaの `@Size` はStringのUTF-16 code unit数であり、補助文字を含む場合に意味が異なる。既存HTTP契約を狭めないよう、文字数はコードポイント数を検査するJakarta Bean Validationの制約で表現し、NotNull/NotBlank等は標準制約を用いる。null許可項目の正規化と、不変条件（IDとcodeの相違、version非負、仮→本昇格・同一生年月日、状態別プロフィール有無）はDomainで保持する。DBもCHECKで防御するがHTTP境界の検査だけに依存しない。PIIを含む値・ConstraintViolationのinvalidValueをログ/応答に出さない。
+
+Member.Provisional/Full、MemberIdentityLink、Profile、Consentを生成・復元する全経路で、明示的なrecord canonical constructorのフィールド初期化後、キャッシュ済みDomainValidatorで検証（ネスト値に@Valid、必要な制約は@Validと@NotNullを併用）。Springへの依存なし。既存の相関・状態遷移の明示ロジックは残す。境界N-1/N/N+1、補助文字を含む同数文字、必須null/空白、gender未回答、規約版/認証識別子、直接生成/復元・DB既存行移行・ID/code/版/生年月日の不変条件を検査する。依存provider・Harnessの差分を事前確認し、未承認例外なし。
 
 ### 5.3 認証BFF DB（現行001〜004を各専用DBに適用）
 

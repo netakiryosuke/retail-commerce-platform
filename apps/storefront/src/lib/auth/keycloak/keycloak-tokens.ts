@@ -1,8 +1,9 @@
 import "server-only";
 import { createRemoteJWKSet, decodeJwt, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from "jose";
 import type { Tokens } from "../session/token-vault.ts";
-import type { RefreshClaim } from "../session/session-store.ts";
+import { InvalidLogoutEvent, type RefreshClaim, type VerifiedLogout } from "../session/session-store.ts";
 
+export const LOGOUT_EVENT = "http://schemas.openid.net/event/backchannel-logout";
 export const CUSTOMER_CLIENT_ID = "storefront";
 export const MEMBER_API_AUDIENCE = "member-api";
 
@@ -129,5 +130,26 @@ export class KeycloakTokens {
         ...(account.id_token ? { idToken: account.id_token } : {}) },
       accessExpiry: new Date(accessTokenPayload.exp * 1000),
     };
+  }
+
+  async verifyLogout(token: string): Promise<VerifiedLogout> {
+    const { payload } = await jwtVerify(token, this.#keys, {
+      issuer: this.#issuer, audience: CUSTOMER_CLIENT_ID, algorithms: ["RS256"],
+      requiredClaims: ["iss", "aud", "iat", "exp", "jti", "events"],
+      maxTokenAge: "5m", clockTolerance: 5,
+    });
+    const { iat, exp, jti, events, sid, sub } = payload;
+    const event = events && typeof events === "object" && !Array.isArray(events)
+      ? (events as Record<string, unknown>)[LOGOUT_EVENT] : undefined;
+    const validIdentity = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 1024;
+    if (!Number.isSafeInteger(iat) || !Number.isSafeInteger(exp) || typeof iat !== "number" ||
+        typeof exp !== "number" || exp <= iat || exp - iat > 300 || !validIdentity(jti) ||
+        "nonce" in payload || !event || typeof event !== "object" || Array.isArray(event) ||
+        (sid !== undefined && !validIdentity(sid)) || (sub !== undefined && !validIdentity(sub)) ||
+        (!validIdentity(sid) && !validIdentity(sub))) {
+      throw new InvalidLogoutEvent("Invalid logout claims");
+    }
+    return { issuer: this.#issuer, jti, issuedAt: iat, expiresAt: exp,
+      sid: validIdentity(sid) ? sid : undefined, subject: validIdentity(sub) ? sub : undefined };
   }
 }

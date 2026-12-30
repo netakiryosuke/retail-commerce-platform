@@ -22,7 +22,7 @@ jobs:
         run: |
           targets=(storefront member-admin)
           git cat-file -e "$BASE_SHA^{commit}"
-          for name in admin; do
+          for name in admin core-admin; do
             if [[ -d apps/$name ]] || git cat-file -e "$BASE_SHA:apps/$name" 2>/dev/null; then
               targets+=("$name")
             fi

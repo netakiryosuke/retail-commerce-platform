@@ -1,4 +1,29 @@
 {
   "nonWaivableRules": [],
-  "exceptions": []
+  "exceptions": [
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": ".github/workflows/member.yml",
+      "target": ".github/workflows/member.yml",
+      "fingerprint": "c588ac43386f63297c755e4d46380c902b308c0eae2399237d3426009700e0cd",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-30T17:34:00+09:00",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/67#issuecomment-8215140465",
+      "reason": "#67 既存の検査を維持し商品マスタ・EC・在庫を対象に追加。actionlint、対象追加・削除時の選択と既存ジョブを照合し、マージ後に撤去。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": ".github/workflows/storefront.yml",
+      "target": ".github/workflows/storefront.yml",
+      "fingerprint": "b67edfa9f7d9569f9ddf006d6261586f1c835d626c031e0a6cfdd6e3fbd706be",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-30T17:34:00+09:00",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/67#issuecomment-8215140465",
+      "reason": "#67 既存の検査を維持しEC管理Webを対象に追加。actionlint、対象追加・削除時の選択と既存ジョブを照合し、マージ後に撤去。"
+    }
+  ]
 }

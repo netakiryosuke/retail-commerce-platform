@@ -53,25 +53,25 @@ flowchart LR
 
 | UC | ApplicationService | メソッド署名 | 責務 |
 |---|---|---|---|
-| 01 | EcProductApplicationService | Page<EcProduct> search(Optional<CategoryId> categoryId, String name, Pageable pageable) | 顧客/匿名は公開・有効な商品だけ。スタッフは非公開を含む対象範囲。価格参考表示含む。 |
-| 02 | EcProductApplicationService | EcProduct lookup(EcProductId id) | 掲載中の対象SKUと参考税込価格・販売可否、管理者は設定値。 |
-| 03 | EcProductApplicationService | EcProduct register(EcProduct product, IdempotencyKey key) | マスタProduct存在を公開レプリカから照合。DRAFT作成。 |
-| 04 | EcProductApplicationService | EcProduct update(EcProduct product, long expectedVersion, IdempotencyKey key) | 掲載・説明・代表SKU・カテゴリ・画像を許可属性のみ更新。 |
-| 05 | EcProductApplicationService | EcSku addSku(EcProductId id, EcSku sku, IdempotencyKey key) | マスタSKUの所属と公開状態を確認、EC独自制約。 |
-| 06 | EcProductApplicationService | EcSku lookupSku(EcProductId id, SkuId skuId) | 公開条件と所有リソース参照、単一SKU。 |
-| 07 | EcProductApplicationService | EcSku updateSku(EcProductId id, EcSku sku, long expectedVersion, IdempotencyKey key) | 販売停止、ポイント制約、画像。価格版は別リソース。 |
-| 08 | EcProductApplicationService | void retireSku(EcProductId id, SkuId skuId, long expectedVersion, IdempotencyKey key) | 代表SKU参照を解除して論理廃止。成立取引不変。 |
-| 09 | EcPriceApplicationService | Page<EcPrice> search(EcProductId productId, SkuId skuId, Optional<Instant> effectiveAt, Pageable pageable) | 管理向け価格版、期間、版。 |
-| 10 | EcPriceApplicationService | EcPrice register(EcProductId productId, SkuId skuId, EcPrice price, IdempotencyKey key) | 価格種別・開始/終了、期間非重複、将来予約。 |
-| 11 | EcPriceApplicationService | EcPrice lookup(EcProductId productId, SkuId skuId, EcPriceId id) | SKU所属・価格版照会。 |
-| 12 | EcPriceApplicationService | EcPrice updateFuture(EcProductId productId, SkuId skuId, EcPrice price, long expectedVersion, IdempotencyKey key) | 将来未適用版だけ修正、採用版破壊更新不可。 |
-| 13 | EcCategoryApplicationService | Page<EcCategory> search(Optional<CategoryId> parentId, Pageable pageable) | EC独自カテゴリ、顧客は公開中のみ。 |
-| 14 | EcCategoryApplicationService | EcCategory lookup(CategoryId id) | 単一カテゴリ、公開条件。 |
-| 15 | EcCategoryApplicationService | EcCategory register(EcCategory category, IdempotencyKey key) | 親所属・循環拒否。 |
-| 16 | EcCategoryApplicationService | EcCategory update(EcCategory category, long expectedVersion, IdempotencyKey key) | 親・表示順・公開状態。 |
-| 17 | EcCategoryApplicationService | void retire(CategoryId id, long expectedVersion, IdempotencyKey key) | 参照中商品・子カテゴリがあれば拒否。 |
-| 18 | CatalogImageApplicationService | CatalogImage register(ImageUpload image, IdempotencyKey key) | MIME/実データ/サイズ検証、ランダムID、永続storage。 |
-| 19 | CatalogImageApplicationService | CatalogImage lookup(ImageId id) | 画像管理と登録結果、未公開画像非公開。 |
+| 01 | EcProductApplicationService | Page<EcProduct> search(Optional<EcCategoryId> ecCategoryId, String ecProductName, Pageable pageable) | 顧客/匿名は公開・有効な商品だけ。スタッフは非公開を含む対象範囲。価格参考表示含む。 |
+| 02 | EcProductApplicationService | EcProduct lookup(EcProductId ecProductId) | 掲載中の対象SKUと参考税込価格・販売可否、管理者は設定値。 |
+| 03 | EcProductApplicationService | EcProduct register(EcProduct ecProduct, IdempotencyKey idempotencyKey) | マスタProduct存在を公開レプリカから照合。DRAFT作成。 |
+| 04 | EcProductApplicationService | EcProduct update(EcProduct ecProduct, long expectedEcProductVersion, IdempotencyKey idempotencyKey) | 掲載・説明・代表SKU・カテゴリ・画像を許可属性のみ更新。 |
+| 05 | EcProductApplicationService | EcSku addSku(EcProductId ecProductId, EcSku ecSku, IdempotencyKey idempotencyKey) | マスタSKUの所属と公開状態を確認、EC独自制約。 |
+| 06 | EcProductApplicationService | EcSku lookupSku(EcProductId ecProductId, SkuId skuId) | 公開条件と所有リソース参照、単一SKU。 |
+| 07 | EcProductApplicationService | EcSku updateSku(EcProductId ecProductId, EcSku ecSku, long expectedEcSkuVersion, IdempotencyKey idempotencyKey) | 販売停止、ポイント制約、画像。価格版は別リソース。 |
+| 08 | EcProductApplicationService | void retireSku(EcProductId ecProductId, SkuId skuId, long expectedEcSkuVersion, IdempotencyKey idempotencyKey) | 代表SKU参照を解除して論理廃止。成立取引不変。 |
+| 09 | EcPriceApplicationService | Page<EcPrice> search(EcProductId ecProductId, SkuId skuId, Optional<Instant> effectiveAt, Pageable pageable) | 管理向け価格版、期間、版。 |
+| 10 | EcPriceApplicationService | EcPrice register(EcProductId ecProductId, SkuId skuId, EcPrice ecPrice, IdempotencyKey idempotencyKey) | 価格種別・開始/終了、期間非重複、将来予約。 |
+| 11 | EcPriceApplicationService | EcPrice lookup(EcProductId ecProductId, SkuId skuId, EcPriceId ecPriceId) | SKU所属・価格版照会。 |
+| 12 | EcPriceApplicationService | EcPrice updateFuture(EcProductId ecProductId, SkuId skuId, EcPrice ecPrice, long expectedEcPriceVersion, IdempotencyKey idempotencyKey) | 将来未適用版だけ修正、採用版破壊更新不可。 |
+| 13 | EcCategoryApplicationService | Page<EcCategory> search(Optional<EcCategoryId> parentEcCategoryId, Pageable pageable) | EC独自カテゴリ、顧客は公開中のみ。 |
+| 14 | EcCategoryApplicationService | EcCategory lookup(EcCategoryId ecCategoryId) | 単一カテゴリ、公開条件。 |
+| 15 | EcCategoryApplicationService | EcCategory register(EcCategory ecCategory, IdempotencyKey idempotencyKey) | 親所属・循環拒否。 |
+| 16 | EcCategoryApplicationService | EcCategory update(EcCategory ecCategory, long expectedEcCategoryVersion, IdempotencyKey idempotencyKey) | 親・表示順・公開状態。 |
+| 17 | EcCategoryApplicationService | void retire(EcCategoryId ecCategoryId, long expectedEcCategoryVersion, IdempotencyKey idempotencyKey) | 参照中商品・子カテゴリがあれば拒否。 |
+| 18 | CatalogImageApplicationService | CatalogImage register(ImageUpload imageUpload, IdempotencyKey idempotencyKey) | MIME/実データ/サイズ検証、ランダムID、永続storage。 |
+| 19 | CatalogImageApplicationService | CatalogImage lookup(ImageId catalogImageId) | 画像管理と登録結果、未公開画像非公開。 |
 
 ### 2. カート・配送先・保存支払手段・購入受付・決済
 
@@ -119,30 +119,30 @@ flowchart LR
 
 | UC | ApplicationService | メソッド署名 | 責務 |
 |---|---|---|---|
-| 20 | CartApplicationService | Cart register(IdempotencyKey key) | 匿名はBFF資格＋カート保護参照、ログイン済みは本人会員。 |
-| 21 | CartApplicationService | Cart lookup(CartId id) | 匿名能力証明/本人、価格と在庫は参考。 |
-| 22 | CartApplicationService | CartItem addItem(CartId id, SkuId skuId, int quantity, long expectedVersion, IdempotencyKey key) | 数量と版、同SKUは加算、購入在庫引当なし。 |
-| 23 | CartApplicationService | CartItem lookupItem(CartId id, SkuId skuId) | 同一カート所属、単一明細。 |
-| 24 | CartApplicationService | CartItem updateItem(CartId id, SkuId skuId, int quantity, long expectedVersion, IdempotencyKey key) | 正数量/版、削除は別操作。 |
-| 25 | CartApplicationService | void removeItem(CartId id, SkuId skuId, long expectedVersion, IdempotencyKey key) | カート版を更新、他人拒否。 |
-| 26 | CartApplicationService | CartClaim claim(CartId id, IdempotencyKey key) | 証明持つ現在匿名カートをログイン本人へ引継ぎ。旧能力証明無効化。 |
-| 27 | CartApplicationService | CartClaim lookupClaim(CartClaimId id) | 本人、確定結果の照会。 |
+| 20 | CartApplicationService | Cart register(IdempotencyKey idempotencyKey) | 匿名はBFF資格＋カート保護参照、ログイン済みは本人会員。 |
+| 21 | CartApplicationService | Cart lookup(CartId cartId) | 匿名能力証明/本人、価格と在庫は参考。 |
+| 22 | CartApplicationService | CartItem addItem(CartId cartId, SkuId skuId, int quantity, long expectedCartVersion, IdempotencyKey idempotencyKey) | 数量と版、同SKUは加算、購入在庫引当なし。 |
+| 23 | CartApplicationService | CartItem lookupItem(CartId cartId, SkuId skuId) | 同一カート所属、単一明細。 |
+| 24 | CartApplicationService | CartItem updateItem(CartId cartId, SkuId skuId, int quantity, long expectedCartVersion, IdempotencyKey idempotencyKey) | 正数量/版、削除は別操作。 |
+| 25 | CartApplicationService | void removeItem(CartId cartId, SkuId skuId, long expectedCartVersion, IdempotencyKey idempotencyKey) | カート版を更新、他人拒否。 |
+| 26 | CartApplicationService | CartClaim claim(CartId cartId, IdempotencyKey idempotencyKey) | 証明持つ現在匿名カートをログイン本人へ引継ぎ。旧能力証明無効化。 |
+| 27 | CartApplicationService | CartClaim lookupClaim(CartClaimId cartClaimId) | 本人、確定結果の照会。 |
 | 28 | DeliveryAddressApplicationService | Page<DeliveryAddress> search(Pageable pageable) | 本人EC配送先のみ、会員住所は会員APIから候補として取得。 |
-| 29 | DeliveryAddressApplicationService | DeliveryAddress register(DeliveryAddress address, IdempotencyKey key) | 本人のEC保存住所。退会受付との排他。 |
-| 30 | DeliveryAddressApplicationService | DeliveryAddress lookup(DeliveryAddressId id) | 本人所有の宛先。 |
-| 31 | DeliveryAddressApplicationService | DeliveryAddress update(DeliveryAddress address, long expectedVersion, IdempotencyKey key) | 本人、注文snapshotに波及しない。 |
-| 32 | DeliveryAddressApplicationService | void remove(DeliveryAddressId id, long expectedVersion, IdempotencyKey key) | 本人保存先のみ、注文snapshot別保持。 |
+| 29 | DeliveryAddressApplicationService | DeliveryAddress register(DeliveryAddress deliveryAddress, IdempotencyKey idempotencyKey) | 本人のEC保存住所。退会受付との排他。 |
+| 30 | DeliveryAddressApplicationService | DeliveryAddress lookup(DeliveryAddressId deliveryAddressId) | 本人所有の宛先。 |
+| 31 | DeliveryAddressApplicationService | DeliveryAddress update(DeliveryAddress deliveryAddress, long expectedDeliveryAddressVersion, IdempotencyKey idempotencyKey) | 本人、注文snapshotに波及しない。 |
+| 32 | DeliveryAddressApplicationService | void remove(DeliveryAddressId deliveryAddressId, long expectedDeliveryAddressVersion, IdempotencyKey idempotencyKey) | 本人保存先のみ、注文snapshot別保持。 |
 | 33 | CustomerPaymentMethodApplicationService | Page<CustomerPaymentMethod> search(Pageable pageable) | 本人のPSP参照と表示用ブランド/模擬末尾、秘密なし。 |
-| 34 | CustomerPaymentMethodApplicationService | CustomerPaymentMethod register(MockInstrumentCode instrument, IdempotencyKey key) | 模擬カードfixtureだけ。PSP顧客/手段参照を固定。 |
-| 35 | CustomerPaymentMethodApplicationService | CustomerPaymentMethod lookup(PaymentMethodId id) | 本人所有、秘密情報なし。 |
-| 36 | CustomerPaymentMethodApplicationService | void remove(PaymentMethodId id, IdempotencyKey key) | 本人の保存利用を停止、PSP無効化/追跡。元決済参照保持。 |
-| 37 | CheckoutApplicationService | Checkout start(CartId cartId, List<SkuId> skuIds, IdempotencyKey key) | 本人資格・購入受付・固定明細、全SKU同期引当。未知は確認中。 |
-| 38 | CheckoutApplicationService | Checkout lookup(CheckoutId id) | 本人、期限・見積もり・現在結果。 |
-| 39 | CheckoutApplicationService | Checkout update(Checkout checkout, long expectedVersion, IdempotencyKey key) | 配送先/選択ポイントによる再見積もり。状態別取消は別UC。 |
-| 40 | CheckoutApplicationService | Checkout cancel(CheckoutId id, long expectedVersion, IdempotencyKey key) | 未成立で補償を永続化、カートに戻る。成立後はOrder取消。 |
-| 41 | CheckoutApplicationService | PaymentAttempt pay(CheckoutId id, Optional<PaymentMethodId> methodId, long expectedVersion, IdempotencyKey key) | 金額固定、PSP/pt予約/正式引当、Order原子成立/状態確認。 |
-| 42 | CheckoutApplicationService | Page<PaymentAttempt> searchAttempts(CheckoutId id, Pageable pageable) | 本人の試行結果。 |
-| 43 | CheckoutApplicationService | PaymentAttempt lookupAttempt(CheckoutId id, AttemptId attemptId) | 注文ID/確認中/結果、不明なら再請求不可。 |
+| 34 | CustomerPaymentMethodApplicationService | CustomerPaymentMethod register(MockInstrumentCode mockInstrumentCode, IdempotencyKey idempotencyKey) | 模擬カードfixtureだけ。PSP顧客/手段参照を固定。 |
+| 35 | CustomerPaymentMethodApplicationService | CustomerPaymentMethod lookup(PaymentMethodId paymentMethodId) | 本人所有、秘密情報なし。 |
+| 36 | CustomerPaymentMethodApplicationService | void remove(PaymentMethodId paymentMethodId, IdempotencyKey idempotencyKey) | 本人の保存利用を停止、PSP無効化/追跡。元決済参照保持。 |
+| 37 | CheckoutApplicationService | Checkout start(CartId cartId, List<SkuId> skuIds, IdempotencyKey idempotencyKey) | 本人資格・購入受付・固定明細、全SKU同期引当。未知は確認中。 |
+| 38 | CheckoutApplicationService | Checkout lookup(CheckoutId checkoutId) | 本人、期限・見積もり・現在結果。 |
+| 39 | CheckoutApplicationService | Checkout update(Checkout checkout, long expectedCheckoutVersion, IdempotencyKey idempotencyKey) | 配送先/選択ポイントによる再見積もり。状態別取消は別UC。 |
+| 40 | CheckoutApplicationService | Checkout cancel(CheckoutId checkoutId, long expectedCheckoutVersion, IdempotencyKey idempotencyKey) | 未成立で補償を永続化、カートに戻る。成立後はOrder取消。 |
+| 41 | CheckoutApplicationService | PaymentAttempt pay(CheckoutId checkoutId, Optional<PaymentMethodId> paymentMethodId, long expectedCheckoutVersion, IdempotencyKey idempotencyKey) | 金額固定、PSP/pt予約/正式引当、Order原子成立/状態確認。 |
+| 42 | CheckoutApplicationService | Page<PaymentAttempt> searchAttempts(CheckoutId checkoutId, Pageable pageable) | 本人の試行結果。 |
+| 43 | CheckoutApplicationService | PaymentAttempt lookupAttempt(CheckoutId checkoutId, AttemptId paymentAttemptId) | 注文ID/確認中/結果、不明なら再請求不可。 |
 
 ### 3. 注文・出荷・返品・証憑
 
@@ -179,21 +179,21 @@ flowchart LR
 
 | UC | ApplicationService | メソッド署名 | 責務 |
 |---|---|---|---|
-| 44 | OrderApplicationService | Page<Order> search(Optional<OrderStatus> status, Optional<Instant> from, Optional<Instant> to, Pageable pageable) | 本人/権限あるスタッフ、検索結果の個人情報限定。 |
-| 45 | OrderApplicationService | Order lookup(OrderId id) | 本人/適切なスタッフ、元確定明細。 |
-| 46 | OrderApplicationService | Order prepareShipment(OrderId id, long expectedVersion, IdempotencyKey key) | スタッフ権限、本人取消と排他。 |
-| 47 | OrderApplicationService | Order cancel(OrderId id, long expectedVersion, IdempotencyKey key) | 本人、準備前のみ。補償確定まで取消処理中。 |
-| 68 | OrderApplicationService | Order completeDelivery(OrderId id, long expectedVersion, IdempotencyKey key) | スタッフによる配送完了の記録（デモ手動確認）、注文受付完了、退会競合 |
-| 48 | OrderApplicationService | Shipment ship(OrderId id, long expectedVersion, IdempotencyKey key) | 固定顧客総額、税・capture/在庫確保、Outbox一括。 |
-| 49 | OrderApplicationService | Shipment lookupShipment(ShipmentId id) | 出荷確定/処理中/支払注意、再送照会。 |
-| 50 | OrderReturnApplicationService | Page<OrderReturn> search(Optional<OrderId> orderId, Optional<ReturnStatus> status, Pageable pageable) | 本人/スタッフ、受付/返金状態。独立返品取引として注文IDで検索でき、スタッフは複数注文を横断するためトップレベル `/order-returns` を使用する。 |
-| 51 | OrderReturnApplicationService | OrderReturn register(OrderId id, List<OrderReturnLine> lines, String reason, Optional<VerifiedCaseReference> caseRef, IdempotencyKey key) | 本人14日内、スタッフ例外は確認済みケース必須。数量排他。 |
-| 52 | OrderReturnApplicationService | OrderReturn lookup(ReturnId id) | 本人/権限・ケース、状態・明細。 |
-| 53 | OrderReturnApplicationService | OrderReturn inspect(ReturnId id, List<InspectedOrderReturnLine> lines, String reasonCode, long expectedVersion, IdempotencyKey key) | スタッフ検品、承認・一部・却下、返金と再入庫操作を固定。 |
-| 54 | OrderReturnApplicationService | OrderReturn cancel(ReturnId id, long expectedVersion, IdempotencyKey key) | 本人、検品承認/金融開始前のみ。 |
+| 44 | OrderApplicationService | Page<Order> search(Optional<OrderStatus> orderStatus, Optional<Instant> acceptedAtFrom, Optional<Instant> acceptedAtTo, Pageable pageable) | 本人/権限あるスタッフ、検索結果の個人情報限定。 |
+| 45 | OrderApplicationService | Order lookup(OrderId orderId) | 本人/適切なスタッフ、元確定明細。 |
+| 46 | OrderApplicationService | Order prepareShipment(OrderId orderId, long expectedOrderVersion, IdempotencyKey idempotencyKey) | スタッフ権限、本人取消と排他。 |
+| 47 | OrderApplicationService | Order cancel(OrderId orderId, long expectedOrderVersion, IdempotencyKey idempotencyKey) | 本人、準備前のみ。補償確定まで取消処理中。 |
+| 68 | OrderApplicationService | Order completeDelivery(OrderId orderId, long expectedOrderVersion, IdempotencyKey idempotencyKey) | スタッフによる配送完了の記録（デモ手動確認）、注文受付完了、退会競合 |
+| 48 | OrderApplicationService | Shipment ship(OrderId orderId, long expectedOrderVersion, IdempotencyKey idempotencyKey) | 固定顧客総額、税・capture/在庫確保、Outbox一括。 |
+| 49 | OrderApplicationService | Shipment lookupShipment(ShipmentId shipmentId) | 出荷確定/処理中/支払注意、再送照会。 |
+| 50 | OrderReturnApplicationService | Page<OrderReturn> search(Optional<OrderId> orderId, Optional<ReturnStatus> returnStatus, Pageable pageable) | 本人/スタッフ、受付/返金状態。独立返品取引として注文IDで検索でき、スタッフは複数注文を横断するためトップレベル `/order-returns` を使用する。 |
+| 51 | OrderReturnApplicationService | OrderReturn register(OrderId orderId, List<OrderReturnLine> orderReturnLines, String returnReason, Optional<VerifiedCaseReference> verifiedCaseReference, IdempotencyKey idempotencyKey) | 本人14日内、スタッフ例外は確認済みケース必須。数量排他。 |
+| 52 | OrderReturnApplicationService | OrderReturn lookup(ReturnId returnId) | 本人/権限・ケース、状態・明細。 |
+| 53 | OrderReturnApplicationService | OrderReturn inspect(ReturnId returnId, List<InspectedOrderReturnLine> inspectedOrderReturnLines, String reasonCode, long expectedOrderReturnVersion, IdempotencyKey idempotencyKey) | スタッフ検品、承認・一部・却下、返金と再入庫操作を固定。 |
+| 54 | OrderReturnApplicationService | OrderReturn cancel(ReturnId returnId, long expectedOrderReturnVersion, IdempotencyKey idempotencyKey) | 本人、検品承認/金融開始前のみ。 |
 | 55 | TransactionDocumentApplicationService | Page<TransactionDocument> search(OrderId orderId, Pageable pageable) | 元領収書・返金明細、本人/確認済み窓口。 |
-| 56 | TransactionDocumentApplicationService | TransactionDocument lookup(DocumentId id) | 発行状態・不変番号・対象認可。 |
-| 57 | TransactionDocumentApplicationService | DocumentContent download(DocumentId id) | 発行済原本、非公開ストレージ、BFF中継。 |
+| 56 | TransactionDocumentApplicationService | TransactionDocument lookup(DocumentId documentId) | 発行状態・不変番号・対象認可。 |
+| 57 | TransactionDocumentApplicationService | DocumentContent download(DocumentId documentId) | 発行済原本、非公開ストレージ、BFF中継。 |
 
 ### 4. 退会連携・復旧・個人情報保全
 
@@ -227,18 +227,18 @@ flowchart LR
 
 | UC | ApplicationService | メソッド署名 | 責務 |
 |---|---|---|---|
-| 58 | MemberTransactionClosureApplicationService | MemberTransactionClosure prepare(WithdrawalRequestId id, MemberId memberId, IdempotencyKey key) | 会員基盤M2M、同会員の未完了取引競合を排他。 |
-| 59 | MemberTransactionClosureApplicationService | MemberTransactionClosure lookup(WithdrawalRequestId id) | 会員M2M、同一退会依頼結果/静穏参照。ポイントM2Mは静穏確認専用、個人情報なし。 |
-| 60 | MemberTransactionClosureApplicationService | MemberTransactionClosure commit(WithdrawalRequestId id, IdempotencyKey key) | 旧会員の恒久新規購入拒否、カード/住所削除を追跡。 |
-| 61 | MemberTransactionClosureApplicationService | MemberTransactionClosure abort(WithdrawalRequestId id, IdempotencyKey key) | 未確定準備の取消のみ。確定後の復活不可。 |
-| 62 | RecoveryApplicationService | Page<RecoveryOperation> search(RecoveryStatus status, Pageable pageable) | 運用専用、個人情報/生token非公開。 |
-| 63 | RecoveryApplicationService | RecoveryOperation lookup(OperationId id) | 操作正本状態、結果不明/次回追跡。 |
-| 64 | RecoveryApplicationService | RecoveryReplay retry(OperationId id, String reasonCode, IdempotencyKey key) | 権限/MFA、元の外部冪等キーを維持、任意状態書換なし。 |
-| 65 | RecoveryApplicationService | RecoveryReplay lookupReplay(ReplayId id) | 再投入結果と業務成功を区別。 |
-| 66 | PrivacyErasureApplicationService | PrivacyErasureCase register(OrderId orderId, VerifiedCaseReference caseRef, String reasonCode, IdempotencyKey key) | 資格ある窓口、本人確認・保全を再評価、必要範囲だけマスク。 |
-| 67 | PrivacyErasureApplicationService | PrivacyErasureCase lookup(ErasureCaseId id) | 検索結果に消去済みPIIなし、監査状態。 |
+| 58 | MemberTransactionClosureApplicationService | MemberTransactionClosure prepare(WithdrawalRequestId withdrawalRequestId, MemberId memberId, IdempotencyKey idempotencyKey) | 会員基盤M2M、同会員の未完了取引競合を排他。 |
+| 59 | MemberTransactionClosureApplicationService | MemberTransactionClosure lookup(WithdrawalRequestId withdrawalRequestId) | 会員M2M、同一退会依頼結果/静穏参照。ポイントM2Mは静穏確認専用、個人情報なし。 |
+| 60 | MemberTransactionClosureApplicationService | MemberTransactionClosure commit(WithdrawalRequestId withdrawalRequestId, IdempotencyKey idempotencyKey) | 旧会員の恒久新規購入拒否、カード/住所削除を追跡。 |
+| 61 | MemberTransactionClosureApplicationService | MemberTransactionClosure abort(WithdrawalRequestId withdrawalRequestId, IdempotencyKey idempotencyKey) | 未確定準備の取消のみ。確定後の復活不可。 |
+| 62 | RecoveryApplicationService | Page<RecoveryOperation> search(RecoveryStatus recoveryStatus, Pageable pageable) | 運用専用、個人情報/生token非公開。 |
+| 63 | RecoveryApplicationService | RecoveryOperation lookup(OperationId operationId) | 操作正本状態、結果不明/次回追跡。 |
+| 64 | RecoveryApplicationService | RecoveryReplay retry(OperationId operationId, String reasonCode, IdempotencyKey idempotencyKey) | 権限/MFA、元の外部冪等キーを維持、任意状態書換なし。 |
+| 65 | RecoveryApplicationService | RecoveryReplay lookupReplay(ReplayId replayId) | 再投入結果と業務成功を区別。 |
+| 66 | PrivacyErasureApplicationService | PrivacyErasureCase register(OrderId orderId, VerifiedCaseReference verifiedCaseReference, String reasonCode, IdempotencyKey idempotencyKey) | 資格ある窓口、本人確認・保全を再評価、必要範囲だけマスク。 |
+| 67 | PrivacyErasureApplicationService | PrivacyErasureCase lookup(ErasureCaseId erasureCaseId) | 検索結果に消去済みPIIなし、監査状態。 |
 
-匿名カート引継ぎの流れと復旧対象の具体例は [EC_DATA_MODEL.md](EC_DATA_MODEL.md) を参照する。SKUは商品マスタの一意なSkuIdをそのまま使い、EcSkuはEC固有の掲載・販売属性モデルであり、新たなSKU識別体系ではない。
+匿名カート引継ぎの流れと復旧対象の具体例は [EC_DATA_MODEL.md](EC_DATA_MODEL.md) を参照する。SKUは商品マスタの一意なSkuIdをそのまま使い、EcSkuはEC固有の掲載・販売属性モデルであり、新たなSKU識別体系ではない。EcProductId・EcCategoryIdはEC固有、共通商品マスタのProductId・CategoryIdとは区別。親IDを指定するAPI/Serviceでは親子所属を検証する。仮引数の命名も情報を落とさず、型のEC境界や対象リソースを明確にする。
 
 ## 3. API・トランザクション共通契約
 

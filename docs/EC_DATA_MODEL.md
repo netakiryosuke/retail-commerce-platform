@@ -74,7 +74,7 @@ sequenceDiagram
     Browser->>BFF: ログイン
     BFF->>Auth: OIDC認証
     Auth-->>BFF: 認証済み本人資格
-    BFF->>EC: POST /carts-claims（本人token + Cart-Capability + cartId）
+    BFF->>EC: POST /cart-claims（本人token + Cart-Capability + cartId）
     EC->>DB: Cartロック・証明照合・owner_member_id設定・証明無効化・Claim記録
     DB-->>EC: 同一TX確定
     EC-->>BFF: claimId / cartId
@@ -147,8 +147,8 @@ stateDiagram-v2
   FINALIZING --> CANCELLED
 ```
 
-- 会員資格は会員基盤の最新 GET /member-eligibilities/{memberId}、会員IDは検証済みtokenから解決。受付と退会prepareを同一 member_trade_gates 行ロック。本人資格確認→Gate→Cart/Checkout/Order→関連操作のロック順。外部呼出し前に購入受付とcheckouts/candidate/ref/操作キーをコミット、ロック保持せず在庫同期POST。1SKU不足は全体失敗、結果不明はREQUESTING/受付継続。成功時のみOPEN、在庫から返る期限15分/最大20分を利用。期限切れ・カートに戻るの明示操作で未成立終了を確定し、同期解除＋不明操作を補償ジョブへ。ブラウザ閉じでは自動終了要求しない。
-- checkouts createは本人カートSKU選択（正規明細数量を使用）、価格/税レプリカ状態を検証。支払手段/配送先/使用ポイントは選択後quote version更新。会員登録住所をBFFが候補にし入力または保存EC住所を本人認可で選択。アドレスsnapshotを取得後の住所変更は波及しない。配送先/ポイント/見積の変更はOPENのみ、数量変更は解放し新Checkout。価格差は購入者再確認を要し、勝手な増額/減額をしない。購入の前提は会員資格と有効引当。仮会員購入・獲得可、本会員利用可、ポイントは税・送料契約の通り。
+- 会員資格は会員基盤の最新 GET /member-eligibilities/{memberId}、会員IDは検証済みtokenから解決。受付と退会prepareを同一 member_trade_gates 行ロック。本人資格確認→Gate→Cart/Checkout/Order→関連操作のロック順。外部呼出し前に購入受付とCheckout/candidate/ref/操作キーをコミット、ロック保持せず在庫同期POST。1SKU不足は全体失敗、結果不明はREQUESTING/受付継続。成功時のみOPEN、在庫から返る期限15分/最大20分を利用。期限切れ・カートに戻るの明示操作で未成立終了を確定し、同期解除＋不明操作を補償ジョブへ。ブラウザ閉じでは自動終了要求しない。
+- Checkout作成は本人カートSKU選択（正規明細数量を使用）、価格/税レプリカ状態を検証。支払手段/配送先/使用ポイントは選択後quote version更新。会員登録住所をBFFが候補にし入力または保存EC住所を本人認可で選択。アドレスsnapshotを取得後の住所変更は波及しない。配送先/ポイント/見積の変更はOPENのみ、数量変更は解放し新Checkout。価格差は購入者再確認を要し、勝手な増額/減額をしない。購入の前提は会員資格と有効引当。仮会員購入・獲得可、本会員利用可、ポイントは税・送料契約の通り。
 - 注文精算：#15/#16/#17に従う。値引は商品税込額範囲、送料は固定/閾値、利用不可SKU除外、値引配賦、税率別合算・一回切捨て/安定配賦、付与は採用版で値引後税抜対象額100円1pt等。顧客請求額固定、税率改定を跨いでも出荷時に適用税内訳を確定するが合計を変更しない。フィールドの総額照合とoverflowチェック。部分返品は元固定配賦を使用。税計算の仕様とUTは#60。
 - payは本人/版/引当/quote/配送先/支払方法固定、Checkoutを短TXでPROCESSING, Attemptを生成（候補orderIdを確保）。必要なら期限延長（在庫APIのResult/期限）→ポイント予約（Checkout/Attempt ID）→模擬確認token発行/PSP与信（0円は省略）→正式在庫引当（候補orderId）→ECローカルTXでGate/Checkout/Attempt版とlease/受付/期限を再検証。Order+全明細+配送snapshot+Outbox(OrderAccepted)+Checkout COMPLETED+Attempt ACCEPTED+購入受付引継ぎを原子確定。成功済み応答喪失は同じOrderを返す。カート消込は購入分のみ、元版/数量確認し同じOrderの消込重複不可（同TXまたは一意消込操作）。#16の期限/補償排他：確定済みOrderを補償しない。ECで未成立終了と補償キーが永続化される前に外部解放しない。PSP通信不明は確認中、遅延与信成功はvoid、予約解除確定まで受付保持。状態不明時別キーで課金しない。
 - Order取消は本人のACCEPTED段階のみ、出荷準備開始とロック・版で排他。CANCEL_PENDINGを永続化後PSP void/在庫・ポイント解放。全結果確定CANCELLED＋OrderCancelled Outbox。一部取消・管理例外取消・分割出荷は未合意のため不可。スタッフはPREPARINGに進め、shipを受けるとSHIPPING_PENDING・shipmentId・操作キーを固定。capture必要時成功→ポイント予約保証→在庫出荷の全条件確認→確定税額・明細/Shipment CONFIRMED・Order SHIPPED・Outbox OrderShippedを同一TXで保存。実出荷指示は成立後。物流連携は初期対象外のため、配送完了（DELIVERED）を管理担当者が確認後に記録する候補。注文受付を閉じるのは配送完了・補償等の全取引完了時であり、単なる出荷だけでは退会許可にしない。元領収書は配送完了を待たず出荷確定後発行。期限切れ・明確拒否はPAYMENT_ATTENTION、運用判断、新たなオーソリ/別カード自動請求なし。capture成功後の出荷不可は復旧/補償を追跡し財務事実を無視しない。ポイント消費/付与・売上計上はOutboxの非同期契約。 
@@ -210,6 +210,6 @@ PSPオーソリが成功した可能性がある状態で応答を喪失した�
 ## 6. 受入と残りの設計ゲート
 
 - #54/#55/#58/#60：商品レプリカ鮮度・売止め・代表SKU/カテゴリ・価格有効期間、参考価格と精算、税率別端数/ポイント・返金の不変条件。
-- #72/#73/#76/#77/#79/#80：匿名引継ぎ、本人確認・checkouts期限/一括引当、退会受付競合、同一試行・固定請求・全額point、失敗補償、出荷/取消競合、capture/在庫不明。
+- #72/#73/#76/#77/#79/#80：匿名引継ぎ、本人確認・Checkout期限/一括引当、退会受付競合、同一試行・固定請求・全額point、失敗補償、出荷/取消競合、capture/在庫不明。
 - #95/#97/#100/#101/#103：返品数量排他・部分承認/返金、元配賦・金融/入庫/非同期の独立、証憑不変、所有者/退会後代理/法定保全、90日マスクと新規返品との競合。
 - #106：Outbox crash/retry/重複/sequence/別consumer group。#83/#103実基盤E2E。全詳細設計のPO承認、最新依存、独立DB/Harness/CI/認証認可を満たしてから業務実装。各基盤候補と最終契約は承認前に照合する。

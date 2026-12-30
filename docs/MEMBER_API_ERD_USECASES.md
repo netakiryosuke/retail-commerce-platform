@@ -1,6 +1,6 @@
 # 会員基盤 詳細設計レビュー：ユースケース・ApplicationService・API・ERD
 
-[Issue #115](https://github.com/netakiryosuke/retail-commerce-platform/issues/115) ／ [会員業務規則 #14](MEMBER_LIFECYCLE.md) ／ [API定義（OpenAPI 3.1）](api/member.openapi.json)
+[Issue #115](https://github.com/netakiryosuke/retail-commerce-platform/issues/115) ／ [会員業務規則 #14](MEMBER_LIFECYCLE.md) ／ [API定義書（APIごとのMarkdown）](api/member/README.md) ／ [OpenAPI 3.1](api/member.openapi.json)
 
 ## 1. 対象と既存実装との差分
 
@@ -95,7 +95,7 @@ OwnMemberProfileはMember集約と確認済emailを含むApplication結果（メ
 
 ## 4. HTTP API定義
 
-契約は [OpenAPI](api/member.openapi.json) を正本候補としてレビューする。各pathはSpringの内部表面、ブラウザから直接公開しない。各行の役割・用途はJWT iss/aud/azp/scope検証とApplication Serviceでの本人/機械対象照合の双方を要求。API認可の結果をUIだけで代用しない。
+契約は [API定義書一覧](api/member/README.md) と [OpenAPI](api/member.openapi.json) を対応させてレビューする。各pathはSpringの内部表面、ブラウザから直接公開しない。各行の役割・用途はJWT iss/aud/azp/scope検証とApplication Serviceでの本人/機械対象照合の双方を要求。API認可の結果をUIだけで代用しない。
 
 | UC | メソッド・パス | 成功 | 追加条件 |
 |--|--|--|--|

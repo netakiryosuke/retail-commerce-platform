@@ -1,0 +1,112 @@
+# SKU照会
+
+| 項目 | 内容 |
+| --- | --- |
+| サブシステム | 商品マスタ基盤（product-service） |
+| サービスタイプ | API |
+| 実装タイプ | Spring Boot |
+| ステータス | 設計レビュー候補（未実装） |
+| エンドポイント | `GET /products/{productId}/skus/{skuId}` |
+| Audience | `product-api` |
+| 必要権限 | `product.read` |
+
+## 概要
+
+当該Productに属するSKUの表現とSKU版ETag。原価なし。
+
+閉域API。ApplicationServiceのMethod Securityで対象・操作を認可。顧客ブラウザは直接接続せず、ECの販売情報・実在庫は別基盤。 [商品詳細設計](../../PRODUCT_API_ERD_USECASES.md)
+
+## リクエスト
+
+### RequestHeader
+
+| | 項目名 | 型 | 必須・書式 | 説明 |
+| --- | --- | --- | --- | --- |
+| 1 | `Authorization` | 文字列 | 必須、Bearer access token | 用途別検証済みトークン |
+
+### PathParameters
+
+| | 項目名 | 型 | 必須・書式 | 説明 |
+| --- | --- | --- | --- | --- |
+| 1 | `productId` | 文字列 | 必須、uuid | 対象リソースの内部ID |
+| 2 | `skuId` | 文字列 | 必須、uuid | 対象リソースの内部ID |
+
+### QueryParameters
+
+なし
+
+### RequestBody
+
+なし
+
+## レスポンス
+
+### 正常系 ResponseHeader
+
+| | 項目名 | 型 | 説明 |
+| --- | --- | --- | --- |
+| 1 | `ETag` | 文字列 | 対象リソースの強いETag、必須 |
+
+### 正常系 ResponseBody
+
+| | 項目名 | 型 | 説明 |
+| --- | --- | --- | --- |
+| 1 | `id` | 文字列 | サーバー生成内部ID、必須、uuid |
+| 2 | `version` | 整数 | リソース版、必須、int64、0以上 |
+| 3 | `updatedAt` | 文字列 | サーバー更新時刻、必須、date-time |
+| 4 | `code` | 文字列 | 業務コード（不変）、必須、最小1文字、最大64文字 |
+| 5 | `jan` | 文字列 / null | JAN（任意）、必須、`^(?:[0-9]{8}\|[0-9]{13})$` |
+| 6 | `color` | 文字列 / null | 色（任意）、必須 |
+| 7 | `size` | 文字列 / null | サイズ（任意）、必須 |
+| 8 | `taxClassificationId` | 文字列 | 税分類ID、必須、uuid |
+| 9 | `standardPriceYen` | 整数 | 標準価格（整数円）、必須、int64、0以上、9007199254740991以下 |
+| 10 | `standardPriceType` | 文字列 | 内税／外税、必須、`INCLUSIVE` / `EXCLUSIVE` |
+| 11 | `pointEarnAllowed` | 真偽値 | 共通契約上ポイント付与可、必須 |
+| 12 | `pointRedeemAllowed` | 真偽値 | 共通契約上ポイント利用可、必須 |
+| 13 | `status` | 文字列 | 状態、必須、`ACTIVE` / `RETIRED` |
+
+### レスポンスステータス
+
+| HTTPステータス | 発生条件 |
+| --- | --- |
+| `200` | 成功 |
+| `400` | JSON構文/クエリ形式不正 |
+| `401` | 認証不能 |
+| `403` | 権限・用途不許可 |
+| `404` | 対象なしまたは開示不可 |
+| `422` | 入力・業務不変条件違反 |
+| `429` | 制限超過 |
+| `503` | 依存障害 |
+
+### 200 OK
+
+```json
+{
+  "id": "11111111-1111-4111-8111-111111111111",
+  "version": 1,
+  "updatedAt": "2026-12-30T10:00:00Z",
+  "code": "SAMPLE-001",
+  "jan": null,
+  "color": null,
+  "size": null,
+  "taxClassificationId": "44444444-4444-4444-8444-444444444444",
+  "standardPriceYen": 1000,
+  "standardPriceType": "INCLUSIVE",
+  "pointEarnAllowed": true,
+  "pointRedeemAllowed": true,
+  "status": "ACTIVE"
+}
+```
+
+### 403 Forbidden（エラー例）
+
+```json
+{
+  "code": "FORBIDDEN",
+  "correlationId": "request-example-001"
+}
+```
+
+エラーコード名は設計候補。認可されない原価/機微情報は応答・ログに含めない。
+
+[OpenAPI定義書](../product.openapi.json) ／ [商品マスタAPI一覧](README.md)

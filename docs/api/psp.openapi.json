@@ -1,0 +1,3087 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "模擬PSP Internal API",
+    "version": "0.1.0"
+  },
+  "servers": [
+    {
+      "url": "https://mock-psp.internal.invalid",
+      "description": "設計例（接続先は環境設定）"
+    }
+  ],
+  "paths": {
+    "/payment-customers": {
+      "get": {
+        "operationId": "searchPaymentCustomers",
+        "summary": "PSP顧客参照検索",
+        "description": "商店内exact、最大1件。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-scope": "psp.customer.read",
+        "parameters": [
+          {
+            "name": "merchantReference",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "exact参照"
+            },
+            "description": "exact参照"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "maxItems": 1,
+                  "items": {
+                    "$ref": "#/components/schemas/PaymentCustomer"
+                  }
+                },
+                "example": [
+                  {
+                    "id": "11111111-1111-4111-8111-111111111111",
+                    "merchantReference": "22222222-2222-4222-8222-222222222222"
+                  }
+                ]
+              }
+            }
+          },
+          "400": {
+            "description": "形式不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "認証不能",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "用途・権限・対象不許可",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "対象なしまたは未観測",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "業務入力不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存障害・結果不明",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createPaymentCustomer",
+        "summary": "PSP顧客登録",
+        "description": "不透明商店参照、一意。PIIなし。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-scope": "psp.customer.write",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128
+            },
+            "description": "商店・操作内で一意、別入力409"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "作成",
+            "headers": {
+              "Location": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                },
+                "description": "作成リソースURI"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentCustomer"
+                },
+                "example": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "merchantReference": "22222222-2222-4222-8222-222222222222"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "形式不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "認証不能",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "用途・権限・対象不許可",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "対象なしまたは未観測",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状態・上限・冪等競合",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "業務入力不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存障害・結果不明",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentCustomerCreate"
+              },
+              "example": {
+                "merchantReference": "22222222-2222-4222-8222-222222222222"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/payment-customers/{customerId}": {
+      "get": {
+        "operationId": "lookupPaymentCustomer",
+        "summary": "PSP顧客照会",
+        "description": "商店所属の単一顧客。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-scope": "psp.customer.read",
+        "parameters": [
+          {
+            "name": "customerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "対象ID"
+            },
+            "description": "対象ID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentCustomer"
+                },
+                "example": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "merchantReference": "22222222-2222-4222-8222-222222222222"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "形式不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "認証不能",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "用途・権限・対象不許可",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "対象なしまたは未観測",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "業務入力不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存障害・結果不明",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/payment-customers/{customerId}/payment-methods": {
+      "get": {
+        "operationId": "searchPaymentMethods",
+        "summary": "支払手段検索",
+        "description": "商店/顧客所属の手段、安定順。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-scope": "psp.method.read",
+        "parameters": [
+          {
+            "name": "customerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "対象ID"
+            },
+            "description": "対象ID"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "description": "ページ番号"
+            },
+            "description": "ページ番号"
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "description": "ページサイズ"
+            },
+            "description": "ページサイズ"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentMethodPage"
+                },
+                "example": {
+                  "content": [
+                    {
+                      "id": "33333333-3333-4333-8333-333333333333",
+                      "customerId": "11111111-1111-4111-8111-111111111111",
+                      "state": "ACTIVE",
+                      "brand": "MOCK VISA",
+                      "lastFour": "0001",
+                      "createdAt": "2026-12-30T10:00:00Z"
+                    }
+                  ],
+                  "number": 0,
+                  "size": 20,
+                  "totalElements": 1,
+                  "totalPages": 1
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "形式不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "認証不能",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "用途・権限・対象不許可",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "対象なしまたは未観測",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "業務入力不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存障害・結果不明",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createPaymentMethod",
+        "summary": "模擬支払手段登録",
+        "description": "許可済み模擬fixtureのみ、実カード情報禁止。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-scope": "psp.method.write",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128
+            },
+            "description": "商店・操作内で一意、別入力409"
+          },
+          {
+            "name": "customerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "対象ID"
+            },
+            "description": "対象ID"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "作成",
+            "headers": {
+              "Location": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                },
+                "description": "作成リソースURI"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentMethod"
+                },
+                "example": {
+                  "id": "33333333-3333-4333-8333-333333333333",
+                  "customerId": "11111111-1111-4111-8111-111111111111",
+                  "state": "ACTIVE",
+                  "brand": "MOCK VISA",
+                  "lastFour": "0001",
+                  "createdAt": "2026-12-30T10:00:00Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "形式不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "認証不能",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "用途・権限・対象不許可",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "対象なしまたは未観測",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状態・上限・冪等競合",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "業務入力不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存障害・結果不明",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentMethodCreate"
+              },
+              "example": {
+                "instrumentCode": "MOCK_VISA"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/payment-customers/{customerId}/payment-methods/{methodId}": {
+      "get": {
+        "operationId": "lookupPaymentMethod",
+        "summary": "支払手段照会",
+        "description": "商店と顧客所属照合。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-scope": "psp.method.read",
+        "parameters": [
+          {
+            "name": "customerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "対象ID"
+            },
+            "description": "対象ID"
+          },
+          {
+            "name": "methodId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "対象ID"
+            },
+            "description": "対象ID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentMethod"
+                },
+                "example": {
+                  "id": "33333333-3333-4333-8333-333333333333",
+                  "customerId": "11111111-1111-4111-8111-111111111111",
+                  "state": "ACTIVE",
+                  "brand": "MOCK VISA",
+                  "lastFour": "0001",
+                  "createdAt": "2026-12-30T10:00:00Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "形式不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "認証不能",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "用途・権限・対象不許可",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "対象なしまたは未観測",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "業務入力不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存障害・結果不明",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deactivatePaymentMethod",
+        "summary": "支払手段無効化",
+        "description": "論理無効化、既与信や返金は維持。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-scope": "psp.method.write",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128
+            },
+            "description": "商店・操作内で一意、別入力409"
+          },
+          {
+            "name": "customerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "対象ID"
+            },
+            "description": "対象ID"
+          },
+          {
+            "name": "methodId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "対象ID"
+            },
+            "description": "対象ID"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "無効化"
+          },
+          "400": {
+            "description": "形式不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "認証不能",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "用途・権限・対象不許可",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "対象なしまたは未観測",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状態・上限・冪等競合",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "業務入力不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存障害・結果不明",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/payment-method-verifications": {
+      "post": {
+        "operationId": "createPaymentMethodVerification",
+        "summary": "模擬カード確認発行",
+        "description": "EC M2Mのみ、模擬確認、5分、一回限り使用、ご本人確認はEC。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-scope": "psp.method.verify",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128
+            },
+            "description": "商店・操作内で一意、別入力409"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "作成",
+            "headers": {
+              "Location": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                },
+                "description": "作成リソースURI"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentMethodVerification"
+                },
+                "example": {
+                  "id": "44444444-4444-4444-8444-444444444444",
+                  "verificationToken": "mock-verification-fixture-only-example",
+                  "expiresAt": "2026-12-30T10:05:00Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "形式不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "認証不能",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "用途・権限・対象不許可",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "対象なしまたは未観測",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状態・上限・冪等競合",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "業務入力不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存障害・結果不明",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentMethodVerificationCreate"
+              },
+              "example": {
+                "customerId": "11111111-1111-4111-8111-111111111111",
+                "methodId": "33333333-3333-4333-8333-333333333333",
+                "confirmation": "CONFIRM_FIXTURE"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/payment-method-verifications/{verificationId}": {
+      "get": {
+        "operationId": "lookupPaymentMethodVerification",
+        "summary": "模擬カード確認状態照会",
+        "description": "所属確認・期限・使用済み状態のみ。生tokenは返却しない。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-scope": "psp.method.verify",
+        "parameters": [
+          {
+            "name": "verificationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "対象ID"
+            },
+            "description": "対象ID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentMethodVerificationStatus"
+                },
+                "example": {
+                  "id": "44444444-4444-4444-8444-444444444444",
+                  "expiresAt": "2026-12-30T10:05:00Z",
+                  "used": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "形式不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "認証不能",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "用途・権限・対象不許可",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "対象なしまたは未観測",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "業務入力不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存障害・結果不明",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/authorizations": {
+      "get": {
+        "operationId": "searchAuthorizations",
+        "summary": "オーソリ結果検索",
+        "description": "試行ID exact、最大1件。0件は未実行の保証でない。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-scope": "psp.authorization.read",
+        "parameters": [
+          {
+            "name": "merchantAttemptId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "exact参照"
+            },
+            "description": "exact参照"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "maxItems": 1,
+                  "items": {
+                    "$ref": "#/components/schemas/Authorization"
+                  }
+                },
+                "example": [
+                  {
+                    "id": "55555555-5555-4555-8555-555555555555",
+                    "merchantAttemptId": "66666666-6666-4666-8666-666666666666",
+                    "amount": 1000,
+                    "currency": "JPY",
+                    "state": "AUTHORIZED",
+                    "authorizedAt": "2026-12-30T10:00:00Z",
+                    "expiresAt": "2027-01-06T10:00:00Z",
+                    "failureCode": null
+                  }
+                ]
+              }
+            }
+          },
+          "400": {
+            "description": "形式不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "認証不能",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "用途・権限・対象不許可",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "対象なしまたは未観測",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "業務入力不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存障害・結果不明",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createAuthorization",
+        "summary": "オーソリ要求",
+        "description": "正額JPY、商店/顧客/手段、mock token。一意試行。拒否も記録作成。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-scope": "psp.authorize",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128
+            },
+            "description": "商店・操作内で一意、別入力409"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "作成",
+            "headers": {
+              "Location": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                },
+                "description": "作成リソースURI"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Authorization"
+                },
+                "example": {
+                  "id": "55555555-5555-4555-8555-555555555555",
+                  "merchantAttemptId": "66666666-6666-4666-8666-666666666666",
+                  "amount": 1000,
+                  "currency": "JPY",
+                  "state": "AUTHORIZED",
+                  "authorizedAt": "2026-12-30T10:00:00Z",
+                  "expiresAt": "2027-01-06T10:00:00Z",
+                  "failureCode": null
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "形式不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "認証不能",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "用途・権限・対象不許可",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "対象なしまたは未観測",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状態・上限・冪等競合",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "業務入力不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存障害・結果不明",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthorizationCreate"
+              },
+              "example": {
+                "customerId": "11111111-1111-4111-8111-111111111111",
+                "methodId": "33333333-3333-4333-8333-333333333333",
+                "merchantAttemptId": "66666666-6666-4666-8666-666666666666",
+                "amount": 1000,
+                "currency": "JPY",
+                "verificationToken": "mock-verification-fixture-only-example"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/authorizations/{authorizationId}": {
+      "get": {
+        "operationId": "lookupAuthorization",
+        "summary": "オーソリ結果照会",
+        "description": "実効状態、期限、失敗コード。副作用なし。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-scope": "psp.authorization.read",
+        "parameters": [
+          {
+            "name": "authorizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "対象ID"
+            },
+            "description": "対象ID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Authorization"
+                },
+                "example": {
+                  "id": "55555555-5555-4555-8555-555555555555",
+                  "merchantAttemptId": "66666666-6666-4666-8666-666666666666",
+                  "amount": 1000,
+                  "currency": "JPY",
+                  "state": "AUTHORIZED",
+                  "authorizedAt": "2026-12-30T10:00:00Z",
+                  "expiresAt": "2027-01-06T10:00:00Z",
+                  "failureCode": null
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "形式不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "認証不能",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "用途・権限・対象不許可",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "対象なしまたは未観測",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "業務入力不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存障害・結果不明",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/authorizations/{authorizationId}/void": {
+      "post": {
+        "operationId": "createAuthorizationVoid",
+        "summary": "オーソリ取消",
+        "description": "一与信一取消、capture排他。期限切れは取消不要として確定。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-scope": "psp.void",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128
+            },
+            "description": "商店・操作内で一意、別入力409"
+          },
+          {
+            "name": "authorizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "対象ID"
+            },
+            "description": "対象ID"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "作成",
+            "headers": {
+              "Location": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                },
+                "description": "作成リソースURI"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorizationVoid"
+                },
+                "example": {
+                  "authorizationId": "55555555-5555-4555-8555-555555555555",
+                  "state": "SUCCEEDED",
+                  "completedAt": "2026-12-30T10:00:00Z",
+                  "failureCode": null
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "形式不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "認証不能",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "用途・権限・対象不許可",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "対象なしまたは未観測",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状態・上限・冪等競合",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "業務入力不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存障害・結果不明",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "lookupAuthorizationVoid",
+        "summary": "取消結果照会",
+        "description": "当該与信の取消の実効状態。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-scope": "psp.authorization.read",
+        "parameters": [
+          {
+            "name": "authorizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "対象ID"
+            },
+            "description": "対象ID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorizationVoid"
+                },
+                "example": {
+                  "authorizationId": "55555555-5555-4555-8555-555555555555",
+                  "state": "SUCCEEDED",
+                  "completedAt": "2026-12-30T10:00:00Z",
+                  "failureCode": null
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "形式不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "認証不能",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "用途・権限・対象不許可",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "対象なしまたは未観測",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "業務入力不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存障害・結果不明",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/captures": {
+      "get": {
+        "operationId": "searchCaptures",
+        "summary": "売上確定結果検索",
+        "description": "元与信exact、最大1件。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-scope": "psp.capture.read",
+        "parameters": [
+          {
+            "name": "authorizationId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "exact参照"
+            },
+            "description": "exact参照"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "maxItems": 1,
+                  "items": {
+                    "$ref": "#/components/schemas/Capture"
+                  }
+                },
+                "example": [
+                  {
+                    "id": "33333333-3333-4333-8333-333333333333",
+                    "authorizationId": "55555555-5555-4555-8555-555555555555",
+                    "amount": 1000,
+                    "currency": "JPY",
+                    "state": "SUCCEEDED",
+                    "completedAt": "2026-12-30T10:00:00Z",
+                    "failureCode": null
+                  }
+                ]
+              }
+            }
+          },
+          "400": {
+            "description": "形式不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "認証不能",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "用途・権限・対象不許可",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "対象なしまたは未観測",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "業務入力不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存障害・結果不明",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createCapture",
+        "summary": "売上確定",
+        "description": "認可済み与信期限内に元額全額、一与信一capture。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-scope": "psp.capture",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128
+            },
+            "description": "商店・操作内で一意、別入力409"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "作成",
+            "headers": {
+              "Location": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                },
+                "description": "作成リソースURI"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Capture"
+                },
+                "example": {
+                  "id": "33333333-3333-4333-8333-333333333333",
+                  "authorizationId": "55555555-5555-4555-8555-555555555555",
+                  "amount": 1000,
+                  "currency": "JPY",
+                  "state": "SUCCEEDED",
+                  "completedAt": "2026-12-30T10:00:00Z",
+                  "failureCode": null
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "形式不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "認証不能",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "用途・権限・対象不許可",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "対象なしまたは未観測",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状態・上限・冪等競合",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "業務入力不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存障害・結果不明",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CaptureCreate"
+              },
+              "example": {
+                "authorizationId": "55555555-5555-4555-8555-555555555555",
+                "amount": 1000,
+                "currency": "JPY"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/captures/{captureId}": {
+      "get": {
+        "operationId": "lookupCapture",
+        "summary": "売上確定結果照会",
+        "description": "実効状態を照会。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-scope": "psp.capture.read",
+        "parameters": [
+          {
+            "name": "captureId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "対象ID"
+            },
+            "description": "対象ID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Capture"
+                },
+                "example": {
+                  "id": "33333333-3333-4333-8333-333333333333",
+                  "authorizationId": "55555555-5555-4555-8555-555555555555",
+                  "amount": 1000,
+                  "currency": "JPY",
+                  "state": "SUCCEEDED",
+                  "completedAt": "2026-12-30T10:00:00Z",
+                  "failureCode": null
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "形式不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "認証不能",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "用途・権限・対象不許可",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "対象なしまたは未観測",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "業務入力不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存障害・結果不明",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/refunds": {
+      "get": {
+        "operationId": "searchRefunds",
+        "summary": "返金結果検索",
+        "description": "商店内返金操作exact、最大1件。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-scope": "psp.refund.read",
+        "parameters": [
+          {
+            "name": "merchantRefundReference",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "exact参照"
+            },
+            "description": "exact参照"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "maxItems": 1,
+                  "items": {
+                    "$ref": "#/components/schemas/Refund"
+                  }
+                },
+                "example": [
+                  {
+                    "id": "44444444-4444-4444-8444-444444444444",
+                    "captureId": "33333333-3333-4333-8333-333333333333",
+                    "merchantRefundReference": "22222222-2222-4222-8222-222222222222",
+                    "amount": 400,
+                    "currency": "JPY",
+                    "state": "SUCCEEDED",
+                    "completedAt": "2026-12-30T10:00:00Z",
+                    "failureCode": null
+                  }
+                ]
+              }
+            }
+          },
+          "400": {
+            "description": "形式不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "認証不能",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "用途・権限・対象不許可",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "対象なしまたは未観測",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "業務入力不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存障害・結果不明",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createRefund",
+        "summary": "全一部返金",
+        "description": "成功captureの未返金枠内、未確定返金枠も控除。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-scope": "psp.refund",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128
+            },
+            "description": "商店・操作内で一意、別入力409"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "作成",
+            "headers": {
+              "Location": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                },
+                "description": "作成リソースURI"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refund"
+                },
+                "example": {
+                  "id": "44444444-4444-4444-8444-444444444444",
+                  "captureId": "33333333-3333-4333-8333-333333333333",
+                  "merchantRefundReference": "22222222-2222-4222-8222-222222222222",
+                  "amount": 400,
+                  "currency": "JPY",
+                  "state": "SUCCEEDED",
+                  "completedAt": "2026-12-30T10:00:00Z",
+                  "failureCode": null
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "形式不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "認証不能",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "用途・権限・対象不許可",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "対象なしまたは未観測",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状態・上限・冪等競合",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "業務入力不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存障害・結果不明",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundCreate"
+              },
+              "example": {
+                "captureId": "33333333-3333-4333-8333-333333333333",
+                "merchantRefundReference": "22222222-2222-4222-8222-222222222222",
+                "amount": 400,
+                "currency": "JPY"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/refunds/{refundId}": {
+      "get": {
+        "operationId": "lookupRefund",
+        "summary": "返金結果照会",
+        "description": "元captureに属する確定/未確定結果。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-scope": "psp.refund.read",
+        "parameters": [
+          {
+            "name": "refundId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "対象ID"
+            },
+            "description": "対象ID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refund"
+                },
+                "example": {
+                  "id": "44444444-4444-4444-8444-444444444444",
+                  "captureId": "33333333-3333-4333-8333-333333333333",
+                  "merchantRefundReference": "22222222-2222-4222-8222-222222222222",
+                  "amount": 400,
+                  "currency": "JPY",
+                  "state": "SUCCEEDED",
+                  "completedAt": "2026-12-30T10:00:00Z",
+                  "failureCode": null
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "形式不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "認証不能",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "用途・権限・対象不許可",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "対象なしまたは未観測",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "業務入力不正",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依存障害・結果不明",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "schemas": {
+      "PaymentCustomerCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "merchantReference": {
+            "type": "string",
+            "format": "uuid",
+            "description": "ECで発行、個人情報を含まない顧客参照"
+          }
+        },
+        "required": [
+          "merchantReference"
+        ]
+      },
+      "PaymentCustomer": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "PSP顧客ID"
+          },
+          "merchantReference": {
+            "type": "string",
+            "format": "uuid",
+            "description": "不透明顧客参照"
+          }
+        },
+        "required": [
+          "id",
+          "merchantReference"
+        ]
+      },
+      "PaymentMethodCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "instrumentCode": {
+            "type": "string",
+            "enum": [
+              "MOCK_VISA",
+              "MOCK_MASTERCARD",
+              "MOCK_DECLINE"
+            ],
+            "description": "固定模擬支払手段コード"
+          }
+        },
+        "required": [
+          "instrumentCode"
+        ]
+      },
+      "PaymentMethod": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "模擬支払手段ID"
+          },
+          "customerId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "PSP顧客ID"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "INACTIVE"
+            ],
+            "description": "手段状態"
+          },
+          "brand": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "模擬ブランド"
+          },
+          "lastFour": {
+            "type": "string",
+            "pattern": "^[0-9]{4}$",
+            "description": "模擬末尾4桁（実番号なし）"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "作成時刻"
+          }
+        },
+        "required": [
+          "id",
+          "customerId",
+          "state",
+          "brand",
+          "lastFour",
+          "createdAt"
+        ]
+      },
+      "PaymentMethodVerificationCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "customerId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "PSP顧客ID"
+          },
+          "methodId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "支払手段ID"
+          },
+          "confirmation": {
+            "type": "string",
+            "const": "CONFIRM_FIXTURE",
+            "description": "模擬確認（実CVCなし）"
+          }
+        },
+        "required": [
+          "customerId",
+          "methodId",
+          "confirmation"
+        ]
+      },
+      "PaymentMethodVerification": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "模擬確認ID"
+          },
+          "verificationToken": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "短期模擬opaque token、生値保存不可"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "確認期限"
+          }
+        },
+        "required": [
+          "id",
+          "verificationToken",
+          "expiresAt"
+        ]
+      },
+      "AuthorizationCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "customerId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "PSP顧客ID"
+          },
+          "methodId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "手段ID"
+          },
+          "merchantAttemptId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "ECの固定試行ID"
+          },
+          "amount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "請求額・1以上の整数円"
+          },
+          "currency": {
+            "type": "string",
+            "const": "JPY",
+            "description": "通貨"
+          },
+          "verificationToken": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "模擬確認opaque token"
+          }
+        },
+        "required": [
+          "customerId",
+          "methodId",
+          "merchantAttemptId",
+          "amount",
+          "currency",
+          "verificationToken"
+        ]
+      },
+      "Authorization": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "オーソリID"
+          },
+          "merchantAttemptId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "EC試行ID"
+          },
+          "amount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "与信額"
+          },
+          "currency": {
+            "type": "string",
+            "const": "JPY",
+            "description": "通貨"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "AUTHORIZED",
+              "DECLINED",
+              "EXPIRED",
+              "VOID_PENDING",
+              "VOIDED",
+              "CAPTURE_PENDING",
+              "CAPTURED"
+            ],
+            "description": "実効状態"
+          },
+          "authorizedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "与信成功時刻"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expiresAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "与信期限"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "failureCode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "description": "許可された失敗コード"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "merchantAttemptId",
+          "amount",
+          "currency",
+          "state",
+          "authorizedAt",
+          "expiresAt",
+          "failureCode"
+        ]
+      },
+      "AuthorizationVoid": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "authorizationId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "元与信ID"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "SUCCEEDED",
+              "FAILED"
+            ],
+            "description": "外部取引状態"
+          },
+          "completedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "取消確定時刻"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "failureCode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "description": "許可された失敗コード"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "authorizationId",
+          "state",
+          "completedAt",
+          "failureCode"
+        ]
+      },
+      "CaptureCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "authorizationId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "元与信ID"
+          },
+          "amount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "元与信全額"
+          },
+          "currency": {
+            "type": "string",
+            "const": "JPY",
+            "description": "通貨"
+          }
+        },
+        "required": [
+          "authorizationId",
+          "amount",
+          "currency"
+        ]
+      },
+      "Capture": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "capture ID"
+          },
+          "authorizationId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "元与信ID"
+          },
+          "amount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "capture額"
+          },
+          "currency": {
+            "type": "string",
+            "const": "JPY",
+            "description": "通貨"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "SUCCEEDED",
+              "FAILED"
+            ],
+            "description": "外部取引状態"
+          },
+          "completedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "結果確定時刻"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "failureCode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "description": "許可された失敗コード"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "authorizationId",
+          "amount",
+          "currency",
+          "state",
+          "completedAt",
+          "failureCode"
+        ]
+      },
+      "RefundCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "captureId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "元capture ID"
+          },
+          "merchantRefundReference": {
+            "type": "string",
+            "format": "uuid",
+            "description": "EC永続返金操作ID"
+          },
+          "amount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "返金額"
+          },
+          "currency": {
+            "type": "string",
+            "const": "JPY",
+            "description": "通貨"
+          }
+        },
+        "required": [
+          "captureId",
+          "merchantRefundReference",
+          "amount",
+          "currency"
+        ]
+      },
+      "Refund": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "返金ID"
+          },
+          "captureId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "元capture ID"
+          },
+          "merchantRefundReference": {
+            "type": "string",
+            "format": "uuid",
+            "description": "EC返金操作ID"
+          },
+          "amount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "返金額"
+          },
+          "currency": {
+            "type": "string",
+            "const": "JPY",
+            "description": "通貨"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "SUCCEEDED",
+              "FAILED"
+            ],
+            "description": "外部取引状態"
+          },
+          "completedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "結果確定時刻"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "failureCode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "description": "許可された失敗コード"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "captureId",
+          "merchantRefundReference",
+          "amount",
+          "currency",
+          "state",
+          "completedAt",
+          "failureCode"
+        ]
+      },
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "エラーコード"
+          },
+          "correlationId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "相関ID"
+          }
+        },
+        "required": [
+          "code",
+          "correlationId"
+        ]
+      },
+      "PaymentMethodPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentMethod"
+            },
+            "minItems": 0,
+            "maxItems": 100
+          },
+          "number": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "ページ番号"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "ページサイズ"
+          },
+          "totalElements": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "全件数"
+          },
+          "totalPages": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "総ページ数"
+          }
+        },
+        "required": [
+          "content",
+          "number",
+          "size",
+          "totalElements",
+          "totalPages"
+        ]
+      },
+      "PaymentMethodVerificationStatus": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "模擬確認ID"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "確認期限"
+          },
+          "used": {
+            "type": "boolean",
+            "description": "使用済み"
+          }
+        },
+        "required": [
+          "id",
+          "expiresAt",
+          "used"
+        ]
+      }
+    }
+  }
+}

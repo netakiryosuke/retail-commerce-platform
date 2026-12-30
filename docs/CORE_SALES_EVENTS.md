@@ -40,32 +40,44 @@ flowchart LR
   B["売上閲覧スタッフ"]
   G["原価閲覧スタッフ"]
   O["連携運用担当"]
-  P["商品マスタ"]
+  P["商品マスタ原価API"]
   subgraph CORE["基幹売上基盤"]
     subgraph SA["売上サービス / SalesApplicationService"]
-      U1(["UC1 売上出荷イベント計上"])
-      U2(["UC2 返品赤伝計上"])
-      U4(["UC4 売上レポート・伝票検索/照会"])
-      U5(["UC5 想定原価・粗利・損失レポート"])
+      U01(["UC01 出荷売上計上"])
+      U02(["UC02 返品赤伝計上"])
+      U03(["UC03 売上集計レポート照会"])
+      U04(["UC04 売上/返品伝票検索"])
+      U05(["UC05 売上/返品伝票照会"])
+      U06(["UC06 想定原価・粗利・損失レポート照会"])
     end
     subgraph IA["イベント復旧サービス / IntegrationRecoveryApplicationService"]
-      U6(["UC6 DLT照会・手動再投入と結果照会"])
+      U07(["UC07 連携失敗検索"])
+      U08(["UC08 連携失敗照会"])
+      U09(["UC09 手動再投入"])
+      U10(["UC10 再投入結果照会"])
     end
   end
-  E --> U1 & U2
-  U1 --> P
-  B --> U4
-  G --> U5
-  O --> U6
+  E --> U01 & U02
+  U01 --> P
+  B --> U03 & U04 & U05
+  G --> U06
+  O --> U07 & U08 & U09 & U10
 ```
 
 | UC | ApplicationServiceとメソッド署名案 | 責務 |
 |---|---|---|
-| 1/2 | SalesApplicationService / void postShipment(ShipmentEvent event) / void postReturn(ReturnEvent event) | イベント検証、同一業務キー、確定値/原価/元明細のDomain台帳、冪等 |
-| 3 | 商品マスタ SkuCostApplicationService / List<SkuCost> lookupEffectiveCosts(List<SkuId> ids, Instant occurredAt) | 原価版参照・基幹側Application Port CostLookupPort。#116と整合 |
-| 4 | SalesApplicationService / Page<SalesSummary> summarize(LocalDate from, LocalDate to, SalesGrouping groupBy, Optional<SkuId> skuId, Optional<CategoryId> categoryId, Pageable pageable) / Page<SalesDocument> searchDocuments(LocalDate from, LocalDate to, Optional<OrderId> orderId, Optional<DocumentKind> kind, Pageable pageable) / SalesDocument lookupDocument(DocumentId id) | 売上/返品台帳のDomain集計・業務日、通常売上閲覧、原価非開示 |
-| 5 | 同上 / Page<MarginSummary> summarizeMargins(LocalDate from, LocalDate to, SalesGrouping groupBy, Optional<SkuId> skuId, Optional<CategoryId> categoryId, Pageable pageable) | 原価/粗利専用権限、元版/返品損失、想定粗利 |
-| 6 | IntegrationRecoveryApplicationService / Page<FailedEvent> search(ConsumerGroup group, FailureStatus status, Instant from, Instant to, Pageable pageable) / FailedEvent lookup(FailureId id) / EventReplay retry(FailureId id, String reasonCode, IdempotencyKey key) / EventReplay lookupReplay(ReplayId id) | 有限retry後の原因確認、明示手動再投入、監査、不変payload・元キー、結果状態 |
+| 01 | SalesApplicationService / void postShipment(ShipmentEvent event) | イベント検証、同一業務キー、確定値と取得原価版のDomain台帳、冪等 |
+| 02 | 同上 / void postReturn(ReturnEvent event) | イベント検証、同一業務キー、元明細・元原価/数量の返品台帳、冪等 |
+| 03 | 同上 / Page<SalesSummary> summarize(LocalDate from, LocalDate to, SalesGrouping groupBy, Optional<SkuId> skuId, Optional<CategoryId> categoryId, Pageable pageable) | 売上/返品台帳のDomain集計・業務日、通常売上閲覧、原価非開示 |
+| 04 | 同上 / Page<SalesDocument> searchDocuments(LocalDate from, LocalDate to, Optional<OrderId> orderId, Optional<DocumentKind> kind, Pageable pageable) | 売上/返品伝票検索、通常売上閲覧、原価非開示 |
+| 05 | 同上 / SalesDocument lookupDocument(DocumentId id) | 単一伝票と元伝票参照の照会、原価非開示 |
+| 06 | 同上 / Page<MarginSummary> summarizeMargins(LocalDate from, LocalDate to, SalesGrouping groupBy, Optional<SkuId> skuId, Optional<CategoryId> categoryId, Pageable pageable) | 原価/粗利専用権限、元版/返品損失、想定粗利 |
+| 07 | IntegrationRecoveryApplicationService / Page<FailedEvent> search(ConsumerGroup group, FailureStatus status, Instant from, Instant to, Pageable pageable) | 有限retry後の連携失敗検索、許可groupと最小メタデータ |
+| 08 | 同上 / FailedEvent lookup(FailureId id) | 単一失敗の原因/状態照会、許可group |
+| 09 | 同上 / EventReplay retry(FailureId id, String reasonCode, IdempotencyKey key) | 明示手動再投入、監査、不変payload・元キー |
+| 10 | 同上 / EventReplay lookupReplay(ReplayId id) | 再投入・計上確認の結果状態照会 |
+
+基幹のUCと公開業務メソッドを利用目的ごとに一対一（10件）とする。UC01から呼ぶ商品マスタ原価参照は外部基盤のUC（商品マスタ SkuCostApplicationService / List<SkuCost> lookupEffectiveCosts(List<SkuId> ids, Instant occurredAt)）であり、基幹自身のUCとして重複計上しない。基幹側Application Port CostLookupPortで抽象化し#116と整合する。
 
 SalesApplicationServiceは売上Domain単位に凝集し、CRUD/レポートを理由に別のQuery Serviceを立てない。集計はDomainのSalesSummary/MarginSummaryを扱い、RepositoryのSQL集計結果もDomain値へ変換する。Controllerは業務リソースのHTTP表現を作成し、通常の表示整形はBFF。ApplicationServiceのMethod Security（@PreAuthorize）で従業員・機械の用途/対象・scopeを照合し、主体はSecurityContextから取得。イベント受口はInfrastructure、Kafka topic/group/schemaを検証の上ApplicationServiceを呼ぶ（外部HTTP計上APIを持たない）。原価API通信はDB TX外、台帳・受信冪等記録は同一TX。原価照会やraw DLTは経路別の許可権限、ECや通常売上スタッフに原価を公開しない。
 

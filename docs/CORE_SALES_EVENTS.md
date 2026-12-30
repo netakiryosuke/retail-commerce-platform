@@ -76,7 +76,7 @@ flowchart LR
 | 04 | 同上 / Page<SalesDocument> searchDocuments(LocalDate businessDateFrom, LocalDate businessDateTo, Optional<OrderId> ecOrderId, Optional<DocumentKind> documentKind, Pageable pageable) | 売上/返品伝票検索、通常売上閲覧、原価非開示 |
 | 05 | 同上 / SalesDocument lookupDocument(DocumentId salesDocumentId) | 単一伝票と元伝票参照の照会、原価非開示 |
 | 06 | 同上 / Page<MarginSummary> summarizeMargins(LocalDate businessDateFrom, LocalDate businessDateTo, SalesGrouping salesGrouping, Optional<SkuId> skuId, Optional<CategoryId> commonCategoryId, Pageable pageable) | 原価/粗利専用権限、元版/返品損失、想定粗利 |
-| 07 | IntegrationRecoveryApplicationService / Page<FailedEvent> search(ConsumerGroup consumerGroup, FailureStatus failureStatus, Instant failedFrom, Instant failedTo, Pageable pageable) | 有限retry後の連携失敗検索、許可groupと最小メタデータ |
+| 07 | IntegrationRecoveryApplicationService / Page<FailedEvent> search(Optional<ConsumerGroup> consumerGroup, Optional<FailureStatus> failureStatus, Optional<Instant> failedFrom, Optional<Instant> failedTo, Pageable pageable) | 有限retry後の連携失敗検索、全検索条件は任意。group未指定でもSecurityContextで許可されたgroupのみ、最小メタデータ |
 | 08 | 同上 / FailedEvent lookup(FailureId failureId) | 単一失敗の原因/状態照会、許可group |
 | 09 | 同上 / EventReplay retry(FailureId failureId, ReplayReasonCode reasonCode, IdempotencyKey idempotencyKey) | 明示手動再投入、監査、不変payload・元キー |
 | 10 | 同上 / EventReplay lookupReplay(ReplayId replayId) | 再投入・計上確認の結果状態照会 |
@@ -208,11 +208,11 @@ inbound_eventsは正常処理済みイベントのみ（売上を計上しない
 |---|---|
 | order_id（sale_documents/order_event_progresses/inbound_events）、source_shipment_id、source_return_id、source_line_id、business_key | VARCHAR(200)、1〜200 Unicodeコードポイント、NOT NULL。Kafka v1の不透明値をそのまま保持。UUID・数値ではない。参照列も同一型、先頭ゼロ/大文字小文字を保存。 |
 | sku_id、common_category_id、sku_name、category_name（sale_lines） | VARCHAR(200)、1〜200、PRODUCTは必須、SHIPPINGはNULL。Kafka v1入力は不透明ID・名称であり、商品原価API/基幹HTTPのUUID保証との不整合は4.2で調整。未分類の表現も同じ調整で確定する。 |
-| cost_version_id、cost_version、unit_cost（sale_lines） | 商品原価APIのSkuCost.id=UUID、version=int64非負、unitCostYen=非負整数を同じ出荷時点の版として固定。従来のtext cost_versionは型付きIDと版番号に分解。PRODUCTは3値必須、SHIPPINGは版ID/番号NULLかつ原価0。原価版名の文字列を合成しない。 |
+| cost_version_id、cost_version、unit_cost（sale_lines） | 商品原価APIのSkuCost.id=UUID、version=int64非負、unitCostYen=0〜9,007,199,254,740,991の整数（同範囲のCHECK）を同じ出荷時点の版として固定。従来のtext cost_versionは型付きIDと版番号に分解。PRODUCTは3値必須、SHIPPINGは版ID/番号NULLかつ原価0。原価版名の文字列を合成しない。 |
 | line_type、event_type | VARCHAR(8) / VARCHAR(14)、NOT NULL、CHECKによりPRODUCT/SHIPPING、OrderAccepted/OrderCancelled/OrderShipped/ReturnRefundedの各既存列挙値のみ。 |
 | state（order_event_progresses / replay_audits） | 各VARCHAR(9)、NOT NULL、CHECKは前者INITIAL/ACCEPTED/CANCELLED/SHIPPED、後者ACCEPTED/PUBLISHED/CONFIRMED/FAILED。 |
 | consumer_group、original_topic（replay_audits） | VARCHAR(15) / VARCHAR(100)、NOT NULL。前者はcore-sales-v1/point-ledger-v1の既存許可リストCHECK、後者はHTTP既存1〜100字、元Topicの許可リストを照合。partitionはKafkaの非負int、offsetは非負bigint。 |
-| failure_id、reason_code、result（replay_audits） | VARCHAR(128) / VARCHAR(64) / VARCHAR(64)。既存HTTPの1〜128、1〜64、1〜64（resultは未確定時NULL）。理由・結果は安全な分類コードのみ、自由記述/raw payload/例外メッセージを保存しない。 |
+| failure_id、reason_code、result（replay_audits） | VARCHAR(128) / VARCHAR(64) / VARCHAR(64)。既存HTTPの1〜128、1〜64、1〜64（resultは未確定時NULL、HTTP resultCodeは省略）。理由・結果は安全な分類コードのみ、自由記述/raw payload/例外メッセージを保存しない。 |
 | actor_ref（replay_audits） | VARCHAR(512)、NOT NULL、1〜512字を内部監査参照の設計上限候補とする。SecurityContextから導出する安定した認証済み主体の不透明参照（issuerとsubjectの衝突を防止）、表示名・メール・生tokenは保存しない。認証基盤と参照の生成/上限を契約化してから実装し、切捨て・任意入力による主体偽装は禁止。 |
 | payload_hash、idempotency_key_hash | bytea NOT NULL CHECK(octet_length(列)=32)。SHA-256の固定32byteをDBに保存（表示用16進表現とは別）。payloadの同一性判定は既存eventId/businessKey/sequence照合と合わせる。再投入は元topic/key/payload不変。キーはHTTP Idempotency-Keyの16〜128字を検証し、既存の主体/操作スコープを含む衝突しない符号化でハッシュ化、生キー非保存。同一キー別入力は既存409。ハッシュ入力の決定的な符号化を実装前にテストfixtureで固定し、再送時の符号化変更を禁止する。 |
 | source_event_id（replay_audits） | UUID。正常な元eventIdのみ保持し、イベントIDが解釈不能なDLTを扱う場合はNULL（HTTP FailedEvent.eventIdもnull可）。架空IDを生成しない。既存failureId/group/topic/partition/offsetによる監査・重複防止は維持し、これだけを理由に再投入を許可しない。 |
@@ -225,13 +225,14 @@ DBのVARCHAR(n)はUTF-8のコードポイント数を上限とする（バイト
 
 ### 4.2 外部契約の未解決差（業務実装前の調整事項）
 
-以下は既存の [Kafka v1 schema](events/order-event.v1.schema.json) と [基幹OpenAPI](api/core.openapi.json)・[商品原価API](api/product/list-sku-costs.md) を突合して判明した既存差。今回HTTPパス/JSON・イベントschema/fixturesは変更しない。DBを狭めたり値を切り捨てて整合したことにしない。PO/PLとEC・商品・基幹の契約責任者で決定し、該当設計・OpenAPI/Markdown・schema/fixtures・境界試験を一緒に更新するまで影響のある業務実装は保留する。
+以下は既存の [Kafka v1 schema](events/order-event.v1.schema.json) と [基幹OpenAPI](api/core.openapi.json)・[商品原価API](api/product/list-sku-costs.md) を突合して判明した既存差。今回HTTPパス/JSON・イベントschema/fixturesは変更しない。DBを狭めたり値を切り捨てて整合したことにしない。横断調整は[#155](https://github.com/netakiryosuke/retail-commerce-platform/issues/155)で管理し、PO/PLとEC・商品・基幹の契約責任者で決定し、該当設計・OpenAPI/Markdown・schema/fixtures・境界試験を一緒に更新するまで影響のある業務実装は保留する。
 
 | 差 | 影響・推奨調整 |
 |---|---|
 | Kafka orderId/shipmentId/returnId/lineId/originalLineId 1〜200に対しHTTP SalesDocument.orderId/sourceId、SalesLine.lineId/originalLineIdと検索orderIdは1〜128 | 有効な129〜200字を計上するとHTTP表現/検索が成立しない。送信側で契約済み上限が小さいという保証がないため、推奨は基幹HTTPの該当上限を200へ合わせること。変更は別の承認済み契約差分で実施。 |
 | Kafka skuId/commonCategoryId は1〜200字、商品SkuCost.skuId・基幹HTTPのSKU/分類フィルタと明細はUUID。fixtureのSKU/分類はUUIDだがschemaは保証しない | 原価参照・分類集計・明細表現に非UUIDが到達し得る。推奨は商品正本がUUIDであることをEC発行契約に明示し、未分類の代表値を含めて整合すること。決定後に基幹DBのSKU/分類型も再決定。基幹単独でUUID変換/架空ID/切捨てを実装しない。 |
 | SalesGroup.keyはHTTP最大100字、SKU/分類のKafka上限200 | グルーピングキーの表現が上限超過し得る。UUID契約を確定するかHTTPキー上限を調整。 |
+| 集計・原価×数量がHTTPの整数上限9,007,199,254,740,991を超える場合、またKafka offsetがHTTP上限を超える場合 | 永続化された元値を切捨て・丸めせず、応答の範囲超過時の扱いを#155等で業務実装前に確定する。 |
 | JSON Schemaはコードポイント長の上限だけでNUL等の保存不可文字を排除しない | 既存有効値の受信/永続化境界を共有schemaの文字条件と合わせる。隔離・非露出、元イベント改変なし。 |
 
 ### 4.3 Domain検証と後続受入（#131/#132）

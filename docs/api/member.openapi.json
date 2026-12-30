@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Member Service API",
-    "version": "0.3.0-design",
+    "version": "0.4.0-design",
     "description": "PO追加レビュー反映候補。RESTリソース/Method Security、Domain凝集、検索Page<Member>、JSON Merge Patch、DELETEによる退会。"
   },
   "servers": [
@@ -519,7 +519,7 @@
       "delete": {
         "operationId": "withdrawMember",
         "summary": "会員退会（論理削除）",
-        "description": "本人または本人確認済み委任スタッフが退会を確定する。承認申請ではない。DELETEで未完了取引を確認し、退会処理を永続記録しEC/ポイント調整後に会員を論理削除・PIIマスク。204成立、202処理中（Locationで照会）、409未完了取引/競合。直近再認証/MFA、対象会員のIf-Match・同一操作キー。代理caseRef/reasonCodeを必須とする。DELETE bodyなし。",
+        "description": "本人または本人確認済み委任スタッフが退会を確定する。承認申請ではない。DELETEで未完了取引を確認し、退会処理を永続記録しEC/ポイント調整後に会員を論理削除・PIIマスク。204成立、202処理中（Locationで照会）、409未完了取引/競合。直近再認証/MFA、対象会員のIf-Match・同一操作キー。代理caseRef/reasonCodeを必須とする。DELETE bodyなし。 BFFサーバーが最終意思確認時に生成したUUIDをIdempotency-Key兼受付番号として表示し、受付時に主体/対象と紐付ける。応答喪失時は本人確認済み窓口で照会できる。",
         "security": [
           {
             "bearerAuth": []
@@ -540,7 +540,7 @@
             "$ref": "#/components/parameters/IfMatch"
           },
           {
-            "$ref": "#/components/parameters/Idempotency"
+            "$ref": "#/components/parameters/WithdrawalIdempotency"
           },
           {
             "name": "X-Case-Ref",
@@ -902,11 +902,11 @@
         }
       }
     },
-    "/members/{memberId}/eligibility": {
+    "/member-eligibilities/{memberId}": {
       "get": {
         "operationId": "getEligibility",
         "summary": "会員資格取得",
-        "description": "購入/付与/利用という用途別資格の現在値。EC/ポイントの許可目的以外は拒否。資格否定はallowed=false、依存障害とは区別する。",
+        "description": "会員IDで識別される独立APIリソースMemberEligibilityの現在値。会員状態・退会調整・IdP有効/確認状態で会員資格を判定する。PROVISIONALは購入/付与可・利用不可、FULLは全可、退会中/退会済み/無効主体は全不可。未登録のIDは404、依存照合不能は503。EC/ポイントM2Mのみ、PIIなし。残高、商品、在庫による可否は各基盤の責務。資格状態をDBに重複保持しない。",
         "security": [
           {
             "bearerAuth": []
@@ -921,28 +921,15 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/MemberId"
-          },
-          {
-            "name": "purpose",
-            "in": "query",
-            "required": true,
-            "description": "照会する業務用途",
-            "schema": {
-              "enum": [
-                "PURCHASE",
-                "POINT_EARN",
-                "POINT_REDEEM"
-              ]
-            }
           }
         ],
         "responses": {
           "200": {
-            "description": "目的別可否",
+            "description": "会員の購入/ポイント付与/利用資格",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Eligibility"
+                  "$ref": "#/components/schemas/MemberEligibility"
                 }
               }
             }
@@ -958,7 +945,7 @@
             }
           },
           "403": {
-            "description": "権限不足、現在の資格なし、確認不足",
+            "description": "EC/ポイントの用途別機械権限なし",
             "content": {
               "application/json": {
                 "schema": {
@@ -968,127 +955,7 @@
             }
           },
           "404": {
-            "description": "本人未登録または開示不可の対象",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "入力/業務制約違反",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "過剰試行",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "依存サービス障害、結果照会必要",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/members/{memberId}/notification-destination": {
-      "get": {
-        "operationId": "resolveNotificationDestination",
-        "summary": "会員通知宛先取得",
-        "description": "送信直前に通知の業務目的・相関IDと会員状態/販促同意を照合。未確認の新メールではなく現在の確認済みメールを返す。送信不可は204。",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "x-audience": [
-          "member-internal"
-        ],
-        "x-required-permissions": [
-          "member.notification.order OR member.notification.marketing"
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/MemberId"
-          },
-          {
-            "name": "purpose",
-            "in": "query",
-            "required": true,
-            "description": "通知の業務目的",
-            "schema": {
-              "enum": [
-                "ORDER",
-                "MARKETING"
-              ]
-            }
-          },
-          {
-            "name": "notificationId",
-            "in": "query",
-            "required": true,
-            "description": "通知処理の識別子",
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "現在の確認済メール",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NotificationDestination"
-                }
-              }
-            }
-          },
-          "204": {
-            "description": "退会済み・同意なし等、送信不可"
-          },
-          "401": {
-            "description": "認証不能またはトークン不正",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "権限不足、現在の資格なし、確認不足",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "本人未登録または開示不可の対象",
+            "description": "指定会員IDが存在しない、または開示不可",
             "content": {
               "application/json": {
                 "schema": {
@@ -1175,7 +1042,17 @@
         "name": "memberId",
         "in": "path",
         "required": true,
-        "description": "会員基盤の内部ID。顧客ブラウザに露出しない。本人/スタッフの対象認可が必須。",
+        "description": "会員基盤の内部ID。顧客ブラウザに露出しない。呼出主体ごとの対象認可が必須。",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "WithdrawalIdempotency": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "description": "BFFサーバーで最終送信前に生成し画面に表示するUUID（退会処理の受付番号）。受付時に認証済み対象・操作に結び付ける。再送は同じキー・同じ内容。番号だけでは処理結果を開示しない。",
         "schema": {
           "type": "string",
           "format": "uuid"
@@ -1435,42 +1312,6 @@
         ],
         "additionalProperties": false
       },
-      "Eligibility": {
-        "type": "object",
-        "properties": {
-          "allowed": {
-            "type": "boolean"
-          },
-          "version": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          },
-          "reasonCode": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 64
-          }
-        },
-        "required": [
-          "allowed",
-          "version"
-        ],
-        "additionalProperties": false
-      },
-      "NotificationDestination": {
-        "type": "object",
-        "properties": {
-          "verifiedEmail": {
-            "type": "string",
-            "format": "email"
-          }
-        },
-        "required": [
-          "verifiedEmail"
-        ],
-        "additionalProperties": false
-      },
       "Error": {
         "type": "object",
         "properties": {
@@ -1656,6 +1497,37 @@
             "additionalProperties": false,
             "minProperties": 1
           }
+        ]
+      },
+      "MemberEligibility": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "memberId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "purchaseAllowed": {
+            "type": "boolean"
+          },
+          "pointEarnAllowed": {
+            "type": "boolean"
+          },
+          "pointRedeemAllowed": {
+            "type": "boolean"
+          },
+          "memberVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "memberId",
+          "purchaseAllowed",
+          "pointEarnAllowed",
+          "pointRedeemAllowed",
+          "memberVersion"
         ]
       }
     }

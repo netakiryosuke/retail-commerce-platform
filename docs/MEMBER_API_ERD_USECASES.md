@@ -15,6 +15,8 @@
 
 会員は内部memberIdと表示用UUID codeを区別し、Keycloakのissuer/subjectは独立IdentityLink集約。DomainはSpring/JWT/Keycloak DTOに依存しない。既存Profileの名前・カナ・住所は文字列、birthDateは日付、genderは任意。今回の契約はこの承認済みデータ型を維持し、氏名分割・郵便番号正規化などは勝手に拡大しない。ユーザー入力の長さ・形式はAPI契約で明示し、Domainの不変条件と矛盾させない。入力を受けるApplicationServiceの引数に検証済み主体型を使用（リクエスト本文由来の主体は不可）。RepositoryはDomain集約を返し、専用Read Modelのための分離は導入しない。
 
+この文書は#14のAPIパス・クラス・メソッドの初期案を更新する。会員の業務ルール・退会後マスク・認証境界の合意は維持する。
+
 ## 2. ユースケース図
 
 会員基盤の中のサブジェクト（箱）をApplicationServiceクラスに対応させる。業務Domain単位で凝集し、アクター・HTTP操作・単独UCごとにクラスを分けない。顧客/従業員は各BFF、機械主体は閉域M2Mを使用。
@@ -25,7 +27,6 @@ flowchart LR
   S["会員管理従業員"]
   EC["ECバック"]
   PT["ポイント基盤"]
-  NM["通知送信担当"]
   JOB["後処理担当"]
   subgraph MB["会員基盤"]
     subgraph RS["会員登録サービス / MemberRegistrationApplicationService"]
@@ -42,7 +43,6 @@ flowchart LR
       U10(["UC10 状態／詳細照会"])
       U12B(["UC12b 資格照会"])
       U13(["UC13 登録住所参照（本人照会）"])
-      U14(["UC14 通知宛先取得"])
     end
     subgraph IS["会員認証関連サービス / MemberIdentityApplicationService"]
       U12A(["UC12a 認証主体に対応する会員ID照会"])
@@ -58,7 +58,6 @@ flowchart LR
   EC --> U12A & U12B
   U --> U13
   PT --> U12B
-  NM --> U14
   JOB --> U15
   U08 -. "共通退会" .-> U15
   U11 -. "共通退会" .-> U15
@@ -96,8 +95,7 @@ ApplicationServiceの全外部公開メソッドはSpring Method Security（例 
 | 07/10 | 同上 | Optional<VerifiedEmail> lookupVerifiedEmail(UUID memberId) | 本人/個人情報閲覧権限のある従業員のみ。IdP正本から現在の確認済み値 |
 | 08/11 | MemberWithdrawalApplicationService | WithdrawalRequest withdraw(UUID memberId, long expectedVersion, IdempotencyKey key) / WithdrawalRequest withdraw(UUID memberId, long expectedVersion, IdempotencyKey key, DelegationCase delegation) / WithdrawalRequest lookup(UUID memberId, WithdrawalId requestId, Optional<CaseReference> caseRef) | 本人・代理のオーバーロード、直近再認証/MFA、案件照合、承認制でなく意思確定時に退会、未完了取引/競合、永続処理状態 |
 | 12a | MemberIdentityApplicationService | Optional<MemberIdentityLink> lookup(VerifiedCustomerSubject subject) | EC M2M用途限定、検証済み顧客token由来のissuer/subject、退会済み拒否 |
-| 12b | MemberApplicationService | Eligibility evaluateEligibility(UUID memberId, EligibilityPurpose purpose) | EC/point用途別機械権限、現在状態とIdP最新資格 |
-| 14 | 同上 | Optional<VerifiedEmail> lookupNotificationDestination(UUID memberId, NotificationPurpose purpose, NotificationId notificationId) | 通知ワーカー用途のみ、同意/状態/現在確認済宛先 |
+| 12b | MemberApplicationService | MemberEligibility lookupEligibility(UUID memberId) | EC/point用途別機械権限、会員IDで識別する資格Domainモデル。状態とIdP最新資格から算出 |
 | 15 | MemberWithdrawalApplicationService | void recoverDueWithdrawals(Instant now, int limit) / void recoverAction(WithdrawalId requestId, WithdrawalActionId actionId) | 内部定期処理/限定運用権限、永続操作キーによる回復、旧ID再登録分離 |
 
 検索はPage<Member>、単一照会・更新はMember、RepositoryもDomainを返す。検索条件が少数なので個々の直接引数。Javaでは不要なget接頭辞、クラス名で明らかな対象名を繰り返さない。JSONのAPI表現とDomainはControllerで変換するが、ユースケース別の表示用Application/Repository DTOを増やさない。通常のオーバーフェッチ（画面表示に不要な情報）は各BFFで整える。ただしスタッフのPII閲覧権限をAPI側で検証し、権限のないスタッフ・機械に個人情報は送信しない。認可済みメソッドの結果をControllerで許可範囲にマッピングする（単なるUI非表示に依存しない）。メールは会員Domain/DBへ複製しない。 
@@ -117,13 +115,12 @@ PATCHはJSON Merge Patch（RFC 7396、Content-Type: application/merge-patch+json
 | 08/11 | DELETE /members/{memberId} | 204 成立 / 202 調整中 | 退会は承認申請ではない。If-Match・同一操作キー、直近再認証/代理MFA・案件参照/理由ヘッダ（代理のみ必須）。未完了取引409、202ならLocation |
 | 08/11 | GET /members/{memberId}/withdrawal-requests/{requestId} | 200 WithdrawalStatus | 202で返した処理状態を照会。本人/代理対象・案件、ETag、成立後は旧本人資格失効 |
 | 12a | GET /member-identities?issuer=…&subject=… | 200 対応会員ID一覧（最大1件） | EC専用、実際に検証済みissuer/subject、queryをアクセス/監視ログに記録しない |
-| 12b | GET /members/{memberId}/eligibility?purpose=… | 200 Eligibility | EC/point間の最新資格照会。BFFに判断を委譲せず、PII不要 |
-| 14 | GET /members/{memberId}/notification-destination?purpose=…&notificationId=… | 200 / 204 | BFF不在の通知処理が送信直前に確認済宛先/販促同意を取得。通知ワーカーの実装は別Issueで必要性を確定 |
+| 12b | GET /member-eligibilities/{memberId} | 200 MemberEligibility | EC/point間の最新資格照会。会員IDを識別子とする別の業務リソース。BFFに判断を委譲せず、PII不要 |
 
 POSTのRequestBodyは仮登録にProfileなし、本登録に必須Profileありの排他型（同じpath・method・content-typeなのでSpring Controllerは1入口）。一覧/単体のMember応答は同一の表現、ページ情報のみ外に付加。通常の画面表示用整形はBFFで行う。内部IDはBFFサーバー側のみ利用、画面表示用memberCodeとは別。従業員検索条件はquery、page=0/size=20既定、size上限100、安定順（memberId）。検索可/PII閲覧可は別の認可、権限のない経路にPIIを出力しない。
 
-退会ボタン画面で注意喚起・意思確認を行い、DELETEで直接退会処理に入る。論理削除・旧資格遮断・マスクであり物理DELETEではない。別途の申請作成や審査は不要、内部のWithdrawalRequestは分散処理/障害回復・監査・冪等性のために作る。未完了取引があれば409、未確定障害は202/503を区別、完了は204。代理退会は本人確認済み案件と理由、MFAを必須にし、通常の制約を迂回しない。DELETEのBodyは使わない。 
-資格照会はEC/ポイント間の正本確認に必要、配送先候補はBFFが通常会員照会で住所を取得するため専用住所APIは設けない。通知宛先は非同期通知時の最新確認メール／同意、送信主体の用途に限定して提供する。メール変更/再認証はKeycloak、会員APIで生パスワードやメールを変更しない。PII・query・JWTをログに載せない。
+退会ボタン画面で注意喚起・意思確認を行い、DELETEで直接退会処理に入る。論理削除・旧資格遮断・マスクであり物理DELETEではない。別途の申請作成や審査は不要、内部のWithdrawalRequestは分散処理/障害回復・監査・冪等性のために作る。未完了取引があれば409、未確定障害は202/503を区別、完了は204。代理退会は本人確認済み案件と理由、MFAを必須にし、通常の制約を迂回しない。DELETEのBodyは使わない。#14で合意した応答喪失時の受付番号は、最終意思確認前にBFFが暗号学的に安全なUUIDを生成・表示し、DELETEのIdempotency-Key兼requestIdとして使用する。会員基盤は受付時に操作主体/対象に固定し、同一キー別入力・別主体による照会を拒否する。番号だけの匿名照会は設けない。 
+資格は会員IDを識別子とする1:1のMemberEligibility業務モデル（memberId, purchaseAllowed, pointEarnAllowed, pointRedeemAllowed, memberVersion）。会員状態・退会調整・IdP有効/確認状態から都度算出し、別DBテーブルを作らない。仮は購入/付与可・利用不可、本は全可、退会調整中/退会済み/主体無効は全不可。未登録IDは404、依存不通は503。EC/ポイントにはこの非PIIリソースだけを許可し、商品・在庫・残高判定は各基盤の責務。配送先候補はBFFが通常会員照会で住所を取得するため専用住所APIは設けない。注文/販促メール送信ワーカーは初期デモの明示スコープ外とし、通知宛先専用HTTP APIを今回設けない。#32はメール確認・変更と確認済宛先/販促同意を参照するモック試験まで（実送信は後続）。メール変更/再認証はKeycloak、会員APIで生パスワードやメールを変更しない。PII・query・JWTをログに載せない。
 
 ## 5. 物理ERD（現状と追加設計を区別）
 

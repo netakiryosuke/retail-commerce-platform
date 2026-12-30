@@ -11,5 +11,4 @@
 | [会員退会（論理削除）](withdraw-member.md) | DELETE | `/members/{memberId}` |
 | [退会処理状態取得](get-withdrawal-request.md) | GET | `/members/{memberId}/withdrawal-requests/{requestId}` |
 | [会員認証関連の取得](list-member-identities.md) | GET | `/member-identities` |
-| [会員資格取得](get-eligibility.md) | GET | `/members/{memberId}/eligibility` |
-| [会員通知宛先取得](resolve-notification-destination.md) | GET | `/members/{memberId}/notification-destination` |
+| [会員資格取得](get-eligibility.md) | GET | `/member-eligibilities/{memberId}` |

@@ -14,7 +14,7 @@
 
 購入/付与/利用という用途別資格の現在値。EC/ポイントの許可目的以外は拒否。資格否定はallowed=false、依存障害とは区別する。
 
-閉域API。顧客/スタッフ/機械の役割・対象・用途はApplicationServiceで検証する。ブラウザから直接呼び出さない。Domainの返却値をControllerでAPIの表現へ変換する。 [会員詳細設計](../../MEMBER_API_ERD_USECASES.md)
+閉域API。認可はApplicationServiceのMethod Security、画面表示に不要な情報はBFFで整形し、権限のない個人情報はAPI側で出力しない。[会員詳細設計](../../MEMBER_API_ERD_USECASES.md)
 
 ## リクエスト
 
@@ -22,7 +22,7 @@
 
 | | 項目名 | 型 | 必須・書式 | 説明 |
 | --- | --- | --- | --- | --- |
-| 1 | `Authorization` | 文字列 | 必須、Bearer access token | 用途別の検証済みOAuth2アクセストークン |
+| 1 | `Authorization` | 文字列 | 必須、Bearer access token | 検証済みOAuth2アクセストークン |
 
 ### PathParameters
 
@@ -50,9 +50,9 @@
 
 | | 項目名 | 型 | 説明 |
 | --- | --- | --- | --- |
-| 1 | `allowed` | 真偽値 | 用途ごとの許可可否、必須 |
-| 2 | `version` | 整数 | リソースの版、必須、int64、0以上 |
-| 3 | `reasonCode` | 文字列 | 理由コード、任意、最小1文字、最大64文字 |
+| 1 | `allowed` | 真偽値 | 利用可否、必須 |
+| 2 | `version` | 整数 | リソース版、必須、int64、0以上 |
+| 3 | `reasonCode` | 文字列 | 業務理由コード、任意、最小1文字、最大64文字 |
 
 ### レスポンスステータス
 

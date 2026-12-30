@@ -1,4 +1,4 @@
-# 退会依頼取得
+# 退会処理状態取得
 
 | 項目 | 内容 |
 | --- | --- |
@@ -12,9 +12,9 @@
 
 ## 概要
 
-本人の場合は自身のみ、処理成立後のAPI閉鎖。従業員は本人確認済み案件と対象を照合し、監査する。
+202を返した退会処理の状態照会。処理中の本人または本人確認済み案件の従業員のみ、処理成立後は旧会員の本人アクセス停止。
 
-閉域API。顧客/スタッフ/機械の役割・対象・用途はApplicationServiceで検証する。ブラウザから直接呼び出さない。Domainの返却値をControllerでAPIの表現へ変換する。 [会員詳細設計](../../MEMBER_API_ERD_USECASES.md)
+閉域API。認可はApplicationServiceのMethod Security、画面表示に不要な情報はBFFで整形し、権限のない個人情報はAPI側で出力しない。[会員詳細設計](../../MEMBER_API_ERD_USECASES.md)
 
 ## リクエスト
 
@@ -22,14 +22,14 @@
 
 | | 項目名 | 型 | 必須・書式 | 説明 |
 | --- | --- | --- | --- | --- |
-| 1 | `Authorization` | 文字列 | 必須、Bearer access token | 用途別の検証済みOAuth2アクセストークン |
+| 1 | `Authorization` | 文字列 | 必須、Bearer access token | 検証済みOAuth2アクセストークン |
 
 ### PathParameters
 
 | | 項目名 | 型 | 必須・書式 | 説明 |
 | --- | --- | --- | --- | --- |
 | 1 | `memberId` | 文字列 | 必須、uuid | 会員基盤の内部ID。顧客ブラウザに露出しない。本人/スタッフの対象認可が必須。 |
-| 2 | `requestId` | 文字列 | 必須、uuid | 退会依頼ID |
+| 2 | `requestId` | 文字列 | 必須、uuid | 退会処理識別子 |
 
 ### QueryParameters
 
@@ -53,11 +53,11 @@
 
 | | 項目名 | 型 | 説明 |
 | --- | --- | --- | --- |
-| 1 | `requestId` | 文字列 | 退会依頼ID、必須、uuid |
-| 2 | `status` | 文字列 | 会員または退会依頼の状態、必須、`DRAFT` / `PREPARING` / `ABORTING` / `REJECTED` / `COMMITTED` |
-| 3 | `reasonCode` | 文字列 | 理由コード、任意、最小1文字、最大64文字 |
+| 1 | `requestId` | 文字列 | 退会処理識別子、必須、uuid |
+| 2 | `status` | 文字列 | 会員または退会処理状態、必須、`PREPARING` / `ABORTING` / `REJECTED` / `COMMITTED` |
+| 3 | `reasonCode` | 文字列 | 業務理由コード、任意、最小1文字、最大64文字 |
 | 4 | `updatedAt` | 文字列 | 更新日時、必須、date-time |
-| 5 | `version` | 整数 | リソースの版、必須、int64、0以上 |
+| 5 | `version` | 整数 | リソース版、必須、int64、0以上 |
 
 ### レスポンスステータス
 

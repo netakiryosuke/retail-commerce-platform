@@ -12,9 +12,9 @@
 
 ## 概要
 
-仮登録と直接本登録は同一コレクションにPOST。kindと必須プロフィールの組合せによって処理を振り分ける。認証済み未登録本人のみ。
+同じPOST /membersに異なるRequestBodyの型（仮：同意のみ、本：同意＋プロフィール）。一つのControllerがbodyをoneOfで識別し、MemberRegistrationApplicationService.registerのオーバーロードへ。認証主体はApplicationService内で取得する。
 
-閉域API。顧客/スタッフ/機械の役割・対象・用途はApplicationServiceで検証する。ブラウザから直接呼び出さない。Domainの返却値をControllerでAPIの表現へ変換する。 [会員詳細設計](../../MEMBER_API_ERD_USECASES.md)
+閉域API。認可はApplicationServiceのMethod Security、画面表示に不要な情報はBFFで整形し、権限のない個人情報はAPI側で出力しない。[会員詳細設計](../../MEMBER_API_ERD_USECASES.md)
 
 ## リクエスト
 
@@ -22,9 +22,9 @@
 
 | | 項目名 | 型 | 必須・書式 | 説明 |
 | --- | --- | --- | --- | --- |
-| 1 | `Authorization` | 文字列 | 必須、Bearer access token | 用途別の検証済みOAuth2アクセストークン |
+| 1 | `Authorization` | 文字列 | 必須、Bearer access token | 検証済みOAuth2アクセストークン |
 | 2 | `Idempotency-Key` | 文字列 | 必須、最小16文字、最大128文字 | 同一主体・操作に対して一意。同じpayloadのみ再送可 |
-| 3 | `Content-Type` | 文字列 | 必須、application/json | JSONリクエスト |
+| 3 | `Content-Type` | 文字列 | 必須、application/json | リクエスト形式 |
 
 ### PathParameters
 
@@ -36,38 +36,35 @@
 
 ### RequestBody
 
-#### PROVISIONAL
+#### 仮会員登録
 
 | | 項目名 | 型 | 必須・書式 | 説明 |
 | --- | --- | --- | --- | --- |
-| 1 | `kind` | 文字列 | 必須、`PROVISIONAL` | 登録区分 |
-| 2 | `consent` | オブジェクト | 必須 | 規約・販促同意 |
-| 3 | `consent.termsVersion` | 文字列 | 必須、最小1文字、最大64文字 | 規約版 |
-| 4 | `consent.newsletter` | 真偽値 | 任意、省略時 false | メルマガ同意 |
-| 5 | `consent.directMail` | 真偽値 | 任意、省略時 false | DM同意 |
+| 1 | `consent` | オブジェクト | 必須 | 規約・販促同意（変更は販促同意だけ） |
+| 2 | `consent.termsVersion` | 文字列 | 必須、最小1文字、最大64文字 | 規約版 |
+| 3 | `consent.newsletter` | 真偽値 | 任意、省略時 false | メルマガ受信同意 |
+| 4 | `consent.directMail` | 真偽値 | 任意、省略時 false | DM同意 |
 
-#### FULL
+#### 本会員登録
 
 | | 項目名 | 型 | 必須・書式 | 説明 |
 | --- | --- | --- | --- | --- |
-| 1 | `kind` | 文字列 | 必須、`FULL` | 登録区分 |
-| 2 | `consent` | オブジェクト | 必須 | 規約・販促同意 |
-| 3 | `consent.termsVersion` | 文字列 | 必須、最小1文字、最大64文字 | 規約版 |
-| 4 | `consent.newsletter` | 真偽値 | 任意、省略時 false | メルマガ同意 |
-| 5 | `consent.directMail` | 真偽値 | 任意、省略時 false | DM同意 |
-| 6 | `profile` | オブジェクト | 必須 | 会員プロフィール |
-| 7 | `profile.name` | 文字列 | 必須、最小1文字、最大100文字 | 氏名 |
-| 8 | `profile.kana` | 文字列 | 必須、最小1文字、最大100文字 | 氏名カナ |
-| 9 | `profile.birthDate` | 文字列 | 必須、date | 生年月日（登録後変更不可） |
-| 10 | `profile.phone` | 文字列 | 必須、最小1文字、最大32文字 | 電話番号 |
-| 11 | `profile.address` | 文字列 | 必須、最小1文字、最大500文字 | 会員登録住所 |
-| 12 | `profile.gender` | 文字列 / null | 任意、最大32文字 | 性別（未回答可） |
+| 1 | `consent` | オブジェクト | 必須 | 規約・販促同意（変更は販促同意だけ） |
+| 2 | `consent.termsVersion` | 文字列 | 必須、最小1文字、最大64文字 | 規約版 |
+| 3 | `consent.newsletter` | 真偽値 | 任意、省略時 false | メルマガ受信同意 |
+| 4 | `consent.directMail` | 真偽値 | 任意、省略時 false | DM同意 |
+| 5 | `profile` | オブジェクト | 必須 | 会員プロフィール（権限のある場合） |
+| 6 | `profile.name` | 文字列 | 必須、最小1文字、最大100文字 | 氏名 |
+| 7 | `profile.kana` | 文字列 | 必須、最小1文字、最大100文字 | 氏名カナ |
+| 8 | `profile.birthDate` | 文字列 | 必須、date | 生年月日（登録後変更不可） |
+| 9 | `profile.phone` | 文字列 | 必須、最小1文字、最大32文字 | 電話番号 |
+| 10 | `profile.address` | 文字列 | 必須、最小1文字、最大500文字 | 登録住所 |
+| 11 | `profile.gender` | 文字列 / null | 任意、最大32文字 | 性別（未回答可） |
 
-#### PROVISIONALの例
+#### 仮会員登録の例
 
 ```json
 {
-  "kind": "PROVISIONAL",
   "consent": {
     "termsVersion": "2026-12",
     "newsletter": false,
@@ -76,11 +73,10 @@
 }
 ```
 
-#### FULLの例
+#### 本会員登録の例
 
 ```json
 {
-  "kind": "FULL",
   "consent": {
     "termsVersion": "2026-12",
     "newsletter": false,
@@ -110,10 +106,24 @@
 
 | | 項目名 | 型 | 説明 |
 | --- | --- | --- | --- |
-| 1 | `memberCode` | 文字列 | 会員表示用コード、必須、uuid |
-| 2 | `status` | 文字列 | 会員または退会依頼の状態、必須、`PROVISIONAL` / `FULL` |
-| 3 | `version` | 整数 | リソースの版、必須、int64、0以上 |
-| 4 | `memberId` | 文字列 | 内部会員ID（BFF内のみ）、必須、uuid |
+| 1 | `memberId` | 文字列 | 内部会員ID（BFF内のみ）、必須、uuid |
+| 2 | `memberCode` | 文字列 | 会員表示コード、任意、uuid |
+| 3 | `status` | 文字列 | 会員または退会処理状態、必須、`PROVISIONAL` / `FULL` / `WITHDRAWN` |
+| 4 | `version` | 整数 | リソース版、必須、int64、0以上 |
+| 5 | `withdrawalPending` | 真偽値 | 退会処理中、必須 |
+| 6 | `profile` | オブジェクト / null | 会員プロフィール（権限のある場合）、任意 |
+| 7 | `profile.name` | 文字列 | 氏名、必須、最小1文字、最大100文字 |
+| 8 | `profile.kana` | 文字列 | 氏名カナ、必須、最小1文字、最大100文字 |
+| 9 | `profile.birthDate` | 文字列 | 生年月日（登録後変更不可）、必須、date |
+| 10 | `profile.phone` | 文字列 | 電話番号、必須、最小1文字、最大32文字 |
+| 11 | `profile.address` | 文字列 | 登録住所、必須、最小1文字、最大500文字 |
+| 12 | `profile.gender` | 文字列 / null | 性別（未回答可）、任意、最大32文字 |
+| 13 | `consent` | オブジェクト | 規約・販促同意（変更は販促同意だけ）、任意 |
+| 14 | `consent.termsVersion` | 文字列 | 規約版、必須、最小1文字、最大64文字 |
+| 15 | `consent.acceptedAt` | 文字列 | サーバー確定同意日時、必須、date-time |
+| 16 | `consent.newsletter` | 真偽値 | メルマガ受信同意、必須 |
+| 17 | `consent.directMail` | 真偽値 | DM同意、必須 |
+| 18 | `verifiedEmail` | 文字列 / null | IdP確認済みアドレス（権限のある場合）、任意、email |
 
 ### レスポンスステータス
 
@@ -132,10 +142,26 @@
 
 ```json
 {
+  "memberId": "22222222-2222-4222-8222-222222222222",
   "memberCode": "11111111-1111-4111-8111-111111111111",
   "status": "FULL",
   "version": 1,
-  "memberId": "22222222-2222-4222-8222-222222222222"
+  "withdrawalPending": false,
+  "profile": {
+    "name": "山田 太郎",
+    "kana": "ヤマダ タロウ",
+    "birthDate": "1990-01-01",
+    "phone": "09000000000",
+    "address": "東京都千代田区丸の内1-1-1",
+    "gender": null
+  },
+  "consent": {
+    "termsVersion": "2026-12",
+    "acceptedAt": "2026-12-30T10:00:00Z",
+    "newsletter": false,
+    "directMail": false
+  },
+  "verifiedEmail": "member@example.test"
 }
 ```
 

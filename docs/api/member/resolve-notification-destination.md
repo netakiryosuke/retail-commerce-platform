@@ -14,7 +14,7 @@
 
 送信直前に通知の業務目的・相関IDと会員状態/販促同意を照合。未確認の新メールではなく現在の確認済みメールを返す。送信不可は204。
 
-閉域API。顧客/スタッフ/機械の役割・対象・用途はApplicationServiceで検証する。ブラウザから直接呼び出さない。Domainの返却値をControllerでAPIの表現へ変換する。 [会員詳細設計](../../MEMBER_API_ERD_USECASES.md)
+閉域API。認可はApplicationServiceのMethod Security、画面表示に不要な情報はBFFで整形し、権限のない個人情報はAPI側で出力しない。[会員詳細設計](../../MEMBER_API_ERD_USECASES.md)
 
 ## リクエスト
 
@@ -22,7 +22,7 @@
 
 | | 項目名 | 型 | 必須・書式 | 説明 |
 | --- | --- | --- | --- | --- |
-| 1 | `Authorization` | 文字列 | 必須、Bearer access token | 用途別の検証済みOAuth2アクセストークン |
+| 1 | `Authorization` | 文字列 | 必須、Bearer access token | 検証済みOAuth2アクセストークン |
 
 ### PathParameters
 
@@ -53,7 +53,7 @@
 
 | | 項目名 | 型 | 説明 |
 | --- | --- | --- | --- |
-| 1 | `verifiedEmail` | 文字列 | 確認済メール、必須、email |
+| 1 | `verifiedEmail` | 文字列 | IdP確認済みアドレス（権限のある場合）、必須、email |
 
 #### 204
 

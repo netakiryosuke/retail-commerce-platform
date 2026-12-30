@@ -28,12 +28,12 @@ flowchart LR
   NM["通知送信担当"]
   JOB["後処理担当"]
   subgraph MB["会員基盤"]
-    subgraph RS["会員登録サービス / RegistrationService"]
+    subgraph RS["会員登録サービス / MemberRegistrationApplicationService"]
       U01(["UC01 仮登録"])
       U02(["UC02 直接本登録"])
       U03(["UC03 本会員昇格"])
     end
-    subgraph MS["会員サービス / MemberService"]
+    subgraph MS["会員サービス / MemberApplicationService"]
       U04(["UC04 本人照会"])
       U05(["UC05 プロフィール変更"])
       U06(["UC06 同意変更"])
@@ -41,21 +41,22 @@ flowchart LR
       U09(["UC09 会員検索"])
       U10(["UC10 状態／詳細照会"])
       U12B(["UC12b 資格照会"])
-      U13(["UC13 登録住所参照"])
+      U13(["UC13 登録住所参照（本人照会）"])
       U14(["UC14 通知宛先取得"])
     end
-    subgraph IS["会員認証関連サービス / MemberIdentityService"]
+    subgraph IS["会員認証関連サービス / MemberIdentityApplicationService"]
       U12A(["UC12a 認証主体に対応する会員ID照会"])
     end
-    subgraph WS["退会依頼サービス / WithdrawalService"]
-      U08(["UC08 本人退会依頼作成・確定・照会"])
-      U11(["UC11 代理退会依頼作成・確定・照会"])
+    subgraph WS["退会依頼サービス / MemberWithdrawalApplicationService"]
+      U08(["UC08 本人退会・処理照会"])
+      U11(["UC11 代理退会・処理照会"])
       U15(["UC15 退会後処理・失敗回復"])
     end
   end
   U --> U01 & U02 & U03 & U04 & U05 & U06 & U07 & U08
   S --> U09 & U10 & U11
-  EC --> U12A & U12B & U13
+  EC --> U12A & U12B
+  U --> U13
   PT --> U12B
   NM --> U14
   JOB --> U15
@@ -80,49 +81,49 @@ flowchart LR
 
 ## 3. ユースケース → ApplicationService（設計案）
 
-Domain集約の責務に凝集し、単なるCRUD/アクター/ユースケースの違いではクラスを増やさない。既存RegistrationServiceはMemberとIdentityLinkの新規登録・昇格の承認済み原子的処理を継続するため保持。MemberServiceはMemberの照会・変更・資格・関連情報を一つにまとめる。MemberIdentityServiceは独立IdentityLink集約、WithdrawalServiceは退会依頼・各基盤間調整という独立業務集約。FatServiceが具体的な保守問題になった場合のみ分割を検討。
+Domain集約単位で凝集し、UC/CRUD/アクターごとにクラスを増やさない。既存RegistrationServiceの登録・昇格責務は MemberRegistrationApplicationService に命名変更する（既存実装のrenameは#31）。MemberApplicationServiceはMember、MemberIdentityApplicationServiceは独立IdentityLink集約、MemberWithdrawalApplicationServiceは退会処理・その独立状態を管理する。DomainServiceとは名前で区別する。FatServiceが具体的な問題になった時のみ分割する。
 
-ControllerがAPIのRequest/Responseに変換し、ApplicationService・Repositoryは原則DomainのMember、IdentityLink、WithdrawalRequest、値オブジェクト等を扱う。検索結果専用Application DTOやViewを増やさない。マスク/許可viewの応答形、HTTPステータス・ヘッダはControllerの責務。Domainオブジェクトの直接JSON化は禁止。認可・対象照合・監査はApplicationServiceでも実施し、Controllerは許可viewのみを構築する。Caller/actorは検証済みセキュリティコンテキスト（本文/query由来の自称主体不可）。外部通信はApplication Port / Adapter、DBトランザクションには含めない。
+ApplicationServiceの全外部公開メソッドはSpring Method Security（例 `@PreAuthorize`）で認可する。認証済み主体はApplicationService内部で信頼できるSecurityContextから取得（テスト可能な認証コンテキストへのアクセスを介してもよい）。ControllerからActor/AuthenticatedIdentity/MemberViewを受け渡す設計にしない。Domain ModelはSpring/JWTに非依存。認可式で本人、スタッフ権限・対象範囲、機械client・用途を判定し、現在の会員状態や退会競合等はDomain・TX境界で検証する。過去token/任意memberIdを認可しない。
 
-| UC | クラス | メソッド署名案 | 責務・境界 |
+| UC | クラス | Javaメソッド署名案 | 認可・責務 |
 |---|---|---|---|
-| 01 | RegistrationService（既存拡張） | Member.Provisional registerProvisional(AuthenticatedIdentity identity, RegistrationConsentInput consent, IdempotencyKey key) | IdP現在有効・メール確認、Member/IdentityLink/同意/冪等結果を同一TX |
-| 02 | 同上 | Member.Full registerFull(AuthenticatedIdentity identity, RegistrationConsentInput consent, Profile profile, IdempotencyKey key) | 直接本登録、必須profile |
-| 03 | 同上 | Member.Full promote(AuthenticatedIdentity identity, UUID memberId, long expectedVersion, Profile profile, IdempotencyKey key) | 仮会員本人、元ID/code保持、版・受付競合 |
-| 04/09 | MemberService | List<Member> findMembers(Actor actor, MemberCriteria criteria) | 顧客は本人のみ、スタッフは会員コード完全一致・対象範囲。検索監査・退会済み除外。RepositoryもMemberを返す |
-| 04/10 | 同上 | Member getMember(Actor actor, UUID memberId, MemberView view) | 本人/スタッフの対象とview別権限。退会済みはスタッフ限定 |
-| 05/06 | 同上 | Member updateMember(AuthenticatedIdentity identity, UUID memberId, long expectedVersion, MemberPatch input, IdempotencyKey key) | 本会員プロフィール/仮本同意、DOB不変。両方指定は同一TX |
-| 07/10 | 同上 | Optional<VerifiedEmail> getVerifiedEmail(Actor actor, UUID memberId) | DETAIL権限/本人照合、メールはIdP正本。確認完了まで旧メール |
-| 08/11 | WithdrawalService | WithdrawalRequest createRequest(Actor actor, UUID memberId, long expectedMemberVersion, Optional<DelegationCase> delegation, IdempotencyKey key) / WithdrawalRequest confirmRequest(Actor actor, UUID memberId, WithdrawalId requestId, long expectedRequestVersion, IdempotencyKey key) / WithdrawalRequest getRequest(Actor actor, UUID memberId, WithdrawalId requestId, Optional<CaseReference> caseRef) | 退会依頼の状態・版、本人/代理・案件固定、直近再認証/MFA、他人拒否、準備/確定/中止・外部処理回復 |
-| 12a | MemberIdentityService | Optional<MemberIdentityLink> findIdentityLink(MachineIdentity actor, VerifiedCustomerSubject subject) | EC専用用途。独立IdentityLink集約から有効な会員IDを解決、退会時拒否 |
-| 12b | MemberService | Eligibility getEligibility(MachineIdentity actor, UUID memberId, EligibilityPurpose purpose) | 会員状態とIdP最新資格、用途別権限、Domainの資格判定 |
-| 13 | 同上 | Optional<RegisteredAddress> getRegisteredAddress(MachineIdentity actor, UUID memberId, CheckoutReference checkout) | EC専用・受付済本人の注文に限定 |
-| 14 | 同上 | Optional<VerifiedEmail> getNotificationDestination(MachineIdentity actor, UUID memberId, NotificationPurpose purpose, NotificationId notificationId) | 確認済メール/同意、用途限定、退会中/障害時の送信抑制 |
-| 15 | WithdrawalService | void recoverDueWithdrawals(Instant now, int limit) / void recoverAction(WithdrawalId requestId, WithdrawalActionId actionId) | 非公開定期/限定運用、操作キー照会、状態永続管理、旧ID再登録分離 |
+| 01 | MemberRegistrationApplicationService | Member.Provisional register(Consent consent, IdempotencyKey key) | 認証済み未登録本人、IdPメール確認、規約版、Member+IdentityLink同一TX |
+| 02 | 同上 | Member.Full register(Consent consent, Profile profile, IdempotencyKey key) | 直接本登録の必須profile、同一POST本文型によるオーバーロード |
+| 03 | 同上 | Member.Full promote(Member.Full member, long expectedVersion, IdempotencyKey key) | 仮会員本人、元ID/codeを保持し会員版を照合、Domainのpromoteを使用 |
+| 04/09 | MemberApplicationService | Page<Member> search(MemberCode code, MemberStatus status, Pageable pageable) | 顧客は本人だけ、従業員は認可範囲＋任意検索条件。null/未指定の条件は絞込なし。Criteria DTOなし |
+| 04/10/13 | 同上 | Member lookup(UUID memberId) | 本人または権限ある従業員の照会、対象確認・監査。登録住所もこの本人照会の結果からBFFが候補表示 |
+| 05/06 | 同上 | Member update(Member member, long expectedVersion, IdempotencyKey key) | 本人のみ、プロフィール/販促同意をまとめて同一TX。ID/code/status/DOB等の不変項目をService/Domainで再確認 |
+| 07/10 | 同上 | Optional<VerifiedEmail> lookupVerifiedEmail(UUID memberId) | 本人/個人情報閲覧権限のある従業員のみ。IdP正本から現在の確認済み値 |
+| 08/11 | MemberWithdrawalApplicationService | WithdrawalRequest withdraw(UUID memberId, long expectedVersion, IdempotencyKey key) / WithdrawalRequest withdraw(UUID memberId, long expectedVersion, IdempotencyKey key, DelegationCase delegation) / WithdrawalRequest lookup(UUID memberId, WithdrawalId requestId, Optional<CaseReference> caseRef) | 本人・代理のオーバーロード、直近再認証/MFA、案件照合、承認制でなく意思確定時に退会、未完了取引/競合、永続処理状態 |
+| 12a | MemberIdentityApplicationService | Optional<MemberIdentityLink> lookup(VerifiedCustomerSubject subject) | EC M2M用途限定、検証済み顧客token由来のissuer/subject、退会済み拒否 |
+| 12b | MemberApplicationService | Eligibility evaluateEligibility(UUID memberId, EligibilityPurpose purpose) | EC/point用途別機械権限、現在状態とIdP最新資格 |
+| 14 | 同上 | Optional<VerifiedEmail> lookupNotificationDestination(UUID memberId, NotificationPurpose purpose, NotificationId notificationId) | 通知ワーカー用途のみ、同意/状態/現在確認済宛先 |
+| 15 | MemberWithdrawalApplicationService | void recoverDueWithdrawals(Instant now, int limit) / void recoverAction(WithdrawalId requestId, WithdrawalActionId actionId) | 内部定期処理/限定運用権限、永続操作キーによる回復、旧ID再登録分離 |
 
-MemberViewは閲覧範囲の認可条件、MemberCriteriaは完全一致・本人対象の条件型であり表示用DTOではない。Actorは検証済み顧客/スタッフ/機械主体の型を総称する。メールは会員Domain/DBに複製せず、必要なviewだけ正本から取得してControllerで応答に組み立てる。検索/照会用のApplication返却DTOは作らない。登録・更新・退会はTXで一貫性を確保し、外部通信は短いTXと永続状態で調整。UC16–20・UC07のメール変更フローはBFF/Keycloakの責務で、会員ApplicationServiceにトークン/JWE処理を置かない。
+検索はPage<Member>、単一照会・更新はMember、RepositoryもDomainを返す。検索条件が少数なので個々の直接引数。Javaでは不要なget接頭辞、クラス名で明らかな対象名を繰り返さない。JSONのAPI表現とDomainはControllerで変換するが、ユースケース別の表示用Application/Repository DTOを増やさない。通常のオーバーフェッチ（画面表示に不要な情報）は各BFFで整える。ただしスタッフのPII閲覧権限をAPI側で検証し、権限のないスタッフ・機械に個人情報は送信しない。認可済みメソッドの結果をControllerで許可範囲にマッピングする（単なるUI非表示に依存しない）。メールは会員Domain/DBへ複製しない。 
+
+PATCHはJSON Merge Patch（RFC 7396、Content-Type: application/merge-patch+json）。Controllerが認可済みの現在Member表現に適用し、許可フィールド・型/必須を検証して修正候補Memberに変換。ApplicationServiceはMemberを受け取り、DBロック下で現在値/版/所有者/不変項目を再照合する。Bodyで内部ID・会員コード・メール・DOBを書き換えない。昇格時だけstatus=FULLと必須Profileを許可し、既存ID/codeを維持。省略は変更なし、gender:nullは削除（未回答）、必須項目nullは422。販促同意の変更も同じTX。PATCH専用Application DTOは追加しない。
 
 ## 4. HTTP API定義
 
-[API定義書一覧](api/member/README.md) と [OpenAPI](api/member.openapi.json) を対応させる。[Microsoft RESTful Web API設計](https://learn.microsoft.com/ja-jp/azure/architecture/best-practices/api-design) を参考に、名詞・コレクションとHTTPメソッドで統一する。/admin・/internal・動作別パスは分けない。顧客、従業員、M2Mは同じSpringの閉域APIでも用途ごとに許可audience/issuer/client/role/scope・本人/対象を検証。BFFの分離・ネットワーク境界は維持。認可はURL接頭辞やUI非表示に依存しない。
+[API定義書一覧](api/member/README.md) と [OpenAPI](api/member.openapi.json) を同期する。[Microsoft RESTful Web API設計](https://learn.microsoft.com/ja-jp/azure/architecture/best-practices/api-design) に倣いリソースの名詞・コレクションとHTTP verbで統一。役割接頭辞なし、Spring Method Securityを用いる。顧客・従業員・M2Mのissuer/audience/client/roles/scope/対象確認を維持し、Springはブラウザから直接公開しない。
 
 | UC | メソッド・パス | 成功 | 追加条件 |
 |--|--|--|--|
-| 01/02 | POST /members | 201 MemberRegistration | Idempotency-Key、kindで本/仮の形式を振分け、Location/ETag |
-| 04/09 | GET /members | 200 Member一覧（最大1件） | 顧客本人のみ（未登録は空）、スタッフmemberCode完全一致必須、最小項目、退会済み検索不可 |
-| 04/10 | GET /members/{memberId} | 200 MemberのSTATUS/DETAIL表現 | view別権限＆対象照合、ETag、IdPメールはDETAILのみ |
-| 03/05/06 | PATCH /members/{memberId} | 200 DETAIL | If-Match、Idempotency-Key、status=FULL＋必須Profileなら昇格、通常編集はstatus/DOB/emailなし。両形式は排他 |
-| 08/11 | POST /members/{memberId}/withdrawal-requests | 201 WithdrawalDraft | DRAFT作成、対象会員版・本人/代理案件を固定、利用封鎖なし、Location/ETag |
-| 08/11 | PATCH /members/{memberId}/withdrawal-requests/{requestId} | 202 WithdrawalStatus / 204 成立 | DRAFT→PREPARINGへの意思確定、依頼版If-Match、固定会員版も照合、キー、本人直近再認証/代理MFA |
-| 08/11 | GET /members/{memberId}/withdrawal-requests/{requestId} | 200 WithdrawalStatus | 対象・依頼・本人/代理案件照合、ETag |
-| 12a | GET /member-identities?issuer=...&subject=... | 200 対応会員ID一覧（最大1件） | EC専用、実際に検証済みのissuer/subject、queryをアクセス/監視ログに記録しない |
-| 12b | GET /members/{memberId}/eligibility?purpose=... | 200 Eligibility | EC/point別client・用途、業務拒否と依存障害を区別 |
-| 13 | GET /members/{memberId}/registered-address?checkoutId=... | 200 AddressCandidate | checkout.address、信頼済み受付参照と本人照合 |
-| 14 | GET /members/{memberId}/notification-destination?purpose=...&notificationId=... | 200 NotificationDestination / 204 送信不可 | order/marketing別scope、送信直前に用途/同意/確認済み宛先 |
+| 01/02 | POST /members | 201 Member | Idempotency-Key、仮はconsentのみ、本はconsent＋Profile（oneOf、Controller 1入口からregisterオーバーロード）、Location/ETag |
+| 04/09 | GET /members?memberCode=…&status=…&page=0&size=20 | 200 Memberのページ | 顧客は本人範囲のみ。従業員は認可範囲の複数検索、任意条件、ページング最大100、退会済み一覧除外 |
+| 04/10/13 | GET /members/{memberId} | 200 Member | 対象認可、ETag、PII閲覧許可範囲。本人登録住所はBFFで配送先候補化 |
+| 03/05/06 | PATCH /members/{memberId} | 200 Member | JSON Merge Patch、If-Match・同一操作キー、昇格/更新の本文形式を排他に |
+| 08/11 | DELETE /members/{memberId} | 204 成立 / 202 調整中 | 退会は承認申請ではない。If-Match・同一操作キー、直近再認証/代理MFA・案件参照/理由ヘッダ（代理のみ必須）。未完了取引409、202ならLocation |
+| 08/11 | GET /members/{memberId}/withdrawal-requests/{requestId} | 200 WithdrawalStatus | 202で返した処理状態を照会。本人/代理対象・案件、ETag、成立後は旧本人資格失効 |
+| 12a | GET /member-identities?issuer=…&subject=… | 200 対応会員ID一覧（最大1件） | EC専用、実際に検証済みissuer/subject、queryをアクセス/監視ログに記録しない |
+| 12b | GET /members/{memberId}/eligibility?purpose=… | 200 Eligibility | EC/point間の最新資格照会。BFFに判断を委譲せず、PII不要 |
+| 14 | GET /members/{memberId}/notification-destination?purpose=…&notificationId=… | 200 / 204 | BFF不在の通知処理が送信直前に確認済宛先/販促同意を取得。通知ワーカーの実装は別Issueで必要性を確定 |
 
-内部memberIdはBFFのサーバー側で使用（会員向け表示コードとは別、ブラウザへ内部IDを公開しない）。GET /membersでは本人トークンの主体から解決、スタッフ検索は会員コード完全一致、M2MのIdentityLink参照は用途限定のverified issuer/subject。クエリを含むURL/PIIをアクセスログ・監視で記録しない。GETは副作用なし（認可・監査ログのみ）、POST作成はLocation、PATCHは対象の限定的状態変更。退会は非同期調整・監査が必要な退会依頼リソースとして表現し、会員を物理DELETEしない。本人退会成立後の旧セッションは失効。通常編集と昇格は形式を排他にして権限を変える。HTTP DTOはController内のみ、DomainへのAPI依存なし。
+POSTのRequestBodyは仮登録にProfileなし、本登録に必須Profileありの排他型（同じpath・method・content-typeなのでSpring Controllerは1入口）。一覧/単体のMember応答は同一の表現、ページ情報のみ外に付加。通常の画面表示用整形はBFFで行う。内部IDはBFFサーバー側のみ利用、画面表示用memberCodeとは別。従業員検索条件はquery、page=0/size=20既定、size上限100、安定順（memberId）。検索可/PII閲覧可は別の認可、権限のない経路にPIIを出力しない。
 
-メール変更/パスワード再認証はKeycloakの承認済フローへBFFで誘導し、生パスワード/メールの直接更新経路を置かない。認証・認可、版不一致、状態競合、入力不備、依存障害、レート制限を区別。会員/退会依頼のIf-Matchはそれぞれ更新するリソースの版。DRAFTの会員版と確定時の版相違は409、依頼版不一致は412。PII/生tokenをエラー・ログに載せない。
+退会ボタン画面で注意喚起・意思確認を行い、DELETEで直接退会処理に入る。論理削除・旧資格遮断・マスクであり物理DELETEではない。別途の申請作成や審査は不要、内部のWithdrawalRequestは分散処理/障害回復・監査・冪等性のために作る。未完了取引があれば409、未確定障害は202/503を区別、完了は204。代理退会は本人確認済み案件と理由、MFAを必須にし、通常の制約を迂回しない。DELETEのBodyは使わない。 
+資格照会はEC/ポイント間の正本確認に必要、配送先候補はBFFが通常会員照会で住所を取得するため専用住所APIは設けない。通知宛先は非同期通知時の最新確認メール／同意、送信主体の用途に限定して提供する。メール変更/再認証はKeycloak、会員APIで生パスワードやメールを変更しない。PII・query・JWTをログに載せない。
 
 ## 5. 物理ERD（現状と追加設計を区別）
 
@@ -204,7 +205,6 @@ erDiagram
     bigint version
     bigint expected_member_version
     timestamptz created_at
-    timestamptz expires_at
     timestamptz decided_at
   }
   WITHDRAWAL_ACTION {
@@ -267,7 +267,7 @@ erDiagram
 | identity_link | issuer/subject PK、member_id UNIQUE/FK。退会時から利用拒否（members.status を根拠）、IdP削除まで拒否専用対応を隔離後に行削除。 |
 | retired_identity | IdP削除確認後、元issuer/subjectの**鍵付きHMAC照合値** UNIQUE、旧対応と削除禁止期間を管理。生subjectの二重保管不可。原子的な登録/退会と照合、少なくとも旧token有効期限・登録リトライ・進行中要求が消えるまで保持。 |
 | idempotency_record | actor_scope_hash/operation/key_hash複合PK、request_digestは鍵付きダイジェスト、status、expires_at非NULL。member_id/result_refは作成前や非成功時Nullable。入力PII/応答本文を保管しない。 |
-| withdrawal_request | requestId PK、member_id FK、status DRAFT/PREPARING/ABORTING/REJECTED/COMMITTED等、依頼版・作成時の対象会員版・申請区分・DRAFT有効期限を保持。確定時に依頼と対象会員双方の版を照合。ACTIVE状態PREPARING/ABORTINGに会員別部分UNIQUE。DRAFT自体は保留を開始しない。代理case_ref/reason_code必須、本人はNULL可。元成功は上書きしない。 |
+| withdrawal_request | requestId PK、member_id FK、status PREPARING/ABORTING/REJECTED/COMMITTED、依頼版・DELETE時の対象会員版・操作区分を保持。会員版の照合と退会処理レコード開始を同一TXで行う。ACTIVE状態PREPARING/ABORTINGに会員別部分UNIQUE。DRAFTは作成しない。代理case_ref/reason_code必須、本人はNULL可。元成功は上書きしない。 |
 | withdrawal_action | UNIQUE(request_id,destination,operation)、attempts>=0、status・next_attempt_at、処理権leaseは両NULLまたは両非NULL。INDEX(status,next_attempt_at)。外部応答・PII/トークンは保存しない。 |
 | member_audit | 追記のみ、member_id FK、actor_ref・operation・outcome・occurred_at NOT NULL、case_refは目的によって必須。INDEX(member_id,occurred_at)、INDEX(case_ref)。本人確認書類/元PII/アクセスtokenを複製しない。 |
 

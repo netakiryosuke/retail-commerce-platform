@@ -8,13 +8,13 @@
 | ステータス | 設計レビュー候補（未実装） |
 | エンドポイント | `GET /members/{memberId}` |
 | Audience | `member-api` / `member-admin-api` |
-| 必要権限 | `member.read（顧客本人） OR member.admin.status（STATUS） OR member.admin.detail（DETAIL）` |
+| 必要権限 | `member.read（顧客本人） OR member.admin.status / member.admin.detail（従業員、権限範囲に応じる）` |
 
 ## 概要
 
-view=DETAIL/STATUS。顧客は自身のみDETAIL/STATUS、スタッフは対象範囲とview別権限。退会済みはスタッフの限定照会のみ。マスク/PII露出をControllerで制御し、Member自体は直列化しない。
+本人または対象会員の閲覧権限を持つ従業員が会員を取得する。view指定なし。同じMember表現。PII閲覧権限がなければprofile/consent/verifiedEmail等の個人情報を返さない（アプリ層の対象・権限確認とAPIの認可済み表現）。正常な表示上のオーバーフェッチはBFFで整形。退会済みは限定スタッフのみ、会員コード・PIIなし。
 
-閉域API。顧客/スタッフ/機械の役割・対象・用途はApplicationServiceで検証する。ブラウザから直接呼び出さない。Domainの返却値をControllerでAPIの表現へ変換する。 [会員詳細設計](../../MEMBER_API_ERD_USECASES.md)
+閉域API。認可はApplicationServiceのMethod Security、画面表示に不要な情報はBFFで整形し、権限のない個人情報はAPI側で出力しない。[会員詳細設計](../../MEMBER_API_ERD_USECASES.md)
 
 ## リクエスト
 
@@ -22,7 +22,7 @@ view=DETAIL/STATUS。顧客は自身のみDETAIL/STATUS、スタッフは対象�
 
 | | 項目名 | 型 | 必須・書式 | 説明 |
 | --- | --- | --- | --- | --- |
-| 1 | `Authorization` | 文字列 | 必須、Bearer access token | 用途別の検証済みOAuth2アクセストークン |
+| 1 | `Authorization` | 文字列 | 必須、Bearer access token | 検証済みOAuth2アクセストークン |
 
 ### PathParameters
 
@@ -32,9 +32,7 @@ view=DETAIL/STATUS。顧客は自身のみDETAIL/STATUS、スタッフは対象�
 
 ### QueryParameters
 
-| | 項目名 | 型 | 必須・書式 | 説明 |
-| --- | --- | --- | --- | --- |
-| 1 | `view` | 文字列 | 任意、`STATUS` / `DETAIL`、省略時 DETAIL | 取得する表現。スタッフは指定viewの権限必須 |
+なし
 
 ### RequestBody
 
@@ -50,46 +48,32 @@ view=DETAIL/STATUS。顧客は自身のみDETAIL/STATUS、スタッフは対象�
 
 ### 正常系 ResponseBody
 
-#### STATUS
-
 | | 項目名 | 型 | 説明 |
 | --- | --- | --- | --- |
-| 1 | `view` | 文字列 | 会員表現の範囲、必須、`STATUS` |
-| 2 | `member` | オブジェクト | 会員状態、必須 |
-| 3 | `member.status` | 文字列 | 会員または退会依頼の状態、必須、`PROVISIONAL` / `FULL` / `WITHDRAWN` |
-| 4 | `member.version` | 整数 | リソースの版、必須、int64、0以上 |
-| 5 | `member.withdrawalPending` | 真偽値 | 退会処理中か、必須 |
-| 6 | `member.memberId` | 文字列 | 内部会員ID（BFF内のみ）、必須、uuid |
-
-#### DETAIL
-
-| | 項目名 | 型 | 説明 |
-| --- | --- | --- | --- |
-| 1 | `view` | 文字列 | 会員表現の範囲、必須、`DETAIL` |
-| 2 | `member` | オブジェクト | 会員状態、必須 |
-| 3 | `member.status` | 文字列 | 会員または退会依頼の状態、必須、`PROVISIONAL` / `FULL` / `WITHDRAWN` |
-| 4 | `member.version` | 整数 | リソースの版、必須、int64、0以上 |
-| 5 | `member.withdrawalPending` | 真偽値 | 退会処理中か、必須 |
-| 6 | `member.memberId` | 文字列 | 内部会員ID（BFF内のみ）、必須、uuid |
-| 7 | `profile` | オブジェクト / null | 会員プロフィール、必須 |
-| 8 | `profile.name` | 文字列 | 氏名、必須、最小1文字、最大100文字 |
-| 9 | `profile.kana` | 文字列 | 氏名カナ、必須、最小1文字、最大100文字 |
-| 10 | `profile.birthDate` | 文字列 | 生年月日（登録後変更不可）、必須、date |
-| 11 | `profile.phone` | 文字列 | 電話番号、必須、最小1文字、最大32文字 |
-| 12 | `profile.address` | 文字列 | 会員登録住所、必須、最小1文字、最大500文字 |
-| 13 | `profile.gender` | 文字列 / null | 性別（未回答可）、任意、最大32文字 |
-| 14 | `consent` | オブジェクト | 規約・販促同意、必須 |
-| 15 | `consent.termsVersion` | 文字列 | 規約版、必須、最小1文字、最大64文字 |
-| 16 | `consent.acceptedAt` | 文字列 | 規約同意日時、必須、date-time |
-| 17 | `consent.newsletter` | 真偽値 | メルマガ同意、必須 |
-| 18 | `consent.directMail` | 真偽値 | DM同意、必須 |
-| 19 | `verifiedEmail` | 文字列 / null | 確認済メール、必須、email |
+| 1 | `memberId` | 文字列 | 内部会員ID（BFF内のみ）、必須、uuid |
+| 2 | `memberCode` | 文字列 | 会員表示コード、任意、uuid |
+| 3 | `status` | 文字列 | 会員または退会処理状態、必須、`PROVISIONAL` / `FULL` / `WITHDRAWN` |
+| 4 | `version` | 整数 | リソース版、必須、int64、0以上 |
+| 5 | `withdrawalPending` | 真偽値 | 退会処理中、必須 |
+| 6 | `profile` | オブジェクト / null | 会員プロフィール（権限のある場合）、任意 |
+| 7 | `profile.name` | 文字列 | 氏名、必須、最小1文字、最大100文字 |
+| 8 | `profile.kana` | 文字列 | 氏名カナ、必須、最小1文字、最大100文字 |
+| 9 | `profile.birthDate` | 文字列 | 生年月日（登録後変更不可）、必須、date |
+| 10 | `profile.phone` | 文字列 | 電話番号、必須、最小1文字、最大32文字 |
+| 11 | `profile.address` | 文字列 | 登録住所、必須、最小1文字、最大500文字 |
+| 12 | `profile.gender` | 文字列 / null | 性別（未回答可）、任意、最大32文字 |
+| 13 | `consent` | オブジェクト | 規約・販促同意（変更は販促同意だけ）、任意 |
+| 14 | `consent.termsVersion` | 文字列 | 規約版、必須、最小1文字、最大64文字 |
+| 15 | `consent.acceptedAt` | 文字列 | サーバー確定同意日時、必須、date-time |
+| 16 | `consent.newsletter` | 真偽値 | メルマガ受信同意、必須 |
+| 17 | `consent.directMail` | 真偽値 | DM同意、必須 |
+| 18 | `verifiedEmail` | 文字列 / null | IdP確認済みアドレス（権限のある場合）、任意、email |
 
 ### レスポンスステータス
 
 | HTTPステータス | 発生条件 |
 | --- | --- |
-| `200` | 要求viewに対応した表現 |
+| `200` | 認可された会員表現 |
 | `401` | 認証不能またはトークン不正 |
 | `403` | 権限不足、現在の資格なし、確認不足 |
 | `404` | 本人未登録または開示不可の対象 |
@@ -99,31 +83,13 @@ view=DETAIL/STATUS。顧客は自身のみDETAIL/STATUS、スタッフは対象�
 
 ### 200 OK
 
-#### STATUS
-
 ```json
 {
-  "view": "STATUS",
-  "member": {
-    "status": "FULL",
-    "version": 1,
-    "withdrawalPending": false,
-    "memberId": "22222222-2222-4222-8222-222222222222"
-  }
-}
-```
-
-#### DETAIL
-
-```json
-{
-  "view": "DETAIL",
-  "member": {
-    "status": "FULL",
-    "version": 1,
-    "withdrawalPending": false,
-    "memberId": "22222222-2222-4222-8222-222222222222"
-  },
+  "memberId": "22222222-2222-4222-8222-222222222222",
+  "memberCode": "11111111-1111-4111-8111-111111111111",
+  "status": "FULL",
+  "version": 1,
+  "withdrawalPending": false,
   "profile": {
     "name": "山田 太郎",
     "kana": "ヤマダ タロウ",

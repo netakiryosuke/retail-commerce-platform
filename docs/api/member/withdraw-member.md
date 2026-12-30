@@ -1,4 +1,4 @@
-# 退会依頼確定
+# 会員退会（論理削除）
 
 | 項目 | 内容 |
 | --- | --- |
@@ -6,15 +6,15 @@
 | サービスタイプ | API |
 | 実装タイプ | Spring Boot |
 | ステータス | 設計レビュー候補（未実装） |
-| エンドポイント | `PATCH /members/{memberId}/withdrawal-requests/{requestId}` |
+| エンドポイント | `DELETE /members/{memberId}` |
 | Audience | `member-api` / `member-admin-api` |
 | 必要権限 | `member.withdraw（顧客） OR member.admin.delegated-withdraw（従業員）` |
 
 ## 概要
 
-DRAFTの退会意思を確定しPREPARINGへ遷移させる唯一の操作。本人は直近再認証、従業員はMFAと登録済案件との照合。If-Matchは退会依頼自身の版、DRAFTに固定した対象会員版もロック下で照合する。会員版相違は409、依頼版相違は412。同一キーで再送可。他状態への任意更新不可。
+本人または本人確認済み委任スタッフが退会を確定する。承認申請ではない。DELETEで未完了取引を確認し、退会処理を永続記録しEC/ポイント調整後に会員を論理削除・PIIマスク。204成立、202処理中（Locationで照会）、409未完了取引/競合。直近再認証/MFA、対象会員のIf-Match・同一操作キー。代理caseRef/reasonCodeを必須とする。DELETE bodyなし。
 
-閉域API。顧客/スタッフ/機械の役割・対象・用途はApplicationServiceで検証する。ブラウザから直接呼び出さない。Domainの返却値をControllerでAPIの表現へ変換する。 [会員詳細設計](../../MEMBER_API_ERD_USECASES.md)
+閉域API。認可はApplicationServiceのMethod Security、画面表示に不要な情報はBFFで整形し、権限のない個人情報はAPI側で出力しない。[会員詳細設計](../../MEMBER_API_ERD_USECASES.md)
 
 ## リクエスト
 
@@ -22,17 +22,17 @@ DRAFTの退会意思を確定しPREPARINGへ遷移させる唯一の操作。本
 
 | | 項目名 | 型 | 必須・書式 | 説明 |
 | --- | --- | --- | --- | --- |
-| 1 | `Authorization` | 文字列 | 必須、Bearer access token | 用途別の検証済みOAuth2アクセストークン |
+| 1 | `Authorization` | 文字列 | 必須、Bearer access token | 検証済みOAuth2アクセストークン |
 | 2 | `If-Match` | 文字列 | 必須、`^"[0-9]+"$` | 更新する対象リソースの直前の強いETag。 |
 | 3 | `Idempotency-Key` | 文字列 | 必須、最小16文字、最大128文字 | 同一主体・操作に対して一意。同じpayloadのみ再送可 |
-| 4 | `Content-Type` | 文字列 | 必須、application/json | JSONリクエスト |
+| 4 | `X-Case-Ref` | 文字列 | 任意、最小1文字、最大100文字 | 代理退会時必須、本人指定禁止。本人確認済み窓口案件参照。 |
+| 5 | `X-Reason-Code` | 文字列 | 任意、最小1文字、最大64文字 | 代理退会時必須、本人指定禁止。運用理由コード。 |
 
 ### PathParameters
 
 | | 項目名 | 型 | 必須・書式 | 説明 |
 | --- | --- | --- | --- | --- |
 | 1 | `memberId` | 文字列 | 必須、uuid | 会員基盤の内部ID。顧客ブラウザに露出しない。本人/スタッフの対象認可が必須。 |
-| 2 | `requestId` | 文字列 | 必須、uuid | 退会依頼ID |
 
 ### QueryParameters
 
@@ -40,17 +40,7 @@ DRAFTの退会意思を確定しPREPARINGへ遷移させる唯一の操作。本
 
 ### RequestBody
 
-| | 項目名 | 型 | 必須・書式 | 説明 |
-| --- | --- | --- | --- | --- |
-| 1 | `status` | 文字列 | 必須、`PREPARING` | 会員または退会依頼の状態 |
-
-#### リクエスト例
-
-```json
-{
-  "status": "PREPARING"
-}
-```
+なし
 
 ## レスポンス
 
@@ -59,7 +49,6 @@ DRAFTの退会意思を確定しPREPARINGへ遷移させる唯一の操作。本
 | | 項目名 | 型 | 説明 |
 | --- | --- | --- | --- |
 | 1 | `Location` | 文字列 | 作成/受付したリソースURI、必須 |
-| 2 | `ETag` | 文字列 | 対象リソースの版を表す強いETag、必須 |
 
 ### 正常系 ResponseBody
 
@@ -67,11 +56,11 @@ DRAFTの退会意思を確定しPREPARINGへ遷移させる唯一の操作。本
 
 | | 項目名 | 型 | 説明 |
 | --- | --- | --- | --- |
-| 1 | `requestId` | 文字列 | 退会依頼ID、必須、uuid |
-| 2 | `status` | 文字列 | 会員または退会依頼の状態、必須、`DRAFT` / `PREPARING` / `ABORTING` / `REJECTED` / `COMMITTED` |
-| 3 | `reasonCode` | 文字列 | 理由コード、任意、最小1文字、最大64文字 |
+| 1 | `requestId` | 文字列 | 退会処理識別子、必須、uuid |
+| 2 | `status` | 文字列 | 会員または退会処理状態、必須、`PREPARING` / `ABORTING` / `REJECTED` / `COMMITTED` |
+| 3 | `reasonCode` | 文字列 | 業務理由コード、任意、最小1文字、最大64文字 |
 | 4 | `updatedAt` | 文字列 | 更新日時、必須、date-time |
-| 5 | `version` | 整数 | リソースの版、必須、int64、0以上 |
+| 5 | `version` | 整数 | リソース版、必須、int64、0以上 |
 
 #### 204
 
@@ -86,7 +75,7 @@ DRAFTの退会意思を確定しPREPARINGへ遷移させる唯一の操作。本
 | `401` | 認証不能またはトークン不正 |
 | `403` | 権限不足、現在の資格なし、確認不足 |
 | `404` | 本人未登録または開示不可の対象 |
-| `409` | 状態・冪等キー競合または未完了取引 |
+| `409` | 未完了取引・退会競合・冪等キー競合 |
 | `412` | 版不一致 |
 | `422` | 入力/業務制約違反 |
 | `429` | 過剰試行 |

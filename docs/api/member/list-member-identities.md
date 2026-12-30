@@ -14,7 +14,7 @@
 
 独立IdentityLink集約の一意なissuer/subjectで照会。用途別認可済みECバックが検証済み顧客トークンから抽出した値のみ。最大1件、退会済み・未登録は空配列。検索条件はアクセスログ/監視に出力しない。ブラウザの自己申告値は受け付けない。
 
-閉域API。顧客/スタッフ/機械の役割・対象・用途はApplicationServiceで検証する。ブラウザから直接呼び出さない。Domainの返却値をControllerでAPIの表現へ変換する。 [会員詳細設計](../../MEMBER_API_ERD_USECASES.md)
+閉域API。認可はApplicationServiceのMethod Security、画面表示に不要な情報はBFFで整形し、権限のない個人情報はAPI側で出力しない。[会員詳細設計](../../MEMBER_API_ERD_USECASES.md)
 
 ## リクエスト
 
@@ -22,7 +22,7 @@
 
 | | 項目名 | 型 | 必須・書式 | 説明 |
 | --- | --- | --- | --- | --- |
-| 1 | `Authorization` | 文字列 | 必須、Bearer access token | 用途別の検証済みOAuth2アクセストークン |
+| 1 | `Authorization` | 文字列 | 必須、Bearer access token | 検証済みOAuth2アクセストークン |
 
 ### PathParameters
 
@@ -49,7 +49,7 @@
 
 | | 項目名 | 型 | 説明 |
 | --- | --- | --- | --- |
-| 1 | `members` | 配列<オブジェクト> | 会員の一致結果（最大1件）、必須、最大1件 |
+| 1 | `members` | 配列<オブジェクト> | 認証関連の検索結果、必須、最大1件 |
 | 2 | `members[].memberId` | 文字列 | 内部会員ID（BFF内のみ）、必須、uuid |
 
 ### レスポンスステータス

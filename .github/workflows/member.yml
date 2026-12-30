@@ -1,4 +1,4 @@
-name: Member CI
+name: Spring CI
 on:
   pull_request:
     branches: [main]
@@ -6,12 +6,40 @@ permissions:
   contents: read
 
 jobs:
+  discover:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      targets: ${{ steps.select.outputs.targets }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: select
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          targets=(member)
+          git cat-file -e "$BASE_SHA^{commit}"
+          for name in product-master inventory ec; do
+            if [[ -d services/$name ]] || git cat-file -e "$BASE_SHA:services/$name" 2>/dev/null; then
+              targets+=("$name")
+            fi
+          done
+          printf 'targets=%s\n' "$(jq -cn --args '$ARGS.positional' "${targets[@]}")" >> "$GITHUB_OUTPUT"
+
   verify:
+    needs: discover
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.discover.outputs.targets) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: services/member
+        working-directory: services/${{ matrix.service }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -26,12 +54,12 @@ jobs:
           echo "JAVA_HOME=$jdk" >> "$GITHUB_ENV"
           echo "$jdk/bin" >> "$GITHUB_PATH"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: hashFiles('services/member/src/main/openapi/**') != ''
+        if: hashFiles(format('services/{0}/src/main/openapi/**', matrix.service)) != ''
         with:
           node-version: '26.15.1'
           package-manager-cache: false
       - name: Prepare Spectral for OpenAPI
-        if: hashFiles('services/member/src/main/openapi/**') != ''
+        if: hashFiles(format('services/{0}/src/main/openapi/**', matrix.service)) != ''
         run: |
           npm install --prefix "$RUNNER_TEMP/spectral" --ignore-scripts @stoplight/spectral-cli@6.17.1
           echo "MAVEN_ARGS=-Dharness.spectralPackage=$RUNNER_TEMP/spectral/node_modules/@stoplight/spectral-cli/package.json" >> "$GITHUB_ENV"

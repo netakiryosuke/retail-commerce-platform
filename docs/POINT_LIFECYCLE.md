@@ -2,6 +2,8 @@
 
 [Issue #17](https://github.com/netakiryosuke/retail-commerce-platform/issues/17) のPO・PL合意。会員設計・商品価格税在庫設計・#16注文決済出荷を前提とする。初期業務は合意済み、内部状態・API名は実装設計案。#18返品・#19Kafka/基幹契約は別途具体化する。
 
+API・ERD・UC・ApplicationServiceの最新候補は [POINT_API_ERD_USECASES.md](POINT_API_ERD_USECASES.md) と [個別API定義](api/point/README.md) を参照。
+
 ## 1. 範囲・サービス責務
 
 - ポイントは購入/チャージ・換金・譲渡・第三者交換不可の自社発行無償販促ポイント。1pt=1円の商品値引きであり、資金の預かり・決済資金の発行ではない。自社が販売主体の取引先ブランド（買取・消化仕入等）も対象、独立テナント/第三者販売/精算は対象外。資金決済法は有償発行等の実態が重要（[金融庁Q&A](https://www.fsa.go.jp/common/about/pamphlet/shin-kessai.pdf#page=7)）。商品価額の値引きは値引後対価を税計算の基準とする（[国税庁No.6480](https://www.nta.go.jp/taxes/shiraberu/taxanswer/shohi/6480.htm)）。実運用の契約、売上・会計、税務適合は専門確認、#19でデモの報告規則を確定する。

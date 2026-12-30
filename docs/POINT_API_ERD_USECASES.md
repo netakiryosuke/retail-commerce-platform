@@ -1,35 +1,58 @@
 # ポイント基盤 API・ERD・ユースケース（詳細設計候補）
 
-[基本業務・金額規則](POINT_LIFECYCLE.md) を変更せず、実装契約に具体化。#17 のレビュー対象。イベントは #19 の注文イベント契約を利用する。会員本人と従業員の画面は既存BFF、EC・会員間はM2M、ブラウザからSpring直接通信なし。
+[業務規則](POINT_LIFECYCLE.md) ／ [API定義書一覧](api/point/README.md) ／ [OpenAPI](api/point.openapi.json)
+#17、会員設計#115/#120の共通設計判断に合わせる。#18/#19の返品・イベント契約の最終承認後に業務実装開始。会員本人と従業員は既存BFF、EC・会員基盤間はM2M、BrowserからSpring直接通信なし。
 
 ## 1. ユースケースとアプリケーション層
 
 ```mermaid
 flowchart LR
-  C["顧客（仮/本会員）"] --> U1(["UC01 残高照会"])
-  C --> U2(["UC02 履歴照会"])
-  E["EC backend"] --> U3(["UC03 使用予約"])
-  E --> U4(["UC04 予約照会・解除"])
-  E --> U5(["UC05 付与ルール取得"])
-  K["EC order event Consumer"] --> U6(["UC06 出荷で消費・付与"])
-  K --> U7(["UC07 取消で解放"])
-  K --> U8(["UC08 返品で返還・取消"])
-  A["会員管理スタッフ"] --> U9(["UC09 会員別照会"])
-  A --> U10(["UC10 調整"])
-  R["付与率管理者"] --> U11(["UC11 付与ルールの閲覧・版作成"])
-  M["会員基盤"] --> U12(["UC12 退会準備・確定・取消・照会"])
+  C["顧客（仮/本会員）"]
+  E["EC backend"]
+  K["EC order event Consumer"]
+  A["会員管理スタッフ"]
+  M["会員基盤"]
+  R["付与率管理者"]
+  subgraph P["ポイント基盤"]
+    subgraph PA["ポイント口座サービス / PointAccountApplicationService"]
+      U1(["UC01 残高照会"])
+      U2(["UC02 履歴検索"])
+      U3(["UC03 使用予約"])
+      U4(["UC04 予約照会・解除"])
+      U6(["UC06 出荷で消費・付与"])
+      U7(["UC07 取消で解放"])
+      U8(["UC08 返品で返還・取消"])
+      U9(["UC09 会員別照会"])
+      U10(["UC10 調整"])
+      U12(["UC12 退会準備・確定・取消・照会"])
+    end
+    subgraph ER["付与ルールサービス / EarnRuleApplicationService"]
+      U5(["UC05 適用付与ルール取得"])
+      U11(["UC11 付与ルール版の検索・作成・将来版修正"])
+    end
+  end
+  C --> U1 & U2
+  E --> U3 & U4 & U5
+  K --> U6 & U7 & U8
+  A --> U9 & U10
+  M --> U12
+  R --> U11
 ```
 
-| UC | ApplicationService（署名案） | 責務 |
+PointAccount集約に予約・履歴・期限世代・調整・退会精算の不変条件を凝集する。操作毎にApplicationServiceを分けず、口座のロック/一貫性を共通化する。別AggregateのEarnRuleだけ別クラス。イベントConsumer/ControllerはInfrastructure/Presentationの入口でApplicationServiceを呼ぶ。FatServiceの問題が実際に出た場合だけ分割検討。ApplicationServiceはMethod Security、認証済主体はSecurityContextから取得しController引数にActor/MemberViewを設けない。保有残高・利用資格は会員基盤の最新 GET /member-eligibilities/{memberId} と整合し、会員資格自体をポイント側で独断しない。会員退会prepareと購入受付制御を用いる。生token/PIIをDomain・ログへ入れない。
+
+| UC | ApplicationService / Javaメソッド署名案 | 責務 |
 |---|---|---|
-| 01/02/09 | PointAccountService.getOwn(AuthenticatedIdentity actor): PointBalance / listOwnHistory(AuthenticatedIdentity actor, PointHistoryCriteria criteria): Page<PointTransaction> / getForStaff(StaffIdentity actor, MemberId id): PointBalance / listForStaff(StaffIdentity actor, MemberId id, PointHistoryCriteria criteria): Page<PointTransaction> | 本人/担当者アクセス検証、期限評価、残高/履歴。問い合わせ対象の会員資格は会員基盤に確認 |
-| 03/04 | PointReservationService.reserve(MachineIdentity caller, ReservePointsCommand command): ReservationResult / get(MachineIdentity caller, ReservationKey key): PointReservation / release(MachineIdentity caller, ReservationKey key, ReleasePointsCommand command): PointReservation | 資格・受付確認、残高/期限/予約、補償の冪等性 |
-| 05/11 | EarnRuleService.getEffective(MachineIdentity actor, Instant time): EarnRule / listForStaff(StaffIdentity actor, EarnRuleCriteria criteria): Page<EarnRule> / registerVersion(StaffIdentity actor, RegisterEarnRuleCommand command): EarnRule | 有効版、重複有効期間の禁止、版不変・監査 |
-| 06/07/08 | PointOrderEventService.applyShipment(ShipmentEvent event): EventApplyResult / applyCancellation(CancellationEvent event): EventApplyResult / applyReturn(ReturnEvent event): EventApplyResult | イベント元・業務キー・元明細配賦/数量照合、消費/付与/返還/取消 |
-| 10 | PointAdjustmentService.adjust(StaffIdentity actor, MemberId id, AdjustPointsCommand command): PointTransaction | 操作区分、理由、資格、期限、監査、冪等性 |
-| 12 | PointWithdrawalService.prepare(MachineIdentity actor, PrepareWithdrawalCommand command): WithdrawalResult / commit(MachineIdentity actor, WithdrawalRequestId id): WithdrawalResult / abort(MachineIdentity actor, WithdrawalRequestId id): WithdrawalResult / get(MachineIdentity actor, WithdrawalRequestId id): WithdrawalResult | EC取引静穏確認、閉鎖・精算・復旧、同じrequestId |
- 
-上記のクラス粒度は主語ごとのユースケース・TX境界を基準とする。Controller/ConsumerからApplicationServiceへ。外部通信はApplication Port。Domainモデルは残高の不変条件、予約遷移、世代、付与ルール、配賦整合を担う。Repository interfaceはDomain集約を扱い、永続化詳細/DB DTOを漏らさない。読み取りもDomain/Repository経由。資格の外部照会はDBロック外、同時退会は会員/EC受付制御・口座のprepare状態と正規requestで排他。残高更新、履歴、冪等記録は一TX。
+| 01/09 | PointAccountApplicationService / PointAccount lookup(MemberId memberId) | 本人/スタッフ/許可EC M2Mの対象権限。期限評価、残高・予約・利用可能。GETは履歴へ失効を追記せず現在有効額を計算、次回変更時に実失効記録 |
+| 02/09 | 同上 / Page<PointTransaction> searchTransactions(MemberId memberId, Instant from, Instant to, PointTransactionKind kind, Pageable pageable) / PointTransaction lookupTransaction(PointTransactionId id) | 本人/担当者のみ、認可範囲・安定順ページング |
+| 03 | 同上 / PointReservation reserve(MemberId memberId, CheckoutId checkoutId, AttemptId attemptId, long points, IdempotencyKey key) | EC M2M、最新本会員資格・購入受付・残高/期限/同一キー、口座ロック |
+| 04 | 同上 / PointReservation lookupReservation(ReservationId id) / List<PointReservation> searchReservations(CheckoutId checkoutId, AttemptId attemptId) / PointReservation release(ReservationId id, ReleaseReason reason, Optional<OrderId> orderId, IdempotencyKey key) | EC M2M、応答喪失照会、成立/非成立時の補償競合、同一業務キー |
+| 05/11 | EarnRuleApplicationService / Page<EarnRule> search(Instant effectiveAt, Pageable pageable) / EarnRule lookup(EarnRuleId id) / EarnRule register(EarnRule rule, IdempotencyKey key) / EarnRule updateFuture(EarnRule rule, long expectedVersion, IdempotencyKey key) | 有効版を選択、永続版の重複禁止、採用版不変 |
+| 06/07/08 | PointAccountApplicationService / void applyShipment(ShipmentEvent event) / void applyCancellation(CancellationEvent event) / void applyReturn(ReturnEvent event) | 受信認証/イベント検証・元業務キー・元配賦/数量照合、同一TX。外部HTTPから呼ばない、Consumer専用境界 |
+| 10 | 同上 / PointTransaction adjust(MemberId memberId, long delta, AdjustmentKind kind, String reasonCode, IdempotencyKey key) | 従業員専用調整権限/MFA、監査/状態/期限。不正な任意残高書換えなし |
+| 12 | 同上 / PointWithdrawal prepareWithdrawal(WithdrawalRequestId id, MemberId memberId, EcQuiescenceReference reference, IdempotencyKey key) / PointWithdrawal lookupWithdrawal(WithdrawalRequestId id) / PointWithdrawal commitWithdrawal(WithdrawalRequestId id, IdempotencyKey key) / PointWithdrawal abortWithdrawal(WithdrawalRequestId id, IdempotencyKey key) | 会員基盤M2M、正規requestId、EC取引静穏確認、閉鎖・精算・再送 |
+
+ApplicationService・RepositoryはDomain（PointAccount/PointReservation/PointTransaction/EarnRule/PointWithdrawal）と意味ある値を返す。ControllerはHTTP Request/Response変換、普通のオーバーフェッチはBFF、履歴の操作者/監査詳細は認可されたスタッフのみ。外部資格照合・EC静穏照合はポイントDBロック外、同一口座の状態/版、予約、履歴、冪等記録は同一TXで検証・更新。参照は利用可能額の状態評価のみ、期限到来後の次回状態変更時に失効履歴を同じロック下で永続化。操作途中の別基盤障害を成功扱いしない。
 
 ## 2. ERD（物理候補）
 
@@ -86,7 +109,9 @@ erDiagram
     text reason
   }
   EARN_RULE {
-    text version PK
+    uuid id PK
+    text version_code UK
+    bigint revision
     bigint unit_yen
     bigint points
     timestamptz effective_from
@@ -139,26 +164,27 @@ erDiagram
 - 出荷元の使用/付与・数量は非負、UNIQUE(shipment_id,source_line_id)、元版・旧世代を保存。送料対象外。返品 UNIQUE(return_id,source_allocation_id)、返品の累積数量/ptが元値内か原行ロックで検証。金額や税の再計算はECの責務。
 - 操作キーと入力hashを保存し、同一キー別入力拒否。イベントIDは操作キーのnamespaceに区別、イベント種別/業務キーも一意（同じ内容の別IDは重複扱い、矛盾は隔離）。重要操作結果と履歴同一TX。withdrawal requestはrollback/commit競合を防ぎ、口座あたり未確定最大1件。履歴・注文割当は個人情報を保存しない。
 
-## 3. API定義候補（private Spring API）
+## 3. API定義（private Spring API）
 
-HTTP payloadは JSON、ポイント整数、UUID/ISO8601。外部APIには安定したerror code・correlationId、共通400入力不正、401認証、403ロール/用途不許可、404存在なし/対象非公開、409状態競合/同一キー別入力、422業務拒否、429制限、503依存不通。APIから任意のuserIdや業務金額を信頼しない。MutationにはIdempotency-Key必須、決済結果不明の場合は同じキーの照会/再送だけ。安全なScopeとaudienceを明確化。
+同一業務リソースを役割で分割しない。各Method Security、issuer/audience/client/role/scopeと対象所有者、退会/期限/用途を検証。GET検索は0始まりpage,size最大100、履歴は日時/ID安定順。POSTリソース生成は201/Location、PATCHはJSON Merge Patch、状態遷移と入力を排他にする。Idempotency-Keyはmutation必須（再送同じキー・別内容409）、役割/対象による403、状態/冪等競合409、業務拒否422、依存照合不能503、未登録404。IDはUUID、日時ISO8601、ポイントは整数。ブラウザ経由BFFとM2Mで権限を分離し、開放的な増減APIを設けない。
 
-| UC | Method + path | 入力→出力 | 認可 |
+| UC | Method/path | 対象・入力 | 成功 |
 |---|---|---|---|
-| 01 | GET /me/points | → balance, reserved, available, validThrough, state | customer本人、仮会員available=0 |
-| 02 | GET /me/points/history | page,size,from,to→履歴page（種別/日時/増減、結果残高、業務参照） | customer本人 |
-| 03 | POST /internal/point-reservations | memberId,checkoutId,attemptId,amount→201 reservation（同一キー200） | EC M2M、購入受付/本会員資格、利用不足422 |
-| 04 | GET /internal/point-reservations/{key} | key→予約ID/状態/額/Order参照 | EC M2M |
-| 04 | POST /internal/point-reservations/{key}/release | reason,checkoutId,orderId任意→200結果 | EC M2M、成立済/消費との競合409 |
-| 05 | GET /internal/earn-rules/effective?at=... | 時刻→version,unitYen,points,effectiveFrom,effectiveTo | EC M2M |
-| 09 | GET /admin/members/{memberId}/points | →残高/予約/期限/状態 | staff points.read |
-| 09 | GET /admin/members/{memberId}/points/history | page,size,from,to→履歴page | staff points.read |
-| 10 | POST /admin/members/{memberId}/points/adjustments | signedAmount,kind,reason,元取引必要時→201履歴/残高 | staff points.adjust、MFA、監査 |
-| 11 | GET /admin/earn-rules | page,size→rules | staff points.rule.read |
-| 11 | POST /admin/earn-rules | version,unitYen,points,effectiveFrom,effectiveTo,reason→201 | staff points.rule.write、重複409 |
-| 12 | POST /internal/point-withdrawals | requestId,memberId,EC静穏確認参照→200/201状態 | member M2Mのみ |
-| 12 | GET /internal/point-withdrawals/{requestId} | →状態 | member M2M |
-| 12 | POST /internal/point-withdrawals/{requestId}/commit | →200状態 | member M2M、別request競合409 |
-| 12 | POST /internal/point-withdrawals/{requestId}/abort | →200状態 | member M2M、確定後409 |
+| 01/09 | GET /point-accounts/{memberId} | 本人/スタッフ/許可EC M2M。仮会員は利用可能0 | 200 PointAccount（残高/予約/利用可能/期限/状態） |
+| 02/09 | GET /point-transactions?memberId=…&page=0&size=20 | 本人/スタッフの履歴検索（from,to,kind任意） | 200 Page<PointTransaction> |
+| 03 | POST /point-reservations | EC M2M、memberId/checkoutId/attemptId/points | 201 PointReservation、Location |
+| 04 | GET /point-reservations?checkoutId=…&attemptId=… | EC M2M、両条件必須（応答喪失時、最大1件） | 200 PointReservation一覧 |
+| 04 | GET /point-reservations/{reservationId} | EC M2M | 200 PointReservation |
+| 04 | PATCH /point-reservations/{reservationId} | EC M2M、status=RELEASED、reason、orderId（注文前補償は省略） | 200 PointReservation |
+| 05/11 | GET /point-earn-rules?effectiveAt=…&page=0&size=20 | EC M2MはeffectiveAt必須・適用版1件、スタッフは通常検索 | 200 Page<EarnRule> |
+| 11 | GET /point-earn-rules/{ruleId} | スタッフ管理権限 | 200 EarnRule |
+| 11 | POST /point-earn-rules | スタッフ管理権限、適用期間・100円1pt等・変更理由 | 201 EarnRule |
+| 11 | PATCH /point-earn-rules/{ruleId} | スタッフ管理権限、将来版のみ。If-Match | 200 EarnRule |
+| 10 | POST /point-transactions | スタッフ調整専用権限＋MFA、memberId,delta,kind,reasonCode。手動調整の種別だけ許可 | 201 PointTransaction（監査・残高）、Location |
+| 02/09/10 | GET /point-transactions/{transactionId} | 本人/対象権限あるスタッフ。Location解決・単一履歴 | 200 PointTransaction |
+| 12 | POST /point-withdrawals | 会員M2M、requestId,memberId,EC静穏参照 | 201 PointWithdrawal（PREPARED） |
+| 12 | GET /point-withdrawals/{requestId} | 会員M2M | 200 PointWithdrawal |
+| 12 | PATCH /point-withdrawals/{requestId} | 会員M2M、status=COMMITTED/ABORTEDの許可遷移のみ | 200 PointWithdrawal |
 
-上記のHTTP形式は候補。イベント処理3種はKafka受口（#19）であり汎用HTTP増減を提供しない。スタッフ監査を顧客APIから返さない。会員情報/PIIはポイントDBに持たず、注文・履歴は業務参照のみ。実装前レビュー時にOpenAPI 3.1詳細、明示された相互M2M契約、ロック/失効式・エラー/履歴fixtureを整合確認する。
+予約解除と消費は口座ロックと予約状態比較で一方だけ。EC側の成立/取消/補償の永続業務状態を照合し、成立済みのOrderが未成立補償で解除されない。#19 order eventでOrderAcceptedを予約に結び付け、順序逆転/リトライで状態を復活させない。GET予約検索は二つの一意条件で照会するため最大1件、通常の履歴コレクション検索とは区別。予約の同じキーで再送も可能。付与ruleは開始含む/終了含まない、直前OPENを同一TXで閉じ未来版を登録。採用済み版を遡及変更しない。EarnRuleの安定ID/一意versionCodeを採用版としてイベントで扱い、未来版の楽観revisionは別値。支払/付与額の計算は#17業務、イベント契約は#19。非同期ConsumerからapplyShipment/cancellation/returnを呼び、HTTP経由の任意増減/出荷偽装経路は設けない。PointAccount残高・監査・有効期限・申請状態を同一TXで守る。
+

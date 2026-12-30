@@ -1,6 +1,6 @@
 # ECバック 物理データモデルと重要トランザクション（#117候補）
 
-[UC/API](EC_API_ERD_USECASES.md)。以下は論理名から物理表へ具体化した候補。各serviceの認証主体・DB・ロールを分離。外部SKU/Member/PSP/inventory/point IDsはDB横断FKを張らない。注文基盤の正本はEC。通貨JPY整数円、数量正整数、時刻UTC/JST業務日を区別。金額/数量計算のoverflowを拒否。版・作成更新時刻・操作者など必要な監査は記録、ログに秘密・個人情報は出さない。
+[UC/API](EC_API_ERD_USECASES.md) ／ [カラム名・物理型・PK/FK/UKを含む詳細ERD（6図）](EC_PHYSICAL_ERD.md)。以下は論理名から物理表へ具体化した候補。各serviceの認証主体・DB・ロールを分離。外部SKU/Member/PSP/inventory/point IDsはDB横断FKを張らない。注文基盤の正本はEC。通貨JPY整数円、数量正整数、時刻UTC/JST業務日を区別。金額/数量計算のoverflowを拒否。版・作成更新時刻・操作者など必要な監査は記録、ログに秘密・個人情報は出さない。
 
 ## 共通の文字列型・Domain制約（#131）
 
@@ -57,6 +57,32 @@ erDiagram
 
 カート入力時は販売可否・数量・商品表示を再評価するが在庫を確保しない。本人のCartに他人のIDを付け替えない。同一ブラウザで匿名からログインしたとき旧能力証明と本人資格を両方確認してロック下で所有者を固定、旧証明では読取/書込不可、同一claim再送のみ本人確認して結果返却。複数端末のカート統合は対象外。
 
+### 匿名カートの認証後引継ぎ（UC26/27）
+
+```mermaid
+sequenceDiagram
+    actor Browser as 顧客ブラウザ
+    participant BFF as 顧客BFF
+    participant Auth as Auth.js / Keycloak
+    participant EC as ECバック
+    participant DB as EC DB
+    Browser->>BFF: カート追加（未ログイン）
+    BFF->>EC: POST /carts（BFF用途認証）
+    EC->>DB: cartId + 所有証明digest 保存（匿名）
+    EC-->>BFF: cartId + 一時所有証明
+    BFF-->>Browser: Secure・HttpOnly Cookie（cartIdと所有証明）
+    Browser->>BFF: ログイン
+    BFF->>Auth: OIDC認証
+    Auth-->>BFF: 認証済み本人資格
+    BFF->>EC: POST /cart-claims（本人token + Cart-Capability + cartId）
+    EC->>DB: Cartロック・証明照合・owner_member_id設定・証明無効化・Claim記録
+    DB-->>EC: 同一TX確定
+    EC-->>BFF: claimId / cartId
+    BFF-->>Browser: 匿名Cookie解除、本人カートを表示
+```
+
+Cart IDだけでは所有権を得られない。匿名証明を持つ認証済本人に一度だけ引き継ぎ、別memberへの横取りを拒否。応答消失時も同じ本人・cartId・操作キー・元証明を検証して既存Claim結果を返す。BFFは引継ぎ確認前にCookieを消去しない。未認証時の秘密はブラウザJSやURL、ログに露出させない。
+
 ## 2. EC配送先・支払手段管理
 
 ```mermaid
@@ -102,7 +128,7 @@ erDiagram
 | order_line | (order_id,line_id) PK/FK, source_checkout_line_id, sku_id, common_category_id/name snapshot, sku_name, quantity, price_yen, price_type, adopted_price_version, quote_tax_rate_snapshot, point_eligibility/version, gross_amount, used_points, allocated_discount, charge_amount | SKU/価格/数量/税の引用は不変、合計と注文一致、ポイント値引は利用可商品だけ。送料は別scope、point対象外。 |
 | order_delivery_pii | order_id PK/FK, recipient_name, postal/address, phone, masked_at NULL | 目的限定、元注文の配送snapshot。個人情報列のみmask、注文金額/証憑不変。 |
 | order_shipment | shipment_id PK, order_id UK FK, state, capture_id NULL UK, inventory_shipment_id NULL, operated_by, shipped_at NULL, operational_date NULL, gross/discount/charge/tax/net/earned_points, version | 一括出荷のみ。PENDING/CAPTURED/CONFIRMED/PAYMENT_ATTENTION等、CONFIRMEDは外部成功と税明細確定、元gross/charge固定。 |
-| shipment_line | (shipment_id,source_order_line_id) PK/FK, SKU/分類snapshot, quantity, gross/discount/charge/tax/net, tax_rate_bps, used_points, earned_points, earn_rule_version | 正常明細と税率別端数・固定通番の元配賦、総額合計、後日変更不可。送料別line type。#19イベント契約に合わせて確定値。 |
+| shipment_line | (shipment_id,line_id) PK/FK, source_order_line_id (SHIPPING時NULL), line_type, SKU/分類snapshot, quantity, gross/discount/charge/tax/net, tax_rate_bps, used_points, earned_points, earn_rule_version | 正常明細と税率別端数・固定通番の元配賦、総額合計、後日変更不可。送料別line type。PRODUCTのみ同一注文の元明細を参照し、SHIPPINGは独立行（1出荷に最大1件）。#19イベント契約に合わせて確定値。 |
 
 ```mermaid
 stateDiagram-v2
@@ -145,7 +171,7 @@ erDiagram
 | 表 | PK/FK・主な列 | 制約 |
 |---|---|---|
 | order_return | id PK, order_id FK, member_id, status, requested_at, reason, requester_kind, verified_case_id NULL, inspected_by NULL, decided_at NULL, decision_reason NULL, version | REQUESTED/APPROVED/REJECTED/CANCELLED/REFUND_PENDING/REFUNDED/COMPLETED。本人の出荷日から14日、代理はケース・理由必須、旧IDの購入を復活させない。金額/数量確定後取消不可。 |
-| order_return_line | (return_id,line_id) PK/FK, original_shipment_line_id FK, requested_qty, approved_qty NULL, resellable_qty NULL, inspection_reason NULL, allocated_gross/discount/charge/tax/net/used_pt/earned_pt NULL, first_unit_ordinal NULL | 申請時元行の未返数量を仮確保、pending+確定合計<=元数量、原行ロック。一部承認で差分を解放、返金確定時の固定通番/累積差（#17/#19）を注文内金融確定順に固定。再販可<=実受領承認数。 |
+| order_return_line | (return_id,line_id) PK/FK, (original_shipment_id,original_shipment_line_id) 複合FK, requested_qty, approved_qty NULL, resellable_qty NULL, inspection_reason NULL, allocated_gross/discount/charge/tax/net/used_pt/earned_pt NULL, first_unit_ordinal NULL | 申請時元行の未返数量を仮確保、pending+確定合計<=元数量、原行ロック。一部承認で差分を解放、返金確定時の固定通番/累積差（#17/#19）を注文内金融確定順に固定。再販可<=実受領承認数。 |
 | return_finance | id PK, return_id FK, capture_id NULL, merchant_refund_reference UK, psp_refund_id NULL, amount/tax/point snapshot, state, operation_key UK, lease/version | 同一returnの返金処理は一意、0円はPSPなし。元captureに対する確定/不明累計上限、外部結果を永続追跡。 |
 | return_restock | id PK, return_id UK FK, original_shipment_id, inventory_return_id NULL, state, operation_key UK, lease/version | 再販可数量のみ、返金と独立状態、再販不可品の在庫増なし。 |
 | transaction_document | id PK, document_number UK, order_id FK, return_id NULL FK, kind, source_version, state, storage_key NULL UK, sha256 NULL, byte_size NULL, frozen_payload, generated_at NULL, retention_until | ORIGINAL_RECEIPTは出荷確定1件、REFUND_STATEMENTは金融返品確定取引1件（部分UNIQUE）。PENDING/READY/FAILED、READYのPDFハッシュ・内容・番号不変、元領収書を差替えない。原本をprivate保存。 |
@@ -176,6 +202,10 @@ erDiagram
 会員prepareは member_trade_gate をロック、購入/返品/返金/住所・支払手段変更・補償の未完了を検査。先行購入ありならREJECTED+409と理由。準備先行ならPREPAREDと永続静穏参照を同TXで作り、新規購入等を阻止。会員基盤の確定後にcommitでCLOSEDへ、旧ID保存先・PSP保存手段の無効化を永続操作で追跡。失敗しても閉鎖を復活しない。未確定abortだけACTIVEへ復帰。時間切れ自動解除なし、異なるrequestId/旧abort/遅延prepareを拒否。結果照会・同キー再送。ポイントサービスには用途限定 point.ec.closure.read で GET /member-transaction-closures/{requestId} を認可し、会員基盤が退会確定する前の準備状態・memberId・静穏参照を確認させる（PIIなし、変更不可）。退会後の正当な返品は確認済み窓口に限定し通常購入Gateは閉鎖のまま。
 
 ECの復旧は#16の単一ジョブ＋#18の返品・PII処理を用途別状態から回収、別の分散ジョブ基盤なし。時間到来の復旧可能操作に短い処理権を付与→外部照会/再送→現在の権利と版・業務状態を再検証して更新。期限超過後遅延成功は補償、未送信/不明/明確失敗を区別。手動リカバリは担当スタッフのMFA・理由・case、元外部キーを維持。KafkaのDLT/基幹復旧は基幹側#19の専用APIでありECの復旧とは別。Outbox producerのat-least-once、連続sequence、原価なし・旧PIIなしは#19。新規注文/出荷/返品金融確定を元イベントとして同一TXで保存する。
+
+### 復旧対象の例（UC62〜65）
+
+PSPオーソリが成功した可能性がある状態で応答を喪失した場合、EC_OPERATIONには元のattempt/authorize操作ID・キー・結果不明状態を保存する。ECの既存定期処理が同一キーでPSPを照会し、結果が成功なら注文成立条件/期限を再確認、期限後の成功なら取消補償、明確失敗なら補償・解除を進める。自動復旧に失敗し運用対応が必要ならスタッフが操作一覧から同じ操作を再試行する。新しい決済/返金キーを任意発行したり、金額・注文状態を強制変更したりしない。在庫解除・出荷・返品入庫・PDF発行の結果不明にも同じ枠を使う。基幹のKafka DLT復旧APIとは独立する。
 
 ## 6. 受入と残りの設計ゲート
 

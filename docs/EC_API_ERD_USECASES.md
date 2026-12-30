@@ -238,8 +238,10 @@ flowchart LR
 | 66 | PrivacyErasureApplicationService | PrivacyErasureCase register(OrderId orderId, VerifiedCaseReference caseRef, String reasonCode, IdempotencyKey key) | 資格ある窓口、本人確認・保全を再評価、必要範囲だけマスク。 |
 | 67 | PrivacyErasureApplicationService | PrivacyErasureCase lookup(ErasureCaseId id) | 検索結果に消去済みPIIなし、監査状態。 |
 
+匿名カート引継ぎの流れと復旧対象の具体例は [EC_DATA_MODEL.md](EC_DATA_MODEL.md) を参照する。SKUは商品マスタの一意なSkuIdをそのまま使い、EcSkuはEC固有の掲載・販売属性モデルであり、新たなSKU識別体系ではない。
+
 ## 3. API・トランザクション共通契約
 
 GETは副作用を持たず、Page=0始まりsize上限100と安定順。POST作成201/Location、外部結果確認中は202/Location（Checkout・PaymentAttempt・Shipment等）、GET/PATCH200、DELETE204論理削除。全変更にIdempotency-Key、版管理する更新はIf-Match（強いETag）。同じ主体・操作キー・正規化入力digestだけ同一結果を再取得。同一キー異なる入力409、版不一致412、未知結果は503/202を明確に区別し、再送は同じ業務キー。情報開示不能404、認証401、権限403、形式400、業務入力422、依存障害503。スタッフの金額・個人情報・返金・復旧・調整はMFA・理由・監査。必要な場合に複数scopeをANDで確認。JSON Merge Patchの更新可能フィールドを明示、PUT旧リソース全置換や任意状態書換なし。
 
-HTTP操作の細目は[各API定義書](api/ec/README.md)、物理ERD・TX・不変条件は[EC_DATA_MODEL.md](EC_DATA_MODEL.md)。
+HTTP操作の細目は[各API定義書](api/ec/README.md)、物理ERD・TX・不変条件は[EC_DATA_MODEL.md](EC_DATA_MODEL.md)、カラム名・物理型の各図は[EC_PHYSICAL_ERD.md](EC_PHYSICAL_ERD.md)。

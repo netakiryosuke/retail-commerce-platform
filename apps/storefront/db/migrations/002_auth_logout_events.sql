@@ -1,4 +1,4 @@
--- Durable BCL replay and late-login denial records. Never store the logout JWT.
+-- 再送の判定にログアウト JWT 本体は保存しない。
 CREATE TABLE auth_logout_events (
   issuer TEXT NOT NULL,
   jti_hash TEXT NOT NULL CHECK (length(jti_hash) = 64),

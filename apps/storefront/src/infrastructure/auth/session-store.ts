@@ -2,7 +2,6 @@ import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { newSessionReference, referenceHash, TokenVault, type Tokens } from "./token-vault.ts";
 
-// Never invoke the IdP from inside a database transaction.
 export interface SessionQuery {
   query<Row>(sql: string, values: readonly unknown[]): Promise<readonly Row[]>;
 }
@@ -31,7 +30,7 @@ export class SessionStore {
 
   async create(identity: VerifiedIdentity, tokens: Tokens, accessExpiry: Date,
       absoluteExpiry: Date, idleSeconds: number): Promise<string> {
-    // Both times must come from the verified ID token, never from callback arrival.
+    // 復旧前の認証を見分けるため、両時刻には検証済み ID トークンの値を使う。
     if (!Number.isSafeInteger(identity.authenticatedAt) || !Number.isSafeInteger(identity.issuedAt) ||
         identity.authenticatedAt <= 0 || identity.authenticatedAt > identity.issuedAt) {
       throw new Error("Invalid authentication time");
@@ -65,8 +64,6 @@ export class SessionStore {
     return reference;
   }
 
-  // An expired/claimed/revoked session cannot authorize a call. A missing row is not
-  // proof that authentication is valid; database/decryption errors propagate.
   async readAccess(reference: string, idleSeconds: number, minimumValiditySeconds = 0): Promise<string | null> {
     const hash = referenceHash(reference);
     const [row] = await this.database.query<TokenRow>(
@@ -83,8 +80,7 @@ export class SessionStore {
     return row ? this.#decrypt(hash, row).accessToken : null;
   }
 
-  // A claim is never recycled, even after deadline or worker failure. An old refresh
-  // token might already have been consumed; the user must reauthenticate instead.
+  // 更新担当が停止しても旧トークンの未使用を保証できないため、期限切れの更新権を再割当てしない。
   async acquireRefresh(reference: string, advanceSeconds: number, deadlineSeconds: number): Promise<RefreshClaim | null> {
     const hash = referenceHash(reference);
     const claimId = randomUUID();
@@ -105,7 +101,6 @@ export class SessionStore {
       identity: { issuer: row.issuer, subject: row.subject, sid: row.identity_session } };
   }
 
-  // A waiter may retry the read, but never recycle an expired claim.
   async canContinue(reference: string): Promise<boolean> {
     const [row] = await this.database.query<{ active: boolean }>(
       `SELECT EXISTS(SELECT 1 FROM auth_sessions WHERE reference_hash = $1 AND revoked_at IS NULL
@@ -141,9 +136,7 @@ export class SessionStore {
     );
   }
 
-  // Serialize only login creation and BCL within the fixed issuer. The lock is a
-  // separate statement in READ COMMITTED, so pending creates cannot see an old
-  // snapshot after waiting for logout. Refresh updates use their existing row CAS.
+  // READ COMMITTED でロック待ち中に確定した失効を次の文から参照できるよう、ロック取得を独立した文にする。
   async #lockIssuer(connection: SessionQuery, issuer: string): Promise<void> {
     await connection.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [issuer]);
   }

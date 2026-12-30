@@ -1,5 +1,4 @@
--- Dedicated session DB maintenance owner only. Keep external ingress stopped.
--- Even when the database was merely unreachable, assume logout events were lost.
+-- 通信断中の失効通知が失われた可能性があるため、復旧完了まで外部の認証入口を閉じておく。
 BEGIN;
 SELECT pg_advisory_xact_lock(48130, 1);
 DO $session_recovery$
@@ -14,7 +13,7 @@ UPDATE auth_sessions
       refresh_claim = NULL, refresh_deadline = NULL
   WHERE revoked_at IS NULL;
 UPDATE auth_session_gate
-  -- Exclude the entire recovery second plus up to five seconds of IdP clock lead.
+  -- 復旧と同じ秒の認証と、IdP の時計が最大 5 秒進んだ場合の旧認証を除外する。
   SET authenticated_after = GREATEST(authenticated_after, floor(extract(epoch FROM clock_timestamp()))::bigint + 5),
       epoch = epoch + 1, server_started_at = pg_postmaster_start_time(), accepting = TRUE
   WHERE singleton;

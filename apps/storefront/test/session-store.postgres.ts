@@ -39,7 +39,7 @@ test("専用接続ユーザーはスーパーユーザーでもテーブル所�
       FROM pg_roles r CROSS JOIN pg_class c
       WHERE r.rolname = current_user AND c.oid = 'public.auth_sessions'::regclass`, []);
   assert.deepEqual(row, { db: "storefront_auth", role: "storefront_auth_app", rolsuper: false, owner: false });
-  // SQL permission failures deliberately trip the local outage latch; isolate each probe.
+  // 権限エラーで接続プールごとに受付が停止するため、検査ごとにプールを分ける。
   for (const statement of ["CREATE TABLE forbidden_test (id int)", "DELETE FROM auth_sessions WHERE false",
     "UPDATE auth_session_gate SET accepting = FALSE WHERE false"]) {
     const probe = new PostgresSessionDatabase({ connectionString });
@@ -238,7 +238,6 @@ test("失効を記録できない障害の復旧で旧参照・遅延ログイ�
   const claim = await store.acquireRefresh(pending, 30, 15);
   assert.ok(claim);
   await maintenance(async admin => {
-    // Recovery cannot bypass the explicitly closed maintenance boundary.
     await assert.rejects(admin.query(recoverSql));
     await admin.query("ROLLBACK");
     await admin.query(closeSql);
@@ -254,7 +253,6 @@ test("失効を記録できない障害の復旧で旧参照・遅延ログイ�
     const fresh = new SessionStore(restarted, new TokenVault("v1", new Map([["v1", key]])));
     await assert.rejects(fresh.readAccess(reference, 60));
     await maintenance(async admin => {
-      // Hold the recovery lock until a second connection starts its login.
       await admin.query(recoverSql.replace(/COMMIT;\s*$/, ""));
       const delayedLogin = assert.rejects(create(), /Fresh authentication required/);
       for (let attempt = 0; attempt < 50; attempt++) {
@@ -287,7 +285,7 @@ test("失効を記録できない障害の復旧で旧参照・遅延ログイ�
 test("DB起動時刻が異なればBFF再起動後も受付を拒否し、復旧後は旧世代を復活させない", async () => {
   const old = await create();
   await maintenance(async admin => {
-    // Simulates a new PostgreSQL process without stopping the CI service.
+    // CI の共有 DB を停止せずに再起動を模擬する。
     await admin.query("UPDATE auth_session_gate SET server_started_at = server_started_at - interval '1 second'");
   });
   const restarted = new PostgresSessionDatabase({ connectionString });
@@ -304,7 +302,6 @@ test("DB起動時刻が異なればBFF再起動後も受付を拒否し、復旧
 
 test("接続切断を観測したBFFは独自に再受付せず、管理復旧後だけ新世代を読める", async () => {
   const old = await create();
-  // The terminating administrator is distinct from the application role.
   const failed = assert.rejects(left.query("SELECT pg_sleep(4)", []));
   await maintenance(async admin => {
     let pid: number | undefined;
@@ -319,7 +316,6 @@ test("接続切断を観測したBFFは独自に再受付せず、管理復旧�
     await admin.query("SELECT pg_terminate_backend($1)", [pid]);
   });
   await failed;
-  // Database is reachable again but this process must not accept the old epoch.
   await assert.rejects(store.readAccess(old, 60));
   await maintenance(async admin => { await admin.query(closeSql); });
   await assert.rejects(peer.readAccess(old, 60));

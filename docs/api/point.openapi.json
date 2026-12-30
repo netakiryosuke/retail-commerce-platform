@@ -637,7 +637,7 @@
       "post": {
         "operationId": "createReservation",
         "summary": "ポイント予約",
-        "description": "本会員の最新資格、対象購入受付/残高/期限を確認。同じキー・入力は同じ結果を再送。全体を同一ポイントDB TX。",
+        "description": "ECが購入受付・固定pt・試行を永続化後に要求。認証済み用途限定EC命令を信頼（逆照会なし）、新規時の最新会員資格・口座/残高/期限、同一キー/試行。成功/確定業務拒否は同一ポイントDB TXで固定、同じキーの再送・遅延要求は既存結果。",
         "security": [
           {
             "bearerAuth": []
@@ -873,7 +873,7 @@
       "patch": {
         "operationId": "releaseReservation",
         "summary": "ポイント予約解除",
-        "description": "PATCHはRELEASED遷移だけ。CHECKOUT_COMPENSATION（注文未成立）、ORDER_CANCELLED（注文ID必須）、EC永続状態を照合し、成立済を未成立補償で解除しない。期限後の旧世代分は即時失効。消費済との競合409。",
+        "description": "ECが非成立/取消決定を自身のTXで不可逆に確定後、認証済み用途限定命令として解除を要求（ECへ逆照会なし）。CHECKOUT_COMPENSATIONはorderId未固定のみ、ORDER_CANCELLEDは正規orderId必須/既知ID一致、未固定なら命令で固定。自己の予約・作成元・状態を同一口座TXで検証。通知未到達のみで解除不可、消費済競合409。",
         "security": [
           {
             "bearerAuth": []

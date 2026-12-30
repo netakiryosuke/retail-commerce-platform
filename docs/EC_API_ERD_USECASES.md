@@ -209,9 +209,6 @@ flowchart LR
       U60(["UC60 取引受付閉鎖確定"])
       U61(["UC61 取引受付閉鎖準備取消"])
     end
-    subgraph S33["CheckoutApplicationService（M2M照合）"]
-      U69(["UC69 ポイント予約・解放判断照会"])
-    end
     subgraph S31["RecoveryApplicationService"]
       U62(["UC62 復旧対象検索"])
       U63(["UC63 復旧対象照会"])
@@ -224,7 +221,7 @@ flowchart LR
     end
   end
   M --> U58 & U59 & U60 & U61
-  P --> U59 & U69
+  P --> U59
   A --> U62 & U63 & U64 & U65 & U66 & U67
 ```
 
@@ -240,7 +237,6 @@ flowchart LR
 | 65 | RecoveryApplicationService | RecoveryReplay lookupReplay(ReplayId replayId) | 再投入結果と業務成功を区別。 |
 | 66 | PrivacyErasureApplicationService | PrivacyErasureCase register(OrderId orderId, VerifiedCaseReference verifiedCaseReference, String reasonCode, IdempotencyKey idempotencyKey) | 資格ある窓口、本人確認・保全を再評価、必要範囲だけマスク。 |
 | 67 | PrivacyErasureApplicationService | PrivacyErasureCase lookup(ErasureCaseId erasureCaseId) | 検索結果に消去済みPIIなし、監査状態。 |
-| 69 | CheckoutApplicationService | PointReservationContext lookupPointReservationContext(CheckoutId checkoutId, AttemptId paymentAttemptId) | ポイント基盤M2Mのみ、対象試行・会員・受付・固定ポイント、不可逆非成立/取消決定の照合。取引PII非公開。 |
 
 匿名カート引継ぎの流れと復旧対象の具体例は [EC_DATA_MODEL.md](EC_DATA_MODEL.md) を参照する。SKUは商品マスタの一意なSkuIdをそのまま使い、EcSkuはEC固有の掲載・販売属性モデルであり、新たなSKU識別体系ではない。EcProductId・EcCategoryIdはEC固有、共通商品マスタのProductId・CategoryIdとは区別。親IDを指定するAPI/Serviceでは親子所属を検証する。仮引数の命名も情報を落とさず、型のEC境界や対象リソースを明確にする。
 

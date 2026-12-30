@@ -2,6 +2,24 @@
 
 [UC/API](EC_API_ERD_USECASES.md)。以下は論理名から物理表へ具体化した候補。各serviceの認証主体・DB・ロールを分離。外部SKU/Member/PSP/inventory/point IDsはDB横断FKを張らない。注文基盤の正本はEC。通貨JPY整数円、数量正整数、時刻UTC/JST業務日を区別。金額/数量計算のoverflowを拒否。版・作成更新時刻・操作者など必要な監査は記録、ログに秘密・個人情報は出さない。
 
+## 共通の文字列型・Domain制約（#131）
+
+上限付きの文字列は以下の `VARCHAR(n)` を物理型とし、OpenAPIの上限・Domain制約を合わせる。enumは列長だけでなく許可値CHECK、外部UUIDはuuid型、SHA-256 digestはVARCHAR(64)＋小文字16進チェック。自由記述でもAPI上限があるものはVARCHARとする。JSONB等のスナップショットに含む文字列も同一業務上限を検証する（配送先は列およびsnapshot共通）。必要なサーバー生成キー・コードも上限を設ける。
+
+| 対象 | 文字列列の型 |
+|---|---|
+| 商品・分類 | ec_product.title VARCHAR(150), description VARCHAR(5000)；ec_category.code VARCHAR(50), name VARCHAR(100)；価格price_type VARCHAR(16) |
+| 商品画像・証憑 | catalog_image.object_key / transaction_document.storage_key VARCHAR(256)（自社が生成するASCIIキー）、mime_type VARCHAR(32)、sha256 VARCHAR(64)、document_number VARCHAR(64)、kind VARCHAR(32) |
+| 配送先・注文配送snapshot | recipient_name VARCHAR(100), postal_code VARCHAR(10), prefecture VARCHAR(20), city VARCHAR(100), address_line1 VARCHAR(150), address_line2 VARCHAR(100) NULL, phone VARCHAR(32) |
+| 支払手段 | display_brand VARCHAR(24)（許可済mock fixtureのみ）、display_last_four VARCHAR(4)＋4桁数字CHECK。生token/CVC/PANは持たない |
+| 注文/出荷明細 | order_number VARCHAR(64), sku_name/category_name VARCHAR(200)（#19 event上限）、price_type VARCHAR(16), line_type VARCHAR(16) |
+| 返品・代理受付・保全 | order_return.reason VARCHAR(1000), verified_case_id/verified_case_reference VARCHAR(200)（外部の不透明なケース参照）、requester_kind VARCHAR(32), decision_reason/inspection_reason/reason_code VARCHAR(200)、操作者/actor_ref VARCHAR(200) |
+| 状態 | 各state/status/種別コード VARCHAR(32)（許可値は該当表・API契約） |
+| 操作・復旧 | client_scope VARCHAR(128), operation VARCHAR(64), kind/last_error_code/reason_code VARCHAR(200), operation_key/external_idempotency_key/request_key VARCHAR(128), idem_key_hash/input_digest/capability_hash VARCHAR(64), capability_key_version VARCHAR(32), result_ref VARCHAR(200) |
+| Outbox | business_key VARCHAR(200), event_type VARCHAR(32), 文字列として保持する業務ルール版 VARCHAR(200)（#19 event契約）。payloadは契約で定めるJSON、相関ID VARCHAR(200) |
+
+Domain Entity/Value Objectのローカル制約はJakarta Bean Validationと、フィールド初期化後に明示実行するDomainValidatorで保証する。DomainにSpring依存を持ち込まない。生成・復元・状態遷移後の不変条件、文字数境界（Unicode含む）、相関・金額・数量・状態の集約制約を単体/実DBで検証する。詳細化時にUUID/数値/日時を文字列へ無意味に変換しない。
+
 ## 1. 商品掲載・価格・カート
 
 ```mermaid

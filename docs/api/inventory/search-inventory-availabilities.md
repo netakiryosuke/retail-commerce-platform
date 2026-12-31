@@ -78,8 +78,13 @@ EC M2M。skuId繰返し1〜100、重複不可、未登録は0。
 
 ### エラー例
 
+Content-Type: `application/problem+json`（[共通エラー契約](../PROBLEM_DETAILS.md)）
+
 ```json
 {
+  "type": "about:blank",
+  "title": "Forbidden",
+  "status": 403,
   "code": "FORBIDDEN",
   "correlationId": "example-001"
 }

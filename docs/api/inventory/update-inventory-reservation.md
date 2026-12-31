@@ -118,8 +118,13 @@ EC M2M。JSON Merge Patchで正式引当または解除。stateに応じ個別�
 
 ### エラー例
 
+Content-Type: `application/problem+json`（[共通エラー契約](../PROBLEM_DETAILS.md)）
+
 ```json
 {
+  "type": "about:blank",
+  "title": "Forbidden",
+  "status": 403,
   "code": "FORBIDDEN",
   "correlationId": "example-001"
 }

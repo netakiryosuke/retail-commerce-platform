@@ -73,8 +73,13 @@ SKUを論理削除。稼働商品最後の有効SKUは409。親集約ロック�
 
 ### 403 Forbidden（エラー例）
 
+Content-Type: `application/problem+json`（[共通エラー契約](../PROBLEM_DETAILS.md)）
+
 ```json
 {
+  "type": "about:blank",
+  "title": "Forbidden",
+  "status": 403,
   "code": "FORBIDDEN",
   "correlationId": "request-example-001"
 }

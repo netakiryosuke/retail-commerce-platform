@@ -93,8 +93,13 @@ EC M2M。有効期限評価済状態、GET副作用なし。
 
 ### エラー例
 
+Content-Type: `application/problem+json`（[共通エラー契約](../PROBLEM_DETAILS.md)）
+
 ```json
 {
+  "type": "about:blank",
+  "title": "Forbidden",
+  "status": 403,
   "code": "FORBIDDEN",
   "correlationId": "example-001"
 }

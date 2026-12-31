@@ -70,9 +70,18 @@
           "401": {
             "description": "認証不能またはトークン不正",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer認証チャレンジ。機微な値を含めない。",
+                "required": true,
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -80,7 +89,7 @@
           "403": {
             "description": "権限不足、現在の資格なし、確認不足",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -90,7 +99,7 @@
           "404": {
             "description": "本人未登録または開示不可の対象",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -100,7 +109,7 @@
           "409": {
             "description": "状態・冪等キー競合または未完了取引",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -110,7 +119,7 @@
           "422": {
             "description": "入力/業務制約違反",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -120,7 +129,7 @@
           "429": {
             "description": "過剰試行",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -130,7 +139,7 @@
           "503": {
             "description": "依存サービス障害、結果照会必要",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -216,9 +225,18 @@
           "401": {
             "description": "認証不能またはトークン不正",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer認証チャレンジ。機微な値を含めない。",
+                "required": true,
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -226,7 +244,7 @@
           "403": {
             "description": "権限不足、現在の資格なし、確認不足",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -236,7 +254,7 @@
           "404": {
             "description": "本人未登録または開示不可の対象",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -246,7 +264,7 @@
           "422": {
             "description": "入力/業務制約違反",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -256,7 +274,7 @@
           "429": {
             "description": "過剰試行",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -266,7 +284,7 @@
           "503": {
             "description": "依存サービス障害、結果照会必要",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -320,9 +338,18 @@
           "401": {
             "description": "認証不能またはトークン不正",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer認証チャレンジ。機微な値を含めない。",
+                "required": true,
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -330,7 +357,7 @@
           "403": {
             "description": "権限不足、現在の資格なし、確認不足",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -340,7 +367,7 @@
           "404": {
             "description": "本人未登録または開示不可の対象",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -350,7 +377,7 @@
           "422": {
             "description": "入力/業務制約違反",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -360,7 +387,7 @@
           "429": {
             "description": "過剰試行",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -370,7 +397,7 @@
           "503": {
             "description": "依存サービス障害、結果照会必要",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -437,9 +464,18 @@
           "401": {
             "description": "認証不能またはトークン不正",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer認証チャレンジ。機微な値を含めない。",
+                "required": true,
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -447,7 +483,7 @@
           "403": {
             "description": "権限不足、現在の資格なし、確認不足",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -457,7 +493,7 @@
           "404": {
             "description": "本人未登録または開示不可の対象",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -467,7 +503,7 @@
           "409": {
             "description": "状態・冪等キー競合または未完了取引",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -477,7 +513,7 @@
           "412": {
             "description": "版不一致",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -487,7 +523,7 @@
           "422": {
             "description": "入力/業務制約違反",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -497,7 +533,7 @@
           "429": {
             "description": "過剰試行",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -507,7 +543,7 @@
           "503": {
             "description": "依存サービス障害、結果照会必要",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -590,9 +626,18 @@
           "401": {
             "description": "認証不能またはトークン不正",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer認証チャレンジ。機微な値を含めない。",
+                "required": true,
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -600,7 +645,7 @@
           "403": {
             "description": "権限不足、現在の資格なし、確認不足",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -610,7 +655,7 @@
           "404": {
             "description": "本人未登録または開示不可の対象",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -620,7 +665,7 @@
           "409": {
             "description": "未完了取引・退会競合・冪等キー競合",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -630,7 +675,7 @@
           "412": {
             "description": "版不一致",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -640,7 +685,7 @@
           "422": {
             "description": "入力/業務制約違反",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -650,7 +695,7 @@
           "429": {
             "description": "過剰試行",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -660,7 +705,7 @@
           "503": {
             "description": "依存サービス障害、結果照会必要",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -728,9 +773,18 @@
           "401": {
             "description": "認証不能またはトークン不正",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer認証チャレンジ。機微な値を含めない。",
+                "required": true,
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -738,7 +792,7 @@
           "403": {
             "description": "権限不足、現在の資格なし、確認不足",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -748,7 +802,7 @@
           "404": {
             "description": "本人未登録または開示不可の対象",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -758,7 +812,7 @@
           "422": {
             "description": "入力/業務制約違反",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -768,7 +822,7 @@
           "429": {
             "description": "過剰試行",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -778,7 +832,7 @@
           "503": {
             "description": "依存サービス障害、結果照会必要",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -842,9 +896,18 @@
           "401": {
             "description": "認証不能またはトークン不正",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer認証チャレンジ。機微な値を含めない。",
+                "required": true,
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -852,7 +915,7 @@
           "403": {
             "description": "権限不足、現在の資格なし、確認不足",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -862,7 +925,7 @@
           "404": {
             "description": "本人未登録または開示不可の対象",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -872,7 +935,7 @@
           "422": {
             "description": "入力/業務制約違反",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -882,7 +945,7 @@
           "429": {
             "description": "過剰試行",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -892,7 +955,7 @@
           "503": {
             "description": "依存サービス障害、結果照会必要",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -937,9 +1000,18 @@
           "401": {
             "description": "認証不能またはトークン不正",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer認証チャレンジ。機微な値を含めない。",
+                "required": true,
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -947,7 +1019,7 @@
           "403": {
             "description": "EC/ポイントの用途別機械権限なし",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -957,7 +1029,7 @@
           "404": {
             "description": "指定会員IDが存在しない、または開示不可",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -967,7 +1039,7 @@
           "422": {
             "description": "入力/業務制約違反",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -977,7 +1049,7 @@
           "429": {
             "description": "過剰試行",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -987,7 +1059,7 @@
           "503": {
             "description": "依存サービス障害、結果照会必要",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -1330,6 +1402,31 @@
       "Error": {
         "type": "object",
         "properties": {
+          "type": {
+            "type": "string",
+            "format": "uri",
+            "description": "問題種別を表す固定の絶対URI。一般HTTPエラーはabout:blank。"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "description": "問題種別の固定された短い安全な説明。"
+          },
+          "status": {
+            "type": "integer",
+            "minimum": 400,
+            "maximum": 599,
+            "description": "実際のHTTPステータスと一致する。"
+          },
+          "detail": {
+            "type": "string",
+            "description": "必要時のみ安全な説明。入力値、PII、内部例外は含めない。"
+          },
+          "instance": {
+            "type": "string",
+            "format": "uri",
+            "description": "必要時のみ、機微値を含まない発生識別子（urn:uuid）。"
+          },
           "code": {
             "type": "string",
             "minLength": 1,
@@ -1366,6 +1463,9 @@
           }
         },
         "required": [
+          "type",
+          "title",
+          "status",
           "code",
           "correlationId"
         ],

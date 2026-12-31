@@ -109,8 +109,13 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 
 ### エラー例
 
+Content-Type: `application/problem+json`（[共通エラー契約](../PROBLEM_DETAILS.md)）
+
 ```json
 {
+  "type": "about:blank",
+  "title": "Forbidden",
+  "status": 403,
   "code": "FORBIDDEN",
   "correlationId": "example-001"
 }

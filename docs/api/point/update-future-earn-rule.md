@@ -109,8 +109,13 @@ JSON Merge Patch、将来未適用版のみ。versionCode/採用済み履歴は�
 
 ### 403 Forbidden（エラー例）
 
+Content-Type: `application/problem+json`（[共通エラー契約](../PROBLEM_DETAILS.md)）
+
 ```json
 {
+  "type": "about:blank",
+  "title": "Forbidden",
+  "status": 403,
   "code": "FORBIDDEN",
   "correlationId": "request-example-001"
 }

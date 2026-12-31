@@ -21,3 +21,5 @@
 | [ポイント口座閉鎖準備](create-point-account-closure.md) | POST | `/point-account-closures` |
 | [ポイント口座閉鎖状態照会](lookup-point-account-closure.md) | GET | `/point-account-closures/{requestId}` |
 | [ポイント口座閉鎖処理状態更新](update-point-account-closure.md) | PATCH | `/point-account-closures/{requestId}` |
+
+エラー応答は [共通Problem Details契約](../PROBLEM_DETAILS.md)（`application/problem+json`、401時の `WWW-Authenticate`）に従う。

@@ -132,8 +132,13 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 
 ### エラー例
 
+Content-Type: `application/problem+json`（[共通エラー契約](../PROBLEM_DETAILS.md)）
+
 ```json
 {
+  "type": "https://github.com/netakiryosuke/retail-commerce-platform/blob/main/docs/api/PROBLEM_DETAILS.md#insufficient-stock",
+  "title": "Insufficient stock",
+  "status": 409,
   "code": "INSUFFICIENT_STOCK",
   "correlationId": "example-001",
   "shortages": [

@@ -97,8 +97,13 @@ EC backend M2M限定・商店/対象所属を検証。実カード情報・実�
 
 ### エラー例
 
+Content-Type: `application/problem+json`（[共通エラー契約](../PROBLEM_DETAILS.md)）
+
 ```json
 {
+  "type": "about:blank",
+  "title": "Forbidden",
+  "status": 403,
   "code": "FORBIDDEN",
   "correlationId": "example-001"
 }

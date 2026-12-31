@@ -174,8 +174,13 @@ JSON Merge Patch (RFC 7396)。Controllerは現在の本人Memberの許可表現�
 
 ### 403 Forbidden（エラー例）
 
+Content-Type: `application/problem+json`（[共通エラー契約](../PROBLEM_DETAILS.md)）
+
 ```json
 {
+  "type": "about:blank",
+  "title": "Forbidden",
+  "status": 403,
   "code": "FORBIDDEN",
   "correlationId": "request-example-001"
 }

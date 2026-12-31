@@ -106,8 +106,13 @@ ECが購入受付・固定使用pt・試行を同一TXで永続化した後に�
 
 ### 403 Forbidden（エラー例）
 
+Content-Type: `application/problem+json`（[共通エラー契約](../PROBLEM_DETAILS.md)）
+
 ```json
 {
+  "type": "about:blank",
+  "title": "Forbidden",
+  "status": 403,
   "code": "FORBIDDEN",
   "correlationId": "request-example-001"
 }

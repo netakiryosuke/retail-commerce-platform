@@ -1,4 +1,4 @@
-package com.netakiryosuke.mockpsp.infrastructure.repository;
+package com.netakiryosuke.mockpsp.test.support;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
 import org.springframework.jdbc.datasource.DelegatingDataSource;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
-final class GuardedPspFixtureDataSource extends DelegatingDataSource {
+public final class GuardedPspFixtureDataSource extends DelegatingDataSource {
     private static final Pattern PRIVATE_DATABASE_URL = Pattern.compile(
             "jdbc:postgresql://([0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}):5432/mock_psp");
     private static final String TEST_USER = "mock_psp_app";
@@ -27,7 +27,7 @@ final class GuardedPspFixtureDataSource extends DelegatingDataSource {
         this.applicationName = applicationName;
     }
 
-    static GuardedPspFixtureDataSource create(String url, String username, String password, String marker) {
+    public static GuardedPspFixtureDataSource create(String url, String username, String password, String marker) {
         Matcher match = PRIVATE_DATABASE_URL.matcher(url == null ? "" : url);
         if (!match.matches() || !Objects.equals(TEST_USER, username) || password == null || password.isEmpty()
                 || marker == null || !marker.matches("[0-9a-f]{64}")) {

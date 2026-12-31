@@ -1,4 +1,4 @@
-package com.netakiryosuke.mockpsp.infrastructure.repository;
+package com.netakiryosuke.mockpsp.test.support;
 
 import java.sql.Connection;
 import java.sql.SQLException;

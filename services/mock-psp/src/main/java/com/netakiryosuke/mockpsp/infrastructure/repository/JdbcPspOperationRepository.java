@@ -9,20 +9,25 @@ import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.Map;
 import java.util.Optional;
-import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import javax.sql.DataSource;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import org.springframework.stereotype.Repository;
 
 @Repository
 public class JdbcPspOperationRepository implements PspOperationRepository {
-    private final NamedParameterJdbcTemplate jdbcTemplate;
+    private final JdbcClient jdbcClient;
+    private final DataSource dataSource;
 
-    public JdbcPspOperationRepository(NamedParameterJdbcTemplate jdbcTemplate) {
-        this.jdbcTemplate = jdbcTemplate;
+    public JdbcPspOperationRepository(DataSource dataSource) {
+        this.dataSource = dataSource;
+        this.jdbcClient = JdbcClient.create(dataSource);
     }
 
     @Override
     public Optional<PspOperation> findByMerchantIdAndOperationAndKeyHash(String merchantId, PspOperationType operation, OperationDigest keyHash) {
-        return jdbcTemplate.query("""
+        return jdbcClient.sql("""
                 SELECT operation_row.merchant_id, operation_row.operation, operation_row.key_hash,
                        operation_row.input_hash, operation_row.result_ref, operation_row.created_at,
                        (authorization_row.id IS NOT NULL AND owner_row.id IS NOT NULL
@@ -42,8 +47,7 @@ public class JdbcPspOperationRepository implements PspOperationRepository {
                     ON owner_row.id = payment_method_row.customer_id AND owner_row.merchant_id = operation_row.merchant_id
                 WHERE operation_row.merchant_id = :merchantId AND operation_row.operation = :operation
                     AND operation_row.key_hash = :keyHash
-                """, Map.of("merchantId", merchantId, "operation", operation.name(), "keyHash", keyHash.value()),
-                JdbcPspOperationRepository::mapOperation).stream().findFirst();
+                """).params(Map.of("merchantId", merchantId, "operation", operation.name(), "keyHash", keyHash.value())).query(JdbcPspOperationRepository::mapOperation).list().stream().findFirst();
     }
 
     private static PspOperation mapOperation(ResultSet resultSet, int rowNumber) throws SQLException {
@@ -65,4 +69,28 @@ public class JdbcPspOperationRepository implements PspOperationRepository {
             throw new IllegalStateException("Stored PSP operation is invalid", exception);
         }
     }
+    @Override
+    public void insert(PspOperation operation) {
+        PspJdbcTransaction.require(dataSource, jdbcClient);
+        int inserted = jdbcClient.sql("""
+                INSERT INTO mock_psp.psp_operations (merchant_id, operation, key_hash, input_hash, result_ref, created_at)
+                VALUES (:merchantId, :operation, :keyHash, :inputHash, :resultReference, :createdAt)
+                """).params(Map.of("merchantId", operation.merchantId(), "operation", operation.operation().name(),
+                "keyHash", operation.keyHash().value(), "inputHash", operation.inputHash().value(),
+                "resultReference", operation.resultId().toString(), "createdAt", timestamp(operation.createdAt()))).update();
+        if (inserted != 1) {
+            throw new IllegalStateException("PSP write state conflict");
+        }
+    }
+
+    private static OffsetDateTime timestamp(Instant instant) {
+        if (instant == null) {
+            return null;
+        }
+        if (instant.getNano() % 1000 != 0) {
+            throw new IllegalArgumentException("PSP timestamp is not representable in PostgreSQL");
+        }
+        return OffsetDateTime.ofInstant(instant, ZoneOffset.UTC);
+    }
+
 }

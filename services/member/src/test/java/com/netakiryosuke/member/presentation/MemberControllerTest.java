@@ -6,6 +6,7 @@ import com.netakiryosuke.member.domain.entity.MemberIdentityLink;
 import com.netakiryosuke.member.domain.repository.MemberIdentityLinkRepository;
 import com.netakiryosuke.member.domain.repository.MemberRepository;
 import com.netakiryosuke.member.domain.valueobject.Consent;
+import com.netakiryosuke.member.domain.valueobject.Profile;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
@@ -23,6 +24,7 @@ import java.security.Signature;
 import java.security.interfaces.RSAPublicKey;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
@@ -127,6 +129,71 @@ class MemberControllerTest {
         JsonNode responseBody = JSON_MAPPER.readTree(response.body());
         Assertions.assertThat(responseBody.path("memberId").asString()).isEqualTo(MEMBER_ID.toString());
         Assertions.assertThat(responseBody.path("verifiedEmail").asString()).isEqualTo("fixture@example.test");
+        Assertions.assertThat(responseBody).isEqualTo(JSON_MAPPER.readTree("""
+                {
+                  "memberId": "018f0000-0000-7000-8000-000000000001",
+                  "memberCode": "11111111-1111-4111-8111-111111111111",
+                  "status": "PROVISIONAL",
+                  "version": 0,
+                  "withdrawalPending": false,
+                  "profile": null,
+                  "consent": {
+                    "termsVersion": "2026-12",
+                    "acceptedAt": "1970-01-01T00:00:00Z",
+                    "newsletter": false,
+                    "directMail": false
+                  },
+                  "verifiedEmail": "fixture@example.test"
+                }
+                """));
+        Assertions.assertThat(response.body()).doesNotContain(SUBJECT, token);
+        Assertions.assertThat(USERINFO_CALLS.get()).isEqualTo(1);
+        Mockito.verify(identityRepository).findByIssuerAndSubject(ISSUER, SUBJECT);
+        Mockito.verify(memberRepository).findById(MEMBER_ID);
+    }
+
+    @Test
+    @DisplayName("本会員はDomainのプロフィールと同意を従来のHTTP契約どおり取得する")
+    void fullMemberPreservesWireRepresentation() throws Exception {
+        // Given
+        Member.Full member = new Member.Full(MEMBER_ID, MEMBER_CODE, 1,
+                new Consent("2026-12", Instant.EPOCH, true, false),
+                new Profile("Fixture Name", "Fixture Kana", LocalDate.of(2000, 1, 1),
+                        "000", "Fixture Address", null));
+        Mockito.when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(member));
+        String token = accessToken("member-api", "storefront", "openid email member.read");
+
+        // When
+        HttpResponse<String> response = request(MEMBER_ID, token);
+
+        // Then
+        Assertions.assertThat(response.statusCode()).isEqualTo(200);
+        Assertions.assertThat(response.headers().firstValue("ETag")).contains("\"1\"");
+        Assertions.assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");
+        Assertions.assertThat(JSON_MAPPER.readTree(response.body())).isEqualTo(JSON_MAPPER.readTree("""
+                {
+                  "memberId": "018f0000-0000-7000-8000-000000000001",
+                  "memberCode": "11111111-1111-4111-8111-111111111111",
+                  "status": "FULL",
+                  "version": 1,
+                  "withdrawalPending": false,
+                  "profile": {
+                    "name": "Fixture Name",
+                    "kana": "Fixture Kana",
+                    "birthDate": "2000-01-01",
+                    "phone": "000",
+                    "address": "Fixture Address",
+                    "gender": null
+                  },
+                  "consent": {
+                    "termsVersion": "2026-12",
+                    "acceptedAt": "1970-01-01T00:00:00Z",
+                    "newsletter": true,
+                    "directMail": false
+                  },
+                  "verifiedEmail": "fixture@example.test"
+                }
+                """));
         Assertions.assertThat(response.body()).doesNotContain(SUBJECT, token);
         Assertions.assertThat(USERINFO_CALLS.get()).isEqualTo(1);
         Mockito.verify(identityRepository).findByIssuerAndSubject(ISSUER, SUBJECT);

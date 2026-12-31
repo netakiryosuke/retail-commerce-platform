@@ -9,5 +9,5 @@ import org.springframework.beans.factory.annotation.Qualifier;
 @Target({ElementType.METHOD, ElementType.PARAMETER, ElementType.FIELD})
 @Retention(RetentionPolicy.RUNTIME)
 @Qualifier
-@interface CustomerJwt {
+public @interface CustomerJwt {
 }

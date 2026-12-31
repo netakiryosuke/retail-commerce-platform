@@ -41,8 +41,12 @@ class OutboxDeliveryStore {
                                            THEN 'CLAIM_EXPIRED' ELSE claimed.last_error_code END
                 FROM candidate
                 WHERE claimed.event_id = candidate.event_id
-                RETURNING claimed.event_id, claimed.order_id, claimed.lease_id,
-                          claimed.attempt_count, CAST(claimed.payload AS TEXT) AS wire_payload
+                RETURNING
+                    claimed.event_id,
+                    claimed.order_id,
+                    claimed.lease_id,
+                    claimed.attempt_count,
+                    CAST(claimed.payload AS TEXT) AS wire_payload
                 """)
                 .param("leaseId", UUID.randomUUID())
                 .query((resultSet, rowNum) -> new ClaimedOutboxEvent(
@@ -71,10 +75,14 @@ class OutboxDeliveryStore {
     @Transactional(readOnly = true)
     public Backlog backlog() {
         return jdbcClient.sql("""
-                SELECT COUNT(*) AS unsent_count, MIN(occurred_at) AS oldest_occurred_at
-                FROM ec.outbox_events WHERE state <> 'SENT'
+                SELECT
+                    COUNT(*) AS unsent_count,
+                    MIN(occurred_at) AS oldest_occurred_at
+                FROM ec.outbox_events
+                WHERE state <> 'SENT'
                 """)
-                .query((resultSet, rowNum) -> new Backlog(resultSet.getLong("unsent_count"),
+                .query((resultSet, rowNum) -> new Backlog(
+                        resultSet.getLong("unsent_count"),
                         resultSet.getObject("oldest_occurred_at", OffsetDateTime.class)))
                 .single();
     }

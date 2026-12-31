@@ -145,8 +145,8 @@ class TypedOutboxIntegrationTest {
         }
 
         @Bean
-        OrderEventRepository orderEventRepository(DataSource dataSource) {
-            return new JdbcOrderEventRepository(dataSource);
+        OrderEventRepository orderEventRepository(JdbcClient jdbcClient) {
+            return new JdbcOrderEventRepository(jdbcClient);
         }
 
         @Bean

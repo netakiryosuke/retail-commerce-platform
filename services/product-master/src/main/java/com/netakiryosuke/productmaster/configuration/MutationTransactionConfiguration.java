@@ -1,4 +1,4 @@
-package com.netakiryosuke.productmaster.infrastructure.config;
+package com.netakiryosuke.productmaster.configuration;
 
 import org.springframework.boot.transaction.autoconfigure.TransactionManagerCustomizer;
 import org.springframework.context.annotation.Bean;

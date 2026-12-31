@@ -7,7 +7,7 @@ import com.netakiryosuke.productmaster.application.port.MutationRecordStore.Mast
 import com.netakiryosuke.productmaster.application.port.MutationRecordStore.MutationScope;
 import com.netakiryosuke.productmaster.application.port.MutationRecordStore.Operation;
 import com.netakiryosuke.productmaster.application.port.MutationRecordStore.ResourceType;
-import com.netakiryosuke.productmaster.infrastructure.config.MutationTransactionConfiguration;
+import com.netakiryosuke.productmaster.configuration.MutationTransactionConfiguration;
 import com.netakiryosuke.productmaster.infrastructure.persistence.JdbcMutationRecordStore;
 import com.netakiryosuke.productmaster.domain.entity.Product;
 import java.time.Instant;

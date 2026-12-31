@@ -318,6 +318,25 @@ class EnrollmentDiagnosticTest(unittest.TestCase):
             "HTTP-400 html-acr-not-fulfilled")
         self.assertEqual(diagnostic(self.page("Authentication requirements not fulfilled", 400)),
                          "HTTP-400 html-unclassified")
+        self.assertEqual(diagnostic(self.page(
+            '<span class="pf-v5-c-alert__title kc-feedback-text">'
+            'The requested level of authentication has not been satisfied.</span>', 400)),
+            "HTTP-400 html-acr-not-fulfilled")
+        self.assertEqual(diagnostic(self.page(
+            '<div id="kc-error-message"><p class="instruction">'
+            'Unexpected error when handling authentication request to identity provider.</p></div>', 400)),
+            "HTTP-400 html-authentication-processing-error")
+
+    def test_configure_totp_provider_exact_identity_and_enabled(self):
+        status = PROBE["configure_totp_status"]
+        row = {"alias": "CONFIGURE_TOTP", "providerId": "CONFIGURE_TOTP", "enabled": True}
+        self.assertEqual(status([row]), "enabled")
+        self.assertEqual(status([{**row, "enabled": False}]), "disabled")
+        self.assertEqual(status([]), "missing")
+        self.assertEqual(status([row, row]), "invalid-response")
+        self.assertEqual(status([{**row, "providerId": "untrusted-SECRET"}]), "invalid-response")
+        self.assertEqual(status([{**row, "enabled": "true"}]), "invalid-response")
+        self.assertEqual(status({"SECRET": True}), "invalid-response")
 
     def test_enrollment_missing_form_or_seed_reports_only_fixed_phase(self):
         login = self.page('<form id="kc-form-login" action="/test"></form>')

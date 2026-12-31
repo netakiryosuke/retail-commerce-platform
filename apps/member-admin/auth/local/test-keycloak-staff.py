@@ -161,6 +161,17 @@ class EnrollmentErrorDocument(HTMLParser):
     CATEGORIES = {
         "Cannot login, credential setup required.": "credential-setup-required",
         "Authentication requirements not fulfilled": "acr-not-fulfilled",
+        "The requested level of authentication has not been satisfied.": "acr-not-fulfilled",
+        "Unexpected error when handling authentication request to identity provider.": "authentication-processing-error",
+        "Invalid access code.": "invalid-code",
+        "Session not active.": "session-not-active",
+        "This page is no longer valid, please go back to your application and sign in again": "stale-code",
+        "Action expired. Please continue with login now.": "action-expired",
+        "Action expired.": "action-expired",
+        "Action expired. Please start again.": "action-expired",
+        "HTTPS required": "https-required",
+        "Realm does not support any credential type.": "no-credential-type",
+        "Restart login cookie not found. It may have expired; it may have been deleted or cookies are disabled in your browser. If cookies are disabled then enable them. Click Back to Application to login again.": "restart-cookie-missing",
         "Invalid username or password.": "invalid-credentials",
         "Account is disabled, contact your administrator.": "account-disabled",
         "Login timeout. Please sign in again.": "login-timeout",
@@ -173,7 +184,7 @@ class EnrollmentErrorDocument(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.in_error = False
-        self.in_summary = False
+        self.in_summary = None
         self.summary = []
         self.category = "unclassified"
 
@@ -181,8 +192,9 @@ class EnrollmentErrorDocument(HTMLParser):
         data = dict(attrs)
         if tag == "div" and data.get("id") == "kc-error-message":
             self.in_error = True
-        elif self.in_error and tag == "p" and "instruction" in data.get("class", "").split():
-            self.in_summary = True
+        elif ((self.in_error and tag == "p" and "instruction" in data.get("class", "").split())
+              or (tag == "span" and "kc-feedback-text" in data.get("class", "").split())):
+            self.in_summary = tag
             self.summary = []
 
     def handle_data(self, data):
@@ -190,11 +202,11 @@ class EnrollmentErrorDocument(HTMLParser):
             self.summary.append(data)
 
     def handle_endtag(self, tag):
-        if tag == "p" and self.in_summary:
+        if tag == self.in_summary:
             category = self.CATEGORIES.get(" ".join("".join(self.summary).split()))
             if category:
                 self.category = category
-            self.in_summary = False
+            self.in_summary = None
             self.summary = []
         elif tag == "div" and self.in_error:
             self.in_error = False
@@ -226,6 +238,22 @@ class EnrollmentError(RuntimeError):
         self.reason = reason
         self.diagnostic = diagnostic
         super().__init__(reason.value + (" " + diagnostic if diagnostic is not None else ""))
+
+
+def configure_totp_status(actions):
+    if not isinstance(actions, list) or any(not isinstance(action, dict) for action in actions):
+        return "invalid-response"
+    matching = [action for action in actions if action.get("alias") == "CONFIGURE_TOTP"]
+    if not matching:
+        return "missing"
+    if len(matching) != 1 or matching[0].get("providerId") != "CONFIGURE_TOTP":
+        return "invalid-response"
+    enabled = matching[0].get("enabled")
+    if enabled is True:
+        return "enabled"
+    if enabled is False:
+        return "disabled"
+    return "invalid-response"
 
 
 class Probe:
@@ -837,6 +865,11 @@ def main():
                 print("Keycloak 26.8.4: fresh staff issuer and owned loopback listeners confirmed via", proof, flush=True)
                 stage = "synthetic credentials"
                 probe.admin(username, password)
+                stage = "OTP required-action provider"
+                provider_status = configure_totp_status(probe.admin_request("/authentication/required-actions"))
+                print("Keycloak CONFIGURE_TOTP provider:", provider_status, flush=True)
+                require(provider_status == "enabled")
+                stage = "synthetic credentials"
                 realm = probe.admin_request("")
                 require(realm["otpPolicyType"] == "totp" and realm["otpPolicyAlgorithm"] == "HmacSHA1"
                         and realm["otpPolicyDigits"] == 6 and realm["otpPolicyPeriod"] == 30)

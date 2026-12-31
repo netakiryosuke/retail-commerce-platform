@@ -18,7 +18,6 @@ function createDependencies() {
   return { verifier, store: new SessionStore(database, vault) };
 }
 
-// 匿名ページのビルドでは認証設定を要求せず、初回の成功後はDB接続プールと鍵キャッシュを共有する。
 let dependencies: ReturnType<typeof createDependencies> | undefined;
 
 export async function receiveLogout(request: Request): Promise<Response> {

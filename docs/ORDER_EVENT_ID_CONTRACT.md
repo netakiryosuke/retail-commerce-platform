@@ -30,7 +30,7 @@
 
 JSON/API/eventの整数型、既存各符号・数量・税率・版・上限は維持。M=9,007,199,254,740,991（JavaScriptの正確な整数範囲）。単価×数量、元配賦、集計・累積、ポイント増減、Kafka offset等は内部で正確な整数として扱う（DB bigintの範囲を超える中間計算は任意精度または検知付き演算）。計算前後と永続化/公開境界で既存範囲と相関を確認し、許容域外の値を成功応答・Domain stateとして扱わない。浮動小数による丸め、切捨て、飽和、wraparound、桁あふれ時だけJSON文字列にすることは禁止（契約済みの税額・ポイント配賦における業務上の端数処理は不変）。
 
-範囲超過したイベントの適用は元値不変の既存不正隔離（台帳/進捗/ポイント更新を成功扱いしない）。基幹HTTPのレポート集計・失敗イベントoffsetがMを超えた場合は既存Error envelopeで明示失敗とし、ページの部分結果・0埋め・元値改変は不可。具体案は既存422とError.code=`NUMERIC_RANGE_EXCEEDED`（公開範囲制約であり、依存障害503とは区別する）。本ID・数値契約ではHTTPパス/応答形/状態コードの追加なし。HTTPエラーの共通表現は後続[#221のProblem Details契約](api/PROBLEM_DETAILS.md#numeric-range-exceeded)に従う（422とcodeの業務上の意味は維持）。このエラーコード名・422の割当は設計PRレビューで確認する。Kafka offsetそのものは内部で非負longとして保持し、公開不能でも元イベント処理・監査・再投入の照合を破壊しない。M−1/M/M+1、符号付き−M−1/−M/−M+1、積・和・DB上限のoverflow、既存税・配賦の端数、Kafka offset境界について単体/実PG/実Kafka受入を定義する。
+範囲超過したイベントの適用は元値不変の既存不正隔離（台帳/進捗/ポイント更新を成功扱いしない）。基幹HTTPのレポート集計・失敗イベントoffsetがMを超えた場合は[共通Problem Details契約](api/PROBLEM_DETAILS.md#numeric-range-exceeded)に従って明示失敗とし、ページの部分結果・0埋め・元値改変は不可。具体案は既存422とError.code=`NUMERIC_RANGE_EXCEEDED`（公開範囲制約であり、依存障害503とは区別する）。本ID・数値契約ではHTTPパス/応答形/状態コードの追加なし。HTTPエラーの共通表現は後続[#221のProblem Details契約](api/PROBLEM_DETAILS.md#numeric-range-exceeded)に従う（422とcodeの業務上の意味は維持）。このエラーコード名・422の割当は設計PRレビューで確認する。Kafka offsetそのものは内部で非負longとして保持し、公開不能でも元イベント処理・監査・再投入の照合を破壊しない。M−1/M/M+1、符号付き−M−1/−M/−M+1、積・和・DB上限のoverflow、既存税・配賦の端数、Kafka offset境界について単体/実PG/実Kafka受入を定義する。
 
 ## 4. 引継ぎ
 

@@ -1,5 +1,7 @@
 name: GitHub App
 on:
+  issue_comment:
+    types: [created]
   workflow_dispatch:
     inputs:
       operation:
@@ -45,11 +47,25 @@ permissions:
   contents: read
 
 jobs:
-  request:
+  prepare:
     if: >-
       github.repository_id == '1513492699' &&
       github.event.repository.private &&
-      github.run_attempt == 1
+      github.run_attempt == 1 &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'issue_comment' &&
+        github.event.action == 'created' &&
+        !github.event.issue.pull_request &&
+        github.event.issue.state == 'open' &&
+        github.event.sender.id == 212022772 &&
+        github.event.comment.user.id == 212022772 &&
+        github.event.comment.author_association == 'OWNER' &&
+        startsWith(github.event.comment.body, '/app-open-pr')))
+    outputs:
+      lock: ${{ steps.validate.outputs.lock }}
+    permissions:
+      contents: read
+      issues: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -66,6 +82,34 @@ jobs:
           sparse-checkout: .github/app.mjs
           sparse-checkout-cone-mode: false
       - run: node .github/app.mjs validate
+        id: validate
+        env:
+          READ_TOKEN: ${{ github.token }}
+  request:
+    needs: prepare
+    concurrency:
+      group: github-app-${{ needs.prepare.outputs.lock }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require exact main ref before checkout
+        shell: bash
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: test "$GITHUB_REF" = refs/heads/main && test "$DEFAULT_BRANCH" = main
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/app.mjs
+          sparse-checkout-cone-mode: false
+      - run: node .github/app.mjs validate
+        env:
+          READ_TOKEN: ${{ github.token }}
       - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         id: smoke
         if: inputs.operation == 'smoke'
@@ -75,7 +119,7 @@ jobs:
           permission-metadata: read
       - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         id: pr
-        if: inputs.operation == 'open-pr'
+        if: github.event_name == 'issue_comment' || inputs.operation == 'open-pr'
         with:
           client-id: ${{ vars.APP_CLIENT_ID }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}

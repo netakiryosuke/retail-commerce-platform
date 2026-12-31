@@ -1,7 +1,7 @@
 package com.netakiryosuke.point.domain.entity;
 
 import com.netakiryosuke.point.domain.validation.DomainValidator;
-import com.netakiryosuke.point.domain.valueobject.PointAmounts;
+import com.netakiryosuke.point.domain.shared.PointAmounts;
 import com.netakiryosuke.point.domain.valueobject.PointTransactionKind;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
@@ -15,32 +15,47 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
-public final class PointMutation {
-    @NotNull
-    private final PointAccount before;
-    @NotNull
-    private final PointAccount account;
-    @NotNull
-    private final List<@NotNull @Valid PointLedgerDelta> ledger;
+public record PointMutation(
+        @NotNull
+        PointAccount before,
+        @NotNull
+        PointAccount account,
+        @NotNull
+        List<@NotNull @Valid PointLedgerDelta> ledger) {
 
-    PointMutation(PointAccount before, PointAccount account, List<PointLedgerDelta> ledger) {
+    public PointMutation(PointAccount before, PointAccount account, List<PointLedgerDelta> ledger) {
         this.before = before;
         this.account = account;
         this.ledger = ledger == null ? null : Collections.unmodifiableList(new ArrayList<>(ledger));
         DomainValidator.validate(this);
+        verifyOperationShape();
         verifyLedger();
     }
 
-    public PointAccount before() {
-        return before;
+    @Override
+    public String toString() {
+        return "PointMutation[redacted]";
     }
 
-    public PointAccount account() {
-        return account;
-    }
-
-    public List<PointLedgerDelta> ledger() {
-        return ledger;
+    private void verifyOperationShape() {
+        if (before.state() != account.state() || ledger.size() > 3) {
+            throw invalidLedger();
+        }
+        if (ledger.isEmpty()) {
+            return;
+        }
+        PointLedgerDelta first = ledger.getFirst();
+        if (ledger.stream().anyMatch(entry -> !entry.occurredAt().equals(first.occurredAt()))) {
+            throw invalidLedger();
+        }
+        int start = first.kind() == PointTransactionKind.EXPIRE && ledger.size() > 1 ? 1 : 0;
+        PointTransactionKind action = ledger.get(start).kind();
+        int remaining = ledger.size() - start;
+        if ((start != 0 && action == PointTransactionKind.EXPIRE) || remaining > 2
+                || (remaining == 2 && ((action != PointTransactionKind.RETURN && action != PointTransactionKind.RELEASE)
+                    || ledger.getLast().kind() != PointTransactionKind.EXPIRE))) {
+            throw invalidLedger();
+        }
     }
 
     private void verifyLedger() {

@@ -1,7 +1,7 @@
 package com.netakiryosuke.point.domain.entity;
 
 import com.netakiryosuke.point.domain.validation.DomainValidator;
-import com.netakiryosuke.point.domain.valueobject.PointAmounts;
+import com.netakiryosuke.point.domain.shared.PointAmounts;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;

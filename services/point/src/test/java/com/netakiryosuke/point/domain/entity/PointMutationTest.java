@@ -58,11 +58,18 @@ class PointMutationTest {
                 10, 5, 1L, NOW, List.of(new PointLedgerDelta.PrincipalChange(FIRST_ID, 4, 4)));
         PointLedgerDelta wrongKind = new PointLedgerDelta(PointTransactionKind.REVOKE, 10, 0, 10, 0,
                 10, 0, 1L, NOW, List.of());
+        PointLedgerDelta fabricatedRevocation = new PointLedgerDelta(PointTransactionKind.REVOKE, -5, 0, -5, 0,
+                5, 0, 1L, NOW, List.of());
+        PointLedgerDelta fabricatedEarn = new PointLedgerDelta(PointTransactionKind.EARN, 5, 0, 5, 0,
+                10, 0, 1L, NOW, List.of());
 
         // When・Then
         Assertions.assertThatThrownBy(() -> new PointMutation(empty, earned.account(), List.of()))
                 .isInstanceOf(IllegalArgumentException.class);
         Assertions.assertThatThrownBy(() -> new PointMutation(empty, earned.account(), List.of(wrongKind)))
+                .isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> new PointMutation(empty, earned.account(),
+                List.of(earned.ledger().getFirst(), fabricatedRevocation, fabricatedEarn)))
                 .isInstanceOf(IllegalArgumentException.class);
         Assertions.assertThatThrownBy(() -> new PointMutation(earned.account(), held.account(), List.of(invalidPrincipal)))
                 .isInstanceOf(IllegalArgumentException.class);

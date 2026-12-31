@@ -2,7 +2,7 @@ package com.netakiryosuke.point.domain.entity;
 
 import com.netakiryosuke.point.domain.validation.DomainValidator;
 import com.netakiryosuke.point.domain.valueobject.PointAccountState;
-import com.netakiryosuke.point.domain.valueobject.PointAmounts;
+import com.netakiryosuke.point.domain.shared.PointAmounts;
 import com.netakiryosuke.point.domain.valueobject.PointReservationState;
 import com.netakiryosuke.point.domain.valueobject.PointTransactionKind;
 import jakarta.validation.Valid;

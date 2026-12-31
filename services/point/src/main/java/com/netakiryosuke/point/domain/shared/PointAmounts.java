@@ -1,4 +1,4 @@
-package com.netakiryosuke.point.domain.valueobject;
+package com.netakiryosuke.point.domain.shared;
 
 public final class PointAmounts {
     public static final long MAX = 9007199254740991L;

@@ -398,6 +398,7 @@ class JdbcAuthorizationRepositoryIntegrationTest {
     void rollsBackAcceptanceWhenOperationInsertFails() {
         // Given
         Fixture fixture = transactions.execute(transaction -> seed());
+        // When・Then
         try {
             AuthorizationAcceptance acceptance = accept(fixture, NOW);
             PspOperation invalidOperation = operation(fixture, PspOperationType.AUTHORIZE, fixture.authorizationId().value(), NOW);
@@ -410,7 +411,6 @@ class JdbcAuthorizationRepositoryIntegrationTest {
                         "inputHash", invalidOperation.inputHash().value(), "resultReference", UUID.randomUUID().toString(),
                         "createdAt", OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC)));
             });
-            // When・Then
             Assertions.assertThatThrownBy(() -> persistenceApplicationService.insert(acceptance, invalidOperation))
                     .isInstanceOf(DataAccessException.class);
             Assertions.assertThat(verificationUsedAt(fixture)).isNull();
@@ -451,11 +451,12 @@ class JdbcAuthorizationRepositoryIntegrationTest {
     @DisplayName("顧客集約をロックして他の有効・無効手段を含む完全な状態に復元する")
     void rehydratesAllPaymentMethods() {
         // Given
+        PaymentMethodId otherActive = new PaymentMethodId(newUuidV7());
+        PaymentMethodId otherInactive = new PaymentMethodId(newUuidV7());
+        // When・Then
         transactions.executeWithoutResult(transaction -> {
             try {
                 Fixture fixture = seed();
-                PaymentMethodId otherActive = new PaymentMethodId(newUuidV7());
-                PaymentMethodId otherInactive = new PaymentMethodId(newUuidV7());
                 for (PaymentMethodId methodId : List.of(otherActive, otherInactive)) {
                     PaymentMethod method = PaymentMethod.register(methodId, fixture.paymentCustomer().id(),
                             MockInstrumentCode.MOCK_MASTERCARD, NOW);
@@ -467,11 +468,9 @@ class JdbcAuthorizationRepositoryIntegrationTest {
                             "instrument", method.mockInstrumentCode().name(), "state", methodId.equals(otherInactive) ? "INACTIVE" : "ACTIVE",
                             "brand", method.brand(), "lastFour", method.lastFour(), "createdAt", OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC)));
                 }
-                // When
                 JdbcPaymentCustomerRepository customerRepository = context.getBean(JdbcPaymentCustomerRepository.class);
                 PaymentCustomer restored = customerRepository.findActiveForUpdateByMerchantIdAndPaymentMethodId(fixture.merchantId(),
                         fixture.verification().paymentMethodId()).orElseThrow();
-                // Then
                 Assertions.assertThat(restored.paymentMethods()).hasSize(3);
                 Assertions.assertThat(restored.lookupPaymentMethod(otherActive).state().name()).isEqualTo("ACTIVE");
                 Assertions.assertThat(restored.lookupPaymentMethod(otherInactive).state().name()).isEqualTo("INACTIVE");

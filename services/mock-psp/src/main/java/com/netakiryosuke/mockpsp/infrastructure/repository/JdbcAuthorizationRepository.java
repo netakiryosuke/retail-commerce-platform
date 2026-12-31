@@ -18,6 +18,7 @@ import com.netakiryosuke.mockpsp.domain.valueobject.OperationState;
 import com.netakiryosuke.mockpsp.domain.valueobject.PaymentMethodId;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -96,7 +97,22 @@ public class JdbcAuthorizationRepository implements AuthorizationRepository {
     }
 
     @Override
-    public void insert(Authorization authorization) {
+    public Authorization save(Authorization authorization) {
+        PspJdbcTransaction.require(dataSource, jdbcClient);
+        if (authorization.version() == 0) {
+            insert(authorization);
+        } else {
+            Authorization current = findForUpdateByMerchantIdAndId(authorization.merchantId(), authorization.id())
+                    .orElseThrow(() -> new IllegalStateException("Authorization not found"));
+            if (authorization.version() <= current.version()) {
+                throw new IllegalStateException("Authorization version conflict");
+            }
+            update(current, authorization, current.version());
+        }
+        return authorization;
+    }
+
+    private void insert(Authorization authorization) {
         PspJdbcTransaction.require(dataSource, jdbcClient);
         MapSqlParameterSource parameters = authorizationParameters(authorization);
         int inserted = jdbcClient.sql("""
@@ -111,8 +127,7 @@ public class JdbcAuthorizationRepository implements AuthorizationRepository {
         }
     }
 
-    @Override
-    public void update(Authorization current, Authorization authorization, long expectedVersion) {
+    private void update(Authorization current, Authorization authorization, long expectedVersion) {
         PspJdbcTransaction.require(dataSource, jdbcClient);
         MapSqlParameterSource parameters = authorizationParameters(authorization).addValue("expectedVersion", expectedVersion);
         if (authorization.capture() != null) {
@@ -197,9 +212,9 @@ public class JdbcAuthorizationRepository implements AuthorizationRepository {
                 .addValue("state", authorization.state().name())
                 .addValue("finalOutcome", authorization.decision().outcome().name())
                 .addValue("effectiveAt", timestamp(authorization.decision().effectiveAt()))
-                .addValue("plannedExpiresAt", timestamp(authorization.decision().plannedExpiresAt()), java.sql.Types.TIMESTAMP_WITH_TIMEZONE)
-                .addValue("expiresAt", timestamp(authorization.expiresAt()), java.sql.Types.TIMESTAMP_WITH_TIMEZONE)
-                .addValue("failureCode", failureCode(authorization.decision().failureCode()), java.sql.Types.VARCHAR)
+                .addValue("plannedExpiresAt", timestamp(authorization.decision().plannedExpiresAt()), Types.TIMESTAMP_WITH_TIMEZONE)
+                .addValue("expiresAt", timestamp(authorization.expiresAt()), Types.TIMESTAMP_WITH_TIMEZONE)
+                .addValue("failureCode", failureCode(authorization.decision().failureCode()), Types.VARCHAR)
                 .addValue("version", authorization.version());
     }
 
@@ -207,7 +222,7 @@ public class JdbcAuthorizationRepository implements AuthorizationRepository {
         return new MapSqlParameterSource().addValue("state", state.name())
                 .addValue("finalOutcome", decision.outcome().name())
                 .addValue("effectiveAt", timestamp(decision.effectiveAt()))
-                .addValue("failureCode", failureCode(decision.failureCode()), java.sql.Types.VARCHAR);
+                .addValue("failureCode", failureCode(decision.failureCode()), Types.VARCHAR);
     }
 
     private static Authorization mapAuthorization(ResultSet resultSet, int rowNumber) throws SQLException {

@@ -12,7 +12,5 @@ public interface AuthorizationRepository {
 
     Optional<Authorization> findForUpdateByMerchantIdAndId(String merchantId, AuthorizationId authorizationId);
 
-    void insert(Authorization authorization);
-
-    void update(Authorization current, Authorization authorization, long expectedVersion);
+    Authorization save(Authorization authorization);
 }

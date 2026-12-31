@@ -31,7 +31,7 @@ public class JdbcPaymentCustomerRepository implements PaymentCustomerRepository 
     }
 
     @Override
-    public Optional<PaymentCustomer> findActiveForUpdate(String merchantId, PaymentMethodId paymentMethodId) {
+    public Optional<PaymentCustomer> findActiveForUpdateByMerchantIdAndPaymentMethodId(String merchantId, PaymentMethodId paymentMethodId) {
         PspJdbcTransaction.require(dataSource, jdbcClient);
         Optional<PaymentCustomerRow> parent = jdbcClient.sql("""
                 SELECT payment_customer_row.id, payment_customer_row.merchant_id, payment_customer_row.merchant_reference

@@ -29,7 +29,7 @@ public class JdbcMockVerificationRepository implements MockVerificationRepositor
     }
 
     @Override
-    public Optional<MockVerification> findForUpdate(VerificationId verificationId, PaymentMethodId paymentMethodId) {
+    public Optional<MockVerification> findForUpdateByIdAndPaymentMethodId(VerificationId verificationId, PaymentMethodId paymentMethodId) {
         PspJdbcTransaction.require(dataSource, jdbcClient);
         return jdbcClient.sql("""
                 SELECT id, token_digest, key_version, method_id, expires_at, used_at
@@ -40,7 +40,11 @@ public class JdbcMockVerificationRepository implements MockVerificationRepositor
     }
 
     @Override
-    public void consume(MockVerification verification, Instant acceptedAt) {
+    public MockVerification save(MockVerification verification) {
+        Instant acceptedAt = verification.usedAt();
+        if (acceptedAt == null) {
+            throw new IllegalArgumentException("Verification is not consumed");
+        }
         PspJdbcTransaction.require(dataSource, jdbcClient);
         int updated = jdbcClient.sql("""
                 UPDATE mock_psp.mock_verifications
@@ -57,6 +61,7 @@ public class JdbcMockVerificationRepository implements MockVerificationRepositor
         if (updated != 1) {
             throw new IllegalStateException("Verification is unavailable");
         }
+        return verification;
     }
 
     private static MockVerification mapVerification(ResultSet resultSet, int rowNumber) throws SQLException {

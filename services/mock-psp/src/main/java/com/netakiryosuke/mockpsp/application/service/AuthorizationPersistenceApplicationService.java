@@ -41,9 +41,9 @@ public class AuthorizationPersistenceApplicationService {
         requireOperation(authorizationOperation, authorization.merchantId(), PspOperationType.AUTHORIZE,
                 authorization.id().value(), acceptance.acceptedAt());
         requireTimestamp(authorizationOperation.createdAt());
-        PaymentCustomer paymentCustomer = paymentCustomerRepository.findActiveForUpdate(authorization.merchantId(),
+        PaymentCustomer paymentCustomer = paymentCustomerRepository.findActiveForUpdateByMerchantIdAndPaymentMethodId(authorization.merchantId(),
                 authorization.paymentMethodId()).orElseThrow(() -> new IllegalStateException("Payment method not active or not owned by merchant"));
-        MockVerification verification = mockVerificationRepository.findForUpdate(acceptance.consumedVerification().id(),
+        MockVerification verification = mockVerificationRepository.findForUpdateByIdAndPaymentMethodId(acceptance.consumedVerification().id(),
                 authorization.paymentMethodId()).orElseThrow(() -> new IllegalStateException("Verification is unavailable"));
         AuthorizationAcceptance expected = Authorization.accept(authorization.id(), paymentCustomer,
                 authorization.merchantId(), authorization.paymentMethodId(), authorization.merchantAttemptId(),
@@ -51,9 +51,9 @@ public class AuthorizationPersistenceApplicationService {
         if (!expected.equals(acceptance)) {
             throw new IllegalArgumentException("Authorization acceptance differs from stored domain state");
         }
-        mockVerificationRepository.consume(expected.consumedVerification(), expected.acceptedAt());
-        authorizationRepository.insert(expected.authorization());
-        pspOperationRepository.insert(authorizationOperation);
+        mockVerificationRepository.save(expected.consumedVerification());
+        authorizationRepository.save(expected.authorization());
+        pspOperationRepository.save(authorizationOperation);
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -73,9 +73,9 @@ public class AuthorizationPersistenceApplicationService {
         if (newOperation != null) {
             requireTimestamp(newOperation.createdAt());
         }
-        authorizationRepository.update(current, authorization, expectedVersion);
+        authorizationRepository.save(authorization);
         if (newOperation != null) {
-            pspOperationRepository.insert(newOperation);
+            pspOperationRepository.save(newOperation);
         }
     }
 

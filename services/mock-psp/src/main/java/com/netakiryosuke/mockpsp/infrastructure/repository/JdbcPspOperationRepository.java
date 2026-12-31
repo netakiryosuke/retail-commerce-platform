@@ -70,7 +70,7 @@ public class JdbcPspOperationRepository implements PspOperationRepository {
         }
     }
     @Override
-    public void insert(PspOperation operation) {
+    public PspOperation save(PspOperation operation) {
         PspJdbcTransaction.require(dataSource, jdbcClient);
         int inserted = jdbcClient.sql("""
                 INSERT INTO mock_psp.psp_operations (merchant_id, operation, key_hash, input_hash, result_ref, created_at)
@@ -81,6 +81,7 @@ public class JdbcPspOperationRepository implements PspOperationRepository {
         if (inserted != 1) {
             throw new IllegalStateException("PSP write state conflict");
         }
+        return operation;
     }
 
     private static OffsetDateTime timestamp(Instant instant) {

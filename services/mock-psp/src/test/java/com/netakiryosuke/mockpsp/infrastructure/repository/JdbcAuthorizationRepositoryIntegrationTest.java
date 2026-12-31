@@ -40,6 +40,8 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.assertj.core.api.Assertions;
+import org.mockito.Mockito;
+import org.springframework.dao.DataAccessException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.AfterEach;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
@@ -394,6 +396,7 @@ class JdbcAuthorizationRepositoryIntegrationTest {
     @Test
     @DisplayName("ApplicationService自身のTXで後段の操作履歴失敗時に確認消費と与信をロールバックする")
     void rollsBackAcceptanceWhenOperationInsertFails() {
+        // Given
         Fixture fixture = transactions.execute(transaction -> seed());
         try {
             AuthorizationAcceptance acceptance = accept(fixture, NOW);
@@ -407,8 +410,9 @@ class JdbcAuthorizationRepositoryIntegrationTest {
                         "inputHash", invalidOperation.inputHash().value(), "resultReference", UUID.randomUUID().toString(),
                         "createdAt", OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC)));
             });
+            // When・Then
             Assertions.assertThatThrownBy(() -> persistenceApplicationService.insert(acceptance, invalidOperation))
-                    .isInstanceOf(org.springframework.dao.DataAccessException.class);
+                    .isInstanceOf(DataAccessException.class);
             Assertions.assertThat(verificationUsedAt(fixture)).isNull();
             Assertions.assertThat(authorizationRepository.findByMerchantIdAndId(fixture.merchantId(), fixture.authorizationId())).isEmpty();
         } finally {
@@ -430,20 +434,23 @@ class JdbcAuthorizationRepositoryIntegrationTest {
     @Test
     @DisplayName("別DataSourceのTXではRepositoryのロックと書込みを開始しない")
     void rejectsTransactionOnDifferentDataSource() {
-        DataSource different = org.mockito.Mockito.mock(DataSource.class);
+        // Given
+        DataSource different = Mockito.mock(DataSource.class);
         JdbcAuthorizationRepository differentRepository = new JdbcAuthorizationRepository(different);
+        // When・Then
         transactions.executeWithoutResult(transaction -> {
             Assertions.assertThatThrownBy(() -> differentRepository.findForUpdateByMerchantIdAndId(
                     "fixture-merchant", new AuthorizationId(newUuidV7())))
                     .isInstanceOf(IllegalStateException.class);
             transaction.setRollbackOnly();
         });
-        org.mockito.Mockito.verifyNoInteractions(different);
+        Mockito.verifyNoInteractions(different);
     }
 
     @Test
     @DisplayName("顧客集約をロックして他の有効・無効手段を含む完全な状態に復元する")
     void rehydratesAllPaymentMethods() {
+        // Given
         transactions.executeWithoutResult(transaction -> {
             try {
                 Fixture fixture = seed();
@@ -460,17 +467,19 @@ class JdbcAuthorizationRepositoryIntegrationTest {
                             "instrument", method.mockInstrumentCode().name(), "state", methodId.equals(otherInactive) ? "INACTIVE" : "ACTIVE",
                             "brand", method.brand(), "lastFour", method.lastFour(), "createdAt", OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC)));
                 }
+                // When
                 JdbcPaymentCustomerRepository customerRepository = context.getBean(JdbcPaymentCustomerRepository.class);
-                PaymentCustomer restored = customerRepository.findActiveForUpdate(fixture.merchantId(),
+                PaymentCustomer restored = customerRepository.findActiveForUpdateByMerchantIdAndPaymentMethodId(fixture.merchantId(),
                         fixture.verification().paymentMethodId()).orElseThrow();
+                // Then
                 Assertions.assertThat(restored.paymentMethods()).hasSize(3);
                 Assertions.assertThat(restored.lookupPaymentMethod(otherActive).state().name()).isEqualTo("ACTIVE");
                 Assertions.assertThat(restored.lookupPaymentMethod(otherInactive).state().name()).isEqualTo("INACTIVE");
-                Assertions.assertThat(customerRepository.findActiveForUpdate(fixture.merchantId(), otherInactive)).isEmpty();
-                Assertions.assertThat(customerRepository.findActiveForUpdate("other-merchant", otherActive)).isEmpty();
+                Assertions.assertThat(customerRepository.findActiveForUpdateByMerchantIdAndPaymentMethodId(fixture.merchantId(), otherInactive)).isEmpty();
+                Assertions.assertThat(customerRepository.findActiveForUpdateByMerchantIdAndPaymentMethodId("other-merchant", otherActive)).isEmpty();
                 persistenceApplicationService.insert(accept(fixture, NOW), operation(fixture, PspOperationType.AUTHORIZE,
                         fixture.authorizationId().value(), NOW));
-                Assertions.assertThat(customerRepository.findActiveForUpdate(fixture.merchantId(), otherActive)
+                Assertions.assertThat(customerRepository.findActiveForUpdateByMerchantIdAndPaymentMethodId(fixture.merchantId(), otherActive)
                         .orElseThrow().paymentMethods()).containsExactlyInAnyOrderElementsOf(restored.paymentMethods());
             } finally {
                 transaction.setRollbackOnly();

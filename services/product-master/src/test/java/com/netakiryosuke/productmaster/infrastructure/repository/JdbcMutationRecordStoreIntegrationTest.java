@@ -1,8 +1,14 @@
 package com.netakiryosuke.productmaster.infrastructure.repository;
 
+import com.netakiryosuke.productmaster.application.port.MutationRecordStore;
+import com.netakiryosuke.productmaster.application.port.MutationRecordStore.AuditAction;
 import com.netakiryosuke.productmaster.application.port.MutationRecordStore.IdempotencyRecord;
 import com.netakiryosuke.productmaster.application.port.MutationRecordStore.MasterAudit;
 import com.netakiryosuke.productmaster.application.port.MutationRecordStore.MutationScope;
+import com.netakiryosuke.productmaster.application.port.MutationRecordStore.Operation;
+import com.netakiryosuke.productmaster.application.port.MutationRecordStore.ResourceType;
+import com.netakiryosuke.productmaster.infrastructure.config.MutationTransactionConfiguration;
+import com.netakiryosuke.productmaster.infrastructure.persistence.JdbcMutationRecordStore;
 import com.netakiryosuke.productmaster.domain.entity.Product;
 import java.time.Instant;
 import java.util.Optional;
@@ -16,7 +22,15 @@ import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
+import org.springframework.transaction.interceptor.TransactionInterceptor;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @EnabledIfEnvironmentVariable(named = "PRODUCT_MASTER_JDBC_TEST_URL", matches = "jdbc:postgresql:.*")
 class JdbcMutationRecordStoreIntegrationTest {
@@ -28,8 +42,8 @@ class JdbcMutationRecordStoreIntegrationTest {
     void persistsAndLocksRecord() {
         // Given
         ProductPersistenceFixture fixture = new ProductPersistenceFixture();
-        JdbcMutationRecordStore mutationRecordStore = store(fixture);
-        IdempotencyRecord first = record("createProduct", "v1");
+        MutationRecordStore mutationRecordStore = store(fixture);
+        IdempotencyRecord first = record(Operation.CREATE_PRODUCT, "v1");
         IdempotencyRecord conflict = new IdempotencyRecord(first.scope(), "c".repeat(64), "v2", UUID.randomUUID(), FINAL_EXPIRY);
 
         // When・Then
@@ -42,7 +56,7 @@ class JdbcMutationRecordStoreIntegrationTest {
                 mutationRecordStore.finalizeExpiry(first.scope(), FINAL_EXPIRY);
                 Assertions.assertThat(mutationRecordStore.lookupForUpdate(first.scope())).contains(
                         new IdempotencyRecord(first.scope(), first.requestDigest(), first.digestKeyVersion(), first.resultId(), FINAL_EXPIRY));
-                Assertions.assertThatThrownBy(() -> mutationRecordStore.finalizeExpiry(record("createProduct", "v1").scope(), FINAL_EXPIRY))
+                Assertions.assertThatThrownBy(() -> mutationRecordStore.finalizeExpiry(record(Operation.CREATE_PRODUCT, "v1").scope(), FINAL_EXPIRY))
                         .isInstanceOf(IllegalStateException.class);
             } finally {
                 transaction.setRollbackOnly();
@@ -55,8 +69,8 @@ class JdbcMutationRecordStoreIntegrationTest {
     void rollsBackAllRecords() {
         // Given
         ProductPersistenceFixture fixture = new ProductPersistenceFixture();
-        JdbcMutationRecordStore mutationRecordStore = store(fixture);
-        IdempotencyRecord first = record("createProduct", "v1");
+        MutationRecordStore mutationRecordStore = store(fixture);
+        IdempotencyRecord first = record(Operation.CREATE_PRODUCT, "v1");
 
         // When
         IdempotencyRecord rolledBack = fixture.transactionTemplate.execute(transaction -> {
@@ -95,8 +109,8 @@ class JdbcMutationRecordStoreIntegrationTest {
     void serializesConcurrentInsert() throws Exception {
         // Given
         ProductPersistenceFixture fixture = new ProductPersistenceFixture();
-        JdbcMutationRecordStore mutationRecordStore = store(fixture);
-        IdempotencyRecord first = record("updateSkuCost", "v1");
+        MutationRecordStore mutationRecordStore = store(fixture);
+        IdempotencyRecord first = record(Operation.UPDATE_SKU_COST, "v1");
         IdempotencyRecord second = new IdempotencyRecord(first.scope(), "d".repeat(64), "v2", UUID.randomUUID(), FINAL_EXPIRY);
         CountDownLatch start = new CountDownLatch(1);
 
@@ -134,8 +148,8 @@ class JdbcMutationRecordStoreIntegrationTest {
     void preservesCsvAndPrecision() {
         // Given
         ProductPersistenceFixture fixture = new ProductPersistenceFixture();
-        JdbcMutationRecordStore mutationRecordStore = store(fixture);
-        IdempotencyRecord csvRecord = record("receiveProductImport", null);
+        MutationRecordStore mutationRecordStore = store(fixture);
+        IdempotencyRecord csvRecord = record(Operation.RECEIVE_PRODUCT_IMPORT, null);
 
         // When・Then
         fixture.transactionTemplate.executeWithoutResult(transaction -> {
@@ -151,18 +165,51 @@ class JdbcMutationRecordStoreIntegrationTest {
         });
     }
 
-    private static JdbcMutationRecordStore store(ProductPersistenceFixture fixture) {
-        return new JdbcMutationRecordStore(fixture.jdbcTemplate.getJdbcTemplate().getDataSource());
+    @Test
+    @DisplayName("実DBでも同一DataSourceの明示READ COMMITTED書込TX以外はproxyで拒否する")
+    void rejectsIncompatibleTransactions() {
+        // Given
+        ProductPersistenceFixture fixture = new ProductPersistenceFixture();
+        ProductPersistenceFixture otherFixture = new ProductPersistenceFixture();
+        MutationRecordStore mutationRecordStore = store(fixture);
+        MutationScope scope = record(Operation.CREATE_PRODUCT, "v1").scope();
+        TransactionTemplate readOnly = new TransactionTemplate(fixture.transactionTemplate.getTransactionManager());
+        readOnly.setReadOnly(true);
+        readOnly.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        TransactionTemplate repeatableRead = new TransactionTemplate(fixture.transactionTemplate.getTransactionManager());
+        repeatableRead.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        TransactionTemplate defaultIsolation = new TransactionTemplate(fixture.transactionTemplate.getTransactionManager());
+
+        // When・Then
+        Assertions.assertThatThrownBy(() -> mutationRecordStore.lookupForUpdate(scope))
+                .isInstanceOf(IllegalTransactionStateException.class);
+        Assertions.assertThatThrownBy(() -> otherFixture.transactionTemplate.executeWithoutResult(transaction -> mutationRecordStore.lookupForUpdate(scope)))
+                .isInstanceOf(IllegalTransactionStateException.class);
+        Assertions.assertThatThrownBy(() -> readOnly.executeWithoutResult(transaction -> mutationRecordStore.lookupForUpdate(scope)))
+                .isInstanceOf(IllegalTransactionStateException.class);
+        Assertions.assertThatThrownBy(() -> repeatableRead.executeWithoutResult(transaction -> mutationRecordStore.lookupForUpdate(scope)))
+                .isInstanceOf(IllegalTransactionStateException.class);
+        Assertions.assertThatThrownBy(() -> defaultIsolation.executeWithoutResult(transaction -> mutationRecordStore.lookupForUpdate(scope)))
+                .isInstanceOf(IllegalTransactionStateException.class);
     }
 
-    private static IdempotencyRecord record(String operation, String keyVersion) {
+    private static MutationRecordStore store(ProductPersistenceFixture fixture) {
+        DataSourceTransactionManager transactionManager = (DataSourceTransactionManager) fixture.transactionTemplate.getTransactionManager();
+        new MutationTransactionConfiguration().validateExistingTransaction().customize(transactionManager);
+        JdbcMutationRecordStore target = new JdbcMutationRecordStore(JdbcClient.create(fixture.jdbcTemplate));
+        ProxyFactory proxyFactory = new ProxyFactory(target);
+        proxyFactory.addAdvice(new TransactionInterceptor(transactionManager, new AnnotationTransactionAttributeSource()));
+        return (MutationRecordStore) proxyFactory.getProxy();
+    }
+
+    private static IdempotencyRecord record(Operation operation, String keyVersion) {
         String hash = UUID.randomUUID().toString().replace("-", "").repeat(2);
         return new IdempotencyRecord(new MutationScope(hash, operation, "b".repeat(64)),
                 "a".repeat(64), keyVersion, UUID.randomUUID(), FIRST_EXPIRY);
     }
 
     private static MasterAudit audit(UUID resourceId) {
-        return new MasterAudit(UUID.fromString("019b6f10-3c00-7000-8000-000000000001"), "PRODUCT", resourceId,
-                0, "staff-reference", "CREATED", "FIXTURE", ProductPersistenceFixture.NOW);
+        return new MasterAudit(UUID.fromString("019b6f10-3c00-7000-8000-000000000001"), ResourceType.PRODUCT, resourceId,
+                0, "staff-reference", AuditAction.CREATED, "FIXTURE", ProductPersistenceFixture.NOW);
     }
 }

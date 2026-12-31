@@ -3,7 +3,6 @@ package com.netakiryosuke.productmaster.application.port;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 
 public interface MutationRecordStore {
@@ -15,21 +14,66 @@ public interface MutationRecordStore {
 
     void append(MasterAudit audit);
 
-    record MutationScope(String actorScopeHash, String operation, String keyHash) {
-        private static final Set<String> OPERATIONS = Set.of(
-                "createProduct", "updateProduct", "retireProduct", "createSku", "updateSku", "retireSku",
-                "createBrand", "updateBrand", "retireBrand", "createProductCategory", "updateProductCategory",
-                "retireProductCategory", "createTaxClassification", "updateTaxClassification", "retireTaxClassification",
-                "createTaxRate", "updateTaxRate", "createSkuCost", "updateSkuCost", "receiveProductImport", "importProducts");
+    enum Operation {
+        CREATE_PRODUCT("createProduct"),
+        UPDATE_PRODUCT("updateProduct"),
+        RETIRE_PRODUCT("retireProduct"),
+        CREATE_SKU("createSku"),
+        UPDATE_SKU("updateSku"),
+        RETIRE_SKU("retireSku"),
+        CREATE_BRAND("createBrand"),
+        UPDATE_BRAND("updateBrand"),
+        RETIRE_BRAND("retireBrand"),
+        CREATE_PRODUCT_CATEGORY("createProductCategory"),
+        UPDATE_PRODUCT_CATEGORY("updateProductCategory"),
+        RETIRE_PRODUCT_CATEGORY("retireProductCategory"),
+        CREATE_TAX_CLASSIFICATION("createTaxClassification"),
+        UPDATE_TAX_CLASSIFICATION("updateTaxClassification"),
+        RETIRE_TAX_CLASSIFICATION("retireTaxClassification"),
+        CREATE_TAX_RATE("createTaxRate"),
+        UPDATE_TAX_RATE("updateTaxRate"),
+        CREATE_SKU_COST("createSkuCost"),
+        UPDATE_SKU_COST("updateSkuCost"),
+        RECEIVE_PRODUCT_IMPORT("receiveProductImport"),
+        IMPORT_PRODUCTS("importProducts");
 
-        public MutationScope {
-            if (!isDigest(actorScopeHash) || operation == null || !OPERATIONS.contains(operation) || !isDigest(keyHash)) {
-                throw new IllegalArgumentException("Invalid mutation scope");
+        private final String storedValue;
+
+        Operation(String storedValue) {
+            this.storedValue = storedValue;
+        }
+
+        public String storedValue() {
+            return storedValue;
+        }
+
+        public static Operation fromStoredValue(String storedValue) {
+            for (Operation operation : values()) {
+                if (Objects.equals(operation.storedValue, storedValue)) {
+                    return operation;
+                }
             }
+            throw new IllegalArgumentException("Invalid stored mutation operation");
         }
 
         private boolean isCsv() {
-            return Objects.equals(operation, "receiveProductImport") || Objects.equals(operation, "importProducts");
+            return this == RECEIVE_PRODUCT_IMPORT || this == IMPORT_PRODUCTS;
+        }
+    }
+
+    enum ResourceType {
+        PRODUCT, SKU, BRAND, PRODUCT_CATEGORY, TAX_CLASSIFICATION, TAX_RATE, SKU_COST
+    }
+
+    enum AuditAction {
+        CREATED, UPDATED, RETIRED
+    }
+
+    record MutationScope(String actorScopeHash, Operation operation, String keyHash) {
+        public MutationScope {
+            if (!isDigest(actorScopeHash) || operation == null || !isDigest(keyHash)) {
+                throw new IllegalArgumentException("Invalid mutation scope");
+            }
         }
 
         @Override
@@ -44,7 +88,7 @@ public interface MutationRecordStore {
             Objects.requireNonNull(scope, "Mutation scope required");
             Objects.requireNonNull(resultId, "Mutation result reference required");
             Objects.requireNonNull(expiresAt, "Mutation expiry required");
-            if (!isDigest(requestDigest) || (scope.isCsv() ? digestKeyVersion != null
+            if (!isDigest(requestDigest) || (scope.operation().isCsv() ? digestKeyVersion != null
                     : digestKeyVersion == null || !digestKeyVersion.matches("[A-Za-z0-9_-]{1,64}"))) {
                 throw new IllegalArgumentException("Invalid mutation digest");
             }
@@ -56,16 +100,12 @@ public interface MutationRecordStore {
         }
     }
 
-    record MasterAudit(UUID id, String resourceType, UUID resourceId, long version, String actorRef,
-                       String action, String reasonCode, Instant occurredAt) {
-        private static final Set<String> RESOURCE_TYPES = Set.of("PRODUCT", "SKU", "BRAND", "PRODUCT_CATEGORY",
-                "TAX_CLASSIFICATION", "TAX_RATE", "SKU_COST");
-        private static final Set<String> ACTIONS = Set.of("CREATED", "UPDATED", "RETIRED");
+    record MasterAudit(UUID id, ResourceType resourceType, UUID resourceId, long version, String actorRef,
+                       AuditAction action, String reasonCode, Instant occurredAt) {
 
         public MasterAudit {
-            if (id == null || id.version() != 7 || resourceId == null || version < 0 || occurredAt == null
-                    || resourceType == null || !RESOURCE_TYPES.contains(resourceType)
-                    || action == null || !ACTIONS.contains(action)
+            if (id == null || id.version() != 7 || id.variant() != 2 || resourceId == null || version < 0 || occurredAt == null
+                    || resourceType == null || action == null
                     || !isBoundedText(actorRef, 200) || !isBoundedText(reasonCode, 64)) {
                 throw new IllegalArgumentException("Invalid mutation audit");
             }

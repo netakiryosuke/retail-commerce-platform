@@ -1,8 +1,11 @@
 package com.netakiryosuke.productmaster.application.port;
 
+import com.netakiryosuke.productmaster.application.port.MutationRecordStore.AuditAction;
 import com.netakiryosuke.productmaster.application.port.MutationRecordStore.IdempotencyRecord;
 import com.netakiryosuke.productmaster.application.port.MutationRecordStore.MasterAudit;
 import com.netakiryosuke.productmaster.application.port.MutationRecordStore.MutationScope;
+import com.netakiryosuke.productmaster.application.port.MutationRecordStore.Operation;
+import com.netakiryosuke.productmaster.application.port.MutationRecordStore.ResourceType;
 import java.time.Instant;
 import java.util.UUID;
 import org.assertj.core.api.Assertions;
@@ -17,8 +20,8 @@ class MutationRecordStoreTest {
     @DisplayName("個別操作の鍵版を保持し、CSVのみ鍵版なしを許可する")
     void acceptsApprovedDigestForms() {
         // Given
-        MutationScope individualScope = new MutationScope(DIGEST, "createSkuCost", DIGEST);
-        MutationScope csvScope = new MutationScope(DIGEST, "importProducts", DIGEST);
+        MutationScope individualScope = new MutationScope(DIGEST, Operation.CREATE_SKU_COST, DIGEST);
+        MutationScope csvScope = new MutationScope(DIGEST, Operation.IMPORT_PRODUCTS, DIGEST);
         UUID resultId = UUID.randomUUID();
 
         // When
@@ -38,12 +41,12 @@ class MutationRecordStoreTest {
     @DisplayName("未定義操作・不正digest・鍵版の取り違えを拒否する")
     void rejectsInvalidRecords() {
         // Given
-        MutationScope individualScope = new MutationScope(DIGEST, "updateSkuCost", DIGEST);
-        MutationScope csvScope = new MutationScope(DIGEST, "receiveProductImport", DIGEST);
+        MutationScope individualScope = new MutationScope(DIGEST, Operation.UPDATE_SKU_COST, DIGEST);
+        MutationScope csvScope = new MutationScope(DIGEST, Operation.RECEIVE_PRODUCT_IMPORT, DIGEST);
         UUID resultId = UUID.randomUUID();
 
         // When・Then
-        Assertions.assertThatThrownBy(() -> new MutationScope(DIGEST, "unknown", DIGEST))
+        Assertions.assertThatThrownBy(() -> Operation.fromStoredValue("unknown"))
                 .isInstanceOf(IllegalArgumentException.class);
         Assertions.assertThatThrownBy(() -> new IdempotencyRecord(individualScope, DIGEST, null, resultId, EXPIRES_AT))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -65,16 +68,16 @@ class MutationRecordStoreTest {
         String reasonCode = "理由".repeat(32);
 
         // When
-        MasterAudit valid = new MasterAudit(auditId, "SKU_COST", resourceId, 0, actorRef, "CREATED", reasonCode, EXPIRES_AT);
+        MasterAudit valid = new MasterAudit(auditId, ResourceType.SKU_COST, resourceId, 0, actorRef, AuditAction.CREATED, reasonCode, EXPIRES_AT);
 
         // Then
         Assertions.assertThat(valid.reasonCode()).isEqualTo(reasonCode);
         Assertions.assertThat(valid.toString()).doesNotContain(actorRef, reasonCode);
-        Assertions.assertThatThrownBy(() -> new MasterAudit(UUID.randomUUID(), "SKU_COST", resourceId, 0,
-                actorRef, "CREATED", reasonCode, EXPIRES_AT)).isInstanceOf(IllegalArgumentException.class);
-        Assertions.assertThatThrownBy(() -> new MasterAudit(auditId, "SKU_COST", resourceId, -1,
-                actorRef, "CREATED", reasonCode, EXPIRES_AT)).isInstanceOf(IllegalArgumentException.class);
-        Assertions.assertThatThrownBy(() -> new MasterAudit(auditId, "SKU_COST", resourceId, 0,
-                actorRef, "CREATED", reasonCode + "a", EXPIRES_AT)).isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> new MasterAudit(UUID.randomUUID(), ResourceType.SKU_COST, resourceId, 0,
+                actorRef, AuditAction.CREATED, reasonCode, EXPIRES_AT)).isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> new MasterAudit(auditId, ResourceType.SKU_COST, resourceId, -1,
+                actorRef, AuditAction.CREATED, reasonCode, EXPIRES_AT)).isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> new MasterAudit(auditId, ResourceType.SKU_COST, resourceId, 0,
+                actorRef, AuditAction.CREATED, reasonCode + "a", EXPIRES_AT)).isInstanceOf(IllegalArgumentException.class);
     }
 }

@@ -1524,6 +1524,18 @@
       "approvedAt": "2026-12-31T19:53:35Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/227#issuecomment-8264015621",
       "reason": "#206/#214 PO指示のGitHub標準pathsによるカテゴリ限定CI。全PRのbase固定差分検査、main全回帰、共有・未知対象、実smokeと固定gateを維持。#227承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.check-scope-change",
+      "file": "services/core/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/executions/migrations/configuration/files",
+      "fingerprint": "bb1caca2353d4f8205e1aa9aa53dcee98354622b14ad0076b62f065b93c72154",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T21:27:41Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/246#issuecomment-8265836906",
+      "reason": "#111/#245 基幹売上台帳V2 migration SQLを既存Harness検査対象に追加。#246承認済み実測指紋のみ。"
     }
   ]
 }

@@ -4,6 +4,7 @@ import com.netakiryosuke.point.domain.entity.PointAccount;
 import com.netakiryosuke.point.domain.entity.PointMutation;
 import com.netakiryosuke.point.domain.entity.PointMutationRecord;
 import com.netakiryosuke.point.domain.valueobject.PointOperationKind;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -258,7 +259,7 @@ class JdbcPointMutationRepositoryIntegrationTest {
         // When・Then
         Assertions.assertThatThrownBy(() -> new PointPersistenceFixture(other))
                 .isInstanceOf(DataAccessException.class)
-                .hasRootCauseInstanceOf(java.sql.SQLException.class)
+                .hasRootCauseInstanceOf(SQLException.class)
                 .hasRootCauseMessage("Isolated Point fixture could not be verified");
     }
 

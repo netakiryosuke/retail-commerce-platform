@@ -103,7 +103,7 @@ PO合意時の約17–26GBから独立基幹BFFと補助プロセスを反映。
 | EC/会員/基幹管理Web | 各ホストを承認済みスタッフ接続元または認証済みAccess/VPNで限定、個別画面操作と認証経路のみ。staff Realm各clientのMFA・role・audienceも必須 |
 | IdP顧客/スタッフRealm | realm固有 discovery/JWKS、authorization、logout、必要な login-actions（登録/確認メール/パスワード/OTP等実フロー分のみ）、必要なresourcesをメソッド＋経路で列挙。staffブラウザ経路はスタッフ限定 |
 | 内部IdP token / userinfo | BFF・業務M2M専用私設経路のみ、ブラウザ/外部から拒否 |
-| Back-channel logout | Keycloak→各BFF専用私設経路、callbackを外部汎用POSTとして公開しない |
+| Back-channel logout | Keycloak→各BFF専用私設経路、callbackを外部汎用POSTとして公開しない。Keycloakから信頼済みCA・正常hostname/TLSで到達し、対象BFFの永続失効まで検証する |
 | その他 | 未知host/path/method、任意転送先を含め既定403/404 |
 
 Tunnelは公開ホストをgatewayへ割り当て、catch-all拒否。path/methodルールはgatewayで強制し、Cloudflare Accessを用いるならgatewayが署名・audienceを検証し、未検証ヘッダーで認可しない。originへ直通する別DNS/公開ポート禁止。内部のIdP URLは固定公開issuerを保持し、信頼されたprivate route（split DNS+同hostname/TLS、または固定内部接続先と公開issuer検証）から到達する。内部ルーティング不能なら外部 token/userinfo を開けて回避せず設計再検討。
@@ -112,7 +112,7 @@ prodの基本案は公開ALB/WAFからブラウザ、private内部入口からto
 
 Admin Console/Admin REST（`/admin`）、master realm、管理/health/metrics（9000含む）、Spring全API・DB・Kafka・オブジェクト保存の外部接続禁止。hostname-admin設定のみでは遮断できない。IdP管理作業は認証付き私設運用経路、照会/無効化は会員基盤専用M2M資格。BFFにはAdmin資格を渡さない。
 
-Auth.js v5 JWT Cookieはアプリ毎Secure/HttpOnly/SameSite/host-only、暗号化されたセッション参照のみ。Keycloakのaccess/refresh/ID tokenはサーバー側暗号化ストアで保管、BFFごとにDB/鍵/roleを分離。共有store原子更新、期限、世代管理、ストア停止fail-closed、復旧で旧世代/BCL失効を復活させない。鍵rotation・旧鍵保持期限は運用設計とテストを行う。署名/issuer/aud/期限/token種別/scope/role検証、BFF→Springは対象access tokenのみ、Spring間はclient credentials（固有権限）。匿名機能も用途限定。顧客主体の所有権と業務状態はAPIで検証し、公開URL上で見えないことを認可の代用にしない。
+Auth.js v5 JWT Cookieはアプリ毎Secure/HttpOnly/SameSite/host-only、暗号化されたセッション参照のみ。Keycloakのaccess/refresh/ID tokenはサーバー側暗号化ストアで保管、BFFごとにDB/鍵/roleを分離。共有store原子更新、期限、世代管理、ストア停止fail-closed、復旧で旧世代/BCL失効を復活させない。[#170 実測](https://github.com/netakiryosuke/retail-commerce-platform/pull/170) では未信頼CAによる配送不能時、Keycloak管理APIが204でも対象BFFの旧セッションが有効なまま残ることを確認した。管理APIの応答のみを失効成功の判定にせず、対象BFFでの永続失効と旧セッション利用拒否まで確認する。配送未達・結果不明・BFF DB停止時は自動再送を前提にせず、保護業務APIでのIdP認証現行性確認で無効な旧認証を拒否し、確認不能時は失敗閉塞とする（現行性確認の具体契約・結合試験は後続）。鍵rotation・旧鍵保持期限は運用設計とテストを行う。署名/issuer/aud/期限/token種別/scope/role検証、BFF→Springは対象access tokenのみ、Spring間はclient credentials（固有権限）。匿名機能も用途限定。顧客主体の所有権と業務状態はAPIで検証し、公開URL上で見えないことを認可の代用にしない。
 
 ## 5. データ分離と非同期（両環境）
 
@@ -130,7 +130,7 @@ flowchart LR
     L[公開ALB subnet / AZ分散]
     subgraph E[Private application subnets]
       B[4 BFF / ECS Fargate / 各2+ task]
-      K[Keycloak / 各AZへ分散]
+      K[Keycloak / 異なる2AZ以上へ分散]
       S[7 Spring / ECS Fargate / 各2+ task]
       J[Private service discovery / 内部認証入口]
     end
@@ -223,7 +223,7 @@ infra/
 | 試験 | 合格条件 |
 | --- | --- |
 | 公開境界 | 外部から未知host/path/method、encoded path/区切り違い、偽forwarded header、直接IP/IPv6、IdP管理・不要Realm、Spring全API/DB/Kafka/SMTP/storageへの到達拒否、対象API副作用なし |
-| 認証 | 顧客・3管理App各login/logout、verify-email、issuer/discovery/JWKS固定・鍵更新、別realm/audience拒否、staff MFA/role・他人資源拒否・CSRF。並列token更新、store停止、BCLと復旧で旧世代再認証必須・sid/subの宛先厳密性 |
+| 認証 | 顧客・3管理App各login/logout、verify-email、issuer/discovery/JWKS固定・鍵更新、別realm/audience拒否、staff MFA/role・他人資源拒否・CSRF。並列token更新、store停止、BCLと復旧で旧世代再認証必須・sid/subの宛先厳密性。実Keycloak→HTTPS BFFで未信頼CA・配送不能・DB停止を再現し、管理API204のみでは成功とせず対象BFF永続失効・旧セッション拒否まで照合。未達時は保護業務APIのIdP現行性確認による旧認証拒否・確認不能時の失敗閉塞を結合試験（具体契約は後続） |
 | DB/replication | 専用role以外CONNECT・書込拒否、ECからmaster/原価アクセス拒否、初回同期と遅延/停止/復帰、WAL容量、同期欠損時販売拒否、別DB復元の整合性 |
 | Kafka | 出荷/基幹/point、重複・順序欠落・DLT移送失敗・手動replay、元event/業務キーで二重計上なし。broker再起動、consumer再開、用途外topic/group拒否 |
 | 購買E2E | 合成会員・商品→在庫予約→模擬決済→出荷→基幹/point→証憑→部分/全返品→純売上/point整合。PSP timeout/結果不明・同一試行復旧 |

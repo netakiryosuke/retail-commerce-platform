@@ -126,7 +126,7 @@ if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
   verify_project_ownership
   "${compose[@]}" exec -T db sh -c 'PGPASSWORD="$POINT_PASSWORD" psql -X -q -h 127.0.0.1 -v ON_ERROR_STOP=1 -v marker="$1" -U point_app -d point' check "$db_marker" <<'SQL'
 BEGIN;
-DO $
+DO $point_fixture_guard$
 BEGIN
     IF (
         current_user = 'point_app' AND current_database() = 'point' AND current_schema() = 'point'
@@ -140,8 +140,8 @@ BEGIN
     ) IS NOT TRUE THEN
         RAISE EXCEPTION 'Disposable point fixture identity not verified';
     END IF;
-END
-$$;
+END;
+$point_fixture_guard$;
 CREATE TABLE point.persistence_test_marker (
     token VARCHAR(64) PRIMARY KEY CHECK (token ~ '^[0-9a-f]{64}$')
 );

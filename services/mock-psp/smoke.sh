@@ -42,12 +42,26 @@ test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/")" = 404
 check_database() {
   docker compose exec -T db psql -U mock_psp_app -d mock_psp -Atc "
     SELECT COUNT(*) FROM public.flyway_schema_history
-    WHERE version = '1' AND success AND installed_by = current_user
+    WHERE version IN ('1', '2') AND success AND installed_by = current_user
       AND current_database() = 'mock_psp' AND current_schema() = 'mock_psp'
       AND NOT (SELECT rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls FROM pg_roles WHERE rolname = current_user)
-  " | grep -qx 1
+  " | grep -qx 2
 }
 check_database
+
+echo '決済DDLの制約と予定期限・再送作成時刻の保持を実DBで検証する'
+docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U mock_psp_app -d mock_psp \
+  < src/test/resources/sql/payment_constraints.sql
+# CIのLinux runnerから隔離Composeネットワークへ接続し、DBをホストへ公開しない。
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+  db_address=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker compose ps -q db)")
+  [[ "$db_address" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
+  MOCK_PSP_JDBC_TEST_ISOLATED=true \
+    MOCK_PSP_JDBC_TEST_URL="jdbc:postgresql://$db_address:5432/mock_psp" \
+    MOCK_PSP_JDBC_TEST_USER=mock_psp_app \
+    MOCK_PSP_JDBC_TEST_PASSWORD="$MOCK_PSP_PASSWORD" \
+    ./mvnw -B -ntp -Dtest=JdbcAuthorizationRepositoryIntegrationTest test
+fi
 
 echo '実DB停止時に情報を漏らさず503を返し、DBのみ再開後に同じアプリで回復する'
 application_container=$(docker compose ps -q mock-psp)

@@ -48,3 +48,20 @@ DB はホストに公開しません。専用 DB `ec` とロール `ec_app` を�
 2. 完全履歴のCI環境で、既存check-diffコマンドを候補の実HEADとmainのmerge-baseで実行する。追加提案はテストスコープKafkaクライアントと独立したfixture SQL検査executionだけ。fingerprintを取得し、必要なPO承認まで台帳・本番依存を変更しない。
 3. `bash outbox-validation.sh` を同じJDK25/Docker実行環境で実行し、専用loopback PostgreSQLとKafkaコンテナに対して実際の型付き書込/並行処理/ACK喪失・再送/独立group offsetを確認する。環境変数だけで通常のアプリに入り込まない。テスト用のDB識別子とKafka cluster IDを照合してから移行・送信する。専用DBのwrong marker時はmigration履歴が作られないことを確認する。
 4. 本番Kafka transportの依存追加・設定は、この検証のテストadapter `FixtureKafkaTransport` からACK待機上限、idempotence、acks=allを引き継ぐ。本番Kafka client依存を追加する際は別の正確なPOM差分/fingerprintを承認後に登録する。実用Beanは#76の正本スキーマと必要認可・業務TXが整うまで有効にしない。#106の検証は候補のCIで明示実行し、既存CI定義の変更は別承認とする。
+
+### Dockerなしの使い捨てfixture（Dot Cloud、#205）
+
+これは上記3の実PostgreSQL/Kafka結合試験をローカルで再現する補助であり、Compose/既存CI/Harnessの代替ではない。#205で承認された [検証ツール](https://github.com/netakiryosuke/retail-commerce-platform/blob/9f1f4525b6af72133a0eb0fc029e50464af2ea07/infra/local/validation/README.md) を**信頼済みの別main checkout**から復元・検証する（この候補の親commitには#205が未収録）。本番・共有環境、他のサービスが同居する環境では実行しない。非rootで、本人が管理する安全なHOMEと私有Maven cacheを使用する。
+
+```bash
+# trusted_main: #205がマージされたmainの専用checkout、tool_cache/maven_cache: 私有絶対パス
+bash "$trusted_main/infra/local/validation/bootstrap.sh" "$tool_cache"
+source "$tool_cache/retail-validation-v1/release/tools/env.sh"
+cd /path/to/verified-outbox-candidate/services/ec
+# 通常の依存取得・単体試験は既存コマンドと#205 helperで先に実施する。
+bash "$trusted_main/infra/local/validation/maven-local.sh" "$maven_cache" -B -ntp test
+# 必要時は#205記載の宣言済みMockito startup agentを明示する。試験skipは行わない。
+bash outbox-validation-local.sh "$trusted_main/infra/local/validation/maven-local.sh" "$maven_cache"
+```
+
+専用のランダムな3ポート、PG SCRAM資格情報・fixture marker、Kafka KRaft cluster IDを生成し、ループバック限定で自分の子プロセスだけを起動する。DB作成・marker挿入の各psql接続で実data directory・認証主体・DB名・listen先を照合し、Kafkaは実cluster IDをtopic作成直前にも確認する。Java結合試験自身もfixture marker/cluster IDを照合してからmigration・配信を行う。port競合・identity不一致・readiness timeoutは失敗として中止し、既存serviceを停止しない。Mavenはofflineの既存宣言依存だけで指定2テストを実行する。実行後は自分の子PIDとfixtureのdata directoryだけを片付け、私有HOMEに今回の合成試験ログを残す。資格情報・markerをログ/コマンド出力に表示しない。Docker/Compose試験、TLS/ACL、実注文業務TXや本番認可を実施したとは扱わない。

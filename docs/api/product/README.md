@@ -2,6 +2,8 @@
 
 #116 POレビュー候補。APIごとのHTTP契約と例。[OpenAPI 3.1](../product.openapi.json) ／ [詳細設計](../../PRODUCT_API_ERD_USECASES.md)
 
+正本IDの `uuid` は[共通契約 #155](../../ORDER_EVENT_ID_CONTRACT.md)の小文字・ハイフン付き36字。既存外部ID・業務キー・相関ID・コードはそれぞれの既存文字列契約を維持する。
+
 | API | Method | Endpoint |
 | --- | --- | --- |
 | [商品検索](list-products.md) | GET | `/products` |
@@ -36,3 +38,7 @@
 | [SKU原価版登録](create-sku-cost.md) | POST | `/sku-costs` |
 | [SKU原価版照会](get-sku-cost.md) | GET | `/sku-costs/{costId}` |
 | [SKU原価版更新](update-sku-cost.md) | PATCH | `/sku-costs/{costId}` |
+| [CSVテンプレート取得](download-product-import-template.md) | GET | `/product-import-templates/{templateVersion}` |
+| [CSV受領](validate-product-import.md) | POST | `/product-imports` |
+| [取込状態・結果照会](lookup-product-import.md) | GET | `/product-imports/{productImportId}` |
+| [商品一括取込](apply-product-import.md) | PATCH | `/product-imports/{productImportId}` |

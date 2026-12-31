@@ -1,3 +1,8 @@
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { exportJWK, generateKeyPair, SignJWT, type JWTPayload } from "jose";
+import { POST } from "../src/app/api/auth/backchannel-logout/route.ts";
+import { LOGOUT_EVENT } from "../src/lib/auth/keycloak/keycloak-tokens.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
@@ -325,4 +330,76 @@ test("接続切断を観測したBFFは独自に再受付せず、管理復旧�
   await nextLogin();
   const current = await create();
   assert.equal(await peer.readAccess(current, 60), tokens.accessToken);
+});
+
+test("失効通知のPOSTは署名と主体を検証し、永続化した失効を再送や遅延更新で巻き戻さない", async context => {
+  const keys = await generateKeyPair("RS256");
+  const publicKey = await exportJWK(keys.publicKey);
+  let available = false;
+  const server = createServer((request, response) => {
+    if (!available || request.url !== "/realms/customer/protocol/openid-connect/certs") {
+      response.writeHead(503).end();
+      return;
+    }
+    response.end(JSON.stringify({ keys: [{ ...publicKey, kid: "current" }] }));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  context.after(() => { server.close(); });
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const issuer = `http://127.0.0.1:${address.port}/realms/customer`;
+  assert.ok(connectionString);
+  process.env.STOREFRONT_AUTH_DATABASE_URL = connectionString;
+  process.env.STOREFRONT_AUTH_TOKEN_KEY = key.toString("base64url");
+  process.env.STOREFRONT_KEYCLOAK_ISSUER = issuer;
+
+  await nextLogin();
+  const subject = randomBytes(16).toString("hex");
+  const expiry = new Date(Date.now() + 60_000);
+  const login = (sid: string) => store.create({ ...identity, issuer, subject, sid }, tokens,
+    expiry, new Date(Date.now() + 120_000), 60);
+  const first = await login("one");
+  const second = await login("two");
+  const third = await login("three");
+  const event = { iss: issuer, aud: "storefront", jti: subject, iat: now(), exp: now() + 120,
+    events: { [LOGOUT_EVENT]: {} }, sid: "one", sub: subject };
+  async function send(fields: JWTPayload, status: number, signingKey = keys.privateKey) {
+    const token = await new SignJWT(fields).setProtectedHeader({ alg: "RS256", kid: "current" }).sign(signingKey);
+    const response = await POST(new Request("https://example.test/api/auth/backchannel-logout", {
+      method: "POST", body: new URLSearchParams({ logout_token: token }),
+    }));
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.equal(await response.text(), "");
+  }
+
+  await send(event, 503);
+  available = true;
+  await send(event, 400, (await generateKeyPair("RS256")).privateKey);
+  for (const invalid of [{ sub: "other" }, { sid: undefined, sub: undefined },
+    { iss: "other" }, { aud: "other" }, { iat: now() + 60 }]) {
+    await send({ ...event, ...invalid }, 400);
+  }
+  assert.equal(await peer.readAccess(first, 60), tokens.accessToken);
+  assert.equal((await peerDatabaseEvents()).length, 0);
+
+  const claim = await store.acquireRefresh(first, 120, 30);
+  assert.ok(claim);
+  await send(event, 200);
+  await send(event, 200);
+  await send({ ...event, sid: "two" }, 400);
+  assert.equal((await peerDatabaseEvents()).length, 1);
+  assert.equal(await store.completeRefresh(claim, nextTokens, expiry), false);
+  assert.equal(await peer.readAccess(first, 60), null);
+  assert.equal(await peer.readAccess(second, 60), tokens.accessToken);
+  await send({ ...event, jti: subject + "-2", sid: "two", sub: undefined }, 200);
+  assert.equal(await peer.readAccess(second, 60), null);
+  assert.equal(await peer.readAccess(third, 60), tokens.accessToken);
+  await send({ ...event, jti: subject + "-3", sid: undefined }, 200);
+  assert.equal(await peer.readAccess(third, 60), null);
+
+  function peerDatabaseEvents() {
+    return right.query("SELECT 1 FROM auth_logout_events WHERE issuer = $1 AND (subject = $2 OR identity_session = $3)", [issuer, subject, event.sid]);
+  }
 });

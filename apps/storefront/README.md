@@ -65,3 +65,15 @@ DB の `auth_session_gate` に受付可否・世代・PostgreSQL起動時刻を�
 - 復旧時に DB 時刻の秒単位の整数部に 5 秒を加えた値を受付下限として世代と同時に保存する。過去の下限は下げない。IdP と DB の時計差が 5 秒以内と確認できなければ再開しない。復旧中は IdP 側の進行中の認可も終了させ、BFF の旧 state・PKCE Cookie を無効化してから新しい認証フローを開始する。
 - `create` の authenticatedAt と issuedAt は、署名・発行元・宛先・nonce 等を検証した ID token の auth_time と iat（Unix 秒）からそれぞれ取得する。欠落時は拒否する。リクエストの自己申告値、受信時刻、更新時の iat で認証時刻を代用しない。復旧下限と同じ秒も拒否するため、IdP の時計が下限を超えてから再認証する。
 - 作成処理は共有ロック下で受付下限を検査し、同じ SQL で世代を取得して保存する。先に保存済みなら復旧で無効化され、復旧を待った旧認証なら保存できない。BCL が届かない場合の保護操作には別途 IdP への現行性照会が必要。
+
+### 顧客のバックチャネルログアウト
+
+Keycloak の顧客 Realm で `storefront` の Backchannel Logout URL を BFF の HTTPS `/api/auth/backchannel-logout` に設定する。Keycloak が接続先を信頼できるように CA を設定し、証明書検証を有効にする。Node.js の POST ルートは初回の呼び出し時に次のサーバー専用設定を読み込む。
+
+- `STOREFRONT_KEYCLOAK_ISSUER` は顧客 Realm の固定 issuer。BFF はこの配下の JWKS を取得する。
+- `STOREFRONT_AUTH_DATABASE_URL` は上記の専用アプリロールで接続する PostgreSQL URL。
+- `STOREFRONT_AUTH_TOKEN_KEY` は既存のセッション保管鍵 v1（32バイト、パディングなし base64url）。ログイン用のクライアントシークレットや Cookie 鍵はこのルートには不要。
+
+失効記録後の応答は空の 200。不正入力は 400、設定・鍵取得・DB の障害は 503 を返す。Keycloak の管理操作成功だけでは配送を確認できない。再送を前提にせず、保護操作では別途 API 側で IdP のセッション現行性を確認する。失効記録の欠落が疑われる場合は上記の復旧手順を守る。稼働中の BFF と試験用 DB を共有しない。
+
+`npm test` で未設定時の拒否を、上記の `npm run test:postgres` でローカル JWKS と署名済み通知を使った POST から実 DB までの失効を検証する。通常ログイン・サインアウト・Cookie 発行はこのルートの対象外。

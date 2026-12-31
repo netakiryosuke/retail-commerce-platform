@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "eventId": "018f0000-0000-7000-8000-000000000010",
+  "eventType": "OrderAccepted",
+  "source": "ec",
+  "orderId": "018f0000-0000-7000-8000-000000000011",
+  "memberId": "018f0000-0000-7000-8000-000000000002",
+  "orderSequence": 1,
+  "occurredAt": "2026-12-30T10:00:00Z",
+  "businessKey": "orderaccepted:example-zero-points",
+  "correlationId": "correlation-example-zero-points",
+  "payload": {
+    "checkoutId": "018f0000-0000-7000-8000-000000000012",
+    "pointReservationId": null,
+    "reservedPoints": 0
+  }
+}

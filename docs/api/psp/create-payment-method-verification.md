@@ -65,7 +65,7 @@ EC backend M2M限定・商店/対象所属を検証。実カード情報・実�
 | 項目名 | 型 | 必須・書式 | 説明 |
 |---|---|---|---|
 | `id` | 文字列 | 必須、uuid | 模擬確認ID |
-| `verificationToken` | 文字列 | 必須 | 短期模擬opaque token、生値保存不可 |
+| `verificationToken` | 文字列 | 必須、1〜128文字 | 短期模擬opaque token、生値保存不可 |
 | `expiresAt` | 文字列 | 必須、date-time | 確認期限 |
 
 ### レスポンスステータス

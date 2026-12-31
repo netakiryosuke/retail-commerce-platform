@@ -1,8 +1,9 @@
+import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { run, validate } from './app.mjs';
+import { commentRequest, run, validate } from './app.mjs';
 
 const repo = 'owner/repo';
 const sha = 'a'.repeat(40);
@@ -42,16 +43,29 @@ test('ブランチ名または SHA がレビュー時と異なる場合は PR �
   }
 });
 
+function openPRFixture(payload, repository = repo) {
+  return { number: 1, state: 'open', user: { id: 374186009, type: 'Bot' },
+    head: { ref: payload.head, sha, repo: { full_name: repository } },
+    base: { ref: payload.base, repo: { full_name: repository } },
+    title: payload.title, body: payload.body };
+}
+
 test('PR 作成に必要な項目だけを送信し、作成中のブランチ更新を検出する', async () => {
   const { head, base, title, body } = input;
-  const api = async (path, payload) => {
-    if (!payload) return ref;
-    assert.equal(path, '/repos/owner/repo/pulls');
-    assert.deepEqual(payload, { head, base, title, body });
-    return { number: 1, head: { ref: head, sha, repo: { full_name: repo } }, base: { ref: base } };
-  };
-  assert.equal(await run(input, repo, api), 'https://github.com/owner/repo/pull/1');
-  await assert.rejects(run(input, repo, async (_, payload) => payload ? { head: { sha: 'other' } } : ref), /created PR/);
+  const payload = { head, base, title, body };
+  const pr = openPRFixture(payload);
+  function apiFor(response) {
+    return async (path, data) => {
+      if (path.includes('/git/ref/')) return ref;
+      if (path.includes('/pulls?')) return [];
+      if (!data) return pr;
+      assert.equal(path, '/repos/owner/repo/pulls');
+      assert.deepEqual(data, payload);
+      return response;
+    };
+  }
+  assert.equal(await run(input, repo, apiFor(pr)), 'https://github.com/owner/repo/pull/1');
+  await assert.rejects(run(input, repo, apiFor({ head: { sha: 'other' } })), /created PR/);
 });
 
 test('実行元と既定ブランチがどちらも main に完全一致する場合だけチェックアウトに進む', () => {
@@ -289,5 +303,208 @@ test('投稿後に HEAD が変わった場合や返信先が異なる場合は�
     const { posts, api } = reviewAPI(options);
     await assert.rejects(run(replyRequest, repo, api), /Unexpected PR|Invalid review comment/);
     assert.equal(posts.length, 1);
+  }
+});
+
+const commentRepo = 'netakiryosuke/retail-commerce-platform';
+const root = '/repos/' + commentRepo;
+const owner = { id: 212022772, type: 'User' };
+const issueURL = 'https://api.github.com' + root + '/issues/148';
+const command = { version: 1, head: input.head, expectedHeadSha: sha, title: input.title, body: input.body };
+const event = { action: 'created', sender: owner,
+  repository: { id: 1513492699, full_name: commentRepo, private: true, default_branch: 'main' },
+  issue: { id: 23, number: 148, state: 'open', url: issueURL, repository_url: 'https://api.github.com' + root },
+  comment: { id: 42, user: owner, author_association: 'OWNER', issue_url: issueURL,
+    created_at: '2027-01-01T00:00:00Z', updated_at: '2027-01-01T00:00:00Z',
+    body: '/app-open-pr\n' + JSON.stringify(command) } };
+const context = { repo: commentRepo, ref: 'refs/heads/main', attempt: '1' };
+
+test('起票コメントの本文をデータとして保持し、対象Issueとコメントの参照を追加する', () => {
+  const request = commentRequest(event, context);
+  assert.equal(request.inputs.body, input.body +
+    '\n\nRelated issue: https://github.com/' + commentRepo + '/issues/148' +
+    '\nRequest: https://github.com/' + commentRepo + '/issues/148#issuecomment-42' +
+    '\n<!-- app-open-pr issue=23 comment=42 sha256=' + createHash('sha256').update(event.comment.body).digest('hex') + ' -->');
+  assert.equal(request.inputs.reviewed_sha, sha);
+});
+
+test('別repo、外部actor、Bot、編集、PR、閉じたIssue、再実行、非mainの依頼を拒否する', () => {
+  for (const mutation of [
+    { repository: { ...event.repository, id: 1 } }, { sender: { ...owner, id: 1 } },
+    { sender: { ...owner, type: 'Bot' } }, { comment: { ...event.comment, user: { ...owner, id: 1 } } },
+    { comment: { ...event.comment, author_association: 'MEMBER' } }, { action: 'edited' },
+    { issue: { ...event.issue, pull_request: {} } }, { issue: { ...event.issue, state: 'closed' } },
+    { comment: { ...event.comment, issue_url: 'other' } },
+    { comment: { ...event.comment, updated_at: '2027-01-01T00:00:01Z' } }, { repository: { ...event.repository, private: false } },
+  ]) assert.throws(() => commentRequest({ ...event, ...mutation }, context));
+  for (const mutation of [{ attempt: '2' }, { ref: 'refs/heads/Main' }, { repo: 'other/repo' }])
+    assert.throws(() => commentRequest(event, { ...context, ...mutation }));
+});
+
+test('通常コメント、誤ったマーカー、未知キー、重複キー、型違反、シェル文字列のheadを拒否する', () => {
+  for (const body of ['普通のコメント', '/APP-OPEN-PR\n' + JSON.stringify(command),
+    '/app-open-pr\n{"version":1,"version":1}', '/app-open-pr\n' + JSON.stringify(command).replace('"head":', '"h\\u0065ad":"a","head":'),
+    ...[{ unknown: 1 }, { version: '1' }, { head: 'a;id' }, { expectedHeadSha: 'abc' }, { body: null },
+      { title: 'x'.repeat(257) }, { body: 'x'.repeat(65537) }].map(fields =>
+      '/app-open-pr\n' + JSON.stringify({ ...command, ...fields }))]) {
+    assert.throws(() => commentRequest({ ...event, comment: { ...event.comment, body } }, context));
+  }
+});
+
+function requestAPI({ existing = [], issueChange = false, changedComment = false, editedComment = false, changedHeadAt, postChange = {} } = {}) {
+  const request = commentRequest(event, context);
+  const pr = openPRFixture(request.inputs, commentRepo);
+  const posts = [];
+  let heads = 0;
+  async function api(path, payload) {
+    if (path.startsWith(root + '/git/ref/')) return ++heads === changedHeadAt
+      ? { ...ref, object: { ...ref.object, sha: 'b'.repeat(40) } } : ref;
+    if (path.startsWith(root + '/pulls?')) return existing;
+    if (path === root + '/issues/148') return issueChange ? { ...event.issue, state: 'closed' } : event.issue;
+    if (path === root + '/issues/comments/42') return changedComment ? { ...event.comment, body: 'edited' } :
+      editedComment ? { ...event.comment, updated_at: '2027-01-01T00:00:01Z' } : event.comment;
+    if (path === root + '/pulls') {
+      posts.push(payload);
+      return { ...pr, ...postChange };
+    }
+    assert.equal(path, root + '/pulls/1');
+    return pr;
+  }
+  return { request, pr, posts, api };
+}
+
+test('同一内容の既存PRは再作成せず、それ以外の競合、閉鎖、HEAD変更は停止する', async () => {
+  const normal = requestAPI();
+  assert.equal(await run(normal.request.inputs, commentRepo, normal.api, normal.request.issue),
+    'https://github.com/' + commentRepo + '/pull/1');
+  assert.equal(normal.posts.length, 1);
+  const repeat = requestAPI({ existing: [normal.pr] });
+  await run(repeat.request.inputs, commentRepo, repeat.api, repeat.request.issue);
+  assert.equal(repeat.posts.length, 0);
+  for (const options of [{ existing: [{ ...normal.pr, body: 'different' }] },
+    { existing: [normal.pr, normal.pr] }, { existing: [{ ...normal.pr, state: 'closed' }] }, { issueChange: true }, { changedComment: true }, { editedComment: true },
+    { changedHeadAt: 1 }, { changedHeadAt: 2 }]) {
+    const failure = requestAPI(options);
+    await assert.rejects(run(failure.request.inputs, commentRepo, failure.api, failure.request.issue));
+    assert.equal(failure.posts.length, 0);
+  }
+  for (const options of [{ changedHeadAt: 3 }, { postChange: { user: owner } }]) {
+    const failure = requestAPI(options);
+    await assert.rejects(run(failure.request.inputs, commentRepo, failure.api, failure.request.issue));
+    assert.equal(failure.posts.length, 1);
+  }
+});
+
+test('実際のCLIで新規コメントの検証を読み取りAPIだけで実行する', () => {
+  const mock = `
+    import fs from 'node:fs';
+    import { syncBuiltinESMExports } from 'node:module';
+    const read = fs.readFileSync;
+    fs.readFileSync = (path, ...args) => path === 'mock-event'
+      ? ${JSON.stringify(JSON.stringify(event))} : read(path, ...args);
+    syncBuiltinESMExports();
+    globalThis.fetch = async (url, options) => {
+      if (options.method !== 'GET' || options.headers.Authorization !== 'Bearer read-only') throw Error('unexpected call');
+      if (url === 'https://api.github.com${root}/issues/148') return Response.json(${JSON.stringify(event.issue)});
+      if (url === 'https://api.github.com${root}/issues/comments/42') return Response.json(${JSON.stringify(event.comment)});
+      if (url === 'https://api.github.com${root}/git/ref/heads/feature/a') return Response.json(${JSON.stringify(ref)});
+      throw Error('unexpected URL');
+    };
+  `;
+  const result = spawnSync(process.execPath,
+    ['--import', 'data:text/javascript,' + encodeURIComponent(mock), '.github/app.mjs', 'validate'],
+    { encoding: 'utf8', env: { GITHUB_EVENT_PATH: 'mock-event', GITHUB_EVENT_NAME: 'issue_comment',
+      GITHUB_REPOSITORY: commentRepo, GITHUB_REF: context.ref, GITHUB_RUN_ATTEMPT: '1', READ_TOKEN: 'read-only' } });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, '');
+});
+
+test('POSTの結果が不明なら検索し直して候補を記録するが再送も成功扱いもしない', async () => {
+  const fixture = requestAPI();
+  let searches = 0;
+  let posts = 0;
+  const reported = [];
+  await assert.rejects(run(fixture.request.inputs, commentRepo, async (path, payload) => {
+    if (path.startsWith(root + '/pulls?')) return ++searches === 1 ? [] : [fixture.pr];
+    if (path === root + '/pulls') {
+      posts++;
+      throw Error('unknown POST result');
+    }
+    return fixture.api(path, payload);
+  }, fixture.request.issue, candidate => reported.push(candidate)));
+  assert.equal(posts, 1);
+  assert.equal(searches, 2);
+  assert.deepEqual(reported, [fixture.pr]);
+});
+
+test('CLI executeでコメントからAppトークンを使う起票経路を検証する', () => {
+  const fixture = requestAPI();
+  const mock = `
+    import fs from 'node:fs';
+    import { syncBuiltinESMExports } from 'node:module';
+    const read = fs.readFileSync;
+    fs.readFileSync = (path, ...args) => path === 'mock-event'
+      ? ${JSON.stringify(JSON.stringify(event))} : read(path, ...args);
+    syncBuiltinESMExports();
+    globalThis.fetch = async (url, options) => {
+      const issueRead = url.includes('/issues/');
+      if (options.headers.Authorization !== (issueRead ? 'Bearer read-only' : 'Bearer fake-app') ||
+          (issueRead && options.method !== 'GET')) throw Error('unexpected token or method');
+      if (url === 'https://api.github.com${root}/issues/148') return Response.json(${JSON.stringify(event.issue)});
+      if (url === 'https://api.github.com${root}/issues/comments/42') return Response.json(${JSON.stringify(event.comment)});
+      if (url === 'https://api.github.com${root}/git/ref/heads/feature/a') return Response.json(${JSON.stringify(ref)});
+      if (url.startsWith('https://api.github.com${root}/pulls?')) return Response.json([]);
+      if (url === 'https://api.github.com${root}/pulls/1') return Response.json(${JSON.stringify(fixture.pr)});
+      if (url === 'https://api.github.com${root}/pulls' && options.method === 'POST') {
+        const data = JSON.parse(options.body);
+        if (data.body !== ${JSON.stringify(fixture.request.inputs.body)}) throw Error('body mismatch');
+        return Response.json(${JSON.stringify(fixture.pr)}, {status: 201});
+      }
+      throw Error('unexpected URL');
+    };
+  `;
+  const result = spawnSync(process.execPath,
+    ['--import', 'data:text/javascript,' + encodeURIComponent(mock), '.github/app.mjs', 'execute'],
+    { encoding: 'utf8', env: { GITHUB_EVENT_PATH: 'mock-event', GITHUB_EVENT_NAME: 'issue_comment',
+      GITHUB_REPOSITORY: commentRepo, GITHUB_REF: context.ref, GITHUB_RUN_ATTEMPT: '1', APP_TOKEN: 'fake-app', READ_TOKEN: 'read-only' } });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /https:\/\/github.com\/netakiryosuke\/retail-commerce-platform\/pull\/1/);
+  assert.doesNotMatch(result.stdout, /fake-app|echo hi/);
+});
+
+test('起票のロックはheadで共通化し、その他の手動実行はrun IDごとに独立する', () => {
+  const mocks = [
+    [{ inputs: input }, 'workflow_dispatch', '101', 'pr-feature/a'],
+    [{ inputs: { ...input, head: 'Feature/A' } }, 'workflow_dispatch', '102', 'pr-feature/a'],
+    [event, 'issue_comment', '103', 'pr-feature/a'],
+    [{ inputs: { operation: 'smoke' } }, 'workflow_dispatch', '104', 'run-104'],
+    [{ inputs: comment }, 'workflow_dispatch', '105', 'run-105'],
+  ];
+  for (const [payload, eventName, runId, expected] of mocks) {
+    const mock = `
+      import fs from 'node:fs';
+      import { syncBuiltinESMExports } from 'node:module';
+      const read = fs.readFileSync;
+      fs.readFileSync = (path, ...args) => path === 'mock-event'
+        ? ${JSON.stringify(JSON.stringify(payload))} : read(path, ...args);
+      fs.appendFileSync = (path, data) => {
+        if (path !== 'mock-output') throw Error('unexpected output');
+        process.stdout.write(data);
+      };
+      syncBuiltinESMExports();
+      globalThis.fetch = async url => {
+        if (url === 'https://api.github.com${root}/issues/148') return Response.json(${JSON.stringify(event.issue)});
+        if (url === 'https://api.github.com${root}/issues/comments/42') return Response.json(${JSON.stringify(event.comment)});
+        if (url === 'https://api.github.com${root}/git/ref/heads/feature/a') return Response.json(${JSON.stringify(ref)});
+        throw Error('unexpected URL');
+      };
+    `;
+    const result = spawnSync(process.execPath,
+      ['--import', 'data:text/javascript,' + encodeURIComponent(mock), '.github/app.mjs', 'validate'],
+      { encoding: 'utf8', env: { GITHUB_EVENT_PATH: 'mock-event', GITHUB_EVENT_NAME: eventName,
+        GITHUB_REPOSITORY: commentRepo, GITHUB_REF: context.ref, GITHUB_RUN_ATTEMPT: '1',
+        GITHUB_RUN_ID: runId, GITHUB_OUTPUT: 'mock-output', READ_TOKEN: 'read-only' } });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, 'lock=' + expected + '\n');
   }
 });

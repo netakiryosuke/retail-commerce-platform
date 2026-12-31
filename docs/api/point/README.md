@@ -2,6 +2,8 @@
 
 #17 設計レビュー候補。[OpenAPI 3.1](../point.openapi.json) ／ [詳細設計](../../POINT_API_ERD_USECASES.md)
 
+正本IDの `uuid` は[共通契約 #155](../../ORDER_EVENT_ID_CONTRACT.md)の小文字・ハイフン付き36字。既存外部ID・業務キー・相関ID・コードはそれぞれの既存文字列契約を維持する。
+
 | API | Method | Endpoint |
 | --- | --- | --- |
 | [ポイント残高照会](lookup-account.md) | GET | `/point-accounts/{memberId}` |

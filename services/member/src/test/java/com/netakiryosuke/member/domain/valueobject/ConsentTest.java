@@ -40,6 +40,22 @@ class ConsentTest {
         // When
         // Then
         Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Consent(" ", Instant.EPOCH));
-        Assertions.assertThatNullPointerException().isThrownBy(() -> new Consent("v1", null));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Consent("v1", null));
     }
+
+    @Test
+    @DisplayName("規約版のコードポイント境界を検証する")
+    void codePointBoundaries() {
+        // Given
+        String termsVersion = "𠮷".repeat(64);
+        // When
+        Consent consent = new Consent(termsVersion, Instant.EPOCH);
+        // Then
+        Assertions.assertThat(consent.termsVersion()).isEqualTo(termsVersion);
+        Assertions.assertThat(new Consent("𠮷".repeat(63), Instant.EPOCH).termsVersion()).isEqualTo("𠮷".repeat(63));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Consent(termsVersion + "𠮷", Instant.EPOCH));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Consent(null, Instant.EPOCH));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Consent("　", Instant.EPOCH));
+    }
+
 }

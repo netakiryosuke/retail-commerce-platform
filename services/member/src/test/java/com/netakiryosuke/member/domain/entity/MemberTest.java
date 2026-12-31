@@ -66,13 +66,33 @@ class MemberTest {
         // When
         UUID code = provisional.code();
         // Then
-        Assertions.assertThatNullPointerException().isThrownBy(() -> new Member.Full(id, code, 0, registrationConsent, null));
-        Assertions.assertThatNullPointerException().isThrownBy(() -> provisional.promote(0, null));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Member.Full(id, code, 0, registrationConsent, null));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> provisional.promote(0, null));
         Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Consent(" ", Instant.EPOCH));
         Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Profile("", "カナ", birthDate, "0", "住所", null));
         Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Profile("名", " ", birthDate, "0", "住所", null));
-        Assertions.assertThatNullPointerException().isThrownBy(() -> new Profile("名", "カナ", null, "0", "住所", null));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Profile("名", "カナ", null, "0", "住所", null));
         Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Profile("名", "カナ", birthDate, "", "住所", null));
         Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Profile("名", "カナ", birthDate, "0", " ", null));
     }
+
+    @Test
+    @DisplayName("会員の直接生成と復元で識別子の相違、非負版、同意の必須条件を保持する")
+    void restoreInvariants() {
+        // Given
+        UUID id = provisional.id();
+        UUID code = provisional.code();
+        // When
+        Member restored = new Member.Full(id, code, 4, registrationConsent, profile);
+        // Then
+        Assertions.assertThat(restored.version()).isEqualTo(4);
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Member.Provisional(id, id, 0, registrationConsent));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Member.Provisional(id, code, -1, registrationConsent));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Member.Provisional(null, code, 0, registrationConsent));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Member.Provisional(id, code, 0, null));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Member.Full(id, id, 0, registrationConsent, profile));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Member.Full(id, code, -1, registrationConsent, profile));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Member.Full(id, code, 0, null, profile));
+    }
+
 }

@@ -92,4 +92,19 @@ class JdbcMemberRepositoryTest {
         Assertions.assertThatIllegalStateException().isThrownBy(() -> memberRepository.save(input));
         Mockito.verifyNoInteractions(memberDao, consentDao);
     }
+
+    @Test
+    @DisplayName("保存済みプロフィールが文字数制約を満たさない場合に復元を拒否する")
+    void invalidRestoration() {
+        // Given
+        Mockito.when(memberDao.selectById(id)).thenReturn(Optional.of(
+                new MemberDao.MemberRow(id, code, 1, "FULL", "𠮷".repeat(101), profile.kana(),
+                        profile.birthDate(), profile.phone(), profile.address(), profile.gender())));
+        Mockito.when(consentDao.selectByMemberId(id)).thenReturn(Optional.of(consent));
+        // When
+        // Then
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> memberRepository.findById(id))
+                .withMessage("ドメインの入力制約に違反しています");
+    }
+
 }

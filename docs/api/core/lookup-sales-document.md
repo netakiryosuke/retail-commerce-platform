@@ -50,8 +50,8 @@
 | --- | --- | --- | --- |
 | 1 | `id` | 文字列 | 基幹伝票ID、必須、uuid |
 | 2 | `kind` | 文字列 | 伝票区分、必須、`SALE` / `RETURN` |
-| 3 | `orderId` | 文字列 | EC元注文ID、必須、最小1文字、最大128文字 |
-| 4 | `sourceId` | 文字列 | EC出荷/返品業務ID、必須、最小1文字、最大128文字 |
+| 3 | `orderId` | 文字列 | EC元注文ID、必須、標準uuid（小文字36字） |
+| 4 | `sourceId` | 文字列 | EC出荷/返品業務ID、必須、標準uuid（小文字36字） |
 | 5 | `originalDocumentId` | 文字列 / null | 元売上伝票ID（売上はnull）、必須 |
 | 6 | `eventId` | 文字列 | 元イベントID、必須、uuid |
 | 7 | `businessDate` | 文字列 | JST業務日、必須、date |
@@ -64,8 +64,8 @@
 | 14 | `taxAmount` | 整数 | 税額（返品は負）、必須、int64、-9007199254740991以上、9007199254740991以下 |
 | 15 | `netSalesAmount` | 整数 | 税抜売上額（返品は負）、必須、int64、-9007199254740991以上、9007199254740991以下 |
 | 16 | `lines` | 配列<オブジェクト> | 伝票明細、必須 |
-| 17 | `lines[].lineId` | 文字列 | 元明細ID、必須、最小1文字、最大128文字 |
-| 18 | `lines[].originalLineId` | 文字列 / null | 返品元売上明細ID、必須 |
+| 17 | `lines[].lineId` | 文字列 | 元明細ID、必須、標準uuid（小文字36字） |
+| 18 | `lines[].originalLineId` | 文字列 / null | 返品元売上明細ID、必須、非null時は標準uuid（小文字36字） |
 | 19 | `lines[].lineType` | 文字列 | 商品/送料区分、必須、`PRODUCT` / `SHIPPING` |
 | 20 | `lines[].skuId` | 文字列 / null | SKU ID（送料はnull）、必須 |
 | 21 | `lines[].skuName` | 文字列 / null | 出荷時SKU名、必須 |
@@ -98,8 +98,8 @@
 {
   "id": "11111111-1111-4111-8111-111111111111",
   "kind": "SALE",
-  "orderId": "order-001",
-  "sourceId": "shipment-001",
+  "orderId": "018f0000-0000-7000-8000-000000000001",
+  "sourceId": "018f0000-0000-7000-8000-000000000004",
   "originalDocumentId": null,
   "eventId": "22222222-2222-4222-8222-222222222222",
   "businessDate": "2026-12-30",
@@ -113,7 +113,7 @@
   "netSalesAmount": 926,
   "lines": [
     {
-      "lineId": "line-1",
+      "lineId": "018f0000-0000-7000-8000-000000000006",
       "originalLineId": null,
       "lineType": "PRODUCT",
       "skuId": "33333333-3333-4333-8333-333333333333",

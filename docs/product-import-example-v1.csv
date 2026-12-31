@@ -1,0 +1,4 @@
+product_operation,product_code,product_name,brand_code,category_code,sku_operation,sku_code,jan,color,size,tax_classification_code,standard_price_yen,standard_price_type,point_earn_allowed,point_redeem_allowed
+CREATE,DEMO-1001,デモシャツ,BRAND-001,CAT-001,CREATE,SKU-1001-BL-S,,Blue,S,TAX-STANDARD,2000,INCLUSIVE,true,true
+CREATE,DEMO-1001,デモシャツ,BRAND-001,CAT-001,CREATE,SKU-1001-BL-M,,Blue,M,TAX-STANDARD,2000,INCLUSIVE,true,true
+UPDATE,DEMO-2001,デモ帽子,BRAND-001,CAT-001,UPDATE,SKU-2001,,Black,,TAX-STANDARD,1800,INCLUSIVE,true,false

@@ -42,7 +42,7 @@ PATCHはRELEASED遷移だけ。要求元ECが不可逆の非成立/取消・対�
 | --- | --- | --- | --- | --- |
 | 1 | `status` | 文字列 | 必須、`RELEASED` | リソース状態 |
 | 2 | `reason` | 文字列 | 必須、`CHECKOUT_COMPENSATION` / `ORDER_CANCELLED` | reason |
-| 3 | `orderId` | 文字列 / null | 任意 | 対応注文ID（未成立時null） |
+| 3 | `orderId` | 文字列 / null | 任意、非null時は標準uuid（小文字36字） | 対応注文ID（未成立時null） |
 
 #### リクエスト例
 
@@ -68,7 +68,7 @@ PATCHはRELEASED遷移だけ。要求元ECが不可逆の非成立/取消・対�
 | 2 | `memberId` | 文字列 | 内部会員ID、必須、uuid |
 | 3 | `checkoutId` | 文字列 | Checkout ID、必須、uuid |
 | 4 | `attemptId` | 文字列 | 決済試行ID、必須、uuid |
-| 5 | `orderId` | 文字列 / null | 対応注文ID（未成立時null）、必須 |
+| 5 | `orderId` | 文字列 / null | 対応注文ID（未成立時null）、必須、非null時は標準uuid（小文字36字） |
 | 6 | `points` | 整数 | ポイント数、必須、int64、1以上、9007199254740991以下 |
 | 7 | `status` | 文字列 | リソース状態、必須、`HELD` / `CONSUMED` / `RELEASED` |
 | 8 | `version` | 整数 | リソース版、必須、int64、0以上、9007199254740991以下 |

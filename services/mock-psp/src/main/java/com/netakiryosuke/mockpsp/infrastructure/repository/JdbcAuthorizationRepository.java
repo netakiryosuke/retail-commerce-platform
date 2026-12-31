@@ -122,6 +122,10 @@ public class JdbcAuthorizationRepository implements AuthorizationRepository {
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public Optional<Authorization> findForUpdateByMerchantIdAndId(String merchantId, AuthorizationId authorizationId) {
+        return loadForUpdate(merchantId, authorizationId);
+    }
+
+    private Optional<Authorization> loadForUpdate(String merchantId, AuthorizationId authorizationId) {
         List<UUID> locked = jdbcClient.sql("""
                 SELECT
                     id
@@ -143,7 +147,7 @@ public class JdbcAuthorizationRepository implements AuthorizationRepository {
         if (authorization.version() == 0) {
             insert(authorization);
         } else {
-            Authorization current = findForUpdateByMerchantIdAndId(authorization.merchantId(), authorization.id())
+            Authorization current = loadForUpdate(authorization.merchantId(), authorization.id())
                     .orElseThrow(() -> new IllegalStateException("Authorization not found"));
             requirePersistableUpdate(current, authorization);
             update(current, authorization, current.version());

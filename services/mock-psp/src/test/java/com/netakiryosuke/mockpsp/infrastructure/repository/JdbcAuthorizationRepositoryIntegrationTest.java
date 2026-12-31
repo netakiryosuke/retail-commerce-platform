@@ -1,12 +1,15 @@
 package com.netakiryosuke.mockpsp.infrastructure.repository;
 
-import com.netakiryosuke.mockpsp.test.support.GuardedPspFixtureDataSource;
 import com.netakiryosuke.mockpsp.domain.entity.Authorization;
 import com.netakiryosuke.mockpsp.domain.entity.AuthorizationAcceptance;
 import com.netakiryosuke.mockpsp.domain.entity.MockVerification;
 import com.netakiryosuke.mockpsp.domain.entity.PaymentCustomer;
 import com.netakiryosuke.mockpsp.domain.entity.PaymentMethod;
 import com.netakiryosuke.mockpsp.domain.entity.PspOperation;
+import com.netakiryosuke.mockpsp.domain.repository.AuthorizationRepository;
+import com.netakiryosuke.mockpsp.domain.repository.MockVerificationRepository;
+import com.netakiryosuke.mockpsp.domain.repository.PaymentCustomerRepository;
+import com.netakiryosuke.mockpsp.domain.repository.PspOperationRepository;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationDecision;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationId;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationOutcome;
@@ -24,6 +27,7 @@ import com.netakiryosuke.mockpsp.domain.valueobject.PaymentCustomerId;
 import com.netakiryosuke.mockpsp.domain.valueobject.PaymentMethodId;
 import com.netakiryosuke.mockpsp.domain.valueobject.PspOperationType;
 import com.netakiryosuke.mockpsp.domain.valueobject.VerificationId;
+import com.netakiryosuke.mockpsp.test.support.GuardedPspFixtureDataSource;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -38,17 +42,22 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import org.assertj.core.api.Assertions;
-import org.mockito.Mockito;
-import org.springframework.dao.DataAccessException;
-import org.junit.jupiter.api.BeforeEach;
 import javax.sql.DataSource;
+import org.assertj.core.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @EnabledIfEnvironmentVariable(named = "MOCK_PSP_JDBC_TEST_URL", matches = "jdbc:postgresql:.*")
@@ -57,11 +66,12 @@ class JdbcAuthorizationRepositoryIntegrationTest {
     private static final Duration VALIDITY = Duration.ofSeconds(60);
     private static final Money AMOUNT = new Money(1000, Money.Currency.JPY);
     private NamedParameterJdbcTemplate jdbcTemplate;
-    private JdbcAuthorizationRepository authorizationRepository;
-    private JdbcPspOperationRepository operationRepository;
+    private AuthorizationRepository authorizationRepository;
+    private PspOperationRepository operationRepository;
     private TransactionTemplate transactions;
-    private JdbcPaymentCustomerRepository customerRepository;
-    private JdbcMockVerificationRepository verificationRepository;
+    private PaymentCustomerRepository customerRepository;
+    private MockVerificationRepository verificationRepository;
+    private AnnotationConfigApplicationContext context;
 
     @BeforeEach
     void setUp() {
@@ -72,14 +82,32 @@ class JdbcAuthorizationRepositoryIntegrationTest {
                 System.getenv("MOCK_PSP_JDBC_TEST_PASSWORD"),
                 System.getenv("MOCK_PSP_JDBC_TEST_MARKER"));
         jdbcTemplate = new NamedParameterJdbcTemplate(dataSource);
-        operationRepository = new JdbcPspOperationRepository(dataSource);
-        authorizationRepository = new JdbcAuthorizationRepository(dataSource);
-        customerRepository = new JdbcPaymentCustomerRepository(dataSource);
-        verificationRepository = new JdbcMockVerificationRepository(dataSource);
-        transactions = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+        context = new AnnotationConfigApplicationContext();
+        context.registerBean(DataSource.class, () -> dataSource);
+        context.registerBean(JdbcClient.class, () -> JdbcClient.create(dataSource));
+        context.registerBean(DataSourceTransactionManager.class, () -> new DataSourceTransactionManager(dataSource));
+        context.register(TransactionConfiguration.class, JdbcAuthorizationRepository.class, JdbcPspOperationRepository.class,
+                JdbcPaymentCustomerRepository.class, JdbcMockVerificationRepository.class);
+        context.refresh();
+        authorizationRepository = context.getBean(AuthorizationRepository.class);
+        operationRepository = context.getBean(PspOperationRepository.class);
+        customerRepository = context.getBean(PaymentCustomerRepository.class);
+        verificationRepository = context.getBean(MockVerificationRepository.class);
+        transactions = new TransactionTemplate(context.getBean(DataSourceTransactionManager.class));
         transactions.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         transactions.setTimeout(20);
     }
+
+    @AfterEach
+    void closeContext() {
+        if (context != null) {
+            context.close();
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @EnableTransactionManagement
+    static class TransactionConfiguration {}
 
     @Test
     @DisplayName("遅延与信の予定期限と確認消費時刻・操作結果参照を同一TXで保存復元する")
@@ -406,19 +434,31 @@ class JdbcAuthorizationRepositoryIntegrationTest {
     }
 
     @Test
-    @DisplayName("別DataSourceのTXではRepositoryのロックと書込みを開始しない")
-    void rejectsTransactionOnDifferentDataSource() {
+    @DisplayName("トランザクションなしではRepositoryのロックと書込みを開始しない")
+    void rejectsCallsWithoutTransaction() {
         // Given
-        DataSource different = Mockito.mock(DataSource.class);
-        JdbcAuthorizationRepository differentRepository = new JdbcAuthorizationRepository(different);
-        // When・Then
-        transactions.executeWithoutResult(transaction -> {
-            Assertions.assertThatThrownBy(() -> differentRepository.findForUpdateByMerchantIdAndId(
-                    "fixture-merchant", new AuthorizationId(newUuidV7())))
-                    .isInstanceOf(IllegalStateException.class);
+        Fixture fixture = transactions.execute(transaction -> {
+            Fixture seeded = seed();
             transaction.setRollbackOnly();
+            return seeded;
         });
-        Mockito.verifyNoInteractions(different);
+        AuthorizationAcceptance acceptance = Authorization.accept(fixture.authorizationId(), fixture.paymentCustomer(),
+                fixture.merchantId(), fixture.verification().paymentMethodId(), fixture.merchantAttemptId(), AMOUNT,
+                fixture.verification(), AuthorizationDecision.authorized(NOW, VALIDITY), NOW);
+        // When・Then
+        Assertions.assertThatThrownBy(() -> customerRepository.findForUpdateByMerchantIdAndId(
+                fixture.merchantId(), fixture.paymentCustomer().id())).isInstanceOf(IllegalTransactionStateException.class);
+        Assertions.assertThatThrownBy(() -> verificationRepository.findForUpdateByIdAndPaymentMethodId(
+                fixture.verification().id(), fixture.verification().paymentMethodId())).isInstanceOf(IllegalTransactionStateException.class);
+        Assertions.assertThatThrownBy(() -> authorizationRepository.findForUpdateByMerchantIdAndId(
+                fixture.merchantId(), fixture.authorizationId())).isInstanceOf(IllegalTransactionStateException.class);
+        Assertions.assertThatThrownBy(() -> verificationRepository.save(acceptance.consumedVerification()))
+                .isInstanceOf(IllegalTransactionStateException.class);
+        Assertions.assertThatThrownBy(() -> authorizationRepository.save(acceptance.authorization()))
+                .isInstanceOf(IllegalTransactionStateException.class);
+        Assertions.assertThatThrownBy(() -> operationRepository.save(operation(fixture, PspOperationType.AUTHORIZE,
+                fixture.authorizationId().value(), NOW))).isInstanceOf(IllegalTransactionStateException.class);
+        Assertions.assertThat(authorizationRepository.findByMerchantIdAndId(fixture.merchantId(), fixture.authorizationId())).isEmpty();
     }
 
     @Test

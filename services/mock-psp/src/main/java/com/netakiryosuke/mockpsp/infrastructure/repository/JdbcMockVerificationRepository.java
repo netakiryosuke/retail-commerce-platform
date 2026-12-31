@@ -10,54 +10,70 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
-import javax.sql.DataSource;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 public class JdbcMockVerificationRepository implements MockVerificationRepository {
     private final JdbcClient jdbcClient;
-    private final DataSource dataSource;
 
-    public JdbcMockVerificationRepository(DataSource dataSource) {
-        this.dataSource = dataSource;
-        this.jdbcClient = JdbcClient.create(dataSource);
+    public JdbcMockVerificationRepository(JdbcClient jdbcClient) {
+        this.jdbcClient = jdbcClient;
     }
 
     @Override
+    @Transactional(propagation = Propagation.MANDATORY)
     public Optional<MockVerification> findForUpdateByIdAndPaymentMethodId(VerificationId verificationId, PaymentMethodId paymentMethodId) {
-        PspJdbcTransaction.require(dataSource, jdbcClient);
         return jdbcClient.sql("""
-                SELECT id, token_digest, key_version, method_id, expires_at, used_at
+                SELECT
+                    id,
+                    token_digest,
+                    key_version,
+                    method_id,
+                    expires_at,
+                    used_at
                 FROM mock_psp.mock_verifications
-                WHERE id = :verificationId AND method_id = :paymentMethodId
+                WHERE id = :verificationId
+                    AND method_id = :paymentMethodId
                 FOR UPDATE
-                """).params(Map.of("verificationId", verificationId.value(), "paymentMethodId", paymentMethodId.value())).query(JdbcMockVerificationRepository::mapVerification).list().stream().findFirst();
+                """)
+                .param("verificationId", verificationId.value())
+                .param("paymentMethodId", paymentMethodId.value())
+                .query(JdbcMockVerificationRepository::mapVerification)
+                .optional();
     }
 
     @Override
+    @Transactional(propagation = Propagation.MANDATORY)
     public MockVerification save(MockVerification verification) {
         Instant acceptedAt = verification.usedAt();
         if (acceptedAt == null) {
             throw new IllegalArgumentException("Verification is not consumed");
         }
-        PspJdbcTransaction.require(dataSource, jdbcClient);
         int updated = jdbcClient.sql("""
                 UPDATE mock_psp.mock_verifications
                 SET used_at = :acceptedAt
-                WHERE id = :verificationId AND method_id = :paymentMethodId AND token_digest = :tokenDigest
-                    AND key_version = :keyVersion AND expires_at = :expiresAt AND used_at IS NULL
+                WHERE id = :verificationId
+                    AND method_id = :paymentMethodId
+                    AND token_digest = :tokenDigest
+                    AND key_version = :keyVersion
+                    AND expires_at = :expiresAt
+                    AND used_at IS NULL
                     AND :acceptedAt < expires_at
-                """).paramSource(new MapSqlParameterSource().addValue("acceptedAt", timestamp(acceptedAt))
+                """)
+                .paramSource(new MapSqlParameterSource()
+                        .addValue("acceptedAt", timestamp(acceptedAt))
                         .addValue("verificationId", verification.id().value())
                         .addValue("paymentMethodId", verification.paymentMethodId().value())
                         .addValue("tokenDigest", verification.tokenDigest().value())
                         .addValue("keyVersion", verification.keyVersion())
-                        .addValue("expiresAt", timestamp(verification.expiresAt()))).update();
+                        .addValue("expiresAt", timestamp(verification.expiresAt())))
+                .update();
         if (updated != 1) {
             throw new IllegalStateException("Verification is unavailable");
         }
@@ -89,5 +105,4 @@ public class JdbcMockVerificationRepository implements MockVerificationRepositor
         }
         return OffsetDateTime.ofInstant(instant, ZoneOffset.UTC);
     }
-
 }

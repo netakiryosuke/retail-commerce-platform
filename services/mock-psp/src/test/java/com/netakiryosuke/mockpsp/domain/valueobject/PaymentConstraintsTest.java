@@ -51,16 +51,16 @@ class PaymentConstraintsTest {
         String loneHighSurrogate = "\uD800";
         String loneLowSurrogate = "\uDC00";
         // When
+        Throwable nullCharacterFailure = Assertions.catchThrowable(() -> new MockVerificationToken(nullCharacter));
+        Throwable highSurrogateFailure = Assertions.catchThrowable(() -> new MockVerificationToken(loneHighSurrogate));
+        Throwable lowSurrogateFailure = Assertions.catchThrowable(() -> new MockVerificationToken(loneLowSurrogate));
+        Throwable uppercaseDigestFailure = Assertions.catchThrowable(() -> new OperationDigest("A".repeat(64)));
+        Throwable shortDigestFailure = Assertions.catchThrowable(() -> new OperationDigest("a".repeat(63)));
         // Then
-        Assertions.assertThatThrownBy(() -> new MockVerificationToken(nullCharacter))
-                .isInstanceOf(IllegalArgumentException.class);
-        Assertions.assertThatThrownBy(() -> new MockVerificationToken(loneHighSurrogate))
-                .isInstanceOf(IllegalArgumentException.class);
-        Assertions.assertThatThrownBy(() -> new MockVerificationToken(loneLowSurrogate))
-                .isInstanceOf(IllegalArgumentException.class);
-        Assertions.assertThatThrownBy(() -> new OperationDigest("A".repeat(64)))
-                .isInstanceOf(IllegalArgumentException.class);
-        Assertions.assertThatThrownBy(() -> new OperationDigest("a".repeat(63)))
-                .isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThat(nullCharacterFailure).isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThat(highSurrogateFailure).isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThat(lowSurrogateFailure).isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThat(uppercaseDigestFailure).isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThat(shortDigestFailure).isInstanceOf(IllegalArgumentException.class);
     }
 }

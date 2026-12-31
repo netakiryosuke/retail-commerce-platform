@@ -34,11 +34,12 @@ class MockVerificationTest {
         // Given
         MockVerification initial = verification();
         // When
+        Throwable expiryFailure = Assertions.catchThrowable(() -> initial.consume(METHOD_ID, initial.expiresAt()));
+        Throwable methodFailure = Assertions.catchThrowable(
+                () -> initial.consume(new PaymentMethodId(UUID.randomUUID()), NOW));
         // Then
-        Assertions.assertThatThrownBy(() -> initial.consume(METHOD_ID, initial.expiresAt()))
-                .isInstanceOf(IllegalStateException.class);
-        Assertions.assertThatThrownBy(() -> initial.consume(new PaymentMethodId(UUID.randomUUID()), NOW))
-                .isInstanceOf(IllegalStateException.class);
+        Assertions.assertThat(expiryFailure).isInstanceOf(IllegalStateException.class);
+        Assertions.assertThat(methodFailure).isInstanceOf(IllegalStateException.class);
         Assertions.assertThat(initial.toString()).doesNotContain(initial.tokenDigest().value());
     }
 

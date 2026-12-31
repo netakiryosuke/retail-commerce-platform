@@ -37,12 +37,15 @@ class PspOperationTest {
         PspOperation operation = new PspOperation(merchantId, PspOperationType.AUTHORIZE, keyHash,
                 inputHash, UUID.randomUUID(), Instant.parse("2027-01-01T00:00:00Z"));
         // When
+        Throwable inputFailure = Assertions.catchThrowable(() -> operation.replay(merchantId, PspOperationType.AUTHORIZE,
+                keyHash, new OperationDigest("c".repeat(64))));
+        Throwable merchantFailure = Assertions.catchThrowable(() -> operation.replay(new MerchantId("other-merchant"),
+                PspOperationType.AUTHORIZE, keyHash, inputHash));
+        Throwable operationFailure = Assertions.catchThrowable(() -> operation.replay(merchantId, PspOperationType.CAPTURE,
+                keyHash, inputHash));
         // Then
-        Assertions.assertThatThrownBy(() -> operation.replay(merchantId, PspOperationType.AUTHORIZE,
-                keyHash, new OperationDigest("c".repeat(64)))).isInstanceOf(IllegalStateException.class);
-        Assertions.assertThatThrownBy(() -> operation.replay(new MerchantId("other-merchant"),
-                PspOperationType.AUTHORIZE, keyHash, inputHash)).isInstanceOf(IllegalArgumentException.class);
-        Assertions.assertThatThrownBy(() -> operation.replay(merchantId, PspOperationType.CAPTURE,
-                keyHash, inputHash)).isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThat(inputFailure).isInstanceOf(IllegalStateException.class);
+        Assertions.assertThat(merchantFailure).isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThat(operationFailure).isInstanceOf(IllegalArgumentException.class);
     }
 }

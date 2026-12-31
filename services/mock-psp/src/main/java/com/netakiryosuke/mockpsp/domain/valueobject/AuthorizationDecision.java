@@ -10,27 +10,29 @@ public record AuthorizationDecision(
     AuthorizationOutcome outcome,
     @NotNull
     Instant effectiveAt,
-    Duration validity,
+    Instant plannedExpiresAt,
     FailureCode failureCode
 ) {
-    public AuthorizationDecision(AuthorizationOutcome outcome, Instant effectiveAt, Duration validity,
+    public AuthorizationDecision(AuthorizationOutcome outcome, Instant effectiveAt, Instant plannedExpiresAt,
             FailureCode failureCode) {
         this.outcome = outcome;
         this.effectiveAt = effectiveAt;
-        this.validity = validity;
+        this.plannedExpiresAt = plannedExpiresAt;
         this.failureCode = failureCode;
         DomainValidator.validate(this);
         if ((outcome == AuthorizationOutcome.AUTHORIZED && (failureCode != null
-                || validity == null || validity.isNegative() || validity.isZero()))
-                || (outcome == AuthorizationOutcome.DECLINED && (failureCode != FailureCode.DECLINED || validity != null))) {
+                || plannedExpiresAt == null || !plannedExpiresAt.isAfter(effectiveAt)))
+                || (outcome == AuthorizationOutcome.DECLINED
+                && (failureCode != FailureCode.DECLINED || plannedExpiresAt != null))) {
             throw new IllegalArgumentException("Authorization outcome and expiry or failure code conflict");
-        }
-        if (validity != null) {
-            plannedExpiry();
         }
     }
 
-    public Instant plannedExpiry() {
-        return validity == null ? null : effectiveAt.plus(validity);
+    public static AuthorizationDecision authorized(Instant effectiveAt, Duration validity) {
+        if (effectiveAt == null || validity == null || validity.isNegative() || validity.isZero()) {
+            throw new IllegalArgumentException("Authorization validity must be positive");
+        }
+        return new AuthorizationDecision(AuthorizationOutcome.AUTHORIZED, effectiveAt,
+                effectiveAt.plus(validity), null);
     }
 }

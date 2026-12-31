@@ -125,6 +125,7 @@ class AuthorizationTest {
         Assertions.assertThat(expiredObservation.state()).isEqualTo(AuthorizationState.CAPTURE_PENDING);
         Assertions.assertThat(captured.state()).isEqualTo(AuthorizationState.CAPTURED);
         Assertions.assertThat(captured.capture().id()).isEqualTo(CAPTURE_ID);
+        Assertions.assertThat(captured.capture().acceptedAt()).isEqualTo(acceptedAt);
         Assertions.assertThat(captured.capture().completedAt()).isEqualTo(completedAt);
         Assertions.assertThatThrownBy(() -> pending.beginVoid(succeededAt(expiresAt), expiresAt))
                 .isInstanceOf(IllegalStateException.class);
@@ -220,13 +221,87 @@ class AuthorizationTest {
     void rejectsContradictoryRehydration() {
         // Given
         Authorization authorized = authorized();
-        Capture captured = new Capture(CAPTURE_ID, AUTHORIZATION_ID, AMOUNT, OperationState.SUCCEEDED, succeededAt(NOW));
+        Capture captured = new Capture(CAPTURE_ID, AUTHORIZATION_ID, AMOUNT, OperationState.SUCCEEDED, NOW, succeededAt(NOW));
         AuthorizationVoid voided = new AuthorizationVoid(AUTHORIZATION_ID, OperationState.SUCCEEDED, succeededAt(NOW));
         // When
+        Throwable failure = Assertions.catchThrowable(() -> new Authorization(AUTHORIZATION_ID, METHOD_ID, MERCHANT_ID,
+                ATTEMPT_ID, AMOUNT, AuthorizationState.CAPTURED, authorized.decision(), authorized.expiresAt(), 2,
+                voided, captured));
         // Then
-        Assertions.assertThatThrownBy(() -> new Authorization(AUTHORIZATION_ID, METHOD_ID, MERCHANT_ID, ATTEMPT_ID,
-                AMOUNT, AuthorizationState.CAPTURED, authorized.decision(), authorized.expiresAt(), 2, voided, captured))
-                .isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThat(failure).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("未確定時に復元して設定の有効期間が変わっても受付時の予定期限を維持する")
+    void retainsPlannedExpiryAcrossRehydration() {
+        // Given
+        Instant effectiveAt = NOW.plusSeconds(10);
+        Authorization pending = accept(customer(MockInstrumentCode.MOCK_VISA), successAt(effectiveAt)).authorization();
+        AuthorizationDecision storedDecision = new AuthorizationDecision(pending.decision().outcome(),
+                pending.decision().effectiveAt(), pending.decision().plannedExpiresAt(), pending.decision().failureCode());
+        Authorization restored = new Authorization(AUTHORIZATION_ID, METHOD_ID, MERCHANT_ID, ATTEMPT_ID,
+                AMOUNT, AuthorizationState.PENDING, storedDecision, null, pending.version(), null, null);
+        // When
+        AuthorizationDecision newConfiguration = AuthorizationDecision.authorized(effectiveAt, Duration.ofSeconds(1));
+        Authorization resolved = restored.resolve(effectiveAt);
+        // Then
+        Assertions.assertThat(restored.expiresAt()).isNull();
+        Assertions.assertThat(resolved.expiresAt()).isEqualTo(effectiveAt.plus(VALIDITY));
+        Assertions.assertThat(resolved.expiresAt()).isNotEqualTo(newConfiguration.plannedExpiresAt());
+    }
+
+    @Test
+    @DisplayName("復元時はcapture受付が与信期限未満であったことを要求し、遅延完了は許容する")
+    void validatesPersistedCaptureClaimTime() {
+        // Given
+        Authorization authorized = authorized();
+        Instant expiry = authorized.expiresAt();
+        Instant completedAt = expiry.plusSeconds(10);
+        Capture timely = new Capture(CAPTURE_ID, AUTHORIZATION_ID, AMOUNT, OperationState.SUCCEEDED,
+                expiry.minusNanos(1), succeededAt(completedAt));
+        Capture lateClaim = new Capture(CAPTURE_ID, AUTHORIZATION_ID, AMOUNT, OperationState.SUCCEEDED,
+                expiry, succeededAt(completedAt));
+        // When
+        Authorization restored = new Authorization(AUTHORIZATION_ID, METHOD_ID, MERCHANT_ID, ATTEMPT_ID,
+                AMOUNT, AuthorizationState.CAPTURED, authorized.decision(), expiry, 2, null, timely);
+        Throwable failure = Assertions.catchThrowable(() -> new Authorization(AUTHORIZATION_ID, METHOD_ID,
+                MERCHANT_ID, ATTEMPT_ID, AMOUNT, AuthorizationState.CAPTURED, authorized.decision(),
+                expiry, 2, null, lateClaim));
+        // Then
+        Assertions.assertThat(restored.capture().completedAt()).isEqualTo(completedAt);
+        Assertions.assertThat(failure).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("確認消費時刻と与信受付時刻が一致しない結果や確定より後の受付を復元しない")
+    void validatesAcceptanceTimeAndVerificationConsumption() {
+        // Given
+        Authorization authorized = authorized();
+        Instant later = NOW.plusSeconds(1);
+        MockVerification laterConsumed = verification().consume(METHOD_ID, later);
+        MockVerification acceptedVerification = verification().consume(METHOD_ID, NOW);
+        // When
+        AuthorizationAcceptance accepted = new AuthorizationAcceptance(authorized, acceptedVerification, NOW);
+        Throwable differentConsumption = Assertions.catchThrowable(
+                () -> new AuthorizationAcceptance(authorized, laterConsumed, NOW));
+        Throwable acceptanceAfterEffective = Assertions.catchThrowable(
+                () -> new AuthorizationAcceptance(authorized, laterConsumed, later));
+        // Then
+        Assertions.assertThat(accepted.acceptedAt()).isEqualTo(accepted.consumedVerification().usedAt());
+        Assertions.assertThat(differentConsumption).isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThat(acceptanceAfterEffective).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("capture確定時刻は受付時刻より前に設定できない")
+    void rejectsCaptureOutcomeBeforeClaim() {
+        // Given
+        Instant claimedAt = NOW.plusSeconds(1);
+        // When
+        Throwable failure = Assertions.catchThrowable(() -> new Capture(CAPTURE_ID, AUTHORIZATION_ID, AMOUNT,
+                OperationState.SUCCEEDED, claimedAt, succeededAt(NOW)));
+        // Then
+        Assertions.assertThat(failure).isInstanceOf(IllegalArgumentException.class);
     }
 
     private static Authorization authorized() {
@@ -249,7 +324,7 @@ class AuthorizationTest {
     }
 
     private static AuthorizationDecision successAt(Instant effectiveAt) {
-        return new AuthorizationDecision(AuthorizationOutcome.AUTHORIZED, effectiveAt, VALIDITY, null);
+        return AuthorizationDecision.authorized(effectiveAt, VALIDITY);
     }
 
     private static OperationDecision succeededAt(Instant effectiveAt) {

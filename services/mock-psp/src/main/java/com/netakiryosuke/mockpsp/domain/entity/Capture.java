@@ -24,18 +24,21 @@ public record Capture(
     @NotNull
     OperationState state,
     @NotNull
+    Instant acceptedAt,
+    @NotNull
     @Valid
     OperationDecision decision
 ) {
     public Capture(CaptureId id, AuthorizationId authorizationId, Money amount,
-            OperationState state, OperationDecision decision) {
+            OperationState state, Instant acceptedAt, OperationDecision decision) {
         this.id = id;
         this.authorizationId = authorizationId;
         this.amount = amount;
         this.state = state;
+        this.acceptedAt = acceptedAt;
         this.decision = decision;
         DomainValidator.validate(this);
-        if (!decision.permitsState(state)) {
+        if (!decision.permitsState(state) || decision.effectiveAt().isBefore(acceptedAt)) {
             throw new IllegalArgumentException("Capture state conflicts with fixed outcome");
         }
     }
@@ -45,7 +48,7 @@ public record Capture(
             return this;
         }
         OperationState resolved = decision.effectiveStateAt(now);
-        return resolved == state ? this : new Capture(id, authorizationId, amount, resolved, decision);
+        return resolved == state ? this : new Capture(id, authorizationId, amount, resolved, acceptedAt, decision);
     }
 
     public Instant completedAt() {

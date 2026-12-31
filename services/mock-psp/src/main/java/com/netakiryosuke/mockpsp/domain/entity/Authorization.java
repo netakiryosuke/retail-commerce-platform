@@ -88,12 +88,12 @@ public record Authorization(
             initialState = decision.outcome() == AuthorizationOutcome.AUTHORIZED
                     ? AuthorizationState.AUTHORIZED : AuthorizationState.DECLINED;
             if (initialState == AuthorizationState.AUTHORIZED) {
-                expiration = decision.plannedExpiry();
+                expiration = decision.plannedExpiresAt();
             }
         }
         Authorization authorization = new Authorization(id, methodId, merchantId, merchantAttemptId,
                 money, initialState, decision, expiration, 0, null, null);
-        return new AuthorizationAcceptance(authorization, consumed);
+        return new AuthorizationAcceptance(authorization, consumed, now);
     }
 
     // GETでは変更を保存せず、変更TXでは同じ評価結果をロック下で確定するため不変値を返す。
@@ -102,7 +102,7 @@ public record Authorization(
             if (decision.outcome() == AuthorizationOutcome.DECLINED) {
                 return transition(AuthorizationState.DECLINED, null, null, null);
             }
-            Instant expiration = decision.plannedExpiry();
+            Instant expiration = decision.plannedExpiresAt();
             return transition(now.isBefore(expiration) ? AuthorizationState.AUTHORIZED : AuthorizationState.EXPIRED,
                     expiration, null, null);
         }
@@ -143,7 +143,7 @@ public record Authorization(
         requireNewIdentifier(captureId.value());
         requireFutureOrCurrent(captureDecision.effectiveAt(), now);
         OperationState operationState = captureDecision.effectiveStateAt(now);
-        Capture nextCapture = new Capture(captureId, id, captureAmount, operationState, captureDecision);
+        Capture nextCapture = new Capture(captureId, id, captureAmount, operationState, now, captureDecision);
         AuthorizationState nextState = switch (operationState) {
             case PENDING -> AuthorizationState.CAPTURE_PENDING;
             case SUCCEEDED -> AuthorizationState.CAPTURED;
@@ -207,11 +207,13 @@ public record Authorization(
             return;
         }
         if (decision.outcome() != AuthorizationOutcome.AUTHORIZED || expiresAt == null
-                || !expiresAt.equals(decision.plannedExpiry())) {
+                || !expiresAt.equals(decision.plannedExpiresAt())) {
             throw new IllegalArgumentException("Authorized state lacks valid authorization");
         }
+        // 遅延確定時刻では受付期限を証明できないため、永続化されたcapture操作の受付時刻で検証する。
         if (capture != null && (!id.equals(capture.authorizationId()) || !amount.equals(capture.amount())
-                || capture.decision().effectiveAt().isBefore(decision.effectiveAt()))) {
+                || capture.acceptedAt().isBefore(decision.effectiveAt())
+                || !capture.acceptedAt().isBefore(expiresAt))) {
             throw new IllegalArgumentException("Capture does not belong to authorization");
         }
         if (authorizationVoid != null && (!id.equals(authorizationVoid.authorizationId())

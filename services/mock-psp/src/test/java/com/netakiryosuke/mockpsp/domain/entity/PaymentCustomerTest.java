@@ -56,11 +56,13 @@ class PaymentCustomerTest {
         PaymentMethod foreign = PaymentMethod.register(METHOD_ID, new PaymentCustomerId(UUID.randomUUID()),
                 MockInstrumentCode.MOCK_VISA, NOW);
         // When
+        Throwable merchantFailure = Assertions.catchThrowable(
+                () -> registered.requireActiveMethod(new MerchantId("another-merchant"), METHOD_ID));
+        Throwable customerFailure = Assertions.catchThrowable(() -> new PaymentCustomer(CUSTOMER_ID, MERCHANT_ID,
+                registered.merchantCustomerReference(), List.of(foreign)));
         // Then
-        Assertions.assertThatThrownBy(() -> registered.requireActiveMethod(new MerchantId("another-merchant"), METHOD_ID))
-                .isInstanceOf(IllegalArgumentException.class);
-        Assertions.assertThatThrownBy(() -> new PaymentCustomer(CUSTOMER_ID, MERCHANT_ID,
-                registered.merchantCustomerReference(), List.of(foreign))).isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThat(merchantFailure).isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThat(customerFailure).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
@@ -69,11 +71,13 @@ class PaymentCustomerTest {
         // Given
         MockInstrumentCode fixture = MockInstrumentCode.MOCK_VISA;
         // When
+        Throwable brandFailure = Assertions.catchThrowable(() -> new PaymentMethod(METHOD_ID, CUSTOMER_ID, fixture,
+                PaymentMethodState.ACTIVE, "OTHER MOCK", "0001", NOW));
+        Throwable lastFourFailure = Assertions.catchThrowable(() -> new PaymentMethod(METHOD_ID, CUSTOMER_ID, fixture,
+                PaymentMethodState.ACTIVE, "MOCK VISA", "9999", NOW));
         // Then
-        Assertions.assertThatThrownBy(() -> new PaymentMethod(METHOD_ID, CUSTOMER_ID, fixture,
-                PaymentMethodState.ACTIVE, "OTHER MOCK", "0001", NOW)).isInstanceOf(IllegalArgumentException.class);
-        Assertions.assertThatThrownBy(() -> new PaymentMethod(METHOD_ID, CUSTOMER_ID, fixture,
-                PaymentMethodState.ACTIVE, "MOCK VISA", "9999", NOW)).isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThat(brandFailure).isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThat(lastFourFailure).isInstanceOf(IllegalArgumentException.class);
     }
 
     private static PaymentCustomer customer() {

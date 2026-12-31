@@ -57,7 +57,7 @@
 | 1 | `content` | 配列<オブジェクト> | ページ内結果、必須、最大100件 |
 | 2 | `content[].group` | オブジェクト | 集計キー、必須 |
 | 3 | `content[].group.groupBy` | 文字列 | 集計粒度、必須、`DAY` / `MONTH` / `SKU` / `CATEGORY` / `TAX_RATE` |
-| 4 | `content[].group.key` | 文字列 | キー、必須、最小1文字、最大100文字 |
+| 4 | `content[].group.key` | 文字列 | キー、必須、最小1文字、最大100文字（SKU/CATEGORY時は標準uuid・小文字36字） |
 | 5 | `content[].group.label` | 文字列 | 表示名、必須、最小1文字、最大200文字 |
 | 6 | `content[].netProductSales` | 整数 | 純商品売上税抜額、必須、int64、-9007199254740991以上、9007199254740991以下 |
 | 7 | `content[].expectedCostAmount` | 整数 | マスタ原価による純想定原価、必須、int64、-9007199254740991以上、9007199254740991以下 |
@@ -123,3 +123,6 @@
 エラーコード名は設計候補。原価やPII、生tokenをログに出力しない。
 
 [OpenAPI定義書](../core.openapi.json) ／ [基幹API一覧](README.md)
+
+
+集計は正確な整数演算と範囲検証を行い、既存JSON安全整数上限を超えた結果は明示エラー（部分結果・丸め・文字列化なし）。[共通契約](../../ORDER_EVENT_ID_CONTRACT.md)の422 `NUMERIC_RANGE_EXCEEDED` を設計候補とする。

@@ -100,8 +100,8 @@ erDiagram
   inbound_events o|--o| return_documents : confirms
   sale_documents {
     uuid id PK
-    varchar(200) order_id UK
-    varchar(200) source_shipment_id UK
+    uuid order_id UK
+    uuid source_shipment_id UK
     uuid event_id UK
     date business_date
     timestamptz occurred_at
@@ -115,10 +115,10 @@ erDiagram
   sale_lines {
     uuid id PK
     uuid sale_document_id FK
-    varchar(200) source_line_id
+    uuid source_line_id
     varchar(8) line_type
-    varchar(200) sku_id
-    varchar(200) common_category_id
+    uuid sku_id
+    uuid common_category_id
     varchar(200) category_name
     varchar(200) sku_name
     bigint quantity
@@ -137,7 +137,7 @@ erDiagram
   return_documents {
     uuid id PK
     uuid sale_document_id FK
-    varchar(200) source_return_id UK
+    uuid source_return_id UK
     uuid event_id UK
     date business_date
     timestamptz occurred_at
@@ -165,14 +165,14 @@ erDiagram
     bigint return_loss
   }
   order_event_progresses {
-    varchar(200) order_id PK
+    uuid order_id PK
     bigint last_sequence
     varchar(9) state
     timestamptz updated_at
   }
   inbound_events {
     uuid event_id PK
-    varchar(200) order_id FK
+    uuid order_id FK
     bigint order_sequence
     varchar(200) business_key UK
     bytea payload_hash
@@ -202,12 +202,14 @@ inbound_eventsは正常処理済みイベントのみ（売上を計上しない
 
 ### 4.1 物理列の型・制約（#146レビュー候補）
 
-物理表名は上図の複数形snake_caseの7表、Domainクラスは単数形（SaleDocument等）。全FK・索引・Mapper・SQLで同名を使用する。UUIDは基幹生成の各伝票/明細/再投入ID、イベントschemaでUUIDを保証するeventId（受信記録・売上/返品伝票・再投入元参照）に使用する。外部基盤IDに他DBへの物理FKを設けない。
+物理表名は上図の複数形snake_caseの7表、Domainクラスは単数形（SaleDocument等）。全FK・索引・Mapper・SQLで同名を使用する。UUIDは基幹生成の各伝票/明細/再投入IDおよび注文・出荷・返品・明細・SKU/共通分類・eventIdの正本参照に使用する。新規単独PKは原則v7、既存参照IDは再発行しない。外部基盤IDに他DBへの物理FKを設けない。
 
 | 列（表） | 型・制約の根拠 |
 |---|---|
-| order_id（sale_documents/order_event_progresses/inbound_events）、source_shipment_id、source_return_id、source_line_id、business_key | VARCHAR(200)、1〜200 Unicodeコードポイント、NOT NULL。Kafka v1の不透明値をそのまま保持。UUID・数値ではない。参照列も同一型、先頭ゼロ/大文字小文字を保存。 |
-| sku_id、common_category_id、sku_name、category_name（sale_lines） | VARCHAR(200)、1〜200、PRODUCTは必須、SHIPPINGはNULL。Kafka v1入力は不透明ID・名称であり、商品原価API/基幹HTTPのUUID保証との不整合は4.2で調整。未分類の表現も同じ調整で確定する。 |
+| order_id（sale_documents/order_event_progresses/inbound_events）、source_shipment_id、source_return_id、source_line_id | uuid、NOT NULL。Kafka/HTTPの小文字ハイフン付き標準36字を境界で検証して型付き正本参照を保持。参照列も同一型。 |
+| business_key | VARCHAR(200)、1〜200 Unicodeコードポイント、NOT NULL。不透明な既存値として完全一致で保持。 |
+| sku_id、common_category_id（sale_lines） | uuid、PRODUCTは必須、SHIPPINGはNULL。商品マスタの正本ID、未分類はマスタ上の明示分類UUID。 |
+| sku_name、category_name（sale_lines） | VARCHAR(200)、1〜200、PRODUCTは必須、SHIPPINGはNULL。 |
 | cost_version_id、cost_version、unit_cost（sale_lines） | 商品原価APIのSkuCost.id=UUID、version=int64非負、unitCostYen=0〜9,007,199,254,740,991の整数（同範囲のCHECK）を同じ出荷時点の版として固定。従来のtext cost_versionは型付きIDと版番号に分解。PRODUCTは3値必須、SHIPPINGは版ID/番号NULLかつ原価0。原価版名の文字列を合成しない。 |
 | line_type、event_type | VARCHAR(8) / VARCHAR(14)、NOT NULL、CHECKによりPRODUCT/SHIPPING、OrderAccepted/OrderCancelled/OrderShipped/ReturnRefundedの各既存列挙値のみ。 |
 | state（order_event_progresses / replay_audits） | 各VARCHAR(9)、NOT NULL、CHECKは前者INITIAL/ACCEPTED/CANCELLED/SHIPPED、後者ACCEPTED/PUBLISHED/CONFIRMED/FAILED。 |
@@ -217,23 +219,17 @@ inbound_eventsは正常処理済みイベントのみ（売上を計上しない
 | payload_hash、idempotency_key_hash | bytea NOT NULL CHECK(octet_length(列)=32)。SHA-256の固定32byteをDBに保存（表示用16進表現とは別）。payloadの同一性判定は既存eventId/businessKey/sequence照合と合わせる。再投入は元topic/key/payload不変。キーはHTTP Idempotency-Keyの16〜128字を検証し、既存の主体/操作スコープを含む衝突しない符号化でハッシュ化、生キー非保存。同一キー別入力は既存409。ハッシュ入力の決定的な符号化を実装前にテストfixtureで固定し、再送時の符号化変更を禁止する。 |
 | source_event_id（replay_audits） | UUID。正常な元eventIdのみ保持し、イベントIDが解釈不能なDLTを扱う場合はNULL（HTTP FailedEvent.eventIdもnull可）。架空IDを生成しない。既存failureId/group/topic/partition/offsetによる監査・重複防止は維持し、これだけを理由に再投入を許可しない。 |
 
-受信時のearnRuleVersion（1〜200字）はポイント側の付与契約であり、基幹の売上計上に使わず、この7表に列を追加しない。memberId/correlationId/checkoutId/cancellationIdもKafka v1の文字列境界を受信検証するが、基幹台帳に不要な値を保存しない。
+受信時のearnRuleVersion（1〜200字）はポイント側の付与契約であり、基幹の売上計上に使わず、この7表に列を追加しない。memberId/checkoutIdの正本UUID表記、correlationId/cancellationIdの既存不透明文字列境界も受信検証するが、基幹台帳に不要な値を保存しない。
 
 DBのVARCHAR(n)はUTF-8のコードポイント数を上限とする（バイト数/Java UTF-16の長さではない）。OpenAPI/JSON SchemaのminLength/maxLengthに合わせ、Java側もコードポイント数を検証する。補助平面文字・結合文字はコードポイント単位で数え、前者を2文字扱いする単純な@Sizeは適用しない。外部不透明値にtrim/正規化/大小文字変換/数値化を行わず、決定的な照合（ID/キーに非決定的な大小文字無視照合を使用しない）。不正サロゲート・PostgreSQLで保存不可のNULは切り捨てず入力不正として隔離し、共有契約上の扱いも確認する。必須名称や内部コードの空白のみ拒否は明示検証、KafkaのminLengthだけの値に追加の拒否条件を暗黙適用しない。DBにはNOT NULL、CHECK(char_length(列)>=1)、該当する列挙/相関条件を付け、任意項目はNULLを許す。
 
 数量（quantity/signed_quantity/resellable_quantity）はbigintとしKafka/OpenAPIの整数上限9,007,199,254,740,991と整合させる（従来intは範囲不足）。sequenceも同上、進捗初期0、受信1以上。税率bpsはint 0〜10000。金額・ポイントはbigint、既存正負・上限・元明細配賦を維持し、乗算/集計はオーバーフローを検出して不正な結果を成功扱いしない。日付はdate、瞬間はtimestamptz、JST業務日を保持。元イベント全JSONや顧客PIIをこの7表に追加しない。
 
-### 4.2 外部契約の未解決差（業務実装前の調整事項）
+### 4.2 #155 横断契約の整合（設計候補）
 
-以下は既存の [Kafka v1 schema](events/order-event.v1.schema.json) と [基幹OpenAPI](api/core.openapi.json)・[商品原価API](api/product/list-sku-costs.md) を突合して判明した既存差。今回HTTPパス/JSON・イベントschema/fixturesは変更しない。DBを狭めたり値を切り捨てて整合したことにしない。横断調整は[#155](https://github.com/netakiryosuke/retail-commerce-platform/issues/155)で管理し、PO/PLとEC・商品・基幹の契約責任者で決定し、該当設計・OpenAPI/Markdown・schema/fixtures・境界試験を一緒に更新するまで影響のある業務実装は保留する。
+[注文イベント・正本識別子/数値契約](ORDER_EVENT_ID_CONTRACT.md)に従い、共有schema/fixtures、基幹OpenAPI、商品原価API、ポイント、ECを整合する。SalesDocument.orderId/sourceId、SalesLine.lineId/originalLineId、検索orderIdは正本UUID、SKU/分類のSalesGroup.keyも正規UUID（他のグループ種別は既存文字列のまま）。原価参照は正本SKUと出荷確定時刻を使用し、欠損や架空IDを成功扱いしない。正本ID以外の文字列に関する既存NUL/不正Unicodeの拒否・隔離は維持する。APIパス/業務ルール/金額型は不変。実装配信前にPOレビューを行い、既存配信/データがあれば別途移行・互換性を確定する。
 
-| 差 | 影響・推奨調整 |
-|---|---|
-| Kafka orderId/shipmentId/returnId/lineId/originalLineId 1〜200に対しHTTP SalesDocument.orderId/sourceId、SalesLine.lineId/originalLineIdと検索orderIdは1〜128 | 有効な129〜200字を計上するとHTTP表現/検索が成立しない。送信側で契約済み上限が小さいという保証がないため、推奨は基幹HTTPの該当上限を200へ合わせること。変更は別の承認済み契約差分で実施。 |
-| Kafka skuId/commonCategoryId は1〜200字、商品SkuCost.skuId・基幹HTTPのSKU/分類フィルタと明細はUUID。fixtureのSKU/分類はUUIDだがschemaは保証しない | 原価参照・分類集計・明細表現に非UUIDが到達し得る。推奨は商品正本がUUIDであることをEC発行契約に明示し、未分類の代表値を含めて整合すること。決定後に基幹DBのSKU/分類型も再決定。基幹単独でUUID変換/架空ID/切捨てを実装しない。 |
-| SalesGroup.keyはHTTP最大100字、SKU/分類のKafka上限200 | グルーピングキーの表現が上限超過し得る。UUID契約を確定するかHTTPキー上限を調整。 |
-| 集計・原価×数量がHTTPの整数上限9,007,199,254,740,991を超える場合、またKafka offsetがHTTP上限を超える場合 | 永続化された元値を切捨て・丸めせず、応答の範囲超過時の扱いを#155等で業務実装前に確定する。 |
-| JSON Schemaはコードポイント長の上限だけでNUL等の保存不可文字を排除しない | 既存有効値の受信/永続化境界を共有schemaの文字条件と合わせる。隔離・非露出、元イベント改変なし。 |
+集計・原価×数量、Kafka offsetの公開値は既存JSON安全整数上限Mを維持する。内部は正確な整数計算・overflow検知、範囲外の結果は既存Error envelopeの明示失敗（422 `NUMERIC_RANGE_EXCEEDED`を設計レビュー候補とする）。元値の丸め・切捨て・部分結果・文字列化は禁止。業務端数処理は既存ルールを維持。
 
 ### 4.3 Domain検証と後続受入（#131/#132）
 
@@ -304,7 +300,7 @@ flowchart LR
 
 Outbox列案：event_id UUID PK、order_id、order_sequence UNIQUE(order_id,sequence)、business_key UNIQUE、event_type/schema_version、payload不変、occurred_at、state PENDING/CLAIMED/SENT、attempt_count,next_attempt_at、lease_id/lease_until（対）、sent_at,last_error_code。INDEX(state,next_attempt_at)。外部通信なしの業務TXで確定取引と同時追加。配信は短いDB TXでclaimし、外部送信・Kafka ack確認後、同じ処理権/版でSENT更新。応答喪失/DB障害なら同じeventId・payloadの再送、注文内先行未送信を追い越さない。旧担当の遅延応答は新世代を上書きしない。Kafka idempotent producer・acks=all、DB/Kafka分散TXは求めずat-least-once。送信枯渇や滞留は検知し未送信記録を失わない。
 
-Consumer：schema/イベントID・業務キー/元取引・金額を検証、必要原価参照はDB TXの外、注文進捗行のロックと元売上行ロック下で再照合・台帳+dedup+順序記録を同じTX、その後offset確定。注文内sequence=1の成立から連続適用し、DLT等で欠番がある場合は後続を保留（再試行上限超過ならDLT）。同じ元出荷/明細の一部返品が複数ある場合も前の返品の処理を飛ばさない。DB commit済みoffset未確定は同一業務の冪等結果。同一eventId別payload・別eventId同一業務キー不一致・原価欠損・元売上未計上は不整合を成功扱いしない。ポイント側も同一履歴TX。有限backoff（例1s,5s,30s、max.poll.interval等を検証）、恒久不正即DLT。上限超過後は該当group専用DLTへのpublish ackを確認してから元offset確定。DLT発行不明/不通の場合は元offsetを進めない。元売上失敗後の後着返品も保留/失敗隔離。
+Consumer：schema/正本UUIDのwire表記、Kafka keyとorderIdの一致、イベントID・業務キー/元取引・金額を検証（[共通契約](ORDER_EVENT_ID_CONTRACT.md)）、必要原価参照はDB TXの外、注文進捗行のロックと元売上行ロック下で再照合・台帳+dedup+順序記録を同じTX、その後offset確定。注文内sequence=1の成立から連続適用し、DLT等で欠番がある場合は後続を保留（再試行上限超過ならDLT）。同じ元出荷/明細の一部返品が複数ある場合も前の返品の処理を飛ばさない。DB commit済みoffset未確定は同一業務の冪等結果。同一eventId別payload・別eventId同一業務キー不一致・原価欠損・元売上未計上は不整合を成功扱いしない。ポイント側も同一履歴TX。有限backoff（例1s,5s,30s、max.poll.interval等を検証）、恒久不正即DLT。上限超過後は該当group専用DLTへのpublish ackを確認してから元offset確定。DLT発行不明/不通の場合は元offsetを進めない。元売上失敗後の後着返品も保留/失敗隔離。
 
 監視：Outbox未送信数/最古時刻、consumer lag、DLT件数・最古・原価エラー・滞留。原因対応後、権限限定の担当が同じ元topicへ同一orderId/key/eventId/businessKey/payloadで手動再投入（元売上を先に再投入し後続返品を確認）。replayAttemptをheader等に付与し監査、元payloadを書換えない。別groupに再配送されても冪等、再投入成功≠計上成功を区別して実状態を照合する。壊れたpayload/業務金額の訂正は別の承認済み業務訂正イベント設計。元DLTの二重処理/監査の重複を防ぐ。原価同期専用バッチや自動無限DLTループは増やさない。
 

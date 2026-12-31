@@ -315,6 +315,7 @@ const event = { action: 'created', sender: owner,
   repository: { id: 1513492699, full_name: commentRepo, private: true, default_branch: 'main' },
   issue: { id: 23, number: 148, state: 'open', url: issueURL, repository_url: 'https://api.github.com' + root },
   comment: { id: 42, user: owner, author_association: 'OWNER', issue_url: issueURL,
+    created_at: '2027-01-01T00:00:00Z', updated_at: '2027-01-01T00:00:00Z',
     body: '/app-open-pr\n' + JSON.stringify(command) } };
 const context = { repo: commentRepo, ref: 'refs/heads/main', attempt: '1' };
 
@@ -333,7 +334,8 @@ test('別repo、外部actor、Bot、編集、PR、閉じたIssue、再実行、�
     { sender: { ...owner, type: 'Bot' } }, { comment: { ...event.comment, user: { ...owner, id: 1 } } },
     { comment: { ...event.comment, author_association: 'MEMBER' } }, { action: 'edited' },
     { issue: { ...event.issue, pull_request: {} } }, { issue: { ...event.issue, state: 'closed' } },
-    { comment: { ...event.comment, issue_url: 'other' } }, { repository: { ...event.repository, private: false } },
+    { comment: { ...event.comment, issue_url: 'other' } },
+    { comment: { ...event.comment, updated_at: '2027-01-01T00:00:01Z' } }, { repository: { ...event.repository, private: false } },
   ]) assert.throws(() => commentRequest({ ...event, ...mutation }, context));
   for (const mutation of [{ attempt: '2' }, { ref: 'refs/heads/Main' }, { repo: 'other/repo' }])
     assert.throws(() => commentRequest(event, { ...context, ...mutation }));
@@ -349,7 +351,7 @@ test('通常コメント、誤ったマーカー、未知キー、重複キー�
   }
 });
 
-function requestAPI({ existing = [], issueChange = false, changedComment = false, changedHeadAt, postChange = {} } = {}) {
+function requestAPI({ existing = [], issueChange = false, changedComment = false, editedComment = false, changedHeadAt, postChange = {} } = {}) {
   const request = commentRequest(event, context);
   const pr = openPRFixture(request.inputs, commentRepo);
   const posts = [];
@@ -359,7 +361,8 @@ function requestAPI({ existing = [], issueChange = false, changedComment = false
       ? { ...ref, object: { ...ref.object, sha: 'b'.repeat(40) } } : ref;
     if (path.startsWith(root + '/pulls?')) return existing;
     if (path === root + '/issues/148') return issueChange ? { ...event.issue, state: 'closed' } : event.issue;
-    if (path === root + '/issues/comments/42') return changedComment ? { ...event.comment, body: 'edited' } : event.comment;
+    if (path === root + '/issues/comments/42') return changedComment ? { ...event.comment, body: 'edited' } :
+      editedComment ? { ...event.comment, updated_at: '2027-01-01T00:00:01Z' } : event.comment;
     if (path === root + '/pulls') {
       posts.push(payload);
       return { ...pr, ...postChange };
@@ -379,7 +382,7 @@ test('同一内容の既存PRは再作成せず、それ以外の競合、閉鎖
   await run(repeat.request.inputs, commentRepo, repeat.api, repeat.request.issue);
   assert.equal(repeat.posts.length, 0);
   for (const options of [{ existing: [{ ...normal.pr, body: 'different' }] },
-    { existing: [normal.pr, normal.pr] }, { existing: [{ ...normal.pr, state: 'closed' }] }, { issueChange: true }, { changedComment: true },
+    { existing: [normal.pr, normal.pr] }, { existing: [{ ...normal.pr, state: 'closed' }] }, { issueChange: true }, { changedComment: true }, { editedComment: true },
     { changedHeadAt: 1 }, { changedHeadAt: 2 }]) {
     const failure = requestAPI(options);
     await assert.rejects(run(failure.request.inputs, commentRepo, failure.api, failure.request.issue));
@@ -444,7 +447,9 @@ test('CLI executeでコメントからAppトークンを使う起票経路を検
       ? ${JSON.stringify(JSON.stringify(event))} : read(path, ...args);
     syncBuiltinESMExports();
     globalThis.fetch = async (url, options) => {
-      if (options.headers.Authorization !== 'Bearer fake-app') throw Error('unexpected token');
+      const issueRead = url.includes('/issues/');
+      if (options.headers.Authorization !== (issueRead ? 'Bearer read-only' : 'Bearer fake-app') ||
+          (issueRead && options.method !== 'GET')) throw Error('unexpected token or method');
       if (url === 'https://api.github.com${root}/issues/148') return Response.json(${JSON.stringify(event.issue)});
       if (url === 'https://api.github.com${root}/issues/comments/42') return Response.json(${JSON.stringify(event.comment)});
       if (url === 'https://api.github.com${root}/git/ref/heads/feature/a') return Response.json(${JSON.stringify(ref)});
@@ -461,8 +466,45 @@ test('CLI executeでコメントからAppトークンを使う起票経路を検
   const result = spawnSync(process.execPath,
     ['--import', 'data:text/javascript,' + encodeURIComponent(mock), '.github/app.mjs', 'execute'],
     { encoding: 'utf8', env: { GITHUB_EVENT_PATH: 'mock-event', GITHUB_EVENT_NAME: 'issue_comment',
-      GITHUB_REPOSITORY: commentRepo, GITHUB_REF: context.ref, GITHUB_RUN_ATTEMPT: '1', APP_TOKEN: 'fake-app' } });
+      GITHUB_REPOSITORY: commentRepo, GITHUB_REF: context.ref, GITHUB_RUN_ATTEMPT: '1', APP_TOKEN: 'fake-app', READ_TOKEN: 'read-only' } });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /https:\/\/github.com\/netakiryosuke\/retail-commerce-platform\/pull\/1/);
   assert.doesNotMatch(result.stdout, /fake-app|echo hi/);
+});
+
+test('起票のロックはheadで共通化し、その他の手動実行はrun IDごとに独立する', () => {
+  const mocks = [
+    [{ inputs: input }, 'workflow_dispatch', '101', 'pr-feature/a'],
+    [{ inputs: { ...input, head: 'Feature/A' } }, 'workflow_dispatch', '102', 'pr-feature/a'],
+    [event, 'issue_comment', '103', 'pr-feature/a'],
+    [{ inputs: { operation: 'smoke' } }, 'workflow_dispatch', '104', 'run-104'],
+    [{ inputs: comment }, 'workflow_dispatch', '105', 'run-105'],
+  ];
+  for (const [payload, eventName, runId, expected] of mocks) {
+    const mock = `
+      import fs from 'node:fs';
+      import { syncBuiltinESMExports } from 'node:module';
+      const read = fs.readFileSync;
+      fs.readFileSync = (path, ...args) => path === 'mock-event'
+        ? ${JSON.stringify(JSON.stringify(payload))} : read(path, ...args);
+      fs.appendFileSync = (path, data) => {
+        if (path !== 'mock-output') throw Error('unexpected output');
+        process.stdout.write(data);
+      };
+      syncBuiltinESMExports();
+      globalThis.fetch = async url => {
+        if (url === 'https://api.github.com${root}/issues/148') return Response.json(${JSON.stringify(event.issue)});
+        if (url === 'https://api.github.com${root}/issues/comments/42') return Response.json(${JSON.stringify(event.comment)});
+        if (url === 'https://api.github.com${root}/git/ref/heads/feature/a') return Response.json(${JSON.stringify(ref)});
+        throw Error('unexpected URL');
+      };
+    `;
+    const result = spawnSync(process.execPath,
+      ['--import', 'data:text/javascript,' + encodeURIComponent(mock), '.github/app.mjs', 'validate'],
+      { encoding: 'utf8', env: { GITHUB_EVENT_PATH: 'mock-event', GITHUB_EVENT_NAME: eventName,
+        GITHUB_REPOSITORY: commentRepo, GITHUB_REF: context.ref, GITHUB_RUN_ATTEMPT: '1',
+        GITHUB_RUN_ID: runId, GITHUB_OUTPUT: 'mock-output', READ_TOKEN: 'read-only' } });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, 'lock=' + expected + '\n');
+  }
 });

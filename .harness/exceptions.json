@@ -1692,6 +1692,30 @@
       "approvedAt": "2026-12-31T19:11:46Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/218#issuecomment-8263168169",
       "reason": "#31 本人照会のJWT Resource Server依存をBoot管理版で追加。#218承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.check-scope-change",
+      "file": "services/member/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/configuration/ruleSettings",
+      "fingerprint": "200010220a9835857f87b77c81b3188e78f06b78f3988b2274795008e1f2bde8",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T22:43:18Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/257#issuecomment-8267230435",
+      "reason": "#251 会員に実装済みの4層が揃ったためlayered.requireFourLayers=trueを有効化。#257 PO承認済み実測指紋のみ。"
+    },
+    {
+      "module": "services/member",
+      "ruleId": "spring.rest-domain-contract",
+      "file": "src/main/java/com/netakiryosuke/member/presentation/MemberController.java",
+      "target": "com.netakiryosuke.member.presentation.MemberController#get(java.lang.String) @ PARAMETERIZED_TYPE",
+      "fingerprint": "8620661c764bda1645ed1888a54ea734ea190419fe8ca24174918b6586a7c16f",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T22:43:18Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/257#issuecomment-8267230435",
+      "reason": "#215 承認済み本人照会のHTTP表現と現在認可済みIdPメールを維持するための最小presentation投影。Profile/ConsentはDomain型を使用。#257 承認済み実測指紋のみ、#250の業務API設計再点検で再評価・不要時削除。"
     }
   ]
 }

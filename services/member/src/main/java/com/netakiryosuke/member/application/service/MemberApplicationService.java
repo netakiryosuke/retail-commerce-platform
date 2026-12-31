@@ -10,17 +10,11 @@ import com.netakiryosuke.member.security.IdentityUnavailableException;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.web.context.annotation.RequestScope;
 
-@Service
-@RequestScope
-@ConditionalOnProperty(prefix = "member.security.customer", name = "issuer")
 public class MemberApplicationService {
     private final AuthenticatedIdentityProvider authenticatedIdentityProvider;
     private final MemberIdentityLinkRepository memberIdentityLinkRepository;

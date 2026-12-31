@@ -1,4 +1,4 @@
-package com.netakiryosuke.ec.infrastructure.outbox;
+package com.netakiryosuke.ec.infrastructure.dao;
 
 import java.time.OffsetDateTime;
 import java.util.Optional;
@@ -7,10 +7,10 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-class OutboxDeliveryStore {
+public class OutboxDeliveryDao {
     private final JdbcClient jdbcClient;
 
-    public OutboxDeliveryStore(JdbcClient jdbcClient) {
+    public OutboxDeliveryDao(JdbcClient jdbcClient) {
         this.jdbcClient = jdbcClient;
     }
 
@@ -87,9 +87,18 @@ class OutboxDeliveryStore {
                 .single();
     }
 
-    record Backlog(
+    public record Backlog(
             long unsentCount,
             OffsetDateTime oldestOccurredAt
+    ) {
+    }
+
+    public record ClaimedOutboxEvent(
+            UUID eventId,
+            UUID orderId,
+            UUID leaseId,
+            int attemptCount,
+            String payload
     ) {
     }
 

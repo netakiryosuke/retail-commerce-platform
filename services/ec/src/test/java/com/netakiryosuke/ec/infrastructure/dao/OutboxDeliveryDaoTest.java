@@ -1,5 +1,6 @@
-package com.netakiryosuke.ec.infrastructure.outbox;
+package com.netakiryosuke.ec.infrastructure.dao;
 
+import com.netakiryosuke.ec.infrastructure.dao.OutboxDeliveryDao.ClaimedOutboxEvent;
 import java.sql.ResultSet;
 import java.time.OffsetDateTime;
 import java.util.Optional;
@@ -11,11 +12,11 @@ import org.mockito.Mockito;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
-class OutboxDeliveryStoreTest {
+class OutboxDeliveryDaoTest {
     private final JdbcClient jdbcClient = Mockito.mock(JdbcClient.class);
     private final JdbcClient.StatementSpec statement =
             Mockito.mock(JdbcClient.StatementSpec.class, Mockito.RETURNS_SELF);
-    private final OutboxDeliveryStore outboxDeliveryStore = new OutboxDeliveryStore(jdbcClient);
+    private final OutboxDeliveryDao outboxDeliveryDao = new OutboxDeliveryDao(jdbcClient);
     private final ClaimedOutboxEvent event = new ClaimedOutboxEvent(UUID.randomUUID(), UUID.randomUUID(),
             UUID.randomUUID(), 1, "{\"fixture\":true}");
 
@@ -39,7 +40,7 @@ class OutboxDeliveryStoreTest {
         });
 
         // When
-        Optional<ClaimedOutboxEvent> result = outboxDeliveryStore.claim();
+        Optional<ClaimedOutboxEvent> result = outboxDeliveryDao.claim();
 
         // Then
         Assertions.assertThat(result).contains(event);
@@ -57,7 +58,7 @@ class OutboxDeliveryStoreTest {
         Mockito.when(claimQuery.optional()).thenReturn(Optional.empty());
 
         // When
-        Optional<ClaimedOutboxEvent> result = outboxDeliveryStore.claim();
+        Optional<ClaimedOutboxEvent> result = outboxDeliveryDao.claim();
 
         // Then
         Assertions.assertThat(result).isEmpty();
@@ -71,7 +72,7 @@ class OutboxDeliveryStoreTest {
         Mockito.when(statement.update()).thenReturn(1);
 
         // When
-        boolean acknowledged = outboxDeliveryStore.acknowledge(event);
+        boolean acknowledged = outboxDeliveryDao.acknowledge(event);
 
         // Then
         Assertions.assertThat(acknowledged).isTrue();
@@ -89,7 +90,7 @@ class OutboxDeliveryStoreTest {
         Mockito.when(statement.update()).thenReturn(0);
 
         // When
-        boolean acknowledged = outboxDeliveryStore.acknowledge(event);
+        boolean acknowledged = outboxDeliveryDao.acknowledge(event);
 
         // Then
         Assertions.assertThat(acknowledged).isFalse();
@@ -103,7 +104,7 @@ class OutboxDeliveryStoreTest {
         Mockito.when(statement.update()).thenReturn(1);
 
         // When
-        boolean retried = outboxDeliveryStore.retry(event);
+        boolean retried = outboxDeliveryDao.retry(event);
 
         // Then
         Assertions.assertThat(retried).isTrue();
@@ -124,7 +125,7 @@ class OutboxDeliveryStoreTest {
         Mockito.when(statement.update()).thenReturn(0);
 
         // When
-        boolean retried = outboxDeliveryStore.retry(repeated);
+        boolean retried = outboxDeliveryDao.retry(repeated);
 
         // Then
         Assertions.assertThat(retried).isFalse();
@@ -141,20 +142,20 @@ class OutboxDeliveryStoreTest {
         ResultSet resultSet = Mockito.mock(ResultSet.class);
         Mockito.when(resultSet.getLong("unsent_count")).thenReturn(3L);
         Mockito.when(resultSet.getObject("oldest_occurred_at", OffsetDateTime.class)).thenReturn(oldest);
-        JdbcClient.MappedQuerySpec<OutboxDeliveryStore.Backlog> backlogQuery = Mockito.mock();
+        JdbcClient.MappedQuerySpec<OutboxDeliveryDao.Backlog> backlogQuery = Mockito.mock();
         Mockito.when(jdbcClient.sql(Mockito.anyString())).thenReturn(statement);
-        Mockito.when(statement.query(Mockito.<RowMapper<OutboxDeliveryStore.Backlog>>any())).thenAnswer(invocation -> {
-            RowMapper<OutboxDeliveryStore.Backlog> mapper = invocation.getArgument(0);
-            OutboxDeliveryStore.Backlog mapped = mapper.mapRow(resultSet, 0);
+        Mockito.when(statement.query(Mockito.<RowMapper<OutboxDeliveryDao.Backlog>>any())).thenAnswer(invocation -> {
+            RowMapper<OutboxDeliveryDao.Backlog> mapper = invocation.getArgument(0);
+            OutboxDeliveryDao.Backlog mapped = mapper.mapRow(resultSet, 0);
             Mockito.when(backlogQuery.single()).thenReturn(mapped);
             return backlogQuery;
         });
 
         // When
-        OutboxDeliveryStore.Backlog backlog = outboxDeliveryStore.backlog();
+        OutboxDeliveryDao.Backlog backlog = outboxDeliveryDao.backlog();
 
         // Then
-        Assertions.assertThat(backlog).isEqualTo(new OutboxDeliveryStore.Backlog(3, oldest));
+        Assertions.assertThat(backlog).isEqualTo(new OutboxDeliveryDao.Backlog(3, oldest));
         Mockito.verify(jdbcClient).sql(Mockito.contains("WHERE state <> 'SENT'"));
     }
 
@@ -165,19 +166,19 @@ class OutboxDeliveryStoreTest {
         ResultSet resultSet = Mockito.mock(ResultSet.class);
         Mockito.when(resultSet.getLong("unsent_count")).thenReturn(0L);
         Mockito.when(resultSet.getObject("oldest_occurred_at", OffsetDateTime.class)).thenReturn(null);
-        JdbcClient.MappedQuerySpec<OutboxDeliveryStore.Backlog> backlogQuery = Mockito.mock();
+        JdbcClient.MappedQuerySpec<OutboxDeliveryDao.Backlog> backlogQuery = Mockito.mock();
         Mockito.when(jdbcClient.sql(Mockito.anyString())).thenReturn(statement);
-        Mockito.when(statement.query(Mockito.<RowMapper<OutboxDeliveryStore.Backlog>>any())).thenAnswer(invocation -> {
-            RowMapper<OutboxDeliveryStore.Backlog> mapper = invocation.getArgument(0);
-            OutboxDeliveryStore.Backlog mapped = mapper.mapRow(resultSet, 0);
+        Mockito.when(statement.query(Mockito.<RowMapper<OutboxDeliveryDao.Backlog>>any())).thenAnswer(invocation -> {
+            RowMapper<OutboxDeliveryDao.Backlog> mapper = invocation.getArgument(0);
+            OutboxDeliveryDao.Backlog mapped = mapper.mapRow(resultSet, 0);
             Mockito.when(backlogQuery.single()).thenReturn(mapped);
             return backlogQuery;
         });
 
         // When
-        OutboxDeliveryStore.Backlog backlog = outboxDeliveryStore.backlog();
+        OutboxDeliveryDao.Backlog backlog = outboxDeliveryDao.backlog();
 
         // Then
-        Assertions.assertThat(backlog).isEqualTo(new OutboxDeliveryStore.Backlog(0, null));
+        Assertions.assertThat(backlog).isEqualTo(new OutboxDeliveryDao.Backlog(0, null));
     }
 }

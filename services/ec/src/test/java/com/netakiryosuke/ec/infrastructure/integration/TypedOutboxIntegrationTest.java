@@ -1,54 +1,60 @@
-package com.netakiryosuke.ec.infrastructure.outbox;
+package com.netakiryosuke.ec.infrastructure.integration;
 
-import java.time.Duration;
+import com.netakiryosuke.ec.domain.event.OrderEvent;
+import com.netakiryosuke.ec.domain.repository.OrderEventRepository;
+import com.netakiryosuke.ec.infrastructure.configuration.OutboxPublisherProperties;
+import com.netakiryosuke.ec.infrastructure.dao.OutboxDeliveryDao.ClaimedOutboxEvent;
+import com.netakiryosuke.ec.infrastructure.dao.OutboxDeliveryDao;
+import com.netakiryosuke.ec.infrastructure.job.OutboxDeliveryJob;
+import com.netakiryosuke.ec.infrastructure.publisher.OrderEventKafkaPublisher;
+import com.netakiryosuke.ec.infrastructure.repository.JdbcOrderEventRepository;
+import com.netakiryosuke.ec.test.support.OutboxFixtureDatabase;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
-import com.netakiryosuke.ec.domain.event.OrderEvent;
-import com.netakiryosuke.ec.domain.repository.OrderEventRepository;
-import com.netakiryosuke.ec.test.support.OutboxFixtureDatabase;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Future;
+import java.util.UUID;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.AdminClientConfig;
-import org.apache.kafka.clients.consumer.OffsetAndMetadata;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.TestInstance;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.clients.consumer.OffsetAndMetadata;
+import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
-import org.apache.kafka.clients.producer.ProducerConfig;
-import org.springframework.kafka.core.DefaultKafkaProducerFactory;
-import org.springframework.kafka.core.KafkaTemplate;
-import java.util.UUID;
 import org.assertj.core.api.Assertions;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Bean;
-import org.springframework.jdbc.datasource.DataSourceTransactionManager;
-import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.kafka.core.DefaultKafkaProducerFactory;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -69,7 +75,7 @@ class TypedOutboxIntegrationTest {
     private static final UUID OTHER_EVENT_ID = UUID.fromString("018f0000-0000-7000-8000-000000000031");
     private AnnotationConfigApplicationContext context;
     private OrderEventRepository orderEventRepository;
-    private OutboxDeliveryStore outboxDeliveryStore;
+    private OutboxDeliveryDao outboxDeliveryDao;
     private JdbcClient jdbcClient;
     private PlatformTransactionManager transactionManager;
     private DataSource fixtureDataSource;
@@ -110,7 +116,7 @@ class TypedOutboxIntegrationTest {
         context.register(FixtureConfiguration.class);
         context.refresh();
         orderEventRepository = context.getBean(OrderEventRepository.class);
-        outboxDeliveryStore = context.getBean(OutboxDeliveryStore.class);
+        outboxDeliveryDao = context.getBean(OutboxDeliveryDao.class);
         jdbcClient = context.getBean(JdbcClient.class);
         transactionManager = context.getBean(PlatformTransactionManager.class);
         Assertions.assertThat(jdbcClient.sql("""
@@ -150,8 +156,8 @@ class TypedOutboxIntegrationTest {
         }
 
         @Bean
-        OutboxDeliveryStore outboxDeliveryStore(JdbcClient jdbcClient) {
-            return new OutboxDeliveryStore(jdbcClient);
+        OutboxDeliveryDao outboxDeliveryDao(JdbcClient jdbcClient) {
+            return new OutboxDeliveryDao(jdbcClient);
         }
     }
 
@@ -205,7 +211,7 @@ class TypedOutboxIntegrationTest {
         });
         // Then
         Assertions.assertThat(outsideTransaction).isInstanceOf(IllegalTransactionStateException.class);
-        Assertions.assertThat(outboxDeliveryStore.claim()).isEmpty();
+        Assertions.assertThat(outboxDeliveryDao.claim()).isEmpty();
         Assertions.assertThat(orderCount(ORDER_ID)).isZero();
     }
 
@@ -218,25 +224,25 @@ class TypedOutboxIntegrationTest {
             appendAccepted();
             appendCancelled();
         });
-        ClaimedOutboxEvent firstClaim = outboxDeliveryStore.claim().orElseThrow();
+        ClaimedOutboxEvent firstClaim = outboxDeliveryDao.claim().orElseThrow();
         Assertions.assertThat(firstClaim.eventId()).isEqualTo(FIRST_EVENT_ID);
-        Assertions.assertThat(outboxDeliveryStore.claim()).isEmpty();
+        Assertions.assertThat(outboxDeliveryDao.claim()).isEmpty();
         jdbcClient.sql("""
                 UPDATE ec.outbox_events SET lease_until = CURRENT_TIMESTAMP - INTERVAL '1 second'
                 WHERE event_id = :eventId
                 """).param("eventId", FIRST_EVENT_ID).update();
         // When
-        ClaimedOutboxEvent reclaimed = outboxDeliveryStore.claim().orElseThrow();
+        ClaimedOutboxEvent reclaimed = outboxDeliveryDao.claim().orElseThrow();
         // Then
         Assertions.assertThat(reclaimed.eventId()).isEqualTo(firstClaim.eventId());
         Assertions.assertThat(reclaimed.payload()).isEqualTo(firstClaim.payload());
         Assertions.assertThat(reclaimed.leaseId()).isNotEqualTo(firstClaim.leaseId());
         Assertions.assertThat(reclaimed.attemptCount()).isEqualTo(2);
-        Assertions.assertThat(outboxDeliveryStore.acknowledge(firstClaim)).isFalse();
-        Assertions.assertThat(outboxDeliveryStore.retry(firstClaim)).isFalse();
-        Assertions.assertThat(outboxDeliveryStore.claim()).isEmpty();
-        Assertions.assertThat(outboxDeliveryStore.acknowledge(reclaimed)).isTrue();
-        Assertions.assertThat(outboxDeliveryStore.claim().orElseThrow().eventId()).isEqualTo(SECOND_EVENT_ID);
+        Assertions.assertThat(outboxDeliveryDao.acknowledge(firstClaim)).isFalse();
+        Assertions.assertThat(outboxDeliveryDao.retry(firstClaim)).isFalse();
+        Assertions.assertThat(outboxDeliveryDao.claim()).isEmpty();
+        Assertions.assertThat(outboxDeliveryDao.acknowledge(reclaimed)).isTrue();
+        Assertions.assertThat(outboxDeliveryDao.claim().orElseThrow().eventId()).isEqualTo(SECOND_EVENT_ID);
     }
 
     @Test
@@ -248,20 +254,20 @@ class TypedOutboxIntegrationTest {
             appendAccepted();
             appendCancelled();
         });
-        ClaimedOutboxEvent firstClaim = outboxDeliveryStore.claim().orElseThrow();
+        ClaimedOutboxEvent firstClaim = outboxDeliveryDao.claim().orElseThrow();
         // When
-        Assertions.assertThat(outboxDeliveryStore.retry(firstClaim)).isTrue();
+        Assertions.assertThat(outboxDeliveryDao.retry(firstClaim)).isTrue();
         // Then
-        Assertions.assertThat(outboxDeliveryStore.claim()).isEmpty();
+        Assertions.assertThat(outboxDeliveryDao.claim()).isEmpty();
         jdbcClient.sql("""
                 UPDATE ec.outbox_events SET next_attempt_at = CURRENT_TIMESTAMP - INTERVAL '1 second'
                 WHERE event_id = :eventId
                 """).param("eventId", FIRST_EVENT_ID).update();
-        ClaimedOutboxEvent secondClaim = outboxDeliveryStore.claim().orElseThrow();
+        ClaimedOutboxEvent secondClaim = outboxDeliveryDao.claim().orElseThrow();
         Assertions.assertThat(secondClaim.eventId()).isEqualTo(FIRST_EVENT_ID);
         Assertions.assertThat(secondClaim.payload()).isEqualTo(firstClaim.payload());
-        Assertions.assertThat(outboxDeliveryStore.acknowledge(secondClaim)).isTrue();
-        Assertions.assertThat(outboxDeliveryStore.claim().orElseThrow().eventId()).isEqualTo(SECOND_EVENT_ID);
+        Assertions.assertThat(outboxDeliveryDao.acknowledge(secondClaim)).isTrue();
+        Assertions.assertThat(outboxDeliveryDao.claim().orElseThrow().eventId()).isEqualTo(SECOND_EVENT_ID);
     }
 
     @Test
@@ -284,7 +290,7 @@ class TypedOutboxIntegrationTest {
                         .param("eventId", FIRST_EVENT_ID).query(UUID.class).single();
                 try {
                     List<Future<Optional<ClaimedOutboxEvent>>> results = executor.<Optional<ClaimedOutboxEvent>>invokeAll(
-                            List.of(outboxDeliveryStore::claim, outboxDeliveryStore::claim), 10, TimeUnit.SECONDS);
+                            List.of(outboxDeliveryDao::claim, outboxDeliveryDao::claim), 10, TimeUnit.SECONDS);
                     // 別TXで先行行が必ずロックされている間に二つのclaim結果を確認する。
                     return Stream.concat(results.get(0).get().stream(), results.get(1).get().stream())
                             .map(ClaimedOutboxEvent::eventId).toList();
@@ -298,7 +304,7 @@ class TypedOutboxIntegrationTest {
         }
         // Then
         Assertions.assertThat(claimedIds).containsExactly(OTHER_EVENT_ID);
-        Assertions.assertThat(outboxDeliveryStore.claim().orElseThrow().eventId()).isEqualTo(FIRST_EVENT_ID);
+        Assertions.assertThat(outboxDeliveryDao.claim().orElseThrow().eventId()).isEqualTo(FIRST_EVENT_ID);
     }
 
     @Test
@@ -326,7 +332,7 @@ class TypedOutboxIntegrationTest {
         Assertions.assertThat(savedAndReplayed).hasSize(2);
         Assertions.assertThat(savedAndReplayed.getFirst().eventId()).isEqualTo(FIRST_EVENT_ID);
         Assertions.assertThat(savedAndReplayed.getLast()).isEqualTo(savedAndReplayed.getFirst());
-        Assertions.assertThat(outboxDeliveryStore.backlog().unsentCount()).isEqualTo(1);
+        Assertions.assertThat(outboxDeliveryDao.backlog().unsentCount()).isEqualTo(1);
         Assertions.assertThat(jdbcClient.sql("SELECT business_key FROM ec.outbox_events WHERE event_id = :eventId")
                 .param("eventId", FIRST_EVENT_ID).query(String.class).single())
                 .isEqualTo("orderaccepted:" + ORDER_ID);
@@ -350,7 +356,7 @@ class TypedOutboxIntegrationTest {
                 }));
                 // 元注文ロックを保持したまま別TXの結果を取得する。
                 Throwable failure = Assertions.catchThrowable(() -> blocked.get(5, TimeUnit.SECONDS));
-                Assertions.assertThat(outboxDeliveryStore.backlog().unsentCount()).isZero();
+                Assertions.assertThat(outboxDeliveryDao.backlog().unsentCount()).isZero();
                 return failure;
             });
         }
@@ -359,7 +365,7 @@ class TypedOutboxIntegrationTest {
         Assertions.assertThat(lockedFailure).isInstanceOf(ExecutionException.class)
                 .hasCauseInstanceOf(IllegalStateException.class);
         Assertions.assertThat(lockedFailure.getCause()).hasMessage("Outboxの永続化に失敗しました").hasNoCause();
-        Assertions.assertThat(outboxDeliveryStore.backlog().unsentCount()).isEqualTo(1);
+        Assertions.assertThat(outboxDeliveryDao.backlog().unsentCount()).isEqualTo(1);
     }
 
     @Test
@@ -407,7 +413,7 @@ class TypedOutboxIntegrationTest {
             insertOrder(ORDER_ID, MEMBER_ID);
             appendAccepted();
         });
-        ClaimedOutboxEvent claimed = outboxDeliveryStore.claim().orElseThrow();
+        ClaimedOutboxEvent claimed = outboxDeliveryDao.claim().orElseThrow();
         boolean staleAcknowledgement;
         // When
         try (KafkaConsumer<String, String> firstConsumer = consumer(bootstrapServers);
@@ -419,7 +425,8 @@ class TypedOutboxIntegrationTest {
             KafkaTemplate<String, String> firstKafkaTemplate = new KafkaTemplate<>(firstProducerFactory);
             firstKafkaTemplate.setProducerListener(null);
             try {
-                Assertions.assertThat(new OrderEventKafkaPublisher(firstKafkaTemplate).publish(claimed)).isTrue();
+                Assertions.assertThat(new OrderEventKafkaPublisher(firstKafkaTemplate,
+                        new OutboxPublisherProperties(topic, Duration.ofSeconds(40))).publish(claimed)).isTrue();
             } finally {
                 closeProducer(firstKafkaTemplate, firstProducerFactory);
             }
@@ -431,18 +438,19 @@ class TypedOutboxIntegrationTest {
             KafkaTemplate<String, String> restartedKafkaTemplate = new KafkaTemplate<>(restartedProducerFactory);
             restartedKafkaTemplate.setProducerListener(null);
             try {
-                new OutboxDeliveryJob(outboxDeliveryStore,
-                        new OrderEventKafkaPublisher(restartedKafkaTemplate)).deliverNext();
+                new OutboxDeliveryJob(outboxDeliveryDao,
+                        new OrderEventKafkaPublisher(restartedKafkaTemplate,
+                                new OutboxPublisherProperties(topic, Duration.ofSeconds(40)))).deliverNext();
             } finally {
                 closeProducer(restartedKafkaTemplate, restartedProducerFactory);
             }
-            staleAcknowledgement = outboxDeliveryStore.acknowledge(claimed);
+            staleAcknowledgement = outboxDeliveryDao.acknowledge(claimed);
             assertReceivedTwice(firstConsumer, claimed);
             assertReceivedTwice(secondConsumer, claimed);
         }
         // Then
         Assertions.assertThat(staleAcknowledgement).isFalse();
-        Assertions.assertThat(outboxDeliveryStore.backlog().unsentCount()).isZero();
+        Assertions.assertThat(outboxDeliveryDao.backlog().unsentCount()).isZero();
     }
 
     private static DefaultKafkaProducerFactory<String, String> producerFactory(String bootstrapServers) {

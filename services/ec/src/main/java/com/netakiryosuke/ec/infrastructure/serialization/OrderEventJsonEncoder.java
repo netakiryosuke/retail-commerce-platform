@@ -1,14 +1,18 @@
-package com.netakiryosuke.ec.infrastructure.outbox;
+package com.netakiryosuke.ec.infrastructure.serialization;
 
 import com.netakiryosuke.ec.domain.event.OrderEvent;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import tools.jackson.databind.json.JsonMapper;
 
-final class OrderEventJsonEncoder {
-    private final JsonMapper jsonMapper = JsonMapper.builder().build();
+public final class OrderEventJsonEncoder {
+    private final JsonMapper jsonMapper;
 
-    String encode(OrderEvent event) {
+    public OrderEventJsonEncoder() {
+        this.jsonMapper = JsonMapper.builder().build();
+    }
+
+    public String encode(OrderEvent event) {
         Map<String, Object> envelope = new LinkedHashMap<>();
         envelope.put("schemaVersion", 1);
         envelope.put("eventId", event.eventId().toString());

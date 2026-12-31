@@ -1524,6 +1524,126 @@
       "approvedAt": "2026-12-31T19:53:35Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/227#issuecomment-8264015621",
       "reason": "#206/#214 PO指示のGitHub標準pathsによるカテゴリ限定CI。全PRのbase固定差分検査、main全回帰、共有・未知対象、実smokeと固定gateを維持。#227承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.check-scope-change",
+      "file": "services/mock-psp/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/executions/migrations/configuration/files",
+      "fingerprint": "b6ecdbf19ebdfad02b248dec8bf890df50a5e0e5ece7a72e0cb6ea754b47eff1",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T19:53:35Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/227#issuecomment-8264015621",
+      "reason": "#74 模擬PSP V2 migration SQLをHarness検査対象に追加。#227承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": ".github/workflows/ci.yml",
+      "target": ".github/workflows/ci.yml",
+      "fingerprint": "de7288ec890674e138ddd043df8d484ab459b5899dab531db19052cf5ad32d61",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T22:29:25Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/255#issuecomment-8266984851",
+      "reason": "#252/#253 中央OpenAPI 7仕様のHarness v0.6.0/Spectral検査を専用POM・CIで有効化。#255承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": "docs/api/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin",
+      "fingerprint": "0dfc08fd2bcc971e3a875bbe9ddbcf80a72bb219b8864400e84bd44341105daf",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T22:29:25Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/255#issuecomment-8266984851",
+      "reason": "#252/#253 中央OpenAPI 7仕様のHarness v0.6.0/Spectral検査を専用POM・CIで有効化。#255承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": "docs/api/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/executions/openapi/configuration/operationIdPattern",
+      "fingerprint": "676ae8b5f3099f3d4dea9abc051063d417e7bf0be621b8bb358fe69935551551",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T22:29:25Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/255#issuecomment-8266984851",
+      "reason": "#252/#253 中央OpenAPI 7仕様のHarness v0.6.0/Spectral検査を専用POM・CIで有効化。#255承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": "docs/api/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/executions/openapi/configuration/resourceSet",
+      "fingerprint": "3bac3a9224045d053201d3ab51bbf3d2435a3495e5d8f5e81722546ba49e863c",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T22:29:25Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/255#issuecomment-8266984851",
+      "reason": "#252/#253 中央OpenAPI 7仕様のHarness v0.6.0/Spectral検査を専用POM・CIで有効化。#255承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": "docs/api/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/executions/openapi/goals",
+      "fingerprint": "b4755781433ddffc5c27a6f69ce4609887baf3e3d174318426b17957a47aa6cd",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T22:29:25Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/255#issuecomment-8266984851",
+      "reason": "#252/#253 中央OpenAPI 7仕様のHarness v0.6.0/Spectral検査を専用POM・CIで有効化。#255承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": "docs/api/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/executions/openapi/phase",
+      "fingerprint": "a279999e0c6728c36bba5259a729a477c8495eb01d113044307243d732c6cad1",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T22:29:25Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/255#issuecomment-8266984851",
+      "reason": "#252/#253 中央OpenAPI 7仕様のHarness v0.6.0/Spectral検査を専用POM・CIで有効化。#255承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": "docs/api/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/version",
+      "fingerprint": "de4eaad97f9959855c237d3eb7fc313917aaf778d089c007997025ceb787e40d",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T22:29:25Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/255#issuecomment-8266984851",
+      "reason": "#252/#253 中央OpenAPI 7仕様のHarness v0.6.0/Spectral検査を専用POM・CIで有効化。#255承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.check-scope-change",
+      "file": "docs/api/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/executions/openapi/configuration/files",
+      "fingerprint": "708e6cc1111a4db2f1b4fb5935c0ad604836cec9ce3bb642bc3da2b67ed60b66",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T22:29:25Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/255#issuecomment-8266984851",
+      "reason": "#252/#253 中央OpenAPI 7仕様のHarness v0.6.0/Spectral検査を専用POM・CIで有効化。#255承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.check-scope-change",
+      "file": "docs/api/pom.xml",
+      "target": "packaging",
+      "fingerprint": "275a5ac7c77525828e7dd23d53e1aea4e3a371f27126cabecf68ce5f7ceecf63",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T22:29:25Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/255#issuecomment-8266984851",
+      "reason": "#252/#253 中央OpenAPI 7仕様のHarness v0.6.0/Spectral検査を専用POM・CIで有効化。#255承認済み実測指紋のみ。"
     }
   ]
 }

@@ -57,7 +57,8 @@ public record PointReservation(
         this.state = state;
         this.version = version;
         DomainValidator.validate(this);
-        if (protectedPrincipal > amount || (state != PointReservationState.HELD && protectedPrincipal != 0)) {
+        if (protectedPrincipal > amount || (state != PointReservationState.HELD && protectedPrincipal != 0)
+                || (state == PointReservationState.CONSUMED && orderId == null)) {
             throw new IllegalArgumentException("Invalid reservation principal");
         }
     }
@@ -71,12 +72,29 @@ public record PointReservation(
                 protectedPrincipal - amount, reservedAt, epoch, state, Math.incrementExact(version));
     }
 
-    PointReservation complete(PointReservationState terminalState) {
+    PointReservation bindOrder(UUID expectedOrderId) {
+        if (expectedOrderId == null) {
+            throw new IllegalArgumentException("Missing order identifier");
+        }
+        if (orderId != null) {
+            if (!orderId.equals(expectedOrderId)) {
+                throw new IllegalStateException("Reservation belongs to another order");
+            }
+            return this;
+        }
         requireHeld();
-        if (terminalState == PointReservationState.HELD) {
+        return new PointReservation(id, memberId, reservationKey, checkoutId, attemptId, expectedOrderId, amount,
+                protectedPrincipal, reservedAt, epoch, state, Math.incrementExact(version));
+    }
+
+    PointReservation complete(PointReservationState terminalState, UUID expectedOrderId) {
+        requireHeld();
+        if (terminalState == PointReservationState.HELD || (terminalState == PointReservationState.CONSUMED
+                && (orderId == null || !orderId.equals(expectedOrderId)))
+                || (orderId != null && !orderId.equals(expectedOrderId))) {
             throw new IllegalArgumentException("Invalid reservation terminal state");
         }
-        return new PointReservation(id, memberId, reservationKey, checkoutId, attemptId, orderId, amount, 0,
+        return new PointReservation(id, memberId, reservationKey, checkoutId, attemptId, expectedOrderId, amount, 0,
                 reservedAt, epoch, terminalState, Math.incrementExact(version));
     }
 

@@ -17,6 +17,8 @@ import org.junit.jupiter.api.Test;
 class PointAccountTest {
     private static final UUID MEMBER_ID = UUID.fromString("11111111-1111-4111-8111-111111111111");
     private static final UUID FIRST_ID = UUID.fromString("0195f8ab-1234-7000-8000-000000000001");
+    private static final UUID ORDER_ID = UUID.fromString("33333333-3333-4333-8333-333333333333");
+    private static final UUID OTHER_ORDER_ID = UUID.fromString("44444444-4444-4444-8444-444444444444");
     private static final UUID SECOND_ID = UUID.fromString("0195f8ab-1234-7000-8000-000000000002");
     private static final Instant NOW = Instant.parse("2027-01-01T00:00:00Z");
     private static final Instant EXPIRED = Instant.parse("2028-01-01T15:00:00Z");
@@ -73,7 +75,8 @@ class PointAccountTest {
 
         // When
         PointAccount expired = account.expire(EXPIRED).account();
-        PointMutation consumed = expired.consume(FIRST_ID, EXPIRED);
+        PointAccount bound = bind(expired, FIRST_ID, ORDER_ID, EXPIRED);
+        PointMutation consumed = bound.consume(FIRST_ID, ORDER_ID, EXPIRED);
 
         // Then
         Assertions.assertThat(account.balance()).isEqualTo(50);
@@ -86,7 +89,7 @@ class PointAccountTest {
         Assertions.assertThat(consumed.account().reserved()).isZero();
         Assertions.assertThat(consumed.account().reservations().getFirst().state()).isEqualTo(PointReservationState.CONSUMED);
         Assertions.assertThat(consumed.ledger()).extracting(PointLedgerDelta::balanceDelta).containsExactly(-80L);
-        Assertions.assertThatThrownBy(() -> consumed.account().release(FIRST_ID, EXPIRED)).isInstanceOf(IllegalStateException.class);
+        Assertions.assertThatThrownBy(() -> consumed.account().releaseOrder(FIRST_ID, ORDER_ID, EXPIRED)).isInstanceOf(IllegalStateException.class);
     }
 
     @Test
@@ -96,7 +99,7 @@ class PointAccountTest {
         PointAccount account = reserved(100, 80).revoke(50, NOW).account().earn(40, EXPIRED).account();
 
         // When
-        PointMutation mutation = account.release(FIRST_ID, EXPIRED);
+        PointMutation mutation = account.releaseCompensation(FIRST_ID, EXPIRED);
 
         // Then
         Assertions.assertThat(account.balance()).isEqualTo(90);
@@ -122,7 +125,8 @@ class PointAccountTest {
         PointAccount revoked = held.revoke(50, NOW.plusSeconds(2)).account();
 
         // When
-        PointMutation consumed = revoked.consume(SECOND_ID, NOW.plusSeconds(3));
+        PointAccount bound = bind(revoked, SECOND_ID, ORDER_ID, NOW.plusSeconds(3));
+        PointMutation consumed = bound.consume(SECOND_ID, ORDER_ID, NOW.plusSeconds(3));
 
         // Then
         Assertions.assertThat(revoked.reservations()).extracting(PointReservation::protectedPrincipal).containsExactly(50L, 0L);
@@ -131,7 +135,7 @@ class PointAccountTest {
         Assertions.assertThat(consumed.account().balance()).isEqualTo(20);
         Assertions.assertThat(consumed.account().reserved()).isEqualTo(50);
         Assertions.assertThat(consumed.account().availableAt(NOW, true)).isZero();
-        PointAccount released = consumed.account().release(FIRST_ID, NOW.plusSeconds(4)).account();
+        PointAccount released = consumed.account().releaseCompensation(FIRST_ID, NOW.plusSeconds(4)).account();
         Assertions.assertThat(released.realizedDebt()).isZero();
         Assertions.assertThat(released.availablePrincipal()).isEqualTo(20);
         Assertions.assertThat(released.balance()).isEqualTo(20);
@@ -159,7 +163,8 @@ class PointAccountTest {
     @DisplayName("付与0・返還は期限を延長せず、閉鎖済世代の返還は同額失効する")
     void returnsWithoutExtendingExpiry() {
         // Given
-        PointAccount account = reserved(100, 80).consume(FIRST_ID, NOW).account();
+        PointAccount account = bind(reserved(100, 80), FIRST_ID, ORDER_ID, NOW)
+                .consume(FIRST_ID, ORDER_ID, NOW).account();
         Instant later = NOW.plusSeconds(86400);
 
         // When
@@ -239,7 +244,7 @@ class PointAccountTest {
                 80, true, NOW);
         PointMutation revoked = held.account().revoke(50, NOW);
         PointMutation nextEpoch = revoked.account().earn(40, EXPIRED);
-        PointMutation released = nextEpoch.account().release(FIRST_ID, EXPIRED);
+        PointMutation released = nextEpoch.account().releaseCompensation(FIRST_ID, EXPIRED);
 
         // When
         List<PointLedgerDelta> ledger = List.of(earned, held, revoked, nextEpoch, released).stream()
@@ -258,6 +263,137 @@ class PointAccountTest {
         Assertions.assertThat(debt).isEqualTo(released.account().realizedDebt());
         Assertions.assertThat(protectedPrincipal).isZero();
         Assertions.assertThat(balance).isEqualTo(40);
+    }
+
+    @Test
+    @DisplayName("注文成立で予約の会員・Checkout・利用数・注文IDを固定し、相反更新を拒否する")
+    void bindsOrderBeforeConsumption() {
+        // Given
+        PointAccount account = reserved(100, 80);
+        PointReservation reservation = account.reservations().getFirst();
+
+        // When・Then
+        Assertions.assertThatThrownBy(() -> account.consume(FIRST_ID, ORDER_ID, NOW))
+                .isInstanceOf(IllegalStateException.class);
+        Assertions.assertThatThrownBy(() -> account.bindOrder(FIRST_ID, ORDER_ID, UUID.randomUUID(),
+                reservation.checkoutId(), 80, NOW)).isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> account.bindOrder(FIRST_ID, ORDER_ID, MEMBER_ID,
+                UUID.randomUUID(), 80, NOW)).isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> account.bindOrder(FIRST_ID, ORDER_ID, MEMBER_ID,
+                reservation.checkoutId(), 79, NOW)).isInstanceOf(IllegalArgumentException.class);
+        PointAccount bound = bind(account, FIRST_ID, ORDER_ID, NOW);
+        Assertions.assertThat(bound.reservations().getFirst().orderId()).isEqualTo(ORDER_ID);
+        Assertions.assertThat(bind(bound, FIRST_ID, ORDER_ID, NOW)).isSameAs(bound);
+        Assertions.assertThatThrownBy(() -> bind(bound, FIRST_ID, OTHER_ORDER_ID, NOW))
+                .isInstanceOf(IllegalStateException.class);
+        Assertions.assertThatThrownBy(() -> bound.consume(FIRST_ID, OTHER_ORDER_ID, NOW))
+                .isInstanceOf(IllegalStateException.class);
+        Assertions.assertThatThrownBy(() -> bound.releaseCompensation(FIRST_ID, NOW))
+                .isInstanceOf(IllegalStateException.class);
+        PointAccount consumed = bound.consume(FIRST_ID, ORDER_ID, NOW).account();
+        Assertions.assertThat(consumed.reservations().getFirst().state()).isEqualTo(PointReservationState.CONSUMED);
+        Assertions.assertThat(consumed.reservations().getFirst().orderId()).isEqualTo(ORDER_ID);
+        Assertions.assertThatThrownBy(() -> new PointReservation(FIRST_ID, MEMBER_ID, "key", reservation.checkoutId(),
+                reservation.attemptId(), null, 80, 0, NOW, 1, PointReservationState.CONSUMED, 1))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("遅延OrderAcceptedより先に注文取消を固定解放し、遅延成立で予約を復活させない")
+    void releasesBeforeDelayedAcceptance() {
+        // Given
+        PointAccount account = reserved(100, 80);
+
+        // When
+        PointAccount cancelled = account.releaseOrder(FIRST_ID, ORDER_ID, NOW).account();
+        PointAccount compensated = account.releaseCompensation(FIRST_ID, NOW).account();
+
+        // Then
+        Assertions.assertThat(cancelled.reservations().getFirst().orderId()).isEqualTo(ORDER_ID);
+        Assertions.assertThat(cancelled.reservations().getFirst().state()).isEqualTo(PointReservationState.RELEASED);
+        Assertions.assertThat(bind(cancelled, FIRST_ID, ORDER_ID, NOW)).isSameAs(cancelled);
+        Assertions.assertThatThrownBy(() -> bind(cancelled, FIRST_ID, OTHER_ORDER_ID, NOW))
+                .isInstanceOf(IllegalStateException.class);
+        Assertions.assertThatThrownBy(() -> cancelled.consume(FIRST_ID, ORDER_ID, NOW))
+                .isInstanceOf(IllegalStateException.class);
+        Assertions.assertThat(compensated.reservations().getFirst().orderId()).isNull();
+        Assertions.assertThatThrownBy(() -> bind(compensated, FIRST_ID, ORDER_ID, NOW))
+                .isInstanceOf(IllegalStateException.class);
+        PointAccount bound = bind(account, FIRST_ID, ORDER_ID, NOW);
+        Assertions.assertThatThrownBy(() -> bound.releaseOrder(FIRST_ID, OTHER_ORDER_ID, NOW))
+                .isInstanceOf(IllegalStateException.class);
+        Assertions.assertThatThrownBy(() -> account.releaseOrder(FIRST_ID, null, NOW))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("世代初回付与時刻は延長で変わらず、復元時の世代外予約と閉鎖前の次世代を拒否する")
+    void validatesEpochChronology() {
+        // Given
+        PointAccount account = reserved(100, 80);
+        Instant extension = NOW.plusSeconds(86400);
+        PointAccount extended = account.earn(40, extension).account();
+        PointValidityPeriod period = extended.validityPeriods().getFirst();
+        PointReservation reservation = extended.reservations().getFirst();
+        Instant actualClosure = EXPIRED.plusSeconds(86400 * 4);
+        PointAccount closed = account.expire(actualClosure).account();
+        PointValidityPeriod prior = closed.validityPeriods().getFirst();
+        PointValidityPeriod earlyNext = PointValidityPeriod.open(2, EXPIRED);
+
+        // When・Then
+        Assertions.assertThat(period.openedAt()).isEqualTo(NOW);
+        Assertions.assertThat(period.lastEarnedOn()).isEqualTo(LocalDate.of(2027, 1, 2));
+        Assertions.assertThat(extended.reservations().getFirst().reservedAt()).isEqualTo(NOW);
+        PointReservation tooEarly = new PointReservation(reservation.id(), MEMBER_ID, reservation.reservationKey(),
+                reservation.checkoutId(), reservation.attemptId(), null, 80, 80, NOW.minusSeconds(1), 1,
+                PointReservationState.HELD, 0);
+        Assertions.assertThatThrownBy(() -> new PointAccount(MEMBER_ID, 140, 60, 0, 80, PointAccountState.ACTIVE,
+                2, 1L, List.of(period), List.of(tooEarly))).isInstanceOf(IllegalArgumentException.class);
+        PointReservation tooLate = new PointReservation(reservation.id(), MEMBER_ID, reservation.reservationKey(),
+                reservation.checkoutId(), reservation.attemptId(), null, 80, 80, actualClosure, 1,
+                PointReservationState.HELD, 0);
+        Assertions.assertThatThrownBy(() -> new PointAccount(MEMBER_ID, 80, 0, 0, 80, PointAccountState.ACTIVE,
+                2, 1L, List.of(prior), List.of(tooLate))).isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> new PointAccount(MEMBER_ID, 80, 0, 0, 80, PointAccountState.ACTIVE,
+                2, 2L, List.of(prior, earlyNext), closed.reservations())).isInstanceOf(IllegalArgumentException.class);
+        PointAccount actualNext = closed.earn(5, actualClosure).account();
+        Assertions.assertThat(actualNext.validityPeriods().getLast().openedAt()).isEqualTo(actualClosure);
+        Assertions.assertThat(actualNext.returnPoints(1, 1, actualClosure).account().balance()).isEqualTo(85);
+    }
+
+    @Test
+    @DisplayName("台帳の偽造差分・欠落・返還失効ペアの不完全記録を拒否する")
+    void rejectsInconsistentMutationLedger() {
+        // Given
+        PointAccount empty = PointAccount.empty(MEMBER_ID);
+        PointMutation earned = empty.earn(10, NOW);
+        PointAccount expired = earned.account().expire(EXPIRED).account();
+        PointMutation closedReturn = expired.returnPoints(5, 1, EXPIRED);
+        PointMutation held = earned.account().reserve(FIRST_ID, "first", UUID.randomUUID(), UUID.randomUUID(),
+                5, true, NOW);
+        PointLedgerDelta invalidPrincipal = new PointLedgerDelta(PointTransactionKind.RESERVE, 0, 5, -5, 0,
+                10, 5, 1L, NOW, List.of(new PointLedgerDelta.PrincipalChange(FIRST_ID, 4, 4)));
+        PointLedgerDelta wrongKind = new PointLedgerDelta(PointTransactionKind.REVOKE, 10, 0, 10, 0,
+                10, 0, 1L, NOW, List.of());
+
+        // When・Then
+        Assertions.assertThatThrownBy(() -> new PointMutation(empty, earned.account(), List.of()))
+                .isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> new PointMutation(empty, earned.account(), List.of(wrongKind)))
+                .isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> new PointMutation(earned.account(), held.account(), List.of(invalidPrincipal)))
+                .isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> new PointMutation(expired, closedReturn.account(),
+                List.of(closedReturn.ledger().getFirst()))).isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThat(new PointMutation(expired, closedReturn.account(), closedReturn.ledger()).account())
+                .isSameAs(closedReturn.account());
+    }
+
+    private static PointAccount bind(PointAccount account, UUID reservationId, UUID orderId, Instant now) {
+        PointReservation reservation = account.reservations().stream().filter(candidate -> candidate.id().equals(reservationId))
+                .findFirst().orElseThrow();
+        return account.bindOrder(reservationId, orderId, account.memberId(), reservation.checkoutId(), reservation.amount(), now)
+                .account();
     }
 
     private static PointAccount reserved(long earned, long points) {

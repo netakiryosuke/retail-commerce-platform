@@ -15,8 +15,10 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -80,12 +82,13 @@ public record PointAccount(
         if (currentEpoch == null && (!validityPeriods.isEmpty() || availablePrincipal != 0 || !reservations.isEmpty())) {
             throw new IllegalArgumentException("Missing point validity epoch");
         }
-        Set<Long> epochs = new HashSet<>();
+        Map<Long, PointValidityPeriod> epochs = new HashMap<>();
         PointValidityPeriod previous = null;
         for (PointValidityPeriod period : validityPeriods.stream()
                 .sorted(Comparator.comparingLong(PointValidityPeriod::epoch)).toList()) {
-            if (!epochs.add(period.epoch()) || (previous != null
-                    && (previous.closedAt() == null || !period.lastEarnedOn().isAfter(previous.validThrough())))) {
+            if (epochs.putIfAbsent(period.epoch(), period) != null || (previous == null && period.epoch() != 1)
+                    || (previous != null && (period.epoch() != Math.incrementExact(previous.epoch())
+                        || previous.closedAt() == null || period.openedAt().isBefore(previous.closedAt())))) {
                 throw new IllegalArgumentException("Conflicting point validity periods");
             }
             previous = period;
@@ -101,7 +104,8 @@ public record PointAccount(
         Set<List<UUID>> attempts = new HashSet<>();
         Set<UUID> orders = new HashSet<>();
         for (PointReservation reservation : reservations) {
-            if (!memberId.equals(reservation.memberId()) || !epochs.contains(reservation.epoch())
+            PointValidityPeriod period = epochs.get(reservation.epoch());
+            if (!memberId.equals(reservation.memberId()) || period == null || !period.containsReservation(reservation.reservedAt())
                     || !reservationIds.add(reservation.id()) || !reservationKeys.add(reservation.reservationKey())
                     || !attempts.add(List.of(reservation.checkoutId(), reservation.attemptId()))
                     || (reservation.orderId() != null && reservation.state() != PointReservationState.RELEASED
@@ -153,7 +157,7 @@ public record PointAccount(
     public PointMutation expire(Instant now) {
         PointValidityPeriod period = currentPeriod();
         if (period == null || period.closedAt() != null || !period.isExpiredAt(now)) {
-            return new PointMutation(this, List.of());
+            return new PointMutation(this, this, List.of());
         }
         PointAccount after = updated(0, realizedDebt, replacePeriod(period.close(now)), reservations, currentEpoch);
         return change(after, PointTransactionKind.EXPIRE, period.epoch(), now);
@@ -231,41 +235,86 @@ public record PointAccount(
         return append(expiration, before.change(after, PointTransactionKind.REVOKE, before.currentEpoch, now));
     }
 
-    public PointMutation consume(UUID reservationId, Instant now) {
+    public PointMutation bindOrder(UUID reservationId, UUID orderId, UUID expectedMemberId, UUID checkoutId,
+            long points, Instant now) {
+        requireActive();
+        PointReservation reservation = lookupReservation(reservationId);
+        verifyOperationTime(reservation, now);
+        if (!memberId.equals(expectedMemberId) || !reservation.checkoutId().equals(checkoutId)
+                || reservation.amount() != points) {
+            throw new IllegalArgumentException("Order acceptance differs from reservation");
+        }
+        PointReservation bound = reservation.bindOrder(orderId);
+        if (bound == reservation) {
+            return new PointMutation(this, this, List.of());
+        }
+        PointMutation expiration = expire(now);
+        PointAccount before = expiration.account();
+        PointAccount after = before.updated(before.availablePrincipal, before.realizedDebt, before.validityPeriods,
+                before.replaceReservation(bound), before.currentEpoch);
+        return append(expiration, new PointMutation(before, after, List.of()));
+    }
+
+    public PointMutation consume(UUID reservationId, UUID expectedOrderId, Instant now) {
         requireActive();
         PointMutation expiration = expire(now);
         PointAccount before = expiration.account();
         PointReservation reservation = before.lookupHeld(reservationId);
+        verifyOperationTime(reservation, now);
+        if (reservation.orderId() == null || !reservation.orderId().equals(expectedOrderId)) {
+            throw new IllegalStateException("Reservation is not bound to the expected order");
+        }
         long shortage = reservation.amount() - reservation.protectedPrincipal();
         long fromPrincipal = Math.min(before.availablePrincipal, shortage);
         long debt = PointAmounts.checked(Math.addExact(before.realizedDebt, shortage - fromPrincipal));
         PointAccount after = before.updated(before.availablePrincipal - fromPrincipal, debt, before.validityPeriods,
-                before.replaceReservation(reservation.complete(PointReservationState.CONSUMED)), before.currentEpoch);
+                before.replaceReservation(reservation.complete(PointReservationState.CONSUMED, expectedOrderId)), before.currentEpoch);
         return append(expiration, before.change(after, PointTransactionKind.CONSUME, reservation.epoch(), now));
     }
 
-    public PointMutation release(UUID reservationId, Instant now) {
+    public PointMutation releaseCompensation(UUID reservationId, Instant now) {
         requireActive();
+        PointReservation reservation = lookupHeld(reservationId);
+        if (reservation.orderId() != null) {
+            throw new IllegalStateException("Bound reservation cannot be released as checkout compensation");
+        }
+        return releaseHeld(reservationId, null, now);
+    }
+
+    public PointMutation releaseOrder(UUID reservationId, UUID orderId, Instant now) {
+        requireActive();
+        if (orderId == null) {
+            throw new IllegalArgumentException("Order cancellation requires order identifier");
+        }
+        PointReservation reservation = lookupHeld(reservationId);
+        if (reservation.orderId() != null && !reservation.orderId().equals(orderId)) {
+            throw new IllegalStateException("Reservation belongs to another order");
+        }
+        return releaseHeld(reservationId, orderId, now);
+    }
+
+    private PointMutation releaseHeld(UUID reservationId, UUID orderId, Instant now) {
         PointMutation expiration = expire(now);
         PointAccount before = expiration.account();
         PointReservation reservation = before.lookupHeld(reservationId);
+        verifyOperationTime(reservation, now);
         long principal = reservation.protectedPrincipal();
         boolean current = before.isOpenEpoch(reservation.epoch());
         if (current) {
             long debtOffset = Math.min(before.realizedDebt, principal);
             PointAccount after = before.updated(PointAmounts.checked(Math.addExact(before.availablePrincipal,
                     principal - debtOffset)), before.realizedDebt - debtOffset, before.validityPeriods,
-                    before.replaceReservation(reservation.complete(PointReservationState.RELEASED)), before.currentEpoch);
+                    before.replaceReservation(reservation.complete(PointReservationState.RELEASED, orderId)), before.currentEpoch);
             return append(expiration, before.change(after, PointTransactionKind.RELEASE, reservation.epoch(), now));
         }
         PointAccount after = before.updated(before.availablePrincipal, before.realizedDebt, before.validityPeriods,
-                before.replaceReservation(reservation.complete(PointReservationState.RELEASED)), before.currentEpoch);
+                before.replaceReservation(reservation.complete(PointReservationState.RELEASED, orderId)), before.currentEpoch);
         // 解放は保証額、失効は実在原資にだけ対応する。
         PointLedgerDelta release = new PointLedgerDelta(PointTransactionKind.RELEASE, 0, -reservation.amount(),
                 0, 0, before.balance, after.reserved, reservation.epoch(), now, List.of());
         PointLedgerDelta expiry = principal == 0 ? null : before.delta(after, PointTransactionKind.EXPIRE,
                 reservation.epoch(), now, 0);
-        return append(expiration, new PointMutation(after, expiry == null ? List.of(release) : List.of(release, expiry)));
+        return append(expiration, new PointMutation(before, after, expiry == null ? List.of(release) : List.of(release, expiry)));
     }
 
     public PointMutation returnPoints(long points, long sourceEpoch, Instant now) {
@@ -273,8 +322,10 @@ public record PointAccount(
         PointAmounts.positive(points);
         PointMutation expiration = expire(now);
         PointAccount before = expiration.account();
-        if (before.validityPeriods.stream().noneMatch(period -> period.epoch() == sourceEpoch)) {
-            throw new IllegalArgumentException("Unknown point validity epoch");
+        PointValidityPeriod sourcePeriod = before.validityPeriods.stream().filter(period -> period.epoch() == sourceEpoch)
+                .findFirst().orElseThrow(() -> new IllegalArgumentException("Unknown point validity epoch"));
+        if (now.isBefore(sourcePeriod.openedAt())) {
+            throw new IllegalArgumentException("Return predates point validity period");
         }
         if (!before.isOpenEpoch(sourceEpoch)) {
             // 元世代が閉鎖済みなら返還と同額失効を一つの操作で記録する。
@@ -285,7 +336,7 @@ public record PointAccount(
                     before.balance, before.reserved, sourceEpoch, now, List.of());
             PointAccount after = before.updated(before.availablePrincipal, before.realizedDebt, before.validityPeriods,
                     before.reservations, before.currentEpoch);
-            return append(expiration, new PointMutation(after, List.of(returned, expired)));
+            return append(expiration, new PointMutation(before, after, List.of(returned, expired)));
         }
         long debtOffset = Math.min(before.realizedDebt, points);
         PointAccount after = before.updated(PointAmounts.checked(Math.addExact(before.availablePrincipal,
@@ -299,9 +350,18 @@ public record PointAccount(
         return period != null && period.closedAt() == null && period.epoch() == epoch;
     }
 
+    private static void verifyOperationTime(PointReservation reservation, Instant now) {
+        if (now.isBefore(reservation.reservedAt())) {
+            throw new IllegalArgumentException("Operation predates point reservation");
+        }
+    }
+
+    private PointReservation lookupReservation(UUID reservationId) {
+        return reservations.stream().filter(candidate -> candidate.id().equals(reservationId)).findFirst().orElseThrow();
+    }
+
     private PointReservation lookupHeld(UUID reservationId) {
-        PointReservation reservation = reservations.stream()
-                .filter(candidate -> candidate.id().equals(reservationId)).findFirst().orElseThrow();
+        PointReservation reservation = lookupReservation(reservationId);
         reservation.requireHeld();
         return reservation;
     }
@@ -328,7 +388,7 @@ public record PointAccount(
     }
 
     private PointMutation change(PointAccount after, PointTransactionKind kind, Long epoch, Instant now) {
-        return new PointMutation(after, List.of(delta(after, kind, epoch, now, after.reserved - reserved)));
+        return new PointMutation(this, after, List.of(delta(after, kind, epoch, now, after.reserved - reserved)));
     }
 
     private PointLedgerDelta delta(PointAccount after, PointTransactionKind kind, Long epoch, Instant now,
@@ -348,8 +408,11 @@ public record PointAccount(
     }
 
     private static PointMutation append(PointMutation first, PointMutation second) {
+        if (!first.account().equals(second.before())) {
+            throw new IllegalArgumentException("Disconnected point mutations");
+        }
         List<PointLedgerDelta> ledger = new ArrayList<>(first.ledger());
         ledger.addAll(second.ledger());
-        return new PointMutation(second.account(), ledger);
+        return new PointMutation(first.before(), second.account(), ledger);
     }
 }

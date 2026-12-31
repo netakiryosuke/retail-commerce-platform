@@ -13,6 +13,9 @@ public record PointValidityPeriod(
         @Positive
         @Max(PointAmounts.MAX)
         long epoch,
+        // 復元時は世代の最初のEARN履歴から取得する。延長時の最終獲得日では代用しない。
+        @NotNull
+        Instant openedAt,
         @NotNull
         LocalDate lastEarnedOn,
         @NotNull
@@ -20,13 +23,14 @@ public record PointValidityPeriod(
         Instant closedAt) {
     private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Tokyo");
 
-    public PointValidityPeriod(long epoch, LocalDate lastEarnedOn, LocalDate validThrough, Instant closedAt) {
+    public PointValidityPeriod(long epoch, Instant openedAt, LocalDate lastEarnedOn, LocalDate validThrough, Instant closedAt) {
         this.epoch = epoch;
+        this.openedAt = openedAt;
         this.lastEarnedOn = lastEarnedOn;
         this.validThrough = validThrough;
         this.closedAt = closedAt;
         DomainValidator.validate(this);
-        if (!lastEarnedOn.plusYears(1).equals(validThrough)
+        if (businessDate(openedAt).isAfter(lastEarnedOn) || !lastEarnedOn.plusYears(1).equals(validThrough)
                 || (closedAt != null && !businessDate(closedAt).isAfter(validThrough))) {
             throw new IllegalArgumentException("Invalid point validity period");
         }
@@ -38,7 +42,7 @@ public record PointValidityPeriod(
 
     static PointValidityPeriod open(long epoch, Instant now) {
         LocalDate day = businessDate(now);
-        return new PointValidityPeriod(epoch, day, day.plusYears(1), null);
+        return new PointValidityPeriod(epoch, now, day, day.plusYears(1), null);
     }
 
     boolean isExpiredAt(Instant now) {
@@ -47,13 +51,18 @@ public record PointValidityPeriod(
 
     PointValidityPeriod extend(Instant now) {
         LocalDate day = businessDate(now);
-        if (closedAt != null || day.isBefore(lastEarnedOn) || isExpiredAt(now)) {
+        if (closedAt != null || now.isBefore(openedAt) || day.isBefore(lastEarnedOn) || isExpiredAt(now)) {
             throw new IllegalStateException("Cannot extend point validity period");
         }
-        return open(epoch, now);
+        return new PointValidityPeriod(epoch, openedAt, day, day.plusYears(1), null);
+    }
+
+    boolean containsReservation(Instant reservedAt) {
+        return !reservedAt.isBefore(openedAt) && !isExpiredAt(reservedAt)
+                && (closedAt == null || reservedAt.isBefore(closedAt));
     }
 
     PointValidityPeriod close(Instant now) {
-        return new PointValidityPeriod(epoch, lastEarnedOn, validThrough, now);
+        return new PointValidityPeriod(epoch, openedAt, lastEarnedOn, validThrough, now);
     }
 }

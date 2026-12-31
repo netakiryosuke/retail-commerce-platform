@@ -172,6 +172,42 @@ class ListenerProofTest(unittest.TestCase):
         with patch.object(shutil, "which", return_value="/usr/bin/ss"), patch.object(subprocess, "run", return_value=denied):
             self.assertIsNone(PROBE["ss_listeners"](GROUP, {}, self.proc))
 
+    def test_diagnostic_labels_are_fixed_and_do_not_include_input(self):
+        with self.assertRaisesRegex(PROBE["ListenerProofError"], "^membership$"):
+            PROBE["procfs_listeners"](GROUP, self.proc, self.get_group, lambda pid: 999, target_port=PORT)
+        fd = self.proc / "101/fd/0"
+        fd.unlink()
+        fd.symlink_to("socket:[untrusted-content]")
+        with self.assertRaisesRegex(PROBE["ListenerProofError"], "^fd-parse$"):
+            self.listeners()
+        fd.unlink()
+        fd.symlink_to("socket:[111]")
+        self.tables["tcp"] = "malformed-untrusted-content\n"
+        self.write_tables()
+        with self.assertRaisesRegex(PROBE["ListenerProofError"], "^native-table$"):
+            self.listeners()
+        self.tables["tcp"] = row("127.0.0.1", PORT, "0A", 666)
+        self.write_tables()
+        with self.assertRaisesRegex(PROBE["ListenerProofError"], "^foreign-target$"):
+            self.listeners()
+        with self.assertRaisesRegex(PROBE["ListenerProofError"], "^non-loopback$"):
+            PROBE["checked_listeners"]([("tcp", ipaddress.ip_address("192.0.2.2"), PORT)], PORT)
+        with self.assertRaisesRegex(PROBE["ListenerProofError"], "^target-mismatch$"):
+            PROBE["checked_listeners"]([], PORT)
+
+    def test_ss_mismatch_and_unstable_snapshot_have_fixed_labels(self):
+        globals_ = PROBE["verify_loopback_listeners"].__globals__
+        expected = ("tcp", ipaddress.ip_address("127.0.0.1"), PORT)
+        extra = ("tcp", ipaddress.ip_address("127.0.0.1"), PORT + 1)
+        with patch.dict(globals_, {"procfs_listeners": Mock(return_value=[expected]),
+                                    "ss_listeners": Mock(return_value=[expected, extra])}):
+            with self.assertRaisesRegex(PROBE["ListenerProofError"], "^ss-mismatch$"):
+                PROBE["verify_loopback_listeners"](GROUP, PORT, {}, self.proc)
+        globals_ = PROBE["procfs_listeners"].__globals__
+        with patch.dict(globals_, {"socket_snapshot": Mock(side_effect=FileNotFoundError("untrusted-content"))}):
+            with self.assertRaisesRegex(PROBE["ListenerProofError"], "^unstable-snapshot$"):
+                self.listeners()
+
     def test_cleanup_signals_owned_group_even_when_leader_exited(self):
         process = Mock(pid=GROUP)
         identity = (GROUP, GROUP, GROUP, 123456)

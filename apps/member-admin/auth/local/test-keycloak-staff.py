@@ -21,6 +21,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from enum import Enum
 from html.parser import HTMLParser
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
@@ -374,6 +375,32 @@ def in_group(pid, group):
         return False
 
 
+class ListenerReason(Enum):
+    MEMBERSHIP = "membership"
+    NAMESPACE = "namespace"
+    FD_PARSE = "fd-parse"
+    NATIVE_TABLE = "native-table"
+    UNSTABLE = "unstable-snapshot"
+    FOREIGN_TARGET = "foreign-target"
+    NON_LOOPBACK = "non-loopback"
+    TARGET_MISMATCH = "target-mismatch"
+    SS_COMMAND = "ss-command"
+    SS_PARSE = "ss-parse"
+    SS_MISMATCH = "ss-mismatch"
+    PROC_ACCESS = "proc-access"
+
+
+class ListenerProofError(RuntimeError):
+    def __init__(self, reason):
+        self.reason = reason
+        super().__init__(reason.value)
+
+
+def require_listener(condition, reason):
+    if not condition:
+        raise ListenerProofError(reason)
+
+
 def ss_listeners(group, environment, work):
     ss = shutil.which("ss", path="/usr/bin:/bin")
     if ss is None:
@@ -387,17 +414,20 @@ def ss_listeners(group, environment, work):
             if "netlink" in message and ("operation not permitted" in message or "permission denied" in message):
                 # The managed executor can deny netlink even when ss exits zero.
                 return None
-            require(False)
+            raise ListenerProofError(ListenerReason.SS_COMMAND)
         for line in result.stdout.splitlines():
             fields = line.split()
             pids = [int(pid) for pid in re.findall(r"pid=(\d+)", line)]
             if not any(in_group(pid, group) for pid in pids):
                 continue
-            require(len(fields) > 4)
-            local = fields[3]
-            host, raw_port = local.rsplit(":", 1)
-            host = host.strip("[]").split("%", 1)[0]
-            owned.append((protocol, ipaddress.ip_address(host), int(raw_port)))
+            require_listener(len(fields) > 4, ListenerReason.SS_PARSE)
+            try:
+                local = fields[3]
+                host, raw_port = local.rsplit(":", 1)
+                host = host.strip("[]").split("%", 1)[0]
+                owned.append((protocol, ipaddress.ip_address(host), int(raw_port)))
+            except ValueError:
+                raise ListenerProofError(ListenerReason.SS_PARSE) from None
     return owned
 
 
@@ -419,26 +449,27 @@ def socket_snapshot(group, proc, get_group, get_session):
             continue
         if not belongs:
             continue
-        require(get_session(pid) == group and item.stat().st_uid == os.getuid())
+        require_listener(get_session(pid) == group and item.stat().st_uid == os.getuid(), ListenerReason.MEMBERSHIP)
         namespaces.add(os.readlink(item / "ns/net"))
         sockets = set()
         for fd in (item / "fd").iterdir():
             link = os.readlink(fd)
             match = re.fullmatch(r"socket:\[(\d+)\]", link)
-            require(not link.startswith("socket:") or match is not None)
+            require_listener(not link.startswith("socket:") or match is not None, ListenerReason.FD_PARSE)
             if match:
                 inode = int(match.group(1))
-                require(inode > 0)
+                require_listener(inode > 0, ListenerReason.FD_PARSE)
                 sockets.add(inode)
         snapshot[pid] = frozenset(sockets)
-    require(bool(snapshot) and namespaces == {probe_namespace})
+    require_listener(bool(snapshot), ListenerReason.MEMBERSHIP)
+    require_listener(namespaces == {probe_namespace}, ListenerReason.NAMESPACE)
     return snapshot, probe_namespace
 
 
 def proc_address(value, family):
     raw, port = value.split(":")
     address = bytes.fromhex(raw)
-    require(len(address) == (4 if family == 4 else 16) and len(port) == 4)
+    require_listener(len(address) == (4 if family == 4 else 16) and len(port) == 4, ListenerReason.NATIVE_TABLE)
     # Linux renders each native-endian 32-bit word in hexadecimal.
     if family == 4:
         address = address[::-1]
@@ -457,10 +488,10 @@ def owned_proc_listeners(proc, snapshot, target_port=None):
     for protocol, family, table in (("tcp", 4, "tcp"), ("tcp", 6, "tcp6"),
                                     ("udp", 4, "udp"), ("udp", 6, "udp6")):
         lines = (net / table).read_text(encoding="ascii").splitlines()
-        require(bool(lines) and "local_address" in lines[0].split())
+        require_listener(bool(lines) and "local_address" in lines[0].split(), ListenerReason.NATIVE_TABLE)
         for line in lines[1:]:
             fields = line.split()
-            require(len(fields) >= 10)
+            require_listener(len(fields) >= 10, ListenerReason.NATIVE_TABLE)
             inode = int(fields[9])
             if protocol == "tcp" and fields[3] != "0A":
                 continue
@@ -472,10 +503,10 @@ def owned_proc_listeners(proc, snapshot, target_port=None):
                 continue
             listener = (protocol, address, port)
             if protocol == "tcp" and port == target_port:
-                require(inode not in target or target[inode] == listener)
+                require_listener(inode not in target or target[inode] == listener, ListenerReason.NATIVE_TABLE)
                 target[inode] = listener
             if inode in owned_inodes:
-                require(inode not in observed or observed[inode] == listener)
+                require_listener(inode not in observed or observed[inode] == listener, ListenerReason.NATIVE_TABLE)
                 observed[inode] = listener
     return observed, target
 
@@ -492,25 +523,29 @@ def procfs_listeners(group, proc=Path("/proc"), get_group=os.getpgid, get_sessio
                 third = socket_snapshot(group, proc, get_group, get_session)
                 if second == third and observed == repeated:
                     owned_inodes = set().union(*first[0].values())
-                    require(observed[1].keys() <= owned_inodes)
+                    require_listener(observed[1].keys() <= owned_inodes, ListenerReason.FOREIGN_TARGET)
                     return list(observed[0].values())
         except (FileNotFoundError, ProcessLookupError):
             pass
+        except (ValueError, IndexError):
+            raise ListenerProofError(ListenerReason.NATIVE_TABLE) from None
+        except OSError:
+            raise ListenerProofError(ListenerReason.PROC_ACCESS) from None
         time.sleep(0.1)
-    require(False)
+    raise ListenerProofError(ListenerReason.UNSTABLE)
 
 
 def checked_listeners(owned, port, allow_pending=False):
     expected = ("tcp", ipaddress.ip_address("127.0.0.1"), port)
     for _, address, _ in owned:
         if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
-            require(address.ipv4_mapped.is_loopback)
+            require_listener(address.ipv4_mapped.is_loopback, ListenerReason.NON_LOOPBACK)
         else:
-            require(address.is_loopback)
+            require_listener(address.is_loopback, ListenerReason.NON_LOOPBACK)
     targets = {listener for listener in owned if listener[0] == "tcp" and listener[2] == port}
     if not targets and allow_pending:
         raise ListenerNotReady()
-    require(targets == {expected})
+    require_listener(targets == {expected}, ListenerReason.TARGET_MISMATCH)
 
 
 def verify_loopback_listeners(group, port, environment, work, allow_pending=False):
@@ -519,9 +554,12 @@ def verify_loopback_listeners(group, port, environment, work, allow_pending=Fals
     supplemental = ss_listeners(group, environment, work)
     if supplemental is None:
         return "procfs"
-    checked_listeners(supplemental, port)
+    try:
+        checked_listeners(supplemental, port)
+    except ListenerProofError:
+        raise ListenerProofError(ListenerReason.SS_MISMATCH) from None
     # ss may omit connected bound UDP sockets; the mandatory procfs proof covers them.
-    require(set(supplemental) <= set(owned))
+    require_listener(set(supplemental) <= set(owned), ListenerReason.SS_MISMATCH)
     return "procfs+ss"
 
 
@@ -731,7 +769,8 @@ def main():
                     callback.shutdown()
                     callback.server_close()
     except Exception as error:
-        print("Staff probe failed at stage:", stage, "-", type(error).__name__, flush=True)
+        reason = error.reason.value if isinstance(error, ListenerProofError) else type(error).__name__
+        print("Staff probe failed at stage:", stage, "-", reason, flush=True)
         raise SystemExit(1) from None
 
 

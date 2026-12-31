@@ -122,13 +122,13 @@ class JdbcAuthorizationRepositoryIntegrationTest {
     @DisplayName("消費済み確認を再消費できず異なる商店から顧客集約を取得できない")
     void rejectsSecondConsumptionAndForeignMerchant() {
         // Given
+        // When・Then
         transactions.executeWithoutResult(transaction -> {
             try {
                 Fixture fixture = seed();
                 AuthorizationAcceptance accepted = accept(fixture, NOW);
                 saveAcceptance(accepted, operation(fixture, PspOperationType.AUTHORIZE,
                         fixture.authorizationId().value(), NOW));
-                // When・Then
                 MockVerification stored = verificationRepository.findForUpdateByIdAndPaymentMethodId(
                         fixture.verification().id(), fixture.verification().paymentMethodId()).orElseThrow();
                 Assertions.assertThatThrownBy(() -> stored.consume(stored.paymentMethodId(), NOW))
@@ -211,11 +211,11 @@ class JdbcAuthorizationRepositoryIntegrationTest {
     @DisplayName("Domainは期限前に失効せず、Repositoryは版を飛ばした更新を拒否する")
     void rejectsArbitraryReplacement() {
         // Given
+        // When・Then
         transactions.executeWithoutResult(transaction -> {
             try {
                 Fixture fixture = seed();
                 Authorization initial = insertAuthorized(fixture);
-                // When・Then
                 Assertions.assertThat(initial.resolve(NOW)).isEqualTo(initial);
                 Authorization skippedVersion = new Authorization(initial.id(), initial.paymentMethodId(), initial.merchantId(),
                         initial.merchantAttemptId(), initial.amount(), AuthorizationState.EXPIRED, initial.decision(),
@@ -277,10 +277,10 @@ class JdbcAuthorizationRepositoryIntegrationTest {
     void rejectsForgedSuccessForDeclineFixture() {
         // Given
         AuthorizationDecision declined = new AuthorizationDecision(AuthorizationOutcome.DECLINED, NOW, null, FailureCode.DECLINED);
+        // When・Then
         transactions.executeWithoutResult(transaction -> {
             try {
                 Fixture fixture = seed(MockInstrumentCode.MOCK_DECLINE);
-                // When・Then
                 Assertions.assertThatThrownBy(() -> accept(fixture, AuthorizationDecision.authorized(NOW, VALIDITY)))
                         .isInstanceOf(IllegalArgumentException.class);
                 Assertions.assertThat(verificationUsedAt(fixture)).isNull();
@@ -302,6 +302,7 @@ class JdbcAuthorizationRepositoryIntegrationTest {
     @DisplayName("確認の不変証跡不一致を保存時に拒否し、操作結果参照不整合は復元時に拒否する")
     void rejectsInvalidInitialAcceptanceEvidence() {
         // Given
+        // When・Then
         transactions.executeWithoutResult(transaction -> {
             try {
                 Fixture fixture = seed();
@@ -309,7 +310,6 @@ class JdbcAuthorizationRepositoryIntegrationTest {
                 MockVerification consumed = accepted.consumedVerification();
                 MockVerification forged = new MockVerification(consumed.id(), digest("c"), consumed.keyVersion(),
                         consumed.paymentMethodId(), consumed.expiresAt(), consumed.usedAt());
-                // When・Then
                 Assertions.assertThatThrownBy(() -> verificationRepository.save(forged))
                         .isInstanceOf(IllegalStateException.class);
                 Assertions.assertThat(verificationUsedAt(fixture)).isNull();
@@ -372,6 +372,37 @@ class JdbcAuthorizationRepositoryIntegrationTest {
                         Map.of("paymentCustomerId", fixture.paymentCustomer().id().value()));
             });
         }
+    }
+
+    @Test
+    @DisplayName("操作記録は同一商店の対応する取引に限定し、存在しない参照や別種別を保存しない")
+    void rejectsOperationWithoutMatchingResult() {
+        // Given
+        // When・Then
+        transactions.executeWithoutResult(transaction -> {
+            try {
+                Fixture fixture = seed();
+                Authorization accepted = insertAuthorized(fixture);
+                PspOperation wrongMerchant = new PspOperation("other-merchant", PspOperationType.AUTHORIZE,
+                        digest("c"), digest("d"), accepted.id().value(), NOW);
+                PspOperation unknown = new PspOperation(fixture.merchantId(), PspOperationType.AUTHORIZE,
+                        digest("c"), digest("d"), newUuidV7(), NOW);
+                PspOperation wrongType = new PspOperation(fixture.merchantId(), PspOperationType.CAPTURE,
+                        digest("c"), digest("d"), accepted.id().value(), NOW);
+                PspOperation missingVoid = new PspOperation(fixture.merchantId(), PspOperationType.VOID,
+                        digest("c"), digest("d"), accepted.id().value(), NOW);
+                for (PspOperation invalid : List.of(wrongMerchant, unknown, wrongType, missingVoid)) {
+                    Assertions.assertThatThrownBy(() -> operationRepository.save(invalid))
+                            .isInstanceOf(IllegalStateException.class);
+                    Assertions.assertThat(operationRepository.findByMerchantIdAndOperationAndKeyHash(
+                            invalid.merchantId(), invalid.operation(), invalid.keyHash())).isEmpty();
+                }
+                Assertions.assertThat(authorizationRepository.findByMerchantIdAndId(fixture.merchantId(),
+                        fixture.authorizationId())).contains(accepted);
+            } finally {
+                transaction.setRollbackOnly();
+            }
+        });
     }
 
     @Test

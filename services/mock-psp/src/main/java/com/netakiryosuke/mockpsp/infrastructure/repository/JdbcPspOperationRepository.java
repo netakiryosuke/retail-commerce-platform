@@ -74,7 +74,17 @@ public class JdbcPspOperationRepository implements PspOperationRepository {
         PspJdbcTransaction.require(dataSource, jdbcClient);
         int inserted = jdbcClient.sql("""
                 INSERT INTO mock_psp.psp_operations (merchant_id, operation, key_hash, input_hash, result_ref, created_at)
-                VALUES (:merchantId, :operation, :keyHash, :inputHash, :resultReference, :createdAt)
+                SELECT authorization_row.merchant_id, :operation, :keyHash, :inputHash, :resultReference, :createdAt
+                FROM mock_psp.authorizations AS authorization_row
+                INNER JOIN mock_psp.payment_methods AS payment_method_row ON payment_method_row.id = authorization_row.method_id
+                INNER JOIN mock_psp.payment_customers AS owner_row
+                    ON owner_row.id = payment_method_row.customer_id AND owner_row.merchant_id = authorization_row.merchant_id
+                LEFT JOIN mock_psp.authorization_voids AS void_row ON void_row.authorization_id = authorization_row.id
+                LEFT JOIN mock_psp.captures AS capture_row ON capture_row.authorization_id = authorization_row.id
+                WHERE authorization_row.merchant_id = :merchantId
+                    AND ((:operation = 'AUTHORIZE' AND CAST(authorization_row.id AS TEXT) = :resultReference)
+                        OR (:operation = 'VOID' AND CAST(void_row.authorization_id AS TEXT) = :resultReference)
+                        OR (:operation = 'CAPTURE' AND CAST(capture_row.id AS TEXT) = :resultReference))
                 """).params(Map.of("merchantId", operation.merchantId(), "operation", operation.operation().name(),
                 "keyHash", operation.keyHash().value(), "inputHash", operation.inputHash().value(),
                 "resultReference", operation.resultId().toString(), "createdAt", timestamp(operation.createdAt()))).update();

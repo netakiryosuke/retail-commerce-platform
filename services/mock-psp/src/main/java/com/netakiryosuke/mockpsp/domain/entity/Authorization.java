@@ -1,5 +1,6 @@
 package com.netakiryosuke.mockpsp.domain.entity;
 
+import com.netakiryosuke.mockpsp.domain.validation.CodePointLength;
 import com.netakiryosuke.mockpsp.domain.validation.DomainValidator;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationDecision;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationId;
@@ -8,7 +9,6 @@ import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationState;
 import com.netakiryosuke.mockpsp.domain.valueobject.CaptureId;
 import com.netakiryosuke.mockpsp.domain.valueobject.FailureCode;
 import com.netakiryosuke.mockpsp.domain.valueobject.MerchantAttemptId;
-import com.netakiryosuke.mockpsp.domain.valueobject.MerchantId;
 import com.netakiryosuke.mockpsp.domain.valueobject.MockInstrumentCode;
 import com.netakiryosuke.mockpsp.domain.valueobject.Money;
 import com.netakiryosuke.mockpsp.domain.valueobject.OperationDecision;
@@ -16,6 +16,7 @@ import com.netakiryosuke.mockpsp.domain.valueobject.OperationOutcome;
 import com.netakiryosuke.mockpsp.domain.valueobject.OperationState;
 import com.netakiryosuke.mockpsp.domain.valueobject.PaymentMethodId;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
 import java.time.Instant;
@@ -27,10 +28,10 @@ public record Authorization(
     AuthorizationId id,
     @NotNull
     @Valid
-    PaymentMethodId methodId,
-    @NotNull
-    @Valid
-    MerchantId merchantId,
+    PaymentMethodId paymentMethodId,
+    @NotBlank
+    @CodePointLength(max = 128)
+    String merchantId,
     @NotNull
     @Valid
     MerchantAttemptId merchantAttemptId,
@@ -50,12 +51,12 @@ public record Authorization(
     @Valid
     Capture capture
 ) {
-    public Authorization(AuthorizationId id, PaymentMethodId methodId, MerchantId merchantId,
+    public Authorization(AuthorizationId id, PaymentMethodId paymentMethodId, String merchantId,
             MerchantAttemptId merchantAttemptId, Money amount, AuthorizationState state,
             AuthorizationDecision decision, Instant expiresAt, long version,
             AuthorizationVoid authorizationVoid, Capture capture) {
         this.id = id;
-        this.methodId = methodId;
+        this.paymentMethodId = paymentMethodId;
         this.merchantId = merchantId;
         this.merchantAttemptId = merchantAttemptId;
         this.amount = amount;
@@ -69,19 +70,18 @@ public record Authorization(
         validateState();
     }
 
-    // 初回受付前にApplicationがtokenの認証・商店/顧客照合と冪等再送を解決する。
-    public static AuthorizationAcceptance accept(AuthorizationId id, PaymentCustomer customer,
-            MerchantId merchantId, PaymentMethodId methodId, MerchantAttemptId merchantAttemptId,
-            Money money, MockVerification verification, AuthorizationDecision decision,
+    public static AuthorizationAcceptance accept(AuthorizationId id, PaymentCustomer paymentCustomer,
+            String merchantId, PaymentMethodId paymentMethodId, MerchantAttemptId merchantAttemptId,
+            Money authorizationAmount, MockVerification verification, AuthorizationDecision decision,
             Instant now) {
         requireNewIdentifier(id.value());
         requireFutureOrCurrent(decision.effectiveAt(), now);
-        PaymentMethod method = customer.requireActiveMethod(merchantId, methodId);
-        if (method.instrumentCode() == MockInstrumentCode.MOCK_DECLINE
+        PaymentMethod paymentMethod = paymentCustomer.requireActivePaymentMethod(merchantId, paymentMethodId);
+        if (paymentMethod.mockInstrumentCode() == MockInstrumentCode.MOCK_DECLINE
                 && decision.outcome() != AuthorizationOutcome.DECLINED) {
             throw new IllegalArgumentException("Decline fixture cannot be authorized");
         }
-        MockVerification consumed = verification.consume(method.id(), now);
+        MockVerification consumed = verification.consume(paymentMethod.id(), now);
         AuthorizationState initialState = AuthorizationState.PENDING;
         Instant expiration = null;
         if (!now.isBefore(decision.effectiveAt())) {
@@ -91,12 +91,11 @@ public record Authorization(
                 expiration = decision.plannedExpiresAt();
             }
         }
-        Authorization authorization = new Authorization(id, methodId, merchantId, merchantAttemptId,
-                money, initialState, decision, expiration, 0, null, null);
+        Authorization authorization = new Authorization(id, paymentMethodId, merchantId, merchantAttemptId,
+                authorizationAmount, initialState, decision, expiration, 0, null, null);
         return new AuthorizationAcceptance(authorization, consumed, now);
     }
 
-    // GETでは変更を保存せず、変更TXでは同じ評価結果をロック下で確定するため不変値を返す。
     public Authorization resolve(Instant now) {
         if (state == AuthorizationState.PENDING && !now.isBefore(decision.effectiveAt())) {
             if (decision.outcome() == AuthorizationOutcome.DECLINED) {
@@ -194,7 +193,7 @@ public record Authorization(
 
     private Authorization transition(AuthorizationState nextState, Instant expiration,
             AuthorizationVoid nextVoid, Capture nextCapture) {
-        return new Authorization(id, methodId, merchantId, merchantAttemptId, amount, nextState,
+        return new Authorization(id, paymentMethodId, merchantId, merchantAttemptId, amount, nextState,
                 decision, expiration, Math.incrementExact(version), nextVoid, nextCapture);
     }
 
@@ -210,7 +209,7 @@ public record Authorization(
                 || !expiresAt.equals(decision.plannedExpiresAt())) {
             throw new IllegalArgumentException("Authorized state lacks valid authorization");
         }
-        // 遅延確定時刻では受付期限を証明できないため、永続化されたcapture操作の受付時刻で検証する。
+        // 遅延確定時刻からは受付が期限内だったか判断できない。
         if (capture != null && (!id.equals(capture.authorizationId()) || !amount.equals(capture.amount())
                 || capture.acceptedAt().isBefore(decision.effectiveAt())
                 || !capture.acceptedAt().isBefore(expiresAt))) {

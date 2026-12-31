@@ -1,18 +1,20 @@
 package com.netakiryosuke.mockpsp.domain.entity;
 
+import com.netakiryosuke.mockpsp.domain.validation.CodePointLength;
 import com.netakiryosuke.mockpsp.domain.validation.DomainValidator;
-import com.netakiryosuke.mockpsp.domain.valueobject.MerchantId;
 import com.netakiryosuke.mockpsp.domain.valueobject.OperationDigest;
 import com.netakiryosuke.mockpsp.domain.valueobject.PspOperationType;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 
 public record PspOperation(
-    @NotNull
-    @Valid
-    MerchantId merchantId,
+    @NotBlank
+    @CodePointLength(max = 128)
+    String merchantId,
     @NotNull
     PspOperationType operation,
     @NotNull
@@ -26,7 +28,7 @@ public record PspOperation(
     @NotNull
     Instant createdAt
 ) {
-    public PspOperation(MerchantId merchantId, PspOperationType operation, OperationDigest keyHash,
+    public PspOperation(String merchantId, PspOperationType operation, OperationDigest keyHash,
             OperationDigest inputHash, UUID resultId, Instant createdAt) {
         this.merchantId = merchantId;
         this.operation = operation;
@@ -37,9 +39,9 @@ public record PspOperation(
         DomainValidator.validate(this);
     }
 
-    public UUID replay(MerchantId expectedMerchantId, PspOperationType expectedOperation,
+    public UUID replay(String expectedMerchantId, PspOperationType expectedOperation,
             OperationDigest expectedKeyHash, OperationDigest expectedInputHash) {
-        if (!merchantId.equals(expectedMerchantId) || operation != expectedOperation
+        if (!Objects.equals(merchantId, expectedMerchantId) || operation != expectedOperation
                 || !keyHash.equals(expectedKeyHash)) {
             throw new IllegalArgumentException("PSP operation not found");
         }

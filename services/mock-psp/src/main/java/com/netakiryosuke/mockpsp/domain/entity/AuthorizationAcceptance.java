@@ -26,7 +26,7 @@ public record AuthorizationAcceptance(
         boolean initialState = authorization.state() == AuthorizationState.PENDING
                 || authorization.state() == AuthorizationState.AUTHORIZED
                 || authorization.state() == AuthorizationState.DECLINED;
-        if (!authorization.methodId().equals(consumedVerification.methodId())
+        if (!authorization.paymentMethodId().equals(consumedVerification.paymentMethodId())
                 || !Objects.equals(acceptedAt, consumedVerification.usedAt())
                 || authorization.decision().effectiveAt().isBefore(acceptedAt)
                 || !initialState || authorization.version() != 0) {

@@ -19,9 +19,9 @@ public record PaymentMethod(
     PaymentMethodId id,
     @NotNull
     @Valid
-    PaymentCustomerId customerId,
+    PaymentCustomerId paymentCustomerId,
     @NotNull
-    MockInstrumentCode instrumentCode,
+    MockInstrumentCode mockInstrumentCode,
     @NotNull
     PaymentMethodState state,
     @NotBlank
@@ -33,37 +33,37 @@ public record PaymentMethod(
     @NotNull
     Instant createdAt
 ) {
-    public PaymentMethod(PaymentMethodId id, PaymentCustomerId customerId, MockInstrumentCode instrumentCode,
+    public PaymentMethod(PaymentMethodId id, PaymentCustomerId paymentCustomerId, MockInstrumentCode mockInstrumentCode,
             PaymentMethodState state, String brand, String lastFour, Instant createdAt) {
         this.id = id;
-        this.customerId = customerId;
-        this.instrumentCode = instrumentCode;
+        this.paymentCustomerId = paymentCustomerId;
+        this.mockInstrumentCode = mockInstrumentCode;
         this.state = state;
         this.brand = brand;
         this.lastFour = lastFour;
         this.createdAt = createdAt;
         DomainValidator.validate(this);
-        if (!Objects.equals(instrumentCode.brand(), brand) || !Objects.equals(instrumentCode.lastFour(), lastFour)) {
+        if (!Objects.equals(mockInstrumentCode.brand(), brand) || !Objects.equals(mockInstrumentCode.lastFour(), lastFour)) {
             throw new IllegalArgumentException("Mock instrument display does not match its fixture");
         }
     }
 
-    public static PaymentMethod register(PaymentMethodId id, PaymentCustomerId customerId,
-            MockInstrumentCode instrumentCode, Instant createdAt) {
+    public static PaymentMethod register(PaymentMethodId id, PaymentCustomerId paymentCustomerId,
+            MockInstrumentCode mockInstrumentCode, Instant createdAt) {
         if (id == null || id.value().version() != 7 || id.value().variant() != 2) {
             throw new IllegalArgumentException("New payment method identifier must be UUIDv7");
         }
-        if (instrumentCode == null) {
+        if (mockInstrumentCode == null) {
             throw new IllegalArgumentException("Mock instrument fixture is required");
         }
-        return new PaymentMethod(id, customerId, instrumentCode, PaymentMethodState.ACTIVE,
-                instrumentCode.brand(), instrumentCode.lastFour(), createdAt);
+        return new PaymentMethod(id, paymentCustomerId, mockInstrumentCode, PaymentMethodState.ACTIVE,
+                mockInstrumentCode.brand(), mockInstrumentCode.lastFour(), createdAt);
     }
 
     PaymentMethod deactivate() {
         if (state == PaymentMethodState.INACTIVE) {
             return this;
         }
-        return new PaymentMethod(id, customerId, instrumentCode, PaymentMethodState.INACTIVE, brand, lastFour, createdAt);
+        return new PaymentMethod(id, paymentCustomerId, mockInstrumentCode, PaymentMethodState.INACTIVE, brand, lastFour, createdAt);
     }
 }

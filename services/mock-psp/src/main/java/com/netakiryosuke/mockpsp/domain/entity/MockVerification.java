@@ -23,7 +23,7 @@ public record MockVerification(
     String keyVersion,
     @NotNull
     @Valid
-    PaymentMethodId methodId,
+    PaymentMethodId paymentMethodId,
     @NotNull
     Instant expiresAt,
     Instant usedAt
@@ -31,11 +31,11 @@ public record MockVerification(
     private static final Duration VALIDITY = Duration.ofMinutes(5);
 
     public MockVerification(VerificationId id, OperationDigest tokenDigest, String keyVersion,
-            PaymentMethodId methodId, Instant expiresAt, Instant usedAt) {
+            PaymentMethodId paymentMethodId, Instant expiresAt, Instant usedAt) {
         this.id = id;
         this.tokenDigest = tokenDigest;
         this.keyVersion = keyVersion;
-        this.methodId = methodId;
+        this.paymentMethodId = paymentMethodId;
         this.expiresAt = expiresAt;
         this.usedAt = usedAt;
         DomainValidator.validate(this);
@@ -45,18 +45,18 @@ public record MockVerification(
     }
 
     public static MockVerification issue(VerificationId id, OperationDigest tokenDigest, String keyVersion,
-            PaymentMethodId methodId, Instant now) {
+            PaymentMethodId paymentMethodId, Instant now) {
         if (id == null || id.value().version() != 7 || id.value().variant() != 2) {
             throw new IllegalArgumentException("New verification identifier must be UUIDv7");
         }
-        return new MockVerification(id, tokenDigest, keyVersion, methodId, now.plus(VALIDITY), null);
+        return new MockVerification(id, tokenDigest, keyVersion, paymentMethodId, now.plus(VALIDITY), null);
     }
 
-    public MockVerification consume(PaymentMethodId expectedMethodId, Instant now) {
-        if (!methodId.equals(expectedMethodId) || usedAt != null || !isWithinValidity(now)) {
+    public MockVerification consume(PaymentMethodId expectedPaymentMethodId, Instant now) {
+        if (!paymentMethodId.equals(expectedPaymentMethodId) || usedAt != null || !isWithinValidity(now)) {
             throw new IllegalStateException("Mock verification is not usable");
         }
-        return new MockVerification(id, tokenDigest, keyVersion, methodId, expiresAt, now);
+        return new MockVerification(id, tokenDigest, keyVersion, paymentMethodId, expiresAt, now);
     }
 
     private boolean isWithinValidity(Instant now) {

@@ -4,7 +4,6 @@ import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationDecision;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationId;
 import com.netakiryosuke.mockpsp.domain.valueobject.MerchantAttemptId;
 import com.netakiryosuke.mockpsp.domain.valueobject.MerchantCustomerReference;
-import com.netakiryosuke.mockpsp.domain.valueobject.MerchantId;
 import com.netakiryosuke.mockpsp.domain.valueobject.MockInstrumentCode;
 import com.netakiryosuke.mockpsp.domain.valueobject.Money;
 import com.netakiryosuke.mockpsp.domain.valueobject.OperationDigest;
@@ -20,10 +19,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 class AuthorizationAcceptanceTest {
-    private static final MerchantId MERCHANT_ID = new MerchantId("mock-merchant");
-    private static final PaymentCustomerId CUSTOMER_ID = new PaymentCustomerId(
+    private static final String MERCHANT_ID = "mock-merchant";
+    private static final PaymentCustomerId PAYMENT_CUSTOMER_ID = new PaymentCustomerId(
             UUID.fromString("11111111-1111-4111-8111-111111111111"));
-    private static final PaymentMethodId METHOD_ID = new PaymentMethodId(
+    private static final PaymentMethodId PAYMENT_METHOD_ID = new PaymentMethodId(
             UUID.fromString("0195f8ab-1234-7000-8000-000000000003"));
     private static final AuthorizationId AUTHORIZATION_ID = new AuthorizationId(
             UUID.fromString("0195f8ab-1234-7000-8000-000000000001"));
@@ -38,8 +37,8 @@ class AuthorizationAcceptanceTest {
         // Given
         Authorization authorized = authorized();
         Instant later = NOW.plusSeconds(1);
-        MockVerification laterConsumed = verification().consume(METHOD_ID, later);
-        MockVerification acceptedVerification = verification().consume(METHOD_ID, NOW);
+        MockVerification laterConsumed = verification().consume(PAYMENT_METHOD_ID, later);
+        MockVerification acceptedVerification = verification().consume(PAYMENT_METHOD_ID, NOW);
         // When
         AuthorizationAcceptance accepted = new AuthorizationAcceptance(authorized, acceptedVerification, NOW);
         Throwable differentConsumption = Assertions.catchThrowable(
@@ -53,15 +52,15 @@ class AuthorizationAcceptanceTest {
     }
 
     private static Authorization authorized() {
-        PaymentCustomer customer = new PaymentCustomer(CUSTOMER_ID, MERCHANT_ID,
+        PaymentCustomer paymentCustomer = new PaymentCustomer(PAYMENT_CUSTOMER_ID, MERCHANT_ID,
                 new MerchantCustomerReference(UUID.randomUUID()),
-                List.of(PaymentMethod.register(METHOD_ID, CUSTOMER_ID, MockInstrumentCode.MOCK_VISA, NOW)));
-        return Authorization.accept(AUTHORIZATION_ID, customer, MERCHANT_ID, METHOD_ID, ATTEMPT_ID,
+                List.of(PaymentMethod.register(PAYMENT_METHOD_ID, PAYMENT_CUSTOMER_ID, MockInstrumentCode.MOCK_VISA, NOW)));
+        return Authorization.accept(AUTHORIZATION_ID, paymentCustomer, MERCHANT_ID, PAYMENT_METHOD_ID, ATTEMPT_ID,
                 AMOUNT, verification(), AuthorizationDecision.authorized(NOW, Duration.ofSeconds(60)), NOW).authorization();
     }
 
     private static MockVerification verification() {
         return MockVerification.issue(new VerificationId(UUID.fromString("0195f8ab-1234-7000-8000-000000000004")),
-                new OperationDigest("a".repeat(64)), "demo-key-version", METHOD_ID, NOW);
+                new OperationDigest("a".repeat(64)), "demo-key-version", PAYMENT_METHOD_ID, NOW);
     }
 }

@@ -8,7 +8,6 @@ import com.netakiryosuke.mockpsp.domain.valueobject.CaptureId;
 import com.netakiryosuke.mockpsp.domain.valueobject.FailureCode;
 import com.netakiryosuke.mockpsp.domain.valueobject.MerchantAttemptId;
 import com.netakiryosuke.mockpsp.domain.valueobject.MerchantCustomerReference;
-import com.netakiryosuke.mockpsp.domain.valueobject.MerchantId;
 import com.netakiryosuke.mockpsp.domain.valueobject.MockInstrumentCode;
 import com.netakiryosuke.mockpsp.domain.valueobject.Money;
 import com.netakiryosuke.mockpsp.domain.valueobject.OperationDecision;
@@ -27,10 +26,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 class AuthorizationTest {
-    private static final MerchantId MERCHANT_ID = new MerchantId("mock-merchant");
-    private static final PaymentCustomerId CUSTOMER_ID = new PaymentCustomerId(
+    private static final String MERCHANT_ID = "mock-merchant";
+    private static final PaymentCustomerId PAYMENT_CUSTOMER_ID = new PaymentCustomerId(
             UUID.fromString("11111111-1111-4111-8111-111111111111"));
-    private static final PaymentMethodId METHOD_ID = new PaymentMethodId(
+    private static final PaymentMethodId PAYMENT_METHOD_ID = new PaymentMethodId(
             UUID.fromString("0195f8ab-1234-7000-8000-000000000003"));
     private static final AuthorizationId AUTHORIZATION_ID = new AuthorizationId(
             UUID.fromString("0195f8ab-1234-7000-8000-000000000001"));
@@ -47,7 +46,7 @@ class AuthorizationTest {
     void resolvesDelayedAuthorization() {
         // Given
         Instant effectiveAt = NOW.plusSeconds(10);
-        Authorization pending = accept(customer(MockInstrumentCode.MOCK_VISA), successAt(effectiveAt)).authorization();
+        Authorization pending = accept(paymentCustomer(MockInstrumentCode.MOCK_VISA), successAt(effectiveAt)).authorization();
         // When
         Authorization before = pending.resolve(effectiveAt.minusNanos(1));
         Authorization authorized = pending.resolve(effectiveAt);
@@ -66,10 +65,10 @@ class AuthorizationTest {
     void returnsConsumedVerification() {
         // Given
         MockVerification verification = verification();
-        PaymentCustomer customer = customer(MockInstrumentCode.MOCK_VISA);
+        PaymentCustomer paymentCustomer = paymentCustomer(MockInstrumentCode.MOCK_VISA);
         // When
-        AuthorizationAcceptance accepted = Authorization.accept(AUTHORIZATION_ID, customer, MERCHANT_ID,
-                METHOD_ID, ATTEMPT_ID, AMOUNT, verification, successAt(NOW), NOW);
+        AuthorizationAcceptance accepted = Authorization.accept(AUTHORIZATION_ID, paymentCustomer, MERCHANT_ID,
+                PAYMENT_METHOD_ID, ATTEMPT_ID, AMOUNT, verification, successAt(NOW), NOW);
         // Then
         Assertions.assertThat(accepted.authorization().state()).isEqualTo(AuthorizationState.AUTHORIZED);
         Assertions.assertThat(accepted.consumedVerification().usedAt()).isEqualTo(NOW);
@@ -83,7 +82,7 @@ class AuthorizationTest {
         Instant effectiveAt = NOW.plusSeconds(10);
         AuthorizationDecision decision = new AuthorizationDecision(
                 AuthorizationOutcome.DECLINED, effectiveAt, null, FailureCode.DECLINED);
-        Authorization pending = accept(customer(MockInstrumentCode.MOCK_DECLINE), decision).authorization();
+        Authorization pending = accept(paymentCustomer(MockInstrumentCode.MOCK_DECLINE), decision).authorization();
         // When
         Authorization declined = pending.resolve(effectiveAt);
         // Then
@@ -98,7 +97,7 @@ class AuthorizationTest {
     @DisplayName("結果未確定のオーソリにはcaptureもvoidも開始できない")
     void rejectsOperationsWhileAuthorizationPending() {
         // Given
-        Authorization pending = accept(customer(MockInstrumentCode.MOCK_VISA),
+        Authorization pending = accept(paymentCustomer(MockInstrumentCode.MOCK_VISA),
                 successAt(NOW.plusSeconds(10))).authorization();
         // When
         OperationDecision decision = succeededAt(NOW);
@@ -224,7 +223,7 @@ class AuthorizationTest {
         Capture captured = new Capture(CAPTURE_ID, AUTHORIZATION_ID, AMOUNT, OperationState.SUCCEEDED, NOW, succeededAt(NOW));
         AuthorizationVoid voided = new AuthorizationVoid(AUTHORIZATION_ID, OperationState.SUCCEEDED, succeededAt(NOW));
         // When
-        Throwable failure = Assertions.catchThrowable(() -> new Authorization(AUTHORIZATION_ID, METHOD_ID, MERCHANT_ID,
+        Throwable failure = Assertions.catchThrowable(() -> new Authorization(AUTHORIZATION_ID, PAYMENT_METHOD_ID, MERCHANT_ID,
                 ATTEMPT_ID, AMOUNT, AuthorizationState.CAPTURED, authorized.decision(), authorized.expiresAt(), 2,
                 voided, captured));
         // Then
@@ -236,10 +235,10 @@ class AuthorizationTest {
     void retainsPlannedExpiryAcrossRehydration() {
         // Given
         Instant effectiveAt = NOW.plusSeconds(10);
-        Authorization pending = accept(customer(MockInstrumentCode.MOCK_VISA), successAt(effectiveAt)).authorization();
+        Authorization pending = accept(paymentCustomer(MockInstrumentCode.MOCK_VISA), successAt(effectiveAt)).authorization();
         AuthorizationDecision storedDecision = new AuthorizationDecision(pending.decision().outcome(),
                 pending.decision().effectiveAt(), pending.decision().plannedExpiresAt(), pending.decision().failureCode());
-        Authorization restored = new Authorization(AUTHORIZATION_ID, METHOD_ID, MERCHANT_ID, ATTEMPT_ID,
+        Authorization restored = new Authorization(AUTHORIZATION_ID, PAYMENT_METHOD_ID, MERCHANT_ID, ATTEMPT_ID,
                 AMOUNT, AuthorizationState.PENDING, storedDecision, null, pending.version(), null, null);
         // When
         AuthorizationDecision newConfiguration = AuthorizationDecision.authorized(effectiveAt, Duration.ofSeconds(1));
@@ -262,9 +261,9 @@ class AuthorizationTest {
         Capture lateClaim = new Capture(CAPTURE_ID, AUTHORIZATION_ID, AMOUNT, OperationState.SUCCEEDED,
                 expiry, succeededAt(completedAt));
         // When
-        Authorization restored = new Authorization(AUTHORIZATION_ID, METHOD_ID, MERCHANT_ID, ATTEMPT_ID,
+        Authorization restored = new Authorization(AUTHORIZATION_ID, PAYMENT_METHOD_ID, MERCHANT_ID, ATTEMPT_ID,
                 AMOUNT, AuthorizationState.CAPTURED, authorized.decision(), expiry, 2, null, timely);
-        Throwable failure = Assertions.catchThrowable(() -> new Authorization(AUTHORIZATION_ID, METHOD_ID,
+        Throwable failure = Assertions.catchThrowable(() -> new Authorization(AUTHORIZATION_ID, PAYMENT_METHOD_ID,
                 MERCHANT_ID, ATTEMPT_ID, AMOUNT, AuthorizationState.CAPTURED, authorized.decision(),
                 expiry, 2, null, lateClaim));
         // Then
@@ -272,23 +271,45 @@ class AuthorizationTest {
         Assertions.assertThat(failure).isInstanceOf(IllegalArgumentException.class);
     }
 
-    private static Authorization authorized() {
-        return accept(customer(MockInstrumentCode.MOCK_VISA), successAt(NOW)).authorization();
+    @Test
+    @DisplayName("与信復元時も不正な商店識別子を拒否する")
+    void validatesMerchantIdentifierOnRehydration() {
+        // Given
+        Authorization authorized = authorized();
+        String maximumMerchantId = "🛍".repeat(128);
+        // When
+        Authorization valid = new Authorization(AUTHORIZATION_ID, PAYMENT_METHOD_ID, maximumMerchantId,
+                ATTEMPT_ID, AMOUNT, AuthorizationState.AUTHORIZED, authorized.decision(), authorized.expiresAt(),
+                0, null, null);
+        Throwable blankMerchant = Assertions.catchThrowable(() -> new Authorization(AUTHORIZATION_ID,
+                PAYMENT_METHOD_ID, " ", ATTEMPT_ID, AMOUNT, AuthorizationState.AUTHORIZED, authorized.decision(),
+                authorized.expiresAt(), 0, null, null));
+        Throwable tooLongMerchant = Assertions.catchThrowable(() -> new Authorization(AUTHORIZATION_ID,
+                PAYMENT_METHOD_ID, maximumMerchantId + "x", ATTEMPT_ID, AMOUNT, AuthorizationState.AUTHORIZED,
+                authorized.decision(), authorized.expiresAt(), 0, null, null));
+        // Then
+        Assertions.assertThat(valid.merchantId()).isEqualTo(maximumMerchantId);
+        Assertions.assertThat(blankMerchant).isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThat(tooLongMerchant).isInstanceOf(IllegalArgumentException.class);
     }
 
-    private static AuthorizationAcceptance accept(PaymentCustomer customer, AuthorizationDecision decision) {
-        return Authorization.accept(AUTHORIZATION_ID, customer, MERCHANT_ID, METHOD_ID, ATTEMPT_ID,
+    private static Authorization authorized() {
+        return accept(paymentCustomer(MockInstrumentCode.MOCK_VISA), successAt(NOW)).authorization();
+    }
+
+    private static AuthorizationAcceptance accept(PaymentCustomer paymentCustomer, AuthorizationDecision decision) {
+        return Authorization.accept(AUTHORIZATION_ID, paymentCustomer, MERCHANT_ID, PAYMENT_METHOD_ID, ATTEMPT_ID,
                 AMOUNT, verification(), decision, NOW);
     }
 
-    private static PaymentCustomer customer(MockInstrumentCode code) {
-        return new PaymentCustomer(CUSTOMER_ID, MERCHANT_ID, new MerchantCustomerReference(UUID.randomUUID()),
-                List.of(PaymentMethod.register(METHOD_ID, CUSTOMER_ID, code, NOW)));
+    private static PaymentCustomer paymentCustomer(MockInstrumentCode code) {
+        return new PaymentCustomer(PAYMENT_CUSTOMER_ID, MERCHANT_ID, new MerchantCustomerReference(UUID.randomUUID()),
+                List.of(PaymentMethod.register(PAYMENT_METHOD_ID, PAYMENT_CUSTOMER_ID, code, NOW)));
     }
 
     private static MockVerification verification() {
         return MockVerification.issue(new VerificationId(UUID.fromString("0195f8ab-1234-7000-8000-000000000004")), new OperationDigest("a".repeat(64)),
-                "demo-key-version", METHOD_ID, NOW);
+                "demo-key-version", PAYMENT_METHOD_ID, NOW);
     }
 
     private static AuthorizationDecision successAt(Instant effectiveAt) {

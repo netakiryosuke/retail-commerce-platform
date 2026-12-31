@@ -1596,6 +1596,18 @@
       "approvedAt": "2026-12-31T20:06:12Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/229#issuecomment-8264259697",
       "reason": "#106 Outbox結合試験fixture SQLをHarnessの検査対象に追加。#229承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.direct-dependency-change",
+      "file": "services/ec/pom.xml",
+      "target": "org.springframework.kafka:spring-kafka:jar: (追加前) → (managed)",
+      "fingerprint": "d517dc6d4c05474e8542ad278091d5f00e5c3e443dbf029808c4d5aa34e942d5",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T21:01:14Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/229#issuecomment-8265334125",
+      "reason": "#106 Outbox KafkaOperations利用のためBoot管理のSpring Kafka依存を追加。#229追加承認済み実測指紋のみ。"
     }
   ]
 }

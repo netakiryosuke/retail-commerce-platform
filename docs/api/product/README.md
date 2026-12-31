@@ -4,6 +4,8 @@
 
 正本IDの `uuid` は[共通契約 #155](../../ORDER_EVENT_ID_CONTRACT.md)の小文字・ハイフン付き36字。既存外部ID・業務キー・相関ID・コードはそれぞれの既存文字列契約を維持する。
 
+#250候補：通常のSKU成功応答は所属Productの `productId`（必須）を含む。Product内包・子URIで所属一致。登録/更新入力、原価・在庫M2Mの権限、HTTP Methodは変更しない。
+
 | API | Method | Endpoint |
 | --- | --- | --- |
 | [商品検索](list-products.md) | GET | `/products` |

@@ -75,6 +75,8 @@ flowchart LR
 
 ## 2. ApplicationServiceメソッド署名
 
+**#250 応答表現見直し候補（未承認）**：通常の `Product` / `Sku` はDomainのEntity/VO・Bean Validationを活用し、画面専用の応答DTOや重複モデルを新設しない。既存のJSON名（例：StandardPrice VOの価格円・内外税のフラット表現）をHTTP境界で維持し、Skuが保持する `productId`（ERD skus.product_id、必須のcanonical UUID）も所属情報として通常応答に含める。Product内包SKUではProduct.idと、子SKU URIではpathのproductIdと必ず一致する。原価など秘匿値は引き続き別権限・別表現、在庫M2Mは既存の子SKU存在/所属確認用途のみで、権限を増やさない。BFFで通常の過剰取得を整形する。POST/既存PATCHの入力・HTTP Methodは不変：Skuの親IDは登録Product自身のサーバー生成IDまたは子URIのpathから確定し、request bodyには書かせない。サーバーID・版・時刻を任意指定させないため作成入力を既存の許可項目からDomain生成へ渡し、Merge Patchは欠落/null区別と不変項目拒否のため従来通り入力制御する。既存API契約は未実装なのでリリース済みクライアントとの互換変更ではないが、required応答項目追加・閉じたスキーマを使用するBFF/検証の更新は実装前に合わせる。受入：全7成功応答（商品一覧/登録/照会/更新、SKU追加/照会/更新）の親一致、入力へのproductId混入拒否（親path以外）、原価非露出、在庫M2Mの用途制限を確認。
+
 公開ApplicationServiceはMethod Security（@PreAuthorize）。外部actorは引数ではなく検証済SecurityContext。対象/操作の権限・issuer/aud/clientを確認。DomainはSpring/JWT非依存。RepositoryはDomain aggregate。ControllerはHTTP表現の変換、JSON Merge Patch適用、許可入力項目の制御。通常の表示整形はBFF、権限のない原価はAPI側で返さない。少数の検索条件は直接引数、Pageable/Page<Domain>。登録/更新はサーバーのClock、Idempotency-Key、楽観版/If-Match、状態ロックを用いる。初期に必要な署名案であり全Java実装を固定するわけではない。
 
 | UC | クラス | メソッド署名案 | 役割・境界 |
@@ -113,7 +115,7 @@ flowchart LR
 | 32 | 同上 | SkuCost register(SkuCost skuCost, IdempotencyKey idempotencyKey) | 税抜整数円、期間重複拒否 |
 | 33 | 同上 | SkuCost updateFuture(SkuCost skuCost, long expectedVersion, IdempotencyKey idempotencyKey) | 将来版のみ、採用済み版不変 |
 
-Product登録のHTTP bodyにクライアント由来ID/版/監査時刻を含めない。Controllerは登録候補からDomain生成に必要な値へmappingし、サーバーがID/時刻を割当（Domain invariantを守る）。同様に他Aggregateでサーバー管理の項目はAPI inputに持たせない。PATCHはapplication/merge-patch+json、商品SKU配列全体を置き換えるPATCHは不可。SKUの追加・変更・廃止はProductの子URIに対する操作として同じ集約ロックで排他。PATCH/DELETEのIf-Matchは対象SKU自身の版、Product.versionも更新。POST追加はproduct親のロック・状態確認と冪等キーで排他。参照変更と有効状態の再確認は同じ短いTX。原価APIにはProduct DTOや顧客向け情報を混在させない。ProductのGETでSKUを埋込み取得する。在庫基盤のSKU登録（#118）に限り、専用M2M権限 inventory.product.read を子SKUのGETに付与して productId/skuIdの存在と所属を確認する。原価・その他マスタ検索/変更は許可せず、在庫で保持するのはSKU IDのみ。SKUの子GETは、POSTのLocation解決・単一SKU管理時のETag取得のために提供する（独立のSKU集約/別の上位コレクションは作らない）。
+Product登録のHTTP bodyにクライアント由来ID/版/監査時刻を含めない。Controllerは登録候補からDomain生成に必要な値へmappingし、サーバーがID/時刻を割当（Domain invariantを守る）。同様に他Aggregateでサーバー管理の項目はAPI inputに持たせない。PATCHはapplication/merge-patch+json、商品SKU配列全体を置き換えるPATCHは不可。SKUの追加・変更・廃止はProductの子URIに対する操作として同じ集約ロックで排他。PATCH/DELETEのIf-Matchは対象SKU自身の版、Product.versionも更新。POST追加はproduct親のロック・状態確認と冪等キーで排他。参照変更と有効状態の再確認は同じ短いTX。原価APIには通常Product表現や顧客向け情報を混在させない。ProductのGETでSKUを埋込み取得する。在庫基盤のSKU登録（#118）に限り、専用M2M権限 inventory.product.read を子SKUのGETに付与して productId/skuIdの存在と所属を確認する。原価・その他マスタ検索/変更は許可せず、在庫で保持するのはSKU IDのみ。SKUの子GETは、POSTのLocation解決・単一SKU管理時のETag取得のために提供する（独立のSKU集約/別の上位コレクションは作らない）。
 
 ## 3. HTTP API定義
 

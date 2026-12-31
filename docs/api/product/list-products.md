@@ -65,22 +65,23 @@
 | 9 | `content[].status` | 文字列 | 状態、必須、`ACTIVE` / `RETIRED` |
 | 10 | `content[].skus` | 配列<オブジェクト> | 商品に属するSKU、必須、最小1件、最大100件 |
 | 11 | `content[].skus[].id` | 文字列 | サーバー生成内部ID、必須、uuid |
-| 12 | `content[].skus[].version` | 整数 | リソース版、必須、int64、0以上 |
-| 13 | `content[].skus[].updatedAt` | 文字列 | サーバー更新時刻、必須、date-time |
-| 14 | `content[].skus[].code` | 文字列 | 業務コード（不変）、必須、最小1文字、最大64文字 |
-| 15 | `content[].skus[].jan` | 文字列 / null | JAN（任意）、必須、`^(?:[0-9]{8}\|[0-9]{13})$` |
-| 16 | `content[].skus[].color` | 文字列 / null | 色（任意）、必須 |
-| 17 | `content[].skus[].size` | 文字列 / null | サイズ（任意）、必須 |
-| 18 | `content[].skus[].taxClassificationId` | 文字列 | 税分類ID、必須、uuid |
-| 19 | `content[].skus[].standardPriceYen` | 整数 | 標準価格（整数円）、必須、int64、0以上、9007199254740991以下 |
-| 20 | `content[].skus[].standardPriceType` | 文字列 | 内税／外税、必須、`INCLUSIVE` / `EXCLUSIVE` |
-| 21 | `content[].skus[].pointEarnAllowed` | 真偽値 | 共通契約上ポイント付与可、必須 |
-| 22 | `content[].skus[].pointRedeemAllowed` | 真偽値 | 共通契約上ポイント利用可、必須 |
-| 23 | `content[].skus[].status` | 文字列 | 状態、必須、`ACTIVE` / `RETIRED` |
-| 24 | `page` | 整数 | 0始まりページ、必須、0以上 |
-| 25 | `size` | 整数 | ページサイズ、必須、1以上、100以下 |
-| 26 | `totalElements` | 整数 | 総件数、必須、int64、0以上 |
-| 27 | `totalPages` | 整数 | 総ページ数、必須、0以上 |
+| 12 | `content[].skus[].productId` | 文字列 | 所属Productの不変内部ID、必須、uuid（親Product.idと一致） |
+| 13 | `content[].skus[].version` | 整数 | リソース版、必須、int64、0以上 |
+| 14 | `content[].skus[].updatedAt` | 文字列 | サーバー更新時刻、必須、date-time |
+| 15 | `content[].skus[].code` | 文字列 | 業務コード（不変）、必須、最小1文字、最大64文字 |
+| 16 | `content[].skus[].jan` | 文字列 / null | JAN（任意）、必須、`^(?:[0-9]{8}\|[0-9]{13})$` |
+| 17 | `content[].skus[].color` | 文字列 / null | 色（任意）、必須 |
+| 18 | `content[].skus[].size` | 文字列 / null | サイズ（任意）、必須 |
+| 19 | `content[].skus[].taxClassificationId` | 文字列 | 税分類ID、必須、uuid |
+| 20 | `content[].skus[].standardPriceYen` | 整数 | 標準価格（整数円）、必須、int64、0以上、9007199254740991以下 |
+| 21 | `content[].skus[].standardPriceType` | 文字列 | 内税／外税、必須、`INCLUSIVE` / `EXCLUSIVE` |
+| 22 | `content[].skus[].pointEarnAllowed` | 真偽値 | 共通契約上ポイント付与可、必須 |
+| 23 | `content[].skus[].pointRedeemAllowed` | 真偽値 | 共通契約上ポイント利用可、必須 |
+| 24 | `content[].skus[].status` | 文字列 | 状態、必須、`ACTIVE` / `RETIRED` |
+| 25 | `page` | 整数 | 0始まりページ、必須、0以上 |
+| 26 | `size` | 整数 | ページサイズ、必須、1以上、100以下 |
+| 27 | `totalElements` | 整数 | 総件数、必須、int64、0以上 |
+| 28 | `totalPages` | 整数 | 総ページ数、必須、0以上 |
 
 ### レスポンスステータス
 
@@ -112,6 +113,7 @@
       "skus": [
         {
           "id": "55555555-5555-4555-8555-555555555555",
+          "productId": "11111111-1111-4111-8111-111111111111",
           "version": 1,
           "updatedAt": "2026-12-30T10:00:00Z",
           "code": "SKU-001",

@@ -101,18 +101,19 @@
 | 8 | `status` | 文字列 | 状態、必須、`ACTIVE` / `RETIRED` |
 | 9 | `skus` | 配列<オブジェクト> | 商品に属するSKU、必須、最小1件、最大100件 |
 | 10 | `skus[].id` | 文字列 | サーバー生成内部ID、必須、uuid |
-| 11 | `skus[].version` | 整数 | リソース版、必須、int64、0以上 |
-| 12 | `skus[].updatedAt` | 文字列 | サーバー更新時刻、必須、date-time |
-| 13 | `skus[].code` | 文字列 | 業務コード（不変）、必須、最小1文字、最大64文字 |
-| 14 | `skus[].jan` | 文字列 / null | JAN（任意）、必須、`^(?:[0-9]{8}\|[0-9]{13})$` |
-| 15 | `skus[].color` | 文字列 / null | 色（任意）、必須 |
-| 16 | `skus[].size` | 文字列 / null | サイズ（任意）、必須 |
-| 17 | `skus[].taxClassificationId` | 文字列 | 税分類ID、必須、uuid |
-| 18 | `skus[].standardPriceYen` | 整数 | 標準価格（整数円）、必須、int64、0以上、9007199254740991以下 |
-| 19 | `skus[].standardPriceType` | 文字列 | 内税／外税、必須、`INCLUSIVE` / `EXCLUSIVE` |
-| 20 | `skus[].pointEarnAllowed` | 真偽値 | 共通契約上ポイント付与可、必須 |
-| 21 | `skus[].pointRedeemAllowed` | 真偽値 | 共通契約上ポイント利用可、必須 |
-| 22 | `skus[].status` | 文字列 | 状態、必須、`ACTIVE` / `RETIRED` |
+| 11 | `skus[].productId` | 文字列 | 所属Productの不変内部ID、必須、uuid（親Product.idと一致） |
+| 12 | `skus[].version` | 整数 | リソース版、必須、int64、0以上 |
+| 13 | `skus[].updatedAt` | 文字列 | サーバー更新時刻、必須、date-time |
+| 14 | `skus[].code` | 文字列 | 業務コード（不変）、必須、最小1文字、最大64文字 |
+| 15 | `skus[].jan` | 文字列 / null | JAN（任意）、必須、`^(?:[0-9]{8}\|[0-9]{13})$` |
+| 16 | `skus[].color` | 文字列 / null | 色（任意）、必須 |
+| 17 | `skus[].size` | 文字列 / null | サイズ（任意）、必須 |
+| 18 | `skus[].taxClassificationId` | 文字列 | 税分類ID、必須、uuid |
+| 19 | `skus[].standardPriceYen` | 整数 | 標準価格（整数円）、必須、int64、0以上、9007199254740991以下 |
+| 20 | `skus[].standardPriceType` | 文字列 | 内税／外税、必須、`INCLUSIVE` / `EXCLUSIVE` |
+| 21 | `skus[].pointEarnAllowed` | 真偽値 | 共通契約上ポイント付与可、必須 |
+| 22 | `skus[].pointRedeemAllowed` | 真偽値 | 共通契約上ポイント利用可、必須 |
+| 23 | `skus[].status` | 文字列 | 状態、必須、`ACTIVE` / `RETIRED` |
 
 ### レスポンスステータス
 
@@ -143,6 +144,7 @@
   "skus": [
     {
       "id": "55555555-5555-4555-8555-555555555555",
+      "productId": "11111111-1111-4111-8111-111111111111",
       "version": 1,
       "updatedAt": "2026-12-30T10:00:00Z",
       "code": "SKU-001",

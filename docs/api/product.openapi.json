@@ -5768,6 +5768,15 @@
             "maxLength": 36,
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
+          "productId": {
+            "type": "string",
+            "format": "uuid",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "description": "所属Productの不変内部ID。埋込時は親Product.id、子SKU URIではpathのproductIdと一致する。応答専用。",
+            "readOnly": true
+          },
           "version": {
             "type": "integer",
             "format": "int64",
@@ -5847,6 +5856,7 @@
         },
         "required": [
           "id",
+          "productId",
           "version",
           "updatedAt",
           "code",

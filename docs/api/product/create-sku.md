@@ -81,18 +81,19 @@ Product集約内にSKUを追加。親ロック、商品状態、コード/JAN/�
 | | 項目名 | 型 | 説明 |
 | --- | --- | --- | --- |
 | 1 | `id` | 文字列 | サーバー生成内部ID、必須、uuid |
-| 2 | `version` | 整数 | リソース版、必須、int64、0以上 |
-| 3 | `updatedAt` | 文字列 | サーバー更新時刻、必須、date-time |
-| 4 | `code` | 文字列 | 業務コード（不変）、必須、最小1文字、最大64文字 |
-| 5 | `jan` | 文字列 / null | JAN（任意）、必須、`^(?:[0-9]{8}\|[0-9]{13})$` |
-| 6 | `color` | 文字列 / null | 色（任意）、必須 |
-| 7 | `size` | 文字列 / null | サイズ（任意）、必須 |
-| 8 | `taxClassificationId` | 文字列 | 税分類ID、必須、uuid |
-| 9 | `standardPriceYen` | 整数 | 標準価格（整数円）、必須、int64、0以上、9007199254740991以下 |
-| 10 | `standardPriceType` | 文字列 | 内税／外税、必須、`INCLUSIVE` / `EXCLUSIVE` |
-| 11 | `pointEarnAllowed` | 真偽値 | 共通契約上ポイント付与可、必須 |
-| 12 | `pointRedeemAllowed` | 真偽値 | 共通契約上ポイント利用可、必須 |
-| 13 | `status` | 文字列 | 状態、必須、`ACTIVE` / `RETIRED` |
+| 2 | `productId` | 文字列 | 所属Productの不変内部ID、必須、uuid（pathのproductIdと一致） |
+| 3 | `version` | 整数 | リソース版、必須、int64、0以上 |
+| 4 | `updatedAt` | 文字列 | サーバー更新時刻、必須、date-time |
+| 5 | `code` | 文字列 | 業務コード（不変）、必須、最小1文字、最大64文字 |
+| 6 | `jan` | 文字列 / null | JAN（任意）、必須、`^(?:[0-9]{8}\|[0-9]{13})$` |
+| 7 | `color` | 文字列 / null | 色（任意）、必須 |
+| 8 | `size` | 文字列 / null | サイズ（任意）、必須 |
+| 9 | `taxClassificationId` | 文字列 | 税分類ID、必須、uuid |
+| 10 | `standardPriceYen` | 整数 | 標準価格（整数円）、必須、int64、0以上、9007199254740991以下 |
+| 11 | `standardPriceType` | 文字列 | 内税／外税、必須、`INCLUSIVE` / `EXCLUSIVE` |
+| 12 | `pointEarnAllowed` | 真偽値 | 共通契約上ポイント付与可、必須 |
+| 13 | `pointRedeemAllowed` | 真偽値 | 共通契約上ポイント利用可、必須 |
+| 14 | `status` | 文字列 | 状態、必須、`ACTIVE` / `RETIRED` |
 
 ### レスポンスステータス
 
@@ -113,6 +114,7 @@ Product集約内にSKUを追加。親ロック、商品状態、コード/JAN/�
 ```json
 {
   "id": "11111111-1111-4111-8111-111111111111",
+  "productId": "77777777-7777-4777-8777-777777777777",
   "version": 1,
   "updatedAt": "2026-12-30T10:00:00Z",
   "code": "SAMPLE-001",

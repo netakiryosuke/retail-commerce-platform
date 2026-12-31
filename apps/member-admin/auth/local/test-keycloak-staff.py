@@ -291,22 +291,50 @@ class Probe:
         require(completed.returncode == 0)
 
 
+def private_directory(raw):
+    require(not any(ord(character) < 32 or ord(character) == 127 for character in raw))
+    path = Path(raw)
+    require(path.is_absolute() and ".." not in path.parts and path == path.resolve())
+    owner = os.getuid()
+    info = path.lstat()
+    require(stat.S_ISDIR(info.st_mode) and info.st_uid == owner and stat.S_IMODE(info.st_mode) == 0o700)
+    for parent in reversed(path.parents):
+        parent_info = parent.lstat()
+        require(stat.S_ISDIR(parent_info.st_mode) and parent_info.st_uid in (0, owner))
+        mode = stat.S_IMODE(parent_info.st_mode)
+        if mode & 0o022:
+            require(parent == Path("/tmp") and parent_info.st_uid == 0 and mode & stat.S_ISVTX)
+            child = parent / path.relative_to(parent).parts[0]
+            child_info = child.lstat()
+            require(stat.S_ISDIR(child_info.st_mode) and child_info.st_uid == owner
+                    and stat.S_IMODE(child_info.st_mode) == 0o700)
+    return path
+
+
 def private_parent():
-    supplied = Path(os.environ["TMPDIR"])
-    require(supplied.is_absolute() and supplied == supplied.resolve() and supplied.is_dir())
-    info = supplied.stat()
-    require(info.st_uid == os.getuid() and stat.S_IMODE(info.st_mode) & 0o077 == 0)
-    return supplied
+    return private_directory(os.environ["TMPDIR"])
 
 
 def verified_tools():
-    tools = Path(os.environ["RETAIL_VALIDATION_HOME"])
-    require(tools.is_absolute() and tools == tools.resolve() and tools.is_dir())
-    info = tools.stat()
-    require(info.st_uid == os.getuid() and stat.S_IMODE(info.st_mode) & 0o077 == 0)
+    tools = private_directory(os.environ["RETAIL_VALIDATION_HOME"])
     require(tools.name == "tools" and tools.parent.name == "release"
             and (tools.parent / "installed.sha256").is_file())
     return tools
+
+
+class ProbeWorkspace:
+    def __init__(self, parent):
+        self.parent = parent
+        self.path = None
+        self.retain = False
+
+    def __enter__(self):
+        self.path = Path(tempfile.mkdtemp(prefix="staff-keycloak-probe-", dir=self.parent))
+        return self
+
+    def __exit__(self, *_):
+        if not self.retain:
+            shutil.rmtree(self.path)
 
 
 def clean_environment(tools, work):
@@ -346,11 +374,20 @@ def in_group(pid, group):
         return False
 
 
-def verify_loopback_listeners(group, port, environment, work):
+def ss_listeners(group, environment, work):
+    ss = shutil.which("ss", path="/usr/bin:/bin")
+    if ss is None:
+        return None
     owned = []
     for protocol, option in (("tcp", "-ltnpH"), ("udp", "-lunpH")):
-        result = subprocess.run([system_program("ss"), option], cwd=work, env=environment,
-                                check=True, capture_output=True, text=True, timeout=15)
+        result = subprocess.run([ss, option], cwd=work, env=environment,
+                                capture_output=True, text=True, timeout=15)
+        if result.returncode != 0 or result.stderr.strip():
+            message = result.stderr.lower()
+            if "netlink" in message and ("operation not permitted" in message or "permission denied" in message):
+                # The managed executor can deny netlink even when ss exits zero.
+                return None
+            require(False)
         for line in result.stdout.splitlines():
             fields = line.split()
             pids = [int(pid) for pid in re.findall(r"pid=(\d+)", line)]
@@ -358,10 +395,115 @@ def verify_loopback_listeners(group, port, environment, work):
                 continue
             require(len(fields) > 4)
             local = fields[3]
-            host = local.rsplit(":", 1)[0].strip("[]").split("%", 1)[0]
-            require(ipaddress.ip_address(host).is_loopback)
-            owned.append((protocol, local))
-    require(("tcp", f"127.0.0.1:{port}") in owned)
+            host, raw_port = local.rsplit(":", 1)
+            host = host.strip("[]").split("%", 1)[0]
+            owned.append((protocol, ipaddress.ip_address(host), int(raw_port)))
+    return owned
+
+
+def socket_snapshot(group, proc, get_group, get_session):
+    snapshot = {}
+    namespaces = set()
+    for item in proc.iterdir():
+        if not item.name.isdecimal():
+            continue
+        pid = int(item.name)
+        try:
+            belongs = get_group(pid) == group
+        except ProcessLookupError:
+            continue
+        if not belongs:
+            continue
+        require(get_session(pid) == group and item.stat().st_uid == os.getuid())
+        namespaces.add(os.readlink(item / "ns/net"))
+        sockets = set()
+        for fd in (item / "fd").iterdir():
+            link = os.readlink(fd)
+            match = re.fullmatch(r"socket:\[(\d+)\]", link)
+            require(not link.startswith("socket:") or match is not None)
+            if match:
+                inode = int(match.group(1))
+                require(inode > 0)
+                sockets.add(inode)
+        snapshot[pid] = frozenset(sockets)
+    require(bool(snapshot) and len(namespaces) == 1)
+    return snapshot, next(iter(namespaces))
+
+
+def proc_address(value, family):
+    raw, port = value.split(":")
+    address = bytes.fromhex(raw)
+    require(len(address) == (4 if family == 4 else 16) and len(port) == 4)
+    # Linux renders each native-endian 32-bit word in hexadecimal.
+    if family == 4:
+        address = address[::-1]
+    else:
+        address = b"".join(address[index:index + 4][::-1] for index in range(0, 16, 4))
+    return ipaddress.ip_address(address), int(port, 16)
+
+
+def owned_proc_listeners(proc, snapshot):
+    processes, _ = snapshot
+    owned_inodes = set().union(*processes.values())
+    observed = {}
+    # All verified group processes share this namespace; inspect only its tables and owned inodes.
+    net = proc / str(min(processes)) / "net"
+    for protocol, family, table in (("tcp", 4, "tcp"), ("tcp", 6, "tcp6"),
+                                    ("udp", 4, "udp"), ("udp", 6, "udp6")):
+        lines = (net / table).read_text(encoding="ascii").splitlines()
+        require(bool(lines) and "local_address" in lines[0].split())
+        for line in lines[1:]:
+            fields = line.split()
+            require(len(fields) >= 10)
+            inode = int(fields[9])
+            if inode not in owned_inodes:
+                continue
+            if protocol == "tcp" and fields[3] != "0A":
+                continue
+            address, port = proc_address(fields[1], family)
+            if protocol == "udp" and port == 0:
+                continue
+            listener = (protocol, address, port)
+            require(inode not in observed or observed[inode] == listener)
+            observed[inode] = listener
+    return observed
+
+
+def procfs_listeners(group, proc=Path("/proc"), get_group=os.getpgid, get_session=os.getsid):
+    # A disappearing fd/process is a race, not evidence of no listener. Require a stable double snapshot.
+    for _ in range(5):
+        try:
+            first = socket_snapshot(group, proc, get_group, get_session)
+            observed = owned_proc_listeners(proc, first)
+            second = socket_snapshot(group, proc, get_group, get_session)
+            if first == second:
+                repeated = owned_proc_listeners(proc, second)
+                third = socket_snapshot(group, proc, get_group, get_session)
+                if second == third and observed == repeated:
+                    return list(observed.values())
+        except (FileNotFoundError, ProcessLookupError):
+            pass
+        time.sleep(0.1)
+    require(False)
+
+
+def checked_listeners(owned, port):
+    expected = ("tcp", ipaddress.ip_address("127.0.0.1"), port)
+    for _, address, _ in owned:
+        if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+            require(address.ipv4_mapped.is_loopback)
+        else:
+            require(address.is_loopback)
+    require(expected in owned)
+
+
+def verify_loopback_listeners(group, port, environment, work):
+    owned = ss_listeners(group, environment, work)
+    if owned is None:
+        checked_listeners(procfs_listeners(group), port)
+        return "procfs"
+    checked_listeners(owned, port)
+    return "ss"
 
 
 def group_exists(group):
@@ -409,9 +551,9 @@ def main():
         require(source == source.resolve() and (source / "bin/kc.sh").is_file())
         source_data = source / "data"
         require(not source_data.exists() or (source_data.is_dir() and not any(source_data.iterdir())))
-        require(all(system_program(program) for program in ("openssl", "ss")))
-        with tempfile.TemporaryDirectory(prefix="staff-keycloak-probe-", dir=private_parent()) as directory:
-            work = Path(directory)
+        require(bool(system_program("openssl")))
+        with ProbeWorkspace(private_parent()) as workspace:
+            work = workspace.path
             environment, node = clean_environment(tools, work)
             own_keycloak = work / "keycloak"
             shutil.copytree(source, own_keycloak)
@@ -431,9 +573,11 @@ def main():
             server_tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             server_tls.load_cert_chain(cert, key)
             callback.socket = server_tls.wrap_socket(callback.socket, server_side=True)
+            require(callback.socket.getsockname() == ("127.0.0.1", 3444)
+                    and callback.socket.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN) == 1)
             threading.Thread(target=callback.serve_forever, daemon=True).start()
             try:
-                stage = "Keycloak runtime and import"
+                stage = "Keycloak version and launch"
                 executable = str(own_keycloak / "bin/kc.sh")
                 version = subprocess.run([executable, "--version"], cwd=work, env=environment,
                                          check=True, capture_output=True, text=True, timeout=30)
@@ -449,6 +593,7 @@ def main():
                                            cwd=own_keycloak, env=keycloak_environment, stdout=subprocess.DEVNULL,
                                            stderr=subprocess.DEVNULL, start_new_session=True)
                 probe = Probe(issuer, tls, environment, node, work)
+                stage = "Keycloak runtime and import"
                 deadline = time.monotonic() + 180
                 while time.monotonic() < deadline:
                     require(process.poll() is None)
@@ -461,8 +606,9 @@ def main():
                     time.sleep(2)
                 else:
                     require(False)
-                verify_loopback_listeners(process.pid, port, environment, work)
-                print("Keycloak 26.8.4: fresh staff issuer and all owned TCP/UDP listeners loopback confirmed", flush=True)
+                stage = "Keycloak listener proof"
+                proof = verify_loopback_listeners(process.pid, port, environment, work)
+                print("Keycloak 26.8.4: fresh staff issuer and owned loopback listeners confirmed via", proof, flush=True)
                 stage = "synthetic credentials"
                 probe.admin(username, password)
                 realm = probe.admin_request("")
@@ -490,6 +636,7 @@ def main():
                 probe.verify(tokens, nonce, "positive", ROLES[:3], refreshed=json.loads(body))
                 tokens, nonce = probe.login(delegated, delegated_password, delegated_seed, "member-admin", secret)
                 probe.verify(tokens, nonce, "positive", ROLES)
+                stage = "Keycloak listener proof after positive MFA"
                 verify_loopback_listeners(process.pid, port, environment, work)
                 print("Fresh password+OTP, signed staff claims and refresh confirmed", flush=True)
                 stage = "negative credential and weak ACR cases"
@@ -502,11 +649,17 @@ def main():
                 next_window()
                 tokens, nonce = probe.login(reader, reader_password, reader_seed, client, other_secret)
                 probe.verify(tokens, nonce, "negative", [], client=client, audience="local-other-api")
+                stage = "Keycloak listener proof after negative MFA"
                 verify_loopback_listeners(process.pid, port, environment, work)
                 print("Wrong credentials, weak ACR, direct grants, no-role and other client rejected", flush=True)
             finally:
                 try:
+                    workspace.retain = process is not None
                     stop_owned_group(process)
+                    workspace.retain = False
+                except BaseException:
+                    stage = "owned process cleanup; private fixture retained"
+                    raise
                 finally:
                     callback.shutdown()
                     callback.server_close()

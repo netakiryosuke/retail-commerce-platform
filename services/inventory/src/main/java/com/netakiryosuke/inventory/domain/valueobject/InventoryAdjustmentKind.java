@@ -1,5 +1,7 @@
 package com.netakiryosuke.inventory.domain.valueobject;
 
+import com.netakiryosuke.inventory.domain.InventoryLimits;
+
 public enum InventoryAdjustmentKind {
     RECEIPT,
     CORRECTION;

@@ -1,8 +1,8 @@
 package com.netakiryosuke.inventory.domain.entity;
 
+import com.netakiryosuke.inventory.domain.InventoryLimits;
 import com.netakiryosuke.inventory.domain.validation.DomainValidator;
 import com.netakiryosuke.inventory.domain.valueobject.InventoryAdjustmentKind;
-import com.netakiryosuke.inventory.domain.valueobject.InventoryLimits;
 import com.netakiryosuke.inventory.domain.valueobject.SkuId;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;

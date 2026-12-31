@@ -110,7 +110,7 @@ export class StaffKeycloakTokens {
         id.authenticatedAt !== access.authenticatedAt) {
       throw new Error("Member-admin login tokens do not match");
     }
-    return this.#identity(access, accessPayload);
+    return this.#identity(access, accessPayload, id.issuedAt);
   }
 
   async verifyAccessToken(token: string): Promise<VerifiedStaffIdentity> {
@@ -148,13 +148,13 @@ export class StaffKeycloakTokens {
     return payload;
   }
 
-  #identity(claims: AuthenticationClaims, payload: JWTPayload): VerifiedStaffIdentity {
+  #identity(claims: AuthenticationClaims, payload: JWTPayload, issuedAt = claims.issuedAt): VerifiedStaffIdentity {
     return Object.freeze({
       issuer: this.#issuer,
       subject: claims.subject,
       sid: claims.sid,
       authenticatedAt: claims.authenticatedAt,
-      issuedAt: claims.issuedAt,
+      issuedAt,
       accessExpiry: new Date(claims.expiresAt * 1000),
       roles: memberAdminRoles(payload),
     });

@@ -118,9 +118,101 @@ jobs:
           done < "$renames"
           rm -f "$renames"
 
+  openapi:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select central API contract checks
+        id: select-openapi
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          merge_base=$(git merge-base --all "$BASE_SHA" "$HEAD_SHA")
+          [[ "$merge_base" =~ ^[a-f0-9]{40}$ ]]
+          if git diff --quiet --no-renames "$merge_base" "$HEAD_SHA" -- \
+            ':(glob)docs/api/*.openapi.json' docs/api/pom.xml .github/workflows/ci.yml \
+            services/member/mvnw services/member/.mvn; then
+            echo "Central API contracts unchanged; this PR does not require the OpenAPI job."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            status=$?
+            test "$status" = 1
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Require all central OpenAPI files
+        if: steps.select-openapi.outputs.run == 'true'
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          root = Path("docs/api")
+          pom = ElementTree.parse(root / "pom.xml")
+          execution = pom.find(".//{*}execution[{*}id='openapi']")
+          if execution is None or [goal.text for goal in execution.findall("{*}goals/{*}goal")] != ["check-resources"]:
+              raise SystemExit("Missing central OpenAPI check-resources execution")
+          configuration = execution.find("{*}configuration")
+          if (configuration is None or configuration.findtext("{*}resourceSet") != "openapi"
+                  or configuration.findtext("{*}operationIdPattern") != "^[a-z][a-zA-Z0-9]*$"):
+              raise SystemExit("Missing central OpenAPI resource or operationId pattern")
+          configured = [entry.text for entry in configuration.findall("{*}files/{*}file")]
+          discovered = list(root.glob("*.openapi.json"))
+          if any(not path.is_file() or path.is_symlink() for path in discovered):
+              raise SystemExit("Central OpenAPI targets must be ordinary files")
+          actual = {path.name for path in discovered}
+          expected = {name + ".openapi.json" for name in
+                      ("member", "product", "inventory", "ec", "point", "psp", "core")}
+          if not expected <= actual or len(configured) != len(set(configured)) or set(configured) != actual:
+              raise SystemExit("Central OpenAPI manifest differs from actual specifications")
+          print(f"OpenAPI targets: {len(configured)}")
+          for name in sorted(configured):
+              print(name)
+          PY
+      - name: Install Temurin 25.0.5.1+2
+        if: steps.select-openapi.outputs.run == 'true'
+        run: |
+          jdk=$(mktemp -d)
+          curl -fsSL --retry 2 'https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz' -o "$jdk/jdk.tar.gz"
+          echo "760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0  $jdk/jdk.tar.gz" | sha256sum -c
+          tar xzf "$jdk/jdk.tar.gz" -C "$jdk" --strip-components=1
+          echo "JAVA_HOME=$jdk" >> "$GITHUB_ENV"
+          echo "$jdk/bin" >> "$GITHUB_PATH"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.select-openapi.outputs.run == 'true'
+        with:
+          node-version: '26.15.1'
+          package-manager-cache: false
+      - name: Prepare Spectral
+        if: steps.select-openapi.outputs.run == 'true'
+        run: npm install --prefix "$RUNNER_TEMP/spectral" --ignore-scripts @stoplight/spectral-cli@6.17.1
+      - name: Check all central OpenAPI documents
+        if: steps.select-openapi.outputs.run == 'true'
+        run: |
+          services/member/mvnw -B -ntp -f docs/api/pom.xml clean verify \
+            -Dharness.spectralPackage="$RUNNER_TEMP/spectral/node_modules/@stoplight/spectral-cli/package.json"
+          # 実行成功だけでなく全3規約が完了していることを確認する。
+          jq -e '
+            .version == "2.1.0" and (.runs | length == 3) and
+            ([.runs[].tool.driver.rules[].id] | sort ==
+              ["spectral.operation-id-pattern", "spectral.operation-operationId", "spectral.operation-operationId-unique"]) and
+            all(.runs[];
+              (.properties.status == "PASS" or .properties.status == "WAIVED") and
+              (.invocations | length == 1) and .invocations[0].executionSuccessful == true)
+          ' docs/api/target/spring-api-harness/openapi.sarif > /dev/null
+
   gate:
     if: ${{ always() }}
-    needs: [check, check-diff]
+    needs: [check, check-diff, openapi]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -128,6 +220,8 @@ jobs:
         env:
           CHECK_RESULT: ${{ needs.check.result }}
           CHECK_DIFF_RESULT: ${{ needs.check-diff.result }}
+          OPENAPI_RESULT: ${{ needs.openapi.result }}
         run: |
           test "$CHECK_RESULT" = success
           test "$CHECK_DIFF_RESULT" = success
+          test "$OPENAPI_RESULT" = success

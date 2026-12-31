@@ -13,7 +13,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
-public class CustomerMemberLookup {
+class CustomerMemberLookup {
     private final AuthenticatedIdentityProvider authenticatedIdentityProvider;
     private final MemberIdentityLinkRepository memberIdentityLinkRepository;
     private final MemberRepository memberRepository;
@@ -21,7 +21,7 @@ public class CustomerMemberLookup {
     private Member resolvedMember;
     private VerifiedEmail resolvedEmail;
 
-    public CustomerMemberLookup(AuthenticatedIdentityProvider authenticatedIdentityProvider,
+    CustomerMemberLookup(AuthenticatedIdentityProvider authenticatedIdentityProvider,
             MemberIdentityLinkRepository memberIdentityLinkRepository, MemberRepository memberRepository,
             PlatformTransactionManager transactionManager) {
         this.authenticatedIdentityProvider = authenticatedIdentityProvider;
@@ -32,7 +32,7 @@ public class CustomerMemberLookup {
         readTransaction.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
     }
 
-    public Member lookup(UUID memberId) {
+    Member lookup(UUID memberId) {
         if (resolvedMember != null) {
             if (!Objects.equals(resolvedMember.id(), memberId)) {
                 throw new MemberNotFoundException();
@@ -51,7 +51,7 @@ public class CustomerMemberLookup {
         return member;
     }
 
-    public VerifiedEmail lookupVerifiedEmail(UUID memberId) {
+    VerifiedEmail lookupVerifiedEmail(UUID memberId) {
         lookup(memberId);
         return resolvedEmail;
     }

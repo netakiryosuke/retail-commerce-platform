@@ -40,6 +40,9 @@ public record Cart(
         }
         Set<UUID> skuIds = new HashSet<>();
         for (CartItem item : this.items) {
+            if (item.lineVersion() > version) {
+                throw new IllegalArgumentException("Cart line version exceeds cart version");
+            }
             if (!skuIds.add(item.skuId())) {
                 throw new IllegalArgumentException("Cart contains duplicate SKU");
             }
@@ -70,7 +73,8 @@ public record Cart(
             return replaceItem(existing.orElseThrow().add(quantity));
         }
         List<CartItem> changed = new ArrayList<>(items);
-        changed.add(new CartItem(skuId, quantity, 0));
+        // 削除・再追加した同SKUが旧Checkoutの明細版と一致しないようにする。
+        changed.add(new CartItem(skuId, quantity, Math.incrementExact(version)));
         return changed(changed);
     }
 

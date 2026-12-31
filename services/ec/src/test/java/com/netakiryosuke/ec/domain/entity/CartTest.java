@@ -51,13 +51,35 @@ class CartTest {
         Cart removed = updated.removeItem(first, 4);
 
         // Then
-        Assertions.assertThat(added.findItem(first)).contains(new CartItem(first, 5, 1));
-        Assertions.assertThat(updated.findItem(first)).contains(new CartItem(first, 1, 2));
+        Assertions.assertThat(added.findItem(first)).contains(new CartItem(first, 5, 2));
+        Assertions.assertThat(updated.findItem(first)).contains(new CartItem(first, 1, 3));
         Assertions.assertThat(removed.findItem(first)).isEmpty();
-        Assertions.assertThat(removed.items()).containsExactly(new CartItem(second, 4, 0));
+        Assertions.assertThat(removed.items()).containsExactly(new CartItem(second, 4, 2));
         Assertions.assertThat(removed.version()).isEqualTo(5);
         Assertions.assertThat(initial.items()).isEmpty();
         Assertions.assertThat(two.version()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("同じSKUと数量の削除・再追加でも旧Checkoutの明細版を再使用しない")
+    void readdingItemUsesNewLineGeneration() {
+        // Given
+        UUID skuId = UUID.randomUUID();
+        Cart original = Cart.anonymous(id()).addItem(skuId, 2, 0);
+        CartItem checkoutItem = original.findItem(skuId).orElseThrow();
+
+        // When
+        Cart removed = original.removeItem(skuId, original.version());
+        Cart readded = removed.addItem(skuId, checkoutItem.quantity(), removed.version());
+        CartItem currentItem = readded.findItem(skuId).orElseThrow();
+
+        // Then
+        Assertions.assertThat(removed.findItem(skuId)).isEmpty();
+        Assertions.assertThat(currentItem.skuId()).isEqualTo(checkoutItem.skuId());
+        Assertions.assertThat(currentItem.quantity()).isEqualTo(checkoutItem.quantity());
+        Assertions.assertThat(currentItem.lineVersion()).isGreaterThan(checkoutItem.lineVersion());
+        Assertions.assertThat(currentItem.lineVersion()).isEqualTo(readded.version());
+        Assertions.assertThat(original.findItem(skuId)).contains(checkoutItem);
     }
 
     @Test
@@ -79,7 +101,7 @@ class CartTest {
         Assertions.assertThatThrownBy(() -> expired.addItem(skuId, 1, 1)).isInstanceOf(IllegalStateException.class);
         Assertions.assertThatThrownBy(() -> expired.updateItem(skuId, 1, 1)).isInstanceOf(IllegalStateException.class);
         Assertions.assertThatThrownBy(() -> expired.removeItem(skuId, 1)).isInstanceOf(IllegalStateException.class);
-        Assertions.assertThat(current.items()).containsExactly(new CartItem(skuId, 1, 0));
+        Assertions.assertThat(current.items()).containsExactly(new CartItem(skuId, 1, 1));
     }
 
     @Test
@@ -100,7 +122,7 @@ class CartTest {
         Assertions.assertThat(claimed.state()).isEqualTo(CartState.CLAIMED);
         Assertions.assertThat(claimed.version()).isEqualTo(2);
         Assertions.assertThat(claimed.items()).isEqualTo(anonymous.items());
-        Assertions.assertThat(edited.findItem(skuId)).contains(new CartItem(skuId, 3, 1));
+        Assertions.assertThat(edited.findItem(skuId)).contains(new CartItem(skuId, 3, 2));
         Assertions.assertThatThrownBy(() -> claimed.claim(memberId)).isInstanceOf(IllegalStateException.class);
         Assertions.assertThatThrownBy(() -> claimed.claim(UUID.randomUUID())).isInstanceOf(IllegalStateException.class);
         Assertions.assertThatThrownBy(() -> Cart.owned(id(), memberId).claim(UUID.randomUUID()))
@@ -119,6 +141,8 @@ class CartTest {
 
         // When・Then
         Assertions.assertThat(new Cart(cartId, null, CartState.ACTIVE, 0, List.of(item)).id()).isEqualTo(cartId);
+        Assertions.assertThatThrownBy(() -> new Cart(cartId, null, CartState.ACTIVE, 0,
+                List.of(new CartItem(skuId, 1, 1)))).isInstanceOf(IllegalArgumentException.class);
         Assertions.assertThatThrownBy(() -> new Cart(cartId, null, CartState.ACTIVE, 0, List.of(item, item)))
                 .isInstanceOf(IllegalArgumentException.class);
         Assertions.assertThatThrownBy(() -> new Cart(cartId, null, CartState.CLAIMED, 0, List.of()))

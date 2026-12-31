@@ -107,6 +107,7 @@
             <ruleSet>testing</ruleSet>
           </ruleSets>
           <ruleSettings>
+            <layered.requireFourLayers>true</layered.requireFourLayers>
             <spring.pathPattern>/[a-z][a-z0-9/{}-]*</spring.pathPattern>
           </ruleSettings>
         </configuration>

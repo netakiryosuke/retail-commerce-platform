@@ -31,6 +31,8 @@ class ListenerProofTest(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.proc = Path(self.temporary.name)
         self.group_for = {101: GROUP, 102: GROUP, 999: 999}
+        (self.proc / "self/ns").mkdir(parents=True)
+        (self.proc / "self/ns/net").symlink_to("net:[42]")
         for pid, inodes in ((101, (111, 222, 333, 444)), (102, (555,)), (999, (666,))):
             process = self.proc / str(pid)
             (process / "fd").mkdir(parents=True)
@@ -61,7 +63,7 @@ class ListenerProofTest(unittest.TestCase):
         return self.group_for[pid]
 
     def listeners(self):
-        return PROBE["procfs_listeners"](GROUP, self.proc, self.get_group, self.get_session)
+        return PROBE["procfs_listeners"](GROUP, self.proc, self.get_group, self.get_session, target_port=PORT)
 
     def test_only_owned_tcp_listen_and_udp_bound_sockets(self):
         owned = self.listeners()
@@ -109,6 +111,42 @@ class ListenerProofTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.listeners()
 
+    def test_group_namespace_must_equal_probe_namespace(self):
+        (self.proc / "self/ns/net").unlink()
+        (self.proc / "self/ns/net").symlink_to("net:[99]")
+        with self.assertRaises(RuntimeError):
+            self.listeners()
+
+    def test_no_listener_may_retry_but_foreign_or_wrong_listener_cannot(self):
+        self.tables["tcp"] = ""
+        self.write_tables()
+        with self.assertRaises(PROBE["ListenerNotReady"]):
+            PROBE["checked_listeners"](self.listeners(), PORT, allow_pending=True)
+        self.tables["tcp"] = row("127.0.0.1", PORT, "0A", 666)
+        self.write_tables()
+        with self.assertRaises(RuntimeError) as conflict:
+            self.listeners()
+        self.assertNotIsInstance(conflict.exception, PROBE["ListenerNotReady"])
+        self.tables["tcp"] = row("127.0.0.2", PORT, "0A", 111)
+        self.write_tables()
+        with self.assertRaises(RuntimeError) as wrong:
+            PROBE["checked_listeners"](self.listeners(), PORT, allow_pending=True)
+        self.assertNotIsInstance(wrong.exception, PROBE["ListenerNotReady"])
+
+    def test_procfs_is_mandatory_even_when_ss_has_target(self):
+        globals_ = PROBE["verify_loopback_listeners"].__globals__
+        expected = ("tcp", ipaddress.ip_address("127.0.0.1"), PORT)
+        wildcard = ("udp", ipaddress.ip_address("0.0.0.0"), 9000)
+        ss = Mock(return_value=[expected])
+        with patch.dict(globals_, {"procfs_listeners": Mock(return_value=[expected, wildcard]), "ss_listeners": ss}):
+            with self.assertRaises(RuntimeError):
+                PROBE["verify_loopback_listeners"](GROUP, PORT, {}, self.proc)
+        ss.assert_not_called()
+        with patch.dict(globals_, {"procfs_listeners": Mock(side_effect=PermissionError), "ss_listeners": ss}):
+            with self.assertRaises(PermissionError):
+                PROBE["verify_loopback_listeners"](GROUP, PORT, {}, self.proc)
+        ss.assert_not_called()
+
     def test_missing_or_permission_denied_owned_fd_cannot_pass(self):
         real_readlink = os.readlink
         target = self.proc / "101/fd/0"
@@ -136,24 +174,34 @@ class ListenerProofTest(unittest.TestCase):
 
     def test_cleanup_signals_owned_group_even_when_leader_exited(self):
         process = Mock(pid=GROUP)
-        process.poll.return_value = 0
-        process.wait.return_value = 0
-        alive = True
-        signals = []
+        identity = (GROUP, GROUP, GROUP, 123456)
+        members = Mock(side_effect=[{GROUP, 102}, {GROUP}])
+        running = Mock(return_value=False)
+        signal_group = Mock()
+        globals_ = PROBE["stop_owned_group"].__globals__
 
-        def killpg(group, signum):
-            nonlocal alive
-            self.assertEqual(group, GROUP)
-            if not alive:
-                raise ProcessLookupError()
-            if signum == signal.SIGTERM:
-                signals.append(signum)
-                alive = False
-
-        with patch.object(os, "killpg", side_effect=killpg):
-            PROBE["stop_owned_group"](process)
-        self.assertEqual(signals, [signal.SIGTERM])
+        with patch.dict(globals_, {"group_members": members, "process_running": running,
+                                   "signal_owned_group": signal_group}):
+            PROBE["stop_owned_group"](process, identity)
+        signal_group.assert_called_once_with(identity, signal.SIGTERM)
         process.wait.assert_called_once()
+        process.poll.assert_not_called()
+
+    def test_reused_leader_identity_cannot_be_signaled(self):
+        identity = (GROUP, GROUP, GROUP, 123456)
+        changed = (GROUP, GROUP, GROUP, 999999)
+        globals_ = PROBE["signal_owned_group"].__globals__
+        with patch.dict(globals_, {"leader_status": Mock(return_value=(changed, "S"))}), patch.object(os, "killpg") as kill:
+            with self.assertRaises(RuntimeError):
+                PROBE["signal_owned_group"](identity, signal.SIGTERM)
+        kill.assert_not_called()
+
+    def test_readiness_check_keeps_leader_unreaped(self):
+        identity = (GROUP, GROUP, GROUP, 123456)
+        globals_ = PROBE["process_running"].__globals__
+        with patch.dict(globals_, {"verify_leader": Mock()}), patch.object(os, "waitid", return_value=None) as wait_id:
+            self.assertTrue(PROBE["process_running"](identity))
+        wait_id.assert_called_once_with(os.P_PID, GROUP, os.WEXITED | os.WNOHANG | os.WNOWAIT)
 
     def test_unsafe_ancestor_and_retained_workspace(self):
         unsafe = self.proc / "unsafe"

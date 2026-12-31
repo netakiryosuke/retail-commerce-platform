@@ -401,9 +401,14 @@ def ss_listeners(group, environment, work):
     return owned
 
 
+class ListenerNotReady(RuntimeError):
+    pass
+
+
 def socket_snapshot(group, proc, get_group, get_session):
     snapshot = {}
     namespaces = set()
+    probe_namespace = os.readlink(proc / "self/ns/net")
     for item in proc.iterdir():
         if not item.name.isdecimal():
             continue
@@ -426,8 +431,8 @@ def socket_snapshot(group, proc, get_group, get_session):
                 require(inode > 0)
                 sockets.add(inode)
         snapshot[pid] = frozenset(sockets)
-    require(bool(snapshot) and len(namespaces) == 1)
-    return snapshot, next(iter(namespaces))
+    require(bool(snapshot) and namespaces == {probe_namespace})
+    return snapshot, probe_namespace
 
 
 def proc_address(value, family):
@@ -442,11 +447,12 @@ def proc_address(value, family):
     return ipaddress.ip_address(address), int(port, 16)
 
 
-def owned_proc_listeners(proc, snapshot):
+def owned_proc_listeners(proc, snapshot, target_port=None):
     processes, _ = snapshot
     owned_inodes = set().union(*processes.values())
     observed = {}
-    # All verified group processes share this namespace; inspect only its tables and owned inodes.
+    target = {}
+    # All verified group processes share the probe's namespace; foreign sockets are considered only at the target port.
     net = proc / str(min(processes)) / "net"
     for protocol, family, table in (("tcp", 4, "tcp"), ("tcp", 6, "tcp6"),
                                     ("udp", 4, "udp"), ("udp", 6, "udp6")):
@@ -456,94 +462,144 @@ def owned_proc_listeners(proc, snapshot):
             fields = line.split()
             require(len(fields) >= 10)
             inode = int(fields[9])
-            if inode not in owned_inodes:
-                continue
             if protocol == "tcp" and fields[3] != "0A":
                 continue
+            if inode not in owned_inodes:
+                if protocol != "tcp" or target_port is None or int(fields[1].rsplit(":", 1)[1], 16) != target_port:
+                    continue
             address, port = proc_address(fields[1], family)
             if protocol == "udp" and port == 0:
                 continue
             listener = (protocol, address, port)
-            require(inode not in observed or observed[inode] == listener)
-            observed[inode] = listener
-    return observed
+            if protocol == "tcp" and port == target_port:
+                require(inode not in target or target[inode] == listener)
+                target[inode] = listener
+            if inode in owned_inodes:
+                require(inode not in observed or observed[inode] == listener)
+                observed[inode] = listener
+    return observed, target
 
 
-def procfs_listeners(group, proc=Path("/proc"), get_group=os.getpgid, get_session=os.getsid):
+def procfs_listeners(group, proc=Path("/proc"), get_group=os.getpgid, get_session=os.getsid, target_port=None):
     # A disappearing fd/process is a race, not evidence of no listener. Require a stable double snapshot.
     for _ in range(5):
         try:
             first = socket_snapshot(group, proc, get_group, get_session)
-            observed = owned_proc_listeners(proc, first)
+            observed = owned_proc_listeners(proc, first, target_port)
             second = socket_snapshot(group, proc, get_group, get_session)
             if first == second:
-                repeated = owned_proc_listeners(proc, second)
+                repeated = owned_proc_listeners(proc, second, target_port)
                 third = socket_snapshot(group, proc, get_group, get_session)
                 if second == third and observed == repeated:
-                    return list(observed.values())
+                    owned_inodes = set().union(*first[0].values())
+                    require(observed[1].keys() <= owned_inodes)
+                    return list(observed[0].values())
         except (FileNotFoundError, ProcessLookupError):
             pass
         time.sleep(0.1)
     require(False)
 
 
-def checked_listeners(owned, port):
+def checked_listeners(owned, port, allow_pending=False):
     expected = ("tcp", ipaddress.ip_address("127.0.0.1"), port)
     for _, address, _ in owned:
         if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
             require(address.ipv4_mapped.is_loopback)
         else:
             require(address.is_loopback)
-    require(expected in owned)
+    targets = {listener for listener in owned if listener[0] == "tcp" and listener[2] == port}
+    if not targets and allow_pending:
+        raise ListenerNotReady()
+    require(targets == {expected})
 
 
-def verify_loopback_listeners(group, port, environment, work):
-    owned = ss_listeners(group, environment, work)
-    if owned is None:
-        checked_listeners(procfs_listeners(group), port)
+def verify_loopback_listeners(group, port, environment, work, allow_pending=False):
+    owned = procfs_listeners(group, target_port=port)
+    checked_listeners(owned, port, allow_pending=allow_pending)
+    supplemental = ss_listeners(group, environment, work)
+    if supplemental is None:
         return "procfs"
-    checked_listeners(owned, port)
-    return "ss"
+    checked_listeners(supplemental, port)
+    # ss may omit connected bound UDP sockets; the mandatory procfs proof covers them.
+    require(set(supplemental) <= set(owned))
+    return "procfs+ss"
 
 
-def group_exists(group):
-    try:
-        os.killpg(group, 0)
-        return True
-    except ProcessLookupError:
-        return False
+def leader_status(pid, proc=Path("/proc")):
+    entry = proc / str(pid)
+    require(entry.stat().st_uid == os.getuid())
+    raw = (entry / "stat").read_text(encoding="ascii")
+    end = raw.rfind(")")
+    require(end > 0 and int(raw.split(" ", 1)[0]) == pid)
+    fields = raw[end + 2:].split()
+    require(len(fields) > 19)
+    # stat fields 5, 6 and 22 are process group, session and start time.
+    group, session, started = int(fields[2]), int(fields[3]), int(fields[19])
+    require(group == pid and session == pid and started > 0)
+    return (pid, group, session, started), fields[0]
 
 
-def stop_owned_group(process):
+def verify_leader(identity):
+    actual, state = leader_status(identity[0])
+    require(actual == identity)
+    return state
+
+
+def process_running(identity):
+    verify_leader(identity)
+    # WNOWAIT preserves the original leader (even if exited), so its PGID cannot be reused.
+    return os.waitid(os.P_PID, identity[0], os.WEXITED | os.WNOHANG | os.WNOWAIT) is None
+
+
+def group_members(identity, proc=Path("/proc")):
+    verify_leader(identity)
+    group = identity[1]
+    members = set()
+    for item in proc.iterdir():
+        if not item.name.isdecimal():
+            continue
+        pid = int(item.name)
+        try:
+            if os.getpgid(pid) != group:
+                continue
+            require(os.getsid(pid) == identity[2] and item.stat().st_uid == os.getuid())
+            members.add(pid)
+        except (ProcessLookupError, FileNotFoundError):
+            # The identity of the unreaped leader still prevents any group-ID reuse.
+            continue
+    require(identity[0] in members)
+    return members
+
+
+def signal_owned_group(identity, signum):
+    verify_leader(identity)
+    os.killpg(identity[1], signum)
+
+
+def stop_owned_group(process, identity):
     if process is None:
         return
-    group = process.pid
-    # start_new_session gives the owned server its own process group. Children may outlive its leader.
-    process.poll()
-    if group_exists(group):
-        try:
-            os.killpg(group, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
-    deadline = time.monotonic() + 30
-    while group_exists(group) and time.monotonic() < deadline:
-        process.poll()
-        time.sleep(0.1)
-    if group_exists(group):
-        try:
-            os.killpg(group, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-    process.wait(timeout=10)
-    deadline = time.monotonic() + 10
-    while group_exists(group) and time.monotonic() < deadline:
-        time.sleep(0.1)
-    require(not group_exists(group))
+    require(identity is not None and process.pid == identity[0])
+    # Do not poll/wait/reap the leader until it is the sole remaining exited group member.
+    for signum, timeout in ((signal.SIGTERM, 30), (signal.SIGKILL, 10)):
+        if group_members(identity) == {identity[0]} and not process_running(identity):
+            process.wait(timeout=10)
+            return
+        signal_owned_group(identity, signum)
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if group_members(identity) == {identity[0]} and not process_running(identity):
+                process.wait(timeout=10)
+                return
+            time.sleep(0.1)
+    # Identity or complete termination could not be proven; caller retains the fixture.
+    require(False)
 
 
 def main():
     stage = "environment"
     process = None
+    identity = None
     callback = None
     try:
         tools = verified_tools()
@@ -592,14 +648,22 @@ def main():
                                             "--health-enabled=false", "--metrics-enabled=false"],
                                            cwd=own_keycloak, env=keycloak_environment, stdout=subprocess.DEVNULL,
                                            stderr=subprocess.DEVNULL, start_new_session=True)
+                identity, _ = leader_status(process.pid)
                 probe = Probe(issuer, tls, environment, node, work)
-                stage = "Keycloak runtime and import"
                 deadline = time.monotonic() + 180
                 while time.monotonic() < deadline:
-                    require(process.poll() is None)
+                    require(process_running(identity))
+                    stage = "Keycloak listener proof before readiness"
+                    try:
+                        proof = verify_loopback_listeners(identity[1], port, environment, work, allow_pending=True)
+                    except ListenerNotReady:
+                        time.sleep(2)
+                        continue
+                    stage = "Keycloak runtime and import"
                     try:
                         status, _, body = request(probe.direct, issuer + "/.well-known/openid-configuration")
-                        if status == 200 and json.loads(body)["issuer"] == issuer:
+                        if status == 200:
+                            require(json.loads(body)["issuer"] == issuer)
                             break
                     except OSError:
                         pass
@@ -607,7 +671,8 @@ def main():
                 else:
                     require(False)
                 stage = "Keycloak listener proof"
-                proof = verify_loopback_listeners(process.pid, port, environment, work)
+                require(process_running(identity))
+                proof = verify_loopback_listeners(identity[1], port, environment, work)
                 print("Keycloak 26.8.4: fresh staff issuer and owned loopback listeners confirmed via", proof, flush=True)
                 stage = "synthetic credentials"
                 probe.admin(username, password)
@@ -637,7 +702,8 @@ def main():
                 tokens, nonce = probe.login(delegated, delegated_password, delegated_seed, "member-admin", secret)
                 probe.verify(tokens, nonce, "positive", ROLES)
                 stage = "Keycloak listener proof after positive MFA"
-                verify_loopback_listeners(process.pid, port, environment, work)
+                require(process_running(identity))
+                verify_loopback_listeners(identity[1], port, environment, work)
                 print("Fresh password+OTP, signed staff claims and refresh confirmed", flush=True)
                 stage = "negative credential and weak ACR cases"
                 probe.negatives(reader, reader_password, reader_seed, secret)
@@ -650,12 +716,13 @@ def main():
                 tokens, nonce = probe.login(reader, reader_password, reader_seed, client, other_secret)
                 probe.verify(tokens, nonce, "negative", [], client=client, audience="local-other-api")
                 stage = "Keycloak listener proof after negative MFA"
-                verify_loopback_listeners(process.pid, port, environment, work)
+                require(process_running(identity))
+                verify_loopback_listeners(identity[1], port, environment, work)
                 print("Wrong credentials, weak ACR, direct grants, no-role and other client rejected", flush=True)
             finally:
                 try:
                     workspace.retain = process is not None
-                    stop_owned_group(process)
+                    stop_owned_group(process, identity)
                     workspace.retain = False
                 except BaseException:
                     stage = "owned process cleanup; private fixture retained"

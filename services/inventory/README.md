@@ -27,3 +27,9 @@ DB はホストに公開しません。専用 DB `inventory` とロール `inven
   -Dharness.repository="$(git rev-parse --show-toplevel)" \
   -Dharness.base="$(git rev-parse origin/main)" -Dharness.head="$(git rev-parse HEAD)"
 ```
+
+## Framework HTTPエラー（#228）
+
+既存のMVC例外・Servlet `/error` の応答を [共通Problem Details契約](../../docs/api/PROBLEM_DETAILS.md) に統一する。未定義URLの404、非対応methodの405とAllow、その他のframework statusを維持し、固定detail・発生ごとのUUIDv4 instance・独立した相関IDを返す。任意の入力・生例外・URLを返さない。この変更は業務APIや認証経路を追加しない。
+
+運用監視のActuator `/actuator/health` は既存の状態応答（200 `{"status":"UP"}`、DB障害時503 `{"status":"DOWN"}`）をそのまま維持する。HTTP結合試験と既存health/smokeで区別して確認する。

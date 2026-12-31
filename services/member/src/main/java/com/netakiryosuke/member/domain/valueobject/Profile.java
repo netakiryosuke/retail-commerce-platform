@@ -1,18 +1,25 @@
 package com.netakiryosuke.member.domain.valueobject;
 
+import com.netakiryosuke.member.domain.validation.CodePointLength;
+import com.netakiryosuke.member.domain.validation.DomainValidator;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import java.time.LocalDate;
-import java.util.Objects;
 
-public record Profile(String name, String kana, LocalDate birthDate, String phone,
-                      String address, String gender) {
-    public Profile {
-        Objects.requireNonNull(birthDate);
-        if (name.isBlank() || kana.isBlank() || phone.isBlank() || address.isBlank()) {
-            throw new IllegalArgumentException("本会員の必須項目が未入力です");
-        }
-        if (gender != null && gender.isBlank()) {
-            gender = null;
-        }
+public record Profile(@NotBlank @CodePointLength(max = 100) String name,
+                      @NotBlank @CodePointLength(max = 100) String kana,
+                      @NotNull LocalDate birthDate,
+                      @NotBlank @CodePointLength(max = 32) String phone,
+                      @NotBlank @CodePointLength(max = 500) String address,
+                      @CodePointLength(max = 32) String gender) {
+    public Profile(String name, String kana, LocalDate birthDate, String phone, String address, String gender) {
+        this.name = name;
+        this.kana = kana;
+        this.birthDate = birthDate;
+        this.phone = phone;
+        this.address = address;
+        this.gender = gender != null && gender.isBlank() ? null : gender;
+        DomainValidator.validate(this);
     }
 
     @Override

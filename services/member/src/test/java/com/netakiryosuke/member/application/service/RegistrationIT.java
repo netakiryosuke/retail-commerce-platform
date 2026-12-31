@@ -7,6 +7,12 @@ import com.netakiryosuke.member.domain.repository.MemberRepository;
 import com.netakiryosuke.member.domain.valueobject.Consent;
 import com.netakiryosuke.member.domain.valueobject.Profile;
 import com.netakiryosuke.member.security.AuthenticatedIdentity;
+import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Savepoint;
+import java.sql.Statement;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
@@ -15,12 +21,14 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import javax.sql.DataSource;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
@@ -29,17 +37,19 @@ class RegistrationIT {
     private final MemberRepository memberRepository;
     private final MemberIdentityLinkRepository memberIdentityLinkRepository;
     private final JdbcClient jdbcClient;
+    private final DataSource dataSource;
     private final AuthenticatedIdentity identity = new AuthenticatedIdentity("customer", UUID.randomUUID().toString());
     private final Consent consent = new Consent("v1", Instant.EPOCH, true, false);
     private final Profile profile = new Profile("氏名", "カナ", LocalDate.of(2000, 1, 1), "000", "住所", null);
 
     @Autowired
     RegistrationIT(RegistrationService registrationService, MemberRepository memberRepository,
-                   MemberIdentityLinkRepository memberIdentityLinkRepository, JdbcClient jdbcClient) {
+                   MemberIdentityLinkRepository memberIdentityLinkRepository, JdbcClient jdbcClient, DataSource dataSource) {
         this.registrationService = registrationService;
         this.memberRepository = memberRepository;
         this.memberIdentityLinkRepository = memberIdentityLinkRepository;
         this.jdbcClient = jdbcClient;
+        this.dataSource = dataSource;
     }
 
     @Test
@@ -86,7 +96,7 @@ class RegistrationIT {
         Assertions.assertThat(counts()).isEqualTo(before);
         Assertions.assertThat(memberRepository.findById(memberIdentityLinkRepository.findByIssuerAndSubject(identity.issuer(), identity.subject()).orElseThrow().memberId()).orElseThrow()).isEqualTo(first);
         Assertions.assertThat(jdbcClient.sql("""
-                SELECT COUNT(*) FROM registration_consent
+                SELECT COUNT(*) FROM registration_consents
                 WHERE member_id = :memberId AND terms_version = 'v1' AND accepted_at = TO_TIMESTAMP(0)
                     AND newsletter AND NOT direct_mail
                 """).param("memberId", first.id()).query(Integer.class).single()).isEqualTo(1);
@@ -133,6 +143,102 @@ class RegistrationIT {
                 .isInstanceOf(DuplicateKeyException.class);
     }
 
+    @Test
+    @DisplayName("文字数境界の会員情報、同意、認証紐付けを実DBで保存して復元する")
+    void unicodeRoundTrip() {
+        // Given
+        String character = "𠮷";
+        Profile boundary = new Profile(character.repeat(100), character.repeat(100),
+                profile.birthDate(), character.repeat(32), character.repeat(500), character.repeat(32));
+        Consent boundaryConsent = new Consent(character.repeat(64), Instant.EPOCH);
+        AuthenticatedIdentity boundaryIdentity = new AuthenticatedIdentity(character.repeat(255), character.repeat(255));
+        // When
+        Member saved = registrationService.registerFull(boundaryIdentity, boundaryConsent, boundary);
+        // Then
+        Assertions.assertThat(memberRepository.findById(saved.id())).contains(saved);
+        Assertions.assertThat(((Member.Full) saved).profile()).isEqualTo(boundary);
+        Assertions.assertThat(saved.registrationConsent()).isEqualTo(boundaryConsent);
+        Assertions.assertThat(memberIdentityLinkRepository.findByIssuerAndSubject(boundaryIdentity.issuer(), boundaryIdentity.subject()))
+                .contains(new MemberIdentityLink(boundaryIdentity.issuer(), boundaryIdentity.subject(), saved.id()));
+    }
+
+    @Test
+    @DisplayName("旧V2データの超過や空欄は移行を止め、正常な既存行と制約は名称変更後も維持する")
+    void migrateExistingRows() throws Exception {
+        // Given
+        String migrationSchema = "member_v3_test_" + UUID.randomUUID().toString().replace("-", "");
+        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
+            connection.setAutoCommit(false);
+            try {
+                // 専用スキーマに実際のV1/V2を適用し、公開スキーマの稼働データには触れない。
+                statement.execute("CREATE SCHEMA " + migrationSchema);
+                statement.execute("SET LOCAL search_path TO " + migrationSchema);
+                executeMigration(statement, "V1__create_member_schema.sql");
+                executeMigration(statement, "V2__register_members.sql");
+                statement.execute("""
+                        INSERT INTO members (id, code, version, status, name, kana, birth_date, phone, address)
+                        VALUES ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002',
+                            1, 'FULL', repeat('𠮷', 100) || ' ', 'カナ', DATE '2000-01-01', '0', '住所')
+                        """);
+                statement.execute("""
+                        INSERT INTO registration_consent (member_id, terms_version, accepted_at)
+                        VALUES ('00000000-0000-0000-0000-000000000001', repeat('v', 64), TO_TIMESTAMP(0))
+                        """);
+                statement.execute("""
+                        INSERT INTO identity_link (issuer, subject, member_id)
+                        VALUES ('issuer', repeat('𠮷', 255), '00000000-0000-0000-0000-000000000001')
+                        """);
+                // When
+                Savepoint beforeMigration = connection.setSavepoint();
+                Assertions.assertThatThrownBy(() -> executeMigration(statement, "V3__constrain_member_fields.sql"))
+                        .isInstanceOf(SQLException.class).hasMessageContaining("members.name: 1 invalid rows");
+                connection.rollback(beforeMigration);
+                try (ResultSet original = statement.executeQuery("SELECT CHAR_LENGTH(name) FROM members")) {
+                    Assertions.assertThat(original.next()).isTrue();
+                    Assertions.assertThat(original.getInt(1)).isEqualTo(101);
+                }
+                statement.execute("UPDATE members SET name = '　'");
+                Savepoint beforeBlankMigration = connection.setSavepoint();
+                Assertions.assertThatThrownBy(() -> executeMigration(statement, "V3__constrain_member_fields.sql"))
+                        .isInstanceOf(SQLException.class).hasMessageContaining("members.name: 1 invalid rows");
+                connection.rollback(beforeBlankMigration);
+                statement.execute("UPDATE members SET name = repeat('𠮷', 100)");
+                executeMigration(statement, "V3__constrain_member_fields.sql");
+                // Then
+                try (ResultSet migrated = statement.executeQuery("""
+                        SELECT m.name, m.version, c.terms_version, i.subject
+                        FROM members m JOIN registration_consents c ON c.member_id = m.id
+                        JOIN identity_links i ON i.member_id = m.id
+                        """)) {
+                    Assertions.assertThat(migrated.next()).isTrue();
+                    Assertions.assertThat(migrated.getString(1)).isEqualTo("𠮷".repeat(100));
+                    Assertions.assertThat(migrated.getLong(2)).isEqualTo(1);
+                    Assertions.assertThat(migrated.getString(3)).isEqualTo("v".repeat(64));
+                    Assertions.assertThat(migrated.getString(4)).isEqualTo("𠮷".repeat(255));
+                    Assertions.assertThat(migrated.next()).isFalse();
+                }
+                Savepoint beforeViolation = connection.setSavepoint();
+                Assertions.assertThatThrownBy(() -> statement.execute("UPDATE members SET name = repeat('𠮷', 101)"))
+                        .isInstanceOf(SQLException.class);
+                connection.rollback(beforeViolation);
+                Savepoint beforeBlank = connection.setSavepoint();
+                Assertions.assertThatThrownBy(() -> statement.execute("UPDATE members SET phone = '　'"))
+                        .isInstanceOf(SQLException.class);
+                connection.rollback(beforeBlank);
+                Assertions.assertThatThrownBy(() -> statement.execute("UPDATE members SET version = -1"))
+                        .isInstanceOf(SQLException.class);
+            } finally {
+                connection.rollback();
+            }
+        }
+    }
+
+    private void executeMigration(Statement statement, String fileName) throws Exception {
+        String migration = new ClassPathResource("db/migration/" + fileName)
+                .getContentAsString(StandardCharsets.UTF_8);
+        statement.execute(migration);
+    }
+
     private boolean attempt(CyclicBarrier start, boolean full) throws Exception {
         start.await(10, TimeUnit.SECONDS);
         try {
@@ -152,8 +258,8 @@ class RegistrationIT {
     private Counts counts() {
         return jdbcClient.sql("""
                 SELECT (SELECT COUNT(*) FROM members),
-                       (SELECT COUNT(*) FROM registration_consent),
-                       (SELECT COUNT(*) FROM identity_link)
+                       (SELECT COUNT(*) FROM registration_consents),
+                       (SELECT COUNT(*) FROM identity_links)
                 """).query((resultSet, rowNumber) ->
                         new Counts(resultSet.getLong(1), resultSet.getLong(2), resultSet.getLong(3))).single();
     }

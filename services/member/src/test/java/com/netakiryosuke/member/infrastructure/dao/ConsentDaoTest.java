@@ -53,7 +53,7 @@ class ConsentDaoTest {
         // When
         consentDao.insert(memberId, consent);
         // Then
-        Mockito.verify(jdbcClient).sql(Mockito.contains("INSERT INTO registration_consent"));
+        Mockito.verify(jdbcClient).sql(Mockito.contains("INSERT INTO registration_consents"));
         Mockito.verify(statement).param("memberId", memberId);
         Mockito.verify(statement).param("termsVersion", consent.termsVersion());
         Mockito.verify(statement).param("acceptedAt", Timestamp.from(consent.acceptedAt()));

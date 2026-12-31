@@ -48,6 +48,30 @@
       "approvedAt": "2026-12-31T08:15:03Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/165#issuecomment-8248562293",
       "reason": "#162 Kafka基盤のsmoke専用CIを追加。既存検査・権限を維持し、BASE/HEADでの基盤存在確認・欠損/削除時の失敗・smoke失敗伝播を検証。#165で承認された本指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.direct-dependency-change",
+      "file": "services/member/pom.xml",
+      "target": "org.springframework.boot:spring-boot-starter-validation:jar: (追加前) → (managed)",
+      "fingerprint": "acdc323020fba9250a60b7bdf36246e095da07856c39bf76156c211cafad026e",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T09:26:55Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/186#issuecomment-8250073701",
+      "reason": "#141 Jakarta Bean Validation実装のためBoot管理のstarter-validationを直接依存に追加。#186承認済みの実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.check-scope-change",
+      "file": "services/member/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/executions/migrations/configuration/files",
+      "fingerprint": "cf9cf97f38fd1659fe7f789d9c83b5ab11092c87db0ca7c182e916b2d40761dc",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T09:26:55Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/186#issuecomment-8250073701",
+      "reason": "#141 V3__constrain_member_fields.sqlを既存V1/V2とともにHarnessの検査対象へ追加。#186承認済みの実測指紋のみ。"
     }
   ]
 }

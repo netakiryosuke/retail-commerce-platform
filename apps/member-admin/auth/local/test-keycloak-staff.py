@@ -100,7 +100,7 @@ class Forms(HTMLParser):
         if tag == "form":
             self.active = data.get("id")
             if self.active:
-                self.forms[self.active] = (data["action"], {})
+                self.forms[self.active] = (data.get("action"), {})
         elif tag == "input" and self.active and data.get("name"):
             if data.get("type") == "hidden" or (
                 data.get("type") == "radio" and "checked" in data
@@ -139,6 +139,26 @@ def totp(seed, offset=0):
 
 def next_window():
     time.sleep(30 - (time.time() % 30) + 1)
+
+
+class EnrollmentReason(Enum):
+    START = "enrollment-start"
+    LOGIN_RESPONSE = "enrollment-login-response"
+    LOGIN_FORM = "enrollment-login-form"
+    LOGIN_ACTION = "enrollment-login-action"
+    LOGIN_SUBMIT = "enrollment-login-submit"
+    TOTP_RESPONSE = "enrollment-totp-response"
+    TOTP_FORM = "enrollment-totp-form"
+    TOTP_ACTION = "enrollment-totp-action"
+    TOTP_SEED = "enrollment-totp-seed"
+    TOTP_SUBMIT = "enrollment-totp-submit"
+    EXCHANGE = "enrollment-exchange"
+
+
+class EnrollmentError(RuntimeError):
+    def __init__(self, reason):
+        self.reason = reason
+        super().__init__(reason.value)
 
 
 class Probe:
@@ -220,6 +240,7 @@ class Probe:
 
     def submit(self, browser, page, form_id, fields):
         action, hidden = self.forms(page)[form_id]
+        require(bool(action))
         url = urljoin(page[1], action)
         require(origin(url) == origin(self.issuer) and urlsplit(url).path.startswith("/realms/staff/login-actions/"))
         return request(browser, url, form={**hidden, **fields})
@@ -242,14 +263,33 @@ class Probe:
         return json.loads(body)
 
     def enroll(self, username, password, client, secret):
-        browser, verifier, state, _, page = self.start(client)
-        page = self.submit(browser, page, "kc-form-login", {"username": username, "password": password})
-        _, hidden = self.forms(page)["kc-totp-settings-form"]
-        seed = hidden["totpSecret"]
-        require(bool(seed))
-        page = self.submit(browser, page, "kc-totp-settings-form", {"totp": totp(seed), "userLabel": "Local test"})
-        self.exchange(page, client, secret, verifier, state)
-        return seed
+        reason = EnrollmentReason.START
+        try:
+            browser, verifier, state, _, page = self.start(client)
+            reason = EnrollmentReason.LOGIN_RESPONSE
+            require(page[0] == 200)
+            reason = EnrollmentReason.LOGIN_FORM
+            action, _ = self.forms(page)["kc-form-login"]
+            reason = EnrollmentReason.LOGIN_ACTION
+            require(bool(action))
+            reason = EnrollmentReason.LOGIN_SUBMIT
+            page = self.submit(browser, page, "kc-form-login", {"username": username, "password": password})
+            reason = EnrollmentReason.TOTP_RESPONSE
+            require(page[0] == 200)
+            reason = EnrollmentReason.TOTP_FORM
+            action, hidden = self.forms(page)["kc-totp-settings-form"]
+            reason = EnrollmentReason.TOTP_ACTION
+            require(bool(action))
+            reason = EnrollmentReason.TOTP_SEED
+            seed = hidden["totpSecret"]
+            require(bool(seed))
+            reason = EnrollmentReason.TOTP_SUBMIT
+            page = self.submit(browser, page, "kc-totp-settings-form", {"totp": totp(seed), "userLabel": "Local test"})
+            reason = EnrollmentReason.EXCHANGE
+            self.exchange(page, client, secret, verifier, state)
+            return seed
+        except Exception:
+            raise EnrollmentError(reason) from None
 
     def login(self, username, password, seed, client, secret):
         browser, verifier, state, nonce, page = self.start(client)
@@ -782,7 +822,7 @@ def main():
                     callback.shutdown()
                     callback.server_close()
     except Exception as error:
-        reason = error.reason.value if isinstance(error, ListenerProofError) else type(error).__name__
+        reason = error.reason.value if isinstance(error, (ListenerProofError, EnrollmentError)) else type(error).__name__
         print("Staff probe failed at stage:", stage, "-", reason, flush=True)
         raise SystemExit(1) from None
 

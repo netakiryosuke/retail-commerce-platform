@@ -293,5 +293,36 @@ class ListenerProofTest(unittest.TestCase):
         shutil.rmtree(workspace.path)
 
 
+class EnrollmentDiagnosticTest(unittest.TestCase):
+    @staticmethod
+    def page(html, status=200):
+        return status, "http://127.0.0.1/realms/staff/login-actions/test", html.encode("ascii")
+
+    def test_unrelated_form_without_action_does_not_hide_login_form(self):
+        forms = PROBE["Forms"]('<form id="unrelated"></form><form id="kc-form-login" action="/test"></form>').forms
+        self.assertIsNone(forms["unrelated"][0])
+        self.assertEqual(forms["kc-form-login"][0], "/test")
+
+    def test_enrollment_missing_form_or_seed_reports_only_fixed_phase(self):
+        login = self.page('<form id="kc-form-login" action="/test"></form>')
+        totp = self.page('<form id="kc-totp-settings-form" action="/test"></form>')
+        for initial, following, label in (
+            (self.page("<form id='other'></form>"), totp, "enrollment-login-form"),
+            (self.page("<form id='kc-form-login'></form>"), totp, "enrollment-login-action"),
+            (login, self.page("<form id='other'></form>"), "enrollment-totp-form"),
+            (login, self.page("<form id='kc-totp-settings-form'></form>"), "enrollment-totp-action"),
+            (login, totp, "enrollment-totp-seed"),
+            (login, self.page("synthetic-untrusted-content", 500), "enrollment-totp-response"),
+        ):
+            with self.subTest(label=label):
+                probe = Mock()
+                probe.start.return_value = (None, None, None, None, initial)
+                probe.forms.side_effect = PROBE["Probe"].forms
+                probe.submit.return_value = following
+                with self.assertRaisesRegex(PROBE["EnrollmentError"], "^" + label + "$"):
+                    PROBE["Probe"].enroll(probe, "synthetic-user", "synthetic-password", "client", "synthetic-secret")
+                probe.exchange.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

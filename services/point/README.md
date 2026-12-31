@@ -1,0 +1,27 @@
+# ポイントサービスの開発基盤
+
+[ポイント基盤設計](../../docs/POINT_LIFECYCLE.md) ／ [API・ERD・ユースケース](../../docs/POINT_API_ERD_USECASES.md) のうち #85 は単体起動までを扱います。業務 Domain・業務テーブル・業務 API、イベント受信、認証連携および新規 BFF は対象外です。#145/#155 などの契約確定前に業務実装を開始しません。
+
+JDK 25、Python 3、Docker Compose v2、Bash、curl、OpenSSL を用意し、このディレクトリで実行します。
+
+```bash
+./mvnw -B -ntp clean verify
+./smoke.sh
+export DB_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+export POINT_PASSWORD="$(openssl rand -hex 24)"
+docker compose up -d --wait
+curl -fsS http://127.0.0.1:8085/actuator/health
+docker compose down
+```
+
+DB はホストに公開しません。専用 DB `point`、非 superuser のロール `point_app` を初期化し、Flyway が専用スキーマを作成します。Compose のネットワークとボリュームはプロジェクト単位です。既存ボリュームの再利用には初回と同じパスワードが必要です。ヘルスはホストのループバック限定で状態のみを返します。smoke.sh はランダムなポートの一時環境で適用履歴・権限・DB停止時503/DBのみ再起動での復旧・アプリ再起動・非公開範囲を確認し、試験用ボリュームを片付けます。
+
+[会員基盤と同じ検査手順](../member/README.md) で Harness 0.6.0 の全 Java 規約セット、ビルド、埋め込み SQL、マイグレーションを検査します。OpenAPI は対象追加時に有効化されます。#68/#69 の例外は本サービスに適用していません。Domain 未実装時の規約違反や POM 例外は実際の検査結果に基づいて別途承認を得る必要があります。共通 CI の対象追加は別差分で扱います。
+
+差分検査は完全な Git 履歴で以下を実行します。
+
+```bash
+./mvnw -B -ntp io.github.netakiryosuke:spring-api-harness-maven-plugin:0.6.0:check-diff \
+  -Dharness.repository="$(git rev-parse --show-toplevel)" \
+  -Dharness.base="$(git rev-parse origin/main)" -Dharness.head="$(git rev-parse HEAD)"
+```

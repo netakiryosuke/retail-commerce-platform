@@ -16,13 +16,13 @@ public class MemberIdentityLinkDao {
 
     public Optional<UUID> selectMemberIdByIssuerAndSubject(String issuer, String subject) {
         return jdbcClient.sql("""
-                SELECT member_id FROM identity_link WHERE issuer = :issuer AND subject = :subject
+                SELECT member_id FROM identity_links WHERE issuer = :issuer AND subject = :subject
                 """).param("issuer", issuer).param("subject", subject).query(UUID.class).optional();
     }
 
     public void insert(MemberIdentityLink link) {
         int rows = jdbcClient.sql("""
-                INSERT INTO identity_link (issuer, subject, member_id)
+                INSERT INTO identity_links (issuer, subject, member_id)
                 VALUES (:issuer, :subject, :memberId)
                 """).param("issuer", link.issuer()).param("subject", link.subject())
                 .param("memberId", link.memberId()).update();

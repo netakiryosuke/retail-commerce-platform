@@ -74,7 +74,7 @@ export class StaffPostgresSessionDatabase implements StaffSessionDatabase {
     };
     try {
       await connection.query("BEGIN ISOLATION LEVEL READ COMMITTED", []);
-      // A misdirected connection must not reach the shared recovery lock or session tables.
+      // 誤接続先で復旧用の共有ロックを取得したり、セッションテーブルに触れたりしないため。
       const [identity] = await connection.query<{ allowed: boolean }>(
         `SELECT current_database() = $1 AND current_user = $2 AND session_user = $2
           AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls OR rolinherit)

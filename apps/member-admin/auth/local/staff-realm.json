@@ -1,0 +1,254 @@
+{
+  "realm": "staff",
+  "enabled": true,
+  "registrationAllowed": false,
+  "registrationEmailAsUsername": false,
+  "loginWithEmailAllowed": false,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": false,
+  "rememberMe": false,
+  "sslRequired": "external",
+  "accessTokenLifespan": 300,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
+  "attributes": {
+    "acr.loa.map": "{\"2\":2}"
+  },
+  "browserFlow": "member-admin browser",
+  "authenticationFlows": [
+    {
+      "id": "a1c00000-0000-4000-8000-000000000001",
+      "alias": "member-admin browser",
+      "description": "Local staff password and OTP flow only",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticatorFlow": true,
+          "flowAlias": "member-admin LoA2",
+          "requirement": "CONDITIONAL",
+          "priority": 10,
+          "userSetupAllowed": false
+        }
+      ]
+    },
+    {
+      "id": "a1c00000-0000-4000-8000-000000000002",
+      "alias": "member-admin LoA2",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "conditional-level-of-authentication",
+          "authenticatorConfig": "member-admin loa2 condition",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticator": "auth-username-password-form",
+          "authenticatorConfig": "member-admin password reference",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticator": "auth-otp-form",
+          "authenticatorConfig": "member-admin otp reference",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 30,
+          "userSetupAllowed": false
+        }
+      ]
+    }
+  ],
+  "authenticatorConfig": [
+    {
+      "alias": "member-admin loa2 condition",
+      "config": {
+        "loa-condition-level": "2",
+        "loa-max-age": "0"
+      }
+    },
+    {
+      "alias": "member-admin password reference",
+      "config": {
+        "default.reference.value": "pwd",
+        "default.reference.maxAge": "300"
+      }
+    },
+    {
+      "alias": "member-admin otp reference",
+      "config": {
+        "default.reference.value": "otp",
+        "default.reference.maxAge": "300"
+      }
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "member-admin",
+      "name": "Local member administration",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-secret",
+      "fullScopeAllowed": false,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "authorizationServicesEnabled": false,
+      "redirectUris": [
+        "https://localhost:3444/api/auth/callback/keycloak"
+      ],
+      "webOrigins": [
+        "https://localhost:3444"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "https://localhost:3444/",
+        "default.acr.values": "2",
+        "minimum.acr.value": "2"
+      },
+      "authenticationFlowBindingOverrides": {
+        "browser": "a1c00000-0000-4000-8000-000000000001"
+      },
+      "defaultClientScopes": [
+        "basic",
+        "acr"
+      ],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "member-admin-api access audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "member-admin-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        },
+        {
+          "name": "member-admin-api access roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-client-role-mapper",
+          "config": {
+            "usermodel.clientRoleMapping.clientId": "member-admin-api",
+            "usermodel.clientRoleMapping.rolePrefix": "",
+            "claim.name": "resource_access.member-admin-api.roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false"
+          }
+        },
+        {
+          "name": "Executed authentication methods",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-amr-mapper",
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "member-admin-api",
+      "name": "Local member administration resource",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "bearerOnly": true,
+      "fullScopeAllowed": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "authorizationServicesEnabled": false,
+      "defaultClientScopes": [],
+      "optionalClientScopes": []
+    }
+  ],
+  "roles": {
+    "client": {
+      "member-admin-api": [
+        {
+          "name": "search"
+        },
+        {
+          "name": "status"
+        },
+        {
+          "name": "detail"
+        },
+        {
+          "name": "delegated-withdraw"
+        }
+      ]
+    }
+  },
+  "clientScopeMappings": {
+    "member-admin-api": [
+      {
+        "client": "member-admin",
+        "roles": [
+          "search",
+          "status",
+          "detail",
+          "delegated-withdraw"
+        ]
+      }
+    ]
+  },
+  "users": [
+    {
+      "username": "local-member-reader",
+      "enabled": true,
+      "requiredActions": [
+        "CONFIGURE_TOTP"
+      ],
+      "clientRoles": {
+        "member-admin-api": [
+          "search",
+          "status",
+          "detail"
+        ]
+      }
+    },
+    {
+      "username": "local-member-withdrawal",
+      "enabled": true,
+      "requiredActions": [
+        "CONFIGURE_TOTP"
+      ],
+      "clientRoles": {
+        "member-admin-api": [
+          "search",
+          "status",
+          "detail",
+          "delegated-withdraw"
+        ]
+      }
+    },
+    {
+      "username": "local-staff-no-member-role",
+      "enabled": true,
+      "requiredActions": [
+        "CONFIGURE_TOTP"
+      ],
+      "clientRoles": {
+        "member-admin-api": []
+      }
+    }
+  ]
+}

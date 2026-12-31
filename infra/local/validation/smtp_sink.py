@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Disposable SMTP sink for synthetic mail; never forwards messages or binds non-loopback."""
 import argparse
+import os
 import pathlib
+import stat
 import socketserver
 import tempfile
 
@@ -68,13 +70,25 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("capture_directory", type=pathlib.Path)
     args = parser.parse_args()
-    args.capture_directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if args.capture_directory.is_symlink() or not args.capture_directory.is_dir():
-        parser.error("capture directory must be a real directory")
-    if any(args.capture_directory.iterdir()):
+    if os.getuid() == 0:
+        parser.error("run as an unprivileged user")
+    if ".." in args.capture_directory.parts:
+        parser.error("capture directory must not contain parent traversal components")
+    capture_directory = pathlib.Path(os.path.abspath(args.capture_directory))
+    for parent in reversed(capture_directory.parents):
+        if parent.is_symlink() or not parent.is_dir():
+            parser.error("capture directory ancestors must be existing, non-symlink directories")
+    try:
+        capture_directory.mkdir(mode=0o700)
+    except FileExistsError:
+        pass
+    entry = capture_directory.lstat()
+    if not stat.S_ISDIR(entry.st_mode) or stat.S_IMODE(entry.st_mode) != 0o700 or entry.st_uid != os.getuid():
+        parser.error("capture directory must be an owned private 0700 directory")
+    if any(capture_directory.iterdir()):
         parser.error("capture directory must be empty and disposable")
     with socketserver.TCPServer(("127.0.0.1", 0), SmtpSink) as server:
-        server.capture_directory = args.capture_directory.resolve()
+        server.capture_directory = capture_directory
         print(server.server_address[1], flush=True)
         server.serve_forever()
 

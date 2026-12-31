@@ -20,16 +20,30 @@ trap 'rm -rf -- "$temporary"' EXIT
 settings_args=()
 if [[ -n "${HTTPS_PROXY:-${https_proxy:-}}" ]]; then
     python3 - "$temporary/settings.xml" <<'PY'
+import ipaddress
 import os
+import re
 import sys
 from urllib.parse import urlsplit
 from xml.etree.ElementTree import Element, ElementTree, SubElement
 
-proxy = urlsplit(os.environ.get("HTTPS_PROXY") or os.environ["https_proxy"])
-if proxy.scheme not in ("http", "https") or not proxy.hostname or not proxy.port:
-    raise SystemExit("Unsupported HTTPS proxy; configure Maven explicitly.")
-if proxy.username or proxy.password or proxy.query or proxy.fragment:
-    raise SystemExit("Credentialed/extended proxy is not copied; configure Maven explicitly.")
+raw_proxy = os.environ.get("HTTPS_PROXY") or os.environ["https_proxy"]
+try:
+    if any(character.isspace() or ord(character) < 32 or ord(character) == 127 for character in raw_proxy):
+        raise ValueError()
+    proxy = urlsplit(raw_proxy)
+    host, port = proxy.hostname, proxy.port
+    if proxy.scheme not in ("http", "https") or not host or not port:
+        raise ValueError()
+    if proxy.username is not None or proxy.password is not None or proxy.path or "?" in raw_proxy or "#" in raw_proxy:
+        raise ValueError()
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        if not re.fullmatch(r"[A-Za-z0-9.-]+", host):
+            raise ValueError()
+except ValueError:
+    raise SystemExit("Unsupported/credentialed HTTPS proxy; configure Maven explicitly.") from None
 settings = Element("settings")
 proxies = SubElement(settings, "proxies")
 for scheme in ("http", "https"):
@@ -38,8 +52,8 @@ for scheme in ("http", "https"):
         ("id", f"environment-{scheme}"),
         ("active", "true"),
         ("protocol", scheme),
-        ("host", proxy.hostname),
-        ("port", str(proxy.port)),
+        ("host", host),
+        ("port", str(port)),
         ("nonProxyHosts", "localhost|127.0.0.1"),
     ):
         SubElement(entry, key).text = value

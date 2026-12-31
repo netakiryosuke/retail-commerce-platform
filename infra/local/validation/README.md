@@ -22,7 +22,8 @@ LD_LIBRARY_PATH="$RETAIL_PG_LIB" "$RETAIL_PG_BIN/postgres" --version
 - 前提: Bash、curl、GNU coreutils、findutils、tar/xz/gzip、unzip、dpkg-deb、flock、Python 3、既存OS共有ライブラリ。apt install、root、daemon、システム設定変更は行わない。
 - 固定版の公式配布URLとSHA-256/512は [bootstrap.sh](bootstrap.sh) の `sources.tsv` 定義にある。Temurin 25.0.5.1+2、Maven 3.10.3、Node 26.15.1、Keycloak 26.8.4、Kafka 4.2.2、PostgreSQL 17.12（Debian 13）、Chromium headless shell 156.0.8078.79を展開する。Kafka SHA-512は[Apache公式チェックサム](https://archive.apache.org/dist/kafka/4.2.2/kafka_2.13-4.2.2.tgz.sha512)の固定値。Debianのarchive入替等で固定版が取得不能になった場合は無断で別版に切り替えない。
 - TLS検証付きHTTPSで一時ファイルへダウンロードし、digestが一致した場合だけキャッシュに移す。途中失敗時は自分の作業用一時ディレクトリだけを片付ける。既存ダウンロードのchecksum不一致は上書き・削除せず停止する。
-- 展開・起動バージョン確認・manifest生成が済んだreleaseだけを同じfilesystem内で原子的にrenameする。再実行時は固定ソース・アーカイブdigest・展開ファイルの全digest/一覧/一部mode/シンボリックリンク先・ツールのバージョンを確認する。既存releaseが途中状態・内容変更済みの場合はそのまま残し、別のキャッシュを指定する。強制上書きはない。
+- キャッシュとメタデータは所有者専用（ディレクトリ0700、通常ファイル0600、単一リンク）に限定し、シンボリックリンク・特殊ファイル・予期しないメタデータを拒絶する。展開・起動バージョン確認・manifest生成が済んだreleaseだけを同じfilesystem内で原子的にrenameする。
+- 再実行時も固定アーカイブのdigestを確認し、新しい私有stagingへ別途展開して独立の期待manifestを生成する。保存済みreceiptを権威として信頼せず、期待manifestとキャッシュの全ファイルdigest/一覧/ファイル・ディレクトリmode/シンボリックリンク先/内部hardlink構造を一致確認した後に初めてキャッシュ内env.shや実行ファイルを使用する。このためキャッシュ再使用でも再展開分のCPU/一時ディスクが必要だが、正常な既存アーカイブは再ダウンロードしない。以前の候補版receipt・途中状態・内容変更済みreleaseはそのまま残し、別キャッシュを指定する。強制上書きはない。
 - `release/tools` は固定版の展開物なので、実DB、Kafka log、Keycloak data、ブラウザprofile、Maven repositoryは別の使い捨てディレクトリに置く。Keycloakは起動時に展開物を更新する可能性があるため、起動用のコピーを作る。
 - この環境が再初期化されると利用者キャッシュも失われる場合がある。bootstrapを再実行すれば固定版に復旧できるが、消失したテストログや実行結果を復元したとは扱わない。
 
@@ -58,7 +59,7 @@ bash "$repo_root/infra/local/validation/maven-local.sh" "$HOME/retail-maven-cach
 ```bash
 set -euo pipefail
 umask 077
-fixture="$(mktemp -d)"
+fixture="$(realpath "$(mktemp -d)")"
 pg_pid=''
 kafka_pid=''
 cleanup() {
@@ -98,12 +99,23 @@ LD_LIBRARY_PATH="$RETAIL_PG_LIB" "$RETAIL_PG_BIN/initdb" \
 LD_LIBRARY_PATH="$RETAIL_PG_LIB" "$RETAIL_PG_BIN/postgres" \
   -D "$fixture/pgdata" -h 127.0.0.1 -p "$pg_port" -k '' > "$fixture/postgres.log" 2>&1 &
 pg_pid=$!
+pg_ready=false
 for attempt in {1..60}; do
+  jobs -pr | grep -Fxq "$pg_pid" || { echo 'own PostgreSQL stopped' >&2; exit 1; }
   if LD_LIBRARY_PATH="$RETAIL_PG_LIB" "$RETAIL_PG_BIN/pg_isready" \
-      -h 127.0.0.1 -p "$pg_port" -U ec_outbox_fixture -d postgres; then break; fi
-  kill -0 "$pg_pid"
+      -h 127.0.0.1 -p "$pg_port" -U ec_outbox_fixture -d postgres; then pg_ready=true; break; fi
   sleep 1
 done
+[[ "$pg_ready" == true ]] || { echo 'PostgreSQL readiness timed out' >&2; exit 1; }
+# Read-only identity check via TCP and generated credential before any database mutation.
+jobs -pr | grep -Fxq "$pg_pid"
+[[ "$(head -n 1 "$fixture/pgdata/postmaster.pid")" == "$pg_pid" ]]
+pg_identity=$(LD_LIBRARY_PATH="$RETAIL_PG_LIB" PGPASSWORD="$fixture_password" \
+  "$RETAIL_PG_BIN/psql" -h 127.0.0.1 -p "$pg_port" -U ec_outbox_fixture -d postgres \
+  -v ON_ERROR_STOP=1 -Atc "SELECT current_setting('data_directory'), current_user, host(inet_server_addr()), current_setting('port')")
+[[ "$pg_identity" == "$fixture/pgdata|ec_outbox_fixture|127.0.0.1|$pg_port" ]] \
+  || { echo 'PostgreSQL fixture identity mismatch' >&2; exit 1; }
+jobs -pr | grep -Fxq "$pg_pid"
 LD_LIBRARY_PATH="$RETAIL_PG_LIB" PGPASSWORD="$fixture_password" "$RETAIL_PG_BIN/psql" \
   -h 127.0.0.1 -p "$pg_port" -U ec_outbox_fixture -d postgres -v ON_ERROR_STOP=1 \
   -c 'CREATE DATABASE ec_outbox_test'
@@ -133,11 +145,20 @@ cluster_id="$("$RETAIL_KAFKA_HOME/bin/kafka-storage.sh" random-uuid)"
 "$RETAIL_KAFKA_HOME/bin/kafka-storage.sh" format --standalone -t "$cluster_id" -c "$fixture/kafka.properties"
 "$RETAIL_KAFKA_HOME/bin/kafka-server-start.sh" "$fixture/kafka.properties" > "$fixture/kafka.log" 2>&1 &
 kafka_pid=$!
+kafka_ready=false
 for attempt in {1..12}; do
-  if timeout 10 "$RETAIL_KAFKA_HOME/bin/kafka-topics.sh" --bootstrap-server "127.0.0.1:$kafka_port" --list; then break; fi
-  kill -0 "$kafka_pid"
+  jobs -pr | grep -Fxq "$kafka_pid" || { echo 'own Kafka stopped' >&2; exit 1; }
+  if kafka_identity=$(timeout 10 "$RETAIL_KAFKA_HOME/bin/kafka-cluster.sh" cluster-id \
+      --bootstrap-server "127.0.0.1:$kafka_port" 2>/dev/null); then
+    printf '%s\n' "$kafka_identity" | grep -Fxq "Cluster ID: $cluster_id" \
+      || { echo 'Kafka fixture identity mismatch' >&2; exit 1; }
+    kafka_ready=true
+    break
+  fi
   sleep 1
 done
+[[ "$kafka_ready" == true ]] || { echo 'Kafka readiness timed out' >&2; exit 1; }
+jobs -pr | grep -Fxq "$kafka_pid"
 "$RETAIL_KAFKA_HOME/bin/kafka-topics.sh" --bootstrap-server "127.0.0.1:$kafka_port" \
   --create --topic retail.ec.order-events.v1 --partitions 3 --replication-factor 1
 # 対象テストのfixture marker、専用資格情報、cluster ID等を渡してそのテストを実行する。
@@ -149,7 +170,7 @@ PGの `initdb -L` はDebianから抽出した共有ファイルを明示し、`p
 ## Keycloak・SMTP・Chromium
 
 - Keycloakは `cp -a "$RETAIL_KEYCLOAK_HOME" "$fixture/keycloak"` のように専用コピーを作る。合成テスト用realm、認証情報、別の未使用ポートを使い、`start-dev --http-host=127.0.0.1 --http-port=<fixture-port> --hostname=http://127.0.0.1:<fixture-port> --health-enabled=false --metrics-enabled=false` のようにloopback住所を固定する。管理ヘルス/metrics用の別リスナーを無断で公開しない。起動後に対象PIDのlisten先を確認し、loopback以外なら停止する。実ユーザーのIdP・SMTP・DBを接続しない。
-- Keycloakメール検証では `python3 infra/local/validation/smtp_sink.py "$fixture/synthetic-mail"` を使うと、`127.0.0.1` のランダムポートを標準出力に一度表示する。対象realmのSMTP host/portをこのloopback fixtureに設定する。専用の合成宛先・合成本文のみを扱う。SMTP sinkはメッセージをローカルの一時ファイル（最大256KiB/件）に保存し、転送・外部ネットワーク接続・実資格情報を処理しない。停止は自分が起動したプロセスに限り、試験後は合成メールを削除する。本番SMTPのTLS/認証試験の代替ではない。
+- Keycloakメール検証では `python3 infra/local/validation/smtp_sink.py "$fixture/synthetic-mail"` を使うと、`127.0.0.1` のランダムポートを標準出力に一度表示する。対象realmのSMTP host/portをこのloopback fixtureに設定し、当該合成fixtureだけでSMTP認証・SSL・STARTTLSを使用しない。実環境の設定を変更しない。専用の合成宛先・合成本文のみを扱う。SMTP sinkはメッセージをローカルの一時ファイル（最大256KiB/件）に保存し、転送・外部ネットワーク接続・実資格情報を処理しない。停止は自分が起動したプロセスに限り、試験後は合成メールを削除する。本番SMTPのTLS/認証試験の代替ではない。
 - ChromiumはDebianの **headless shell + chromium-common** だけを展開する。Playwright等の対象テストから明示的に `executablePath: process.env.RETAIL_CHROMIUM_HEADLESS_SHELL` を利用し、合成データ・使い捨てprofile・ローカルURLに限定する。フルブラウザやDockerが動くとは主張しない。OSのsandbox/AF_UNIX等が利用できず起動できない場合は、制約を解除するのではなく対応可能なCI/環境で実施する。
 
 この補助はテスト実行の再現性を改善するだけで、実機試験・CIの成功を保証しない。実際に実行した検査、未実施のDocker/Compose検査、環境で阻まれた検査を区別して記録する。

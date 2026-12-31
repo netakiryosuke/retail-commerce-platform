@@ -11,23 +11,39 @@ die() { printf 'validation bootstrap: %s\n' "$*" >&2; exit 1; }
 # The extraction layout and shared libraries below are for Debian 13.
 . /etc/os-release
 [[ "${ID:-}" == debian && "${VERSION_ID:-}" == 13 ]] || die 'Debian 13 is required'
-for cmd in curl sha256sum sha512sum tar unzip dpkg-deb realpath find sort xargs cmp mktemp flock timeout; do
+for cmd in curl sha256sum sha512sum tar unzip dpkg-deb realpath stat python3 cmp mktemp flock timeout; do
     command -v "$cmd" >/dev/null || die "required command not found: $cmd"
 done
+owner=$(id -u)
+private_directory() {
+    [[ -d "$1" && ! -L "$1" ]] || die "not a real cache directory: $1"
+    [[ "$(stat -c '%u:%a' -- "$1")" == "$owner:700" ]] || die "cache directory must be owned with mode 0700: $1"
+}
+private_file() {
+    [[ -f "$1" && ! -L "$1" ]] || die "not a regular cache file: $1"
+    [[ "$(stat -c '%u:%a:%h' -- "$1")" == "$owner:600:1" ]] || die "cache file must be owned with mode 0600 and one link: $1"
+}
+
+[[ ! -L "$1" ]] || die 'caller cache directory must not be a symlink'
 mkdir -p -- "$1"
 caller_cache=$(realpath -- "$1")
+private_directory "$caller_cache"
 cache="$caller_cache/retail-validation-v1"
 [[ ! -L "$cache" ]] || die 'cache namespace must not be a symlink'
 mkdir -p -- "$cache"
-[[ -d "$cache" && -w "$cache" ]] || die 'cache is not writable'
-[[ ! -L "$cache/.bootstrap.lock" ]] || die 'invalid cache lock'
-exec {lock_fd}>"$cache/.bootstrap.lock"
+private_directory "$cache"
+lock="$cache/.bootstrap.lock"
+if [[ -e "$lock" || -L "$lock" ]]; then private_file "$lock"; fi
+exec {lock_fd}>>"$lock"
+private_file "$lock"
 flock -x "$lock_fd"
 downloads="$cache/downloads"
 release="$cache/release"
 [[ ! -L "$downloads" && ! -L "$release" ]] || die 'unexpected symlink in cache'
 mkdir -p -- "$downloads"
+private_directory "$downloads"
 work=$(mktemp -d "$cache/.bootstrap-XXXXXXXX")
+private_directory "$work"
 cleanup() { rm -rf -- "$work"; }
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -50,7 +66,7 @@ SOURCES
 
 verify_archive() {
     local algorithm=$1 expected=$2 file=$3 actual
-    [[ -f "$file" && ! -L "$file" ]] || die "not a regular archive: $file"
+    private_file "$file"
     case "$algorithm" in
         sha256) actual=$(sha256sum < "$file") ;;
         sha512) actual=$(sha512sum < "$file") ;;
@@ -70,17 +86,78 @@ while IFS=$'\t' read -r algorithm expected filename url; do
         curl --disable --fail --location --silent --show-error --proto '=https' --proto-redir '=https' \
             --retry 3 --connect-timeout 20 --max-time 900 --output "$temporary" "$url"
         verify_archive "$algorithm" "$expected" "$temporary"
-        mv -- "$temporary" "$target"
+        mv -T --no-clobber -- "$temporary" "$target"
+        [[ ! -e "$temporary" ]] || die "archive publication collision: $target"
+        verify_archive "$algorithm" "$expected" "$target"
     fi
 done < "$work/sources.tsv"
 
-# Recompute the entire installed file list, contents and symbolic links, not just tool version strings.
-manifest() (
-    cd -- "$1"
-    LC_ALL=C find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum
-    LC_ALL=C find . -type l -printf 'LINK\t%p\t%l\n' | LC_ALL=C sort
-    LC_ALL=C find . -type f -printf 'MODE\t%m\t%p\n' | LC_ALL=C sort
-)
+shopt -s dotglob nullglob
+for archive in "$downloads"/*; do
+    private_file "$archive"
+    known=false
+    while IFS=$'\t' read -r _ _ filename _; do
+        if [[ "${archive##*/}" == "$filename" ]]; then known=true; break; fi
+    done < "$work/sources.tsv"
+    [[ "$known" == true ]] || die 'unexpected entry in archive cache'
+done
+shopt -u dotglob nullglob
+
+# Compute the expected manifest from independently extracted, pinned archives rather than trusting
+# a writable receipt alongside the cached executables. File/link identity is checked without following symlinks.
+manifest() {
+    python3 - "$1" <<'PY'
+import hashlib
+import json
+import os
+import pathlib
+import stat
+import sys
+
+root = pathlib.Path(sys.argv[1])
+owner = os.getuid()
+entries = []
+hardlink_groups = {}
+
+
+def walk(path, relative):
+    entry = path.lstat()
+    if entry.st_uid != owner:
+        raise SystemExit("installation entry has unexpected owner")
+    mode = stat.S_IMODE(entry.st_mode)
+    if stat.S_ISDIR(entry.st_mode):
+        entries.append([relative, "directory", mode])
+        for child in sorted(path.iterdir(), key=lambda item: item.name):
+            child_relative = child.name if relative == "." else relative + "/" + child.name
+            walk(child, child_relative)
+    elif stat.S_ISLNK(entry.st_mode):
+        entries.append([relative, "symlink", mode, os.readlink(path)])
+    elif stat.S_ISREG(entry.st_mode):
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        with os.fdopen(descriptor, "rb") as stream:
+            checked = os.fstat(stream.fileno())
+            if (entry.st_dev, entry.st_ino, entry.st_mode, entry.st_uid, entry.st_nlink) != (
+                checked.st_dev, checked.st_ino, checked.st_mode, checked.st_uid, checked.st_nlink
+            ):
+                raise SystemExit("installation entry changed during verification")
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        entries.append([relative, "file", mode, digest, entry.st_nlink])
+        hardlink_groups.setdefault((entry.st_dev, entry.st_ino), []).append((relative, entry.st_nlink))
+    else:
+        raise SystemExit("installation contains unexpected special file")
+
+
+walk(root, ".")
+groups = []
+for group in hardlink_groups.values():
+    if any(count != len(group) for _, count in group):
+        raise SystemExit("installation contains a hardlink outside its tree")
+    if len(group) > 1:
+        groups.append(sorted(relative for relative, _ in group))
+json.dump({"entries": entries, "hardlinks": sorted(groups)}, sys.stdout, ensure_ascii=True, sort_keys=True)
+sys.stdout.write("\n")
+PY
+}
 
 write_env() {
     cat > "$1/env.sh" <<'ENV'
@@ -102,52 +179,66 @@ ENV
 check_versions() (
     . "$1/env.sh"
     local output
-    output=$(java -version 2>&1)
+    output=$("$JAVA_HOME/bin/java" -version 2>&1) || die 'JDK version command failed'
     [[ "$output" == *'Temurin-25.0.5.1+2'* ]] || die 'unexpected JDK version'
-    output=$(mvn --version 2>&1)
+    output=$("$MAVEN_HOME/bin/mvn" --version 2>&1) || die 'Maven version command failed'
     [[ "$output" == *'Apache Maven 3.10.3'* ]] || die 'unexpected Maven version'
-    [[ "$(node --version)" == v26.15.1 ]] || die 'unexpected Node version'
-    output=$(timeout 30 "$RETAIL_KEYCLOAK_HOME/bin/kc.sh" --version 2>&1)
+    [[ "$("$RETAIL_VALIDATION_HOME/node-v26.15.1-linux-x64/bin/node" --version)" == v26.15.1 ]] || die 'unexpected Node version'
+    output=$(timeout 30 "$RETAIL_KEYCLOAK_HOME/bin/kc.sh" --version 2>&1) || die 'Keycloak version command failed'
     [[ "$output" == *'26.8.4'* ]] || die 'unexpected Keycloak version'
-    output=$(KAFKA_OPTS=-XX:-UseBASE64Intrinsics timeout 30 "$RETAIL_KAFKA_HOME/bin/kafka-topics.sh" --version 2>&1)
+    output=$(KAFKA_OPTS=-XX:-UseBASE64Intrinsics timeout 30 "$RETAIL_KAFKA_HOME/bin/kafka-topics.sh" --version 2>&1) || die 'Kafka version command failed'
     [[ "$output" == *'4.2.2'* ]] || die 'unexpected Kafka version'
     for executable in postgres psql initdb; do
-        output=$(LD_LIBRARY_PATH="$RETAIL_PG_LIB" "$RETAIL_PG_BIN/$executable" --version 2>&1)
+        output=$(LD_LIBRARY_PATH="$RETAIL_PG_LIB" "$RETAIL_PG_BIN/$executable" --version 2>&1) || die "PostgreSQL version command failed: $executable"
         [[ "$output" == *'17.12'* ]] || die "unexpected PostgreSQL version: $executable"
     done
-    output=$(timeout 20 "$RETAIL_CHROMIUM_HEADLESS_SHELL" --version 2>&1)
+    output=$(timeout 20 "$RETAIL_CHROMIUM_HEADLESS_SHELL" --version 2>&1) || die 'Chromium headless shell version command failed'
     [[ "$output" == *'156.0.8078.79'* ]] || die 'unexpected Chromium headless shell version'
 )
 
+# The existing receipt is metadata only; authenticate it and its payload against a clean extraction.
 if [[ -e "$release" ]]; then
-    [[ -d "$release/tools" && -f "$release/sources.tsv" && -f "$release/installed.sha256" ]] \
-        || die 'incomplete existing release; leave it intact and use a new cache directory'
+    private_directory "$release"
+    private_directory "$release/tools"
+    private_file "$release/sources.tsv"
+    private_file "$release/installed.sha256"
+    shopt -s dotglob nullglob
+    release_entries=("$release"/*)
+    [[ ${#release_entries[@]} == 3 ]] || die 'unexpected cached release metadata'
+    shopt -u dotglob nullglob
     cmp -s "$work/sources.tsv" "$release/sources.tsv" || die 'existing release source manifest differs'
+fi
+
+stage="$work/release"
+payload="$stage/tools"
+mkdir -p "$payload/jdk25" "$payload/postgresql-17.12" "$payload/chromium-156"
+tar -xzf "$downloads/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz" --strip-components=1 -C "$payload/jdk25"
+unzip -q "$downloads/apache-maven-3.10.3-bin.zip" -d "$payload"
+tar -xJf "$downloads/node-v26.15.1-linux-x64.tar.xz" -C "$payload"
+tar -xzf "$downloads/keycloak-26.8.4.tar.gz" -C "$payload"
+tar -xzf "$downloads/kafka_2.13-4.2.2.tgz" -C "$payload"
+for archive in postgresql-17_17.12-0+deb13u1_amd64.deb postgresql-client-17_17.12-0+deb13u1_amd64.deb libpq5_17.12-0+deb13u1_amd64.deb; do
+    dpkg-deb --extract "$downloads/$archive" "$payload/postgresql-17.12"
+done
+for archive in chromium-headless-shell_156.0.8078.79-1~deb13u1_amd64.deb chromium-common_156.0.8078.79-1~deb13u1_amd64.deb; do
+    dpkg-deb --extract "$downloads/$archive" "$payload/chromium-156"
+done
+write_env "$payload"
+check_versions "$payload"
+cp -- "$work/sources.tsv" "$stage/sources.tsv"
+manifest "$payload" > "$stage/installed.sha256"
+
+if [[ -e "$release" ]]; then
+    # The fresh extraction was version-checked from verified archives. The old release is still unexecuted.
+    cmp -s "$stage/installed.sha256" "$release/installed.sha256" || die 'stored receipt differs from pinned clean extraction'
     manifest "$release/tools" > "$work/current.sha256"
-    cmp -s "$work/current.sha256" "$release/installed.sha256" || die 'existing installed files differ; use a new cache directory'
+    cmp -s "$stage/installed.sha256" "$work/current.sha256" || die 'cached payload differs from pinned clean extraction'
     check_versions "$release/tools"
     manifest "$release/tools" > "$work/after-version.sha256"
-    cmp -s "$work/after-version.sha256" "$release/installed.sha256" || die 'version check changed installed files'
+    cmp -s "$stage/installed.sha256" "$work/after-version.sha256" || die 'cached version check changed installed files'
 else
-    stage="$work/release"
-    payload="$stage/tools"
-    mkdir -p "$payload/jdk25" "$payload/postgresql-17.12" "$payload/chromium-156"
-    tar -xzf "$downloads/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz" --strip-components=1 -C "$payload/jdk25"
-    unzip -q "$downloads/apache-maven-3.10.3-bin.zip" -d "$payload"
-    tar -xJf "$downloads/node-v26.15.1-linux-x64.tar.xz" -C "$payload"
-    tar -xzf "$downloads/keycloak-26.8.4.tar.gz" -C "$payload"
-    tar -xzf "$downloads/kafka_2.13-4.2.2.tgz" -C "$payload"
-    for archive in postgresql-17_17.12-0+deb13u1_amd64.deb postgresql-client-17_17.12-0+deb13u1_amd64.deb libpq5_17.12-0+deb13u1_amd64.deb; do
-        dpkg-deb --extract "$downloads/$archive" "$payload/postgresql-17.12"
-    done
-    for archive in chromium-headless-shell_156.0.8078.79-1~deb13u1_amd64.deb chromium-common_156.0.8078.79-1~deb13u1_amd64.deb; do
-        dpkg-deb --extract "$downloads/$archive" "$payload/chromium-156"
-    done
-    write_env "$payload"
-    check_versions "$payload"
-    cp -- "$work/sources.tsv" "$stage/sources.tsv"
-    manifest "$payload" > "$stage/installed.sha256"
-    mv -- "$stage" "$release"
+    mv -T --no-clobber -- "$stage" "$release"
+    [[ ! -e "$stage" ]] || die 'release publication collision'
 fi
 
 printf 'Verified local validation tools: %s\n' "$release/tools"

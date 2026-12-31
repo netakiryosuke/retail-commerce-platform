@@ -70,7 +70,7 @@ flowchart LR
 ## 2. 模擬支払手段・オーソリの契約
 
 - PSP顧客IDはランダム不透明UUID、ECはmemberIdとPSP顧客ID（別ID）を腹持ち。PSPのmerchantCustomerReferenceはランダムなEC側参照でメール/氏名/住所ではない。複数手段を登録でき、削除（論理無効化）／照会。新規カード登録は模擬InstrumentCodeの許可済みリストから選ぶ（ブランド・末尾も固定fixture）。EC/BFF/PSPが実PANやCVCを受け取らないUI、カード番号形式を模造生成して入力させない。保存カードの再確認はmock verification token（実CVCではない）で表し、期限付き・商店/顧客/手段に束縛された一回限りの不透明値。限られたデモ設定で許可された模擬確認（MockConfirmation = CONFIRM_FIXTURE、実CVC入力なし）をECから受け、UC19で顧客/手段を照合し5分の確認tokenを発行する。tokenは一意verificationIdとmerchant/手段をサーバー専用鍵で認証した不透明値。Idempotency-Key再送時は同一発行IDから同じtokenを返せるようにし、生tokenをロギング・DB永続化しない（ダイジェストと発行ID・鍵版・有効期限・使用済み判定）。鍵版は既発行tokenの有効期限までは保持し、ブラウザにtokenを直接公開せずEC backendで扱う。本物の3DS・カード会社認証・実課金は対象外。
-- JPY整数円、与信・capture・返金の正額のみ。全額ポイント値引はEC側でPSPを呼ばない。authorizeはmerchant＋merchantAttemptId一意、支払手段がACTIVEかつ該当顧客所属、検証参照が有効/未消費。同一試行の冪等再送を先に認可・入力fingerprintで判定し、消費済みtokenでも同じ結果を再取得可。異なる試行では確認をやり直す。拒否も試行結果として保持。成功の模擬与信期限は設定の現実的な短期値（初期デモ7日候補、テスト時計で短縮）。期限時刻は成功確定時刻を起点に固定。
+- JPY整数円、与信・capture・返金の正額のみ。全額ポイント値引はEC側でPSPを呼ばない。authorizeはmerchant＋merchantAttemptId一意、支払手段がACTIVEかつ該当顧客所属、検証参照が有効/未消費。同一試行の冪等再送を先に認可・入力fingerprintで判定し、消費済みtokenでも同じ結果を再取得可。異なる試行では確認をやり直す。拒否も試行結果として保持。成功の模擬与信期限は設定の現実的な短期値（初期デモ7日候補、テスト時計で短縮）。期限時刻は成功確定時刻を起点に固定。初回受理TXで、予定結果が成功の場合は予定効力時刻とその時点の有効期間設定から予定期限 `planned_expires_at` を固定・永続化する。遅延PENDING中は公開 `expiresAt` をNULLのまま維持し、実効成功時に予定期限と同じ確定期限を設定する。再起動・設定変更・応答消失による再送で予定期限を再計算しない。拒否予定には予定期限を持たない。
 - ECはオーソリがAUTHORIZEDとなるまで注文成功扱いしない。PSP通信上のtimeoutや送達不明はECのUNKNOWN、本当に拒否されたかはPSP照会で確認。同じキー・merchantAttemptIdの検索からPSP確定状態/IDを解決。検索0件は「未観測」だけで未実行の保証ではない。別キーの支払を開始しない。
 
 ```mermaid
@@ -145,6 +145,7 @@ erDiagram
     varchar(32) state
     varchar(32) final_outcome
     timestamptz effective_at
+    timestamptz planned_expires_at
     timestamptz expires_at
     varchar(128) failure_code
     bigint version
@@ -190,9 +191,9 @@ erDiagram
 
 - payment_customers UNIQUE(merchant_id,merchant_reference)。親のmerchant範囲確認、外部memberId/PIIなし。payment_methods ACTIVE/INACTIVE、mock fixture限定、brand/last_fourは固定の模擬表示値。外部所有APIのlookup/search/immutable token ID。原番号、実CVC、実トークンなし。
 - mock_verifications token_digestは一方向、method所有者/merchantから束縛確認、expires_atは必須、used_atは未使用時NULL（使用済み時刻）。与信初回受理と使用済み更新を同一TX。必要に応じfixtureの発行時刻/テスト環境設定を保持。
-- authorizations merchant_attempt_id はmerchant内一意（merchant_id非NULLを認証値から固定し複合UNIQUE、payment_customers→payment_methods経由の所属と一致をDB制約/ロックで保証）。正額JPY、期限なしは未確定/拒否、成功時のみ固定。captures.authorization_id/authorization_voids.authorization_id 各一意・排他（Authorization行ロック）。pending結果は時刻+固定outcomeから評価し、変更TXで実効stateを確定。状態・失敗コードは許可値のみ。
+- authorizations merchant_attempt_id はmerchant内一意（merchant_id非NULLを認証値から固定し複合UNIQUE、payment_customers→payment_methods経由の所属と一致をDB制約/ロックで保証）。正額JPY、公開期限なしは未確定/拒否、成功時のみ固定。planned_expires_at は成功予定の場合のみ非NULLかつ effective_at より後で不変とし、拒否予定ではNULLとする。実効成功後の expires_at は planned_expires_at と一致させる。captures.authorization_id/authorization_voids.authorization_id 各一意・排他（Authorization行ロック）。pending結果は時刻+固定outcomeから評価し、変更TXで実効stateを確定。状態・失敗コードは許可値のみ。
 - capturesのamount=元authorization額、一件のみ、merchantを親から照合。refundsのmerchant_refund_referenceはmerchant内一意（refundsにもmerchant_idを固定保持し元capture所属と一致）、正額JPY、PENDING/SUCCEEDEDの累積<=元capture額（元capture行ロック）、FAILEDは合計に含めない。INDEX(capture_id,state/effective_at)、返金の元参照不変。
-- psp_operationsのキー/入力digest/結果参照は追記で一意。元リソースは永続化し、同じキーで別金額/手段/元取引は拒否。結果照会の認可を再確認。業務失敗も永続記録、受付前失敗と状態不明を区別。currencyはJPY、金額範囲と加算overflowを検証。確定時刻はeffective_atと監査時刻を区別。ログは相関ID・状態/許可コード中心、生mock token・資格情報なし。
+- psp_operationsのキー/入力digest/結果参照は追記で一意。元リソースは永続化し、同じキーで別金額/手段/元取引は拒否。結果照会の認可を再確認。業務失敗も永続記録、受付前失敗と状態不明を区別。currencyはJPY、金額範囲と加算overflowを検証。確定時刻はeffective_atと監査時刻を区別。captureの初回受理時刻は、結果参照から一意に対応するCAPTURE操作の `psp_operations.created_at` を同じ受理TXで固定し、復元時も元与信の確定期限より前であることを照合する。遅延確定のeffective_atは期限を跨いでもよいが、受理時刻のない記録・期限後の受理を成功扱いしない。与信の確認token消費時刻は同一受理TXの初回受理時刻と一致させ、再送で再消費・更新しない。ログは相関ID・状態/許可コード中心、生mock token・資格情報なし。
 
 ### 4.1 API・Domain・DB制約の整合（#131/#144）
 
@@ -212,7 +213,7 @@ erDiagram
 | operation / result_ref | 非空の内部操作名・確定結果参照、最大64/128。操作名は実装時に許可値集合を固定、結果参照は取引識別子を安全に表す。生token・資格情報・PIIなし | VARCHAR(64)/VARCHAR(128)＋非空CHECK、操作名は許可値CHECK。結果参照方式は変更しない |
 | 時刻・version | API date-time ↔ Instant（サーバーClock）、使用済みフラグや結果時刻は既存保存状態から導出、内部版はlong・0以上 | TIMESTAMPTZ、versionはBIGINT＋非負CHECK。サーバー生成・保存時刻はPGのマイクロ秒精度で確定し、復元で期限境界や実効結果が変わらないことを検証 |
 
-各列は原則NOT NULL。例外は `mock_verifications.used_at`（未使用時）、`authorizations.expires_at`（未確定/拒否時）、各取引の `failure_code`（失敗なしの場合）。効力予定時刻・確定結果は既存のPENDING遅延再現に必要なため、受理時に保存し、APIのcompletedAt/authorizedAtがPENDINGではNULLであることと区別する。生token・実カード証憑・任意の外部JSONは保持しないためTEXT/JSON/JSONB列は追加しない。
+各列は原則NOT NULL。例外は `mock_verifications.used_at`（未使用時）、`authorizations.expires_at`（未確定/拒否時）、`authorizations.planned_expires_at`（拒否予定時）、各取引の `failure_code`（失敗なしの場合）。効力予定時刻・確定結果は既存のPENDING遅延再現に必要なため、受理時に保存し、APIのcompletedAt/authorizedAtがPENDINGではNULLであることと区別する。生token・実カード証憑・任意の外部JSONは保持しないためTEXT/JSON/JSONB列は追加しない。
 
 OpenAPIとPostgreSQL UTF-8の文字数はUnicodeコードポイント単位。Java String.length()/標準@Size(CharSequence)はUTF-16コードユニット単位なので補助文字で不一致となる。自由な文字列の長さはNotNullとコードポイント数のBean Validation制約（独自Constraintまたは同等の明示検証）を共通化する。結合文字は別コードポイント、書記素クラスタやバイト数では数えない。OpenAPIが禁止していない空白だけの値をtrim/@NotBlankだけで新たに拒否しない。固定ASCII値・enum・digestは厳密な形式/許可値を検証。DB非対応NULや不正サロゲートは切捨てや代替変換せず安全な入力違反にする。Idempotency-KeyはHTTP実装で表現できる値を受け、長さ・ハッシュの意味が変わらないことを再送試験で確かめる。発行tokenは既存の不透明値・秘密を守り、長さ検証に失敗しても値をログへ出さない。
 

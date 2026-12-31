@@ -241,6 +241,23 @@ class ProductTest {
     }
 
     @Test
+    @DisplayName("既存UUIDv4と新規UUIDv7を正本IDとして復元し、商品・SKU更新後も保持する")
+    void preservesCanonicalIdentifiers() {
+        UUID newSkuId = UUID.fromString("0195f8ab-1234-7000-8000-000000000001");
+        Sku existingSku = new Sku(newSkuId, PRODUCT_ID, "SKU-1", null, "赤", null,
+                TAX_CLASSIFICATION_ID, STANDARD_PRICE, true, true, MasterStatus.ACTIVE, 0, NOW);
+        Product restored = product(List.of(existingSku));
+
+        Sku candidate = new Sku(newSkuId, PRODUCT_ID, existingSku.code(), null, "青", null,
+                TAX_CLASSIFICATION_ID, STANDARD_PRICE, true, true, MasterStatus.ACTIVE, 0, NOW);
+        Product updated = restored.updateSku(candidate, NOW).update("商品名更新", BRAND_ID, CATEGORY_ID, NOW);
+        Assertions.assertThat(updated.id()).isEqualTo(PRODUCT_ID);
+        Assertions.assertThat(updated.lookupSku(newSkuId).id()).isEqualTo(newSkuId);
+        Assertions.assertThat(updated.lookupSku(newSkuId).productId()).isEqualTo(PRODUCT_ID);
+        Assertions.assertThat(updated.lookupSku(newSkuId).taxClassificationId()).isEqualTo(TAX_CLASSIFICATION_ID);
+    }
+
+    @Test
     @DisplayName("商品とSKUの版は0以上でなければならない")
     void validatesVersions() {
         Sku sku = sku("SKU-1", null, null, null);

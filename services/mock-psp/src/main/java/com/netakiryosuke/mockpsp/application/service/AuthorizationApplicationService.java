@@ -23,7 +23,7 @@ class AuthorizationApplicationService {
         this.clock = clock;
     }
 
-    @Transactional(isolation = Isolation.READ_COMMITTED)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<Authorization> search(String merchantId, MerchantAttemptId merchantAttemptId) {
         requireMerchant(merchantId);
         Optional<Authorization> observed = authorizationRepository.findByMerchantIdAndMerchantAttemptId(
@@ -35,35 +35,23 @@ class AuthorizationApplicationService {
         if (!merchantId.equals(candidate.merchantId()) || !merchantAttemptId.equals(candidate.merchantAttemptId())) {
             throw new IllegalStateException("Stored authorization scope mismatch");
         }
-        Authorization locked = lock(merchantId, candidate.id());
-        if (!merchantAttemptId.equals(locked.merchantAttemptId())) {
-            throw new IllegalStateException("Stored authorization attempt mismatch");
-        }
-        return List.of(resolve(locked));
+        return List.of(resolve(candidate));
     }
 
-    @Transactional(isolation = Isolation.READ_COMMITTED)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Authorization lookup(String merchantId, AuthorizationId authorizationId) {
         requireMerchant(merchantId);
-        return resolve(lock(merchantId, authorizationId));
-    }
-
-    private Authorization lock(String merchantId, AuthorizationId authorizationId) {
-        Authorization authorization = authorizationRepository.findForUpdateByMerchantIdAndId(merchantId, authorizationId)
+        Authorization authorization = authorizationRepository.findByMerchantIdAndId(merchantId, authorizationId)
                 .orElseThrow(AuthorizationNotFoundException::new);
         if (!merchantId.equals(authorization.merchantId()) || !authorizationId.equals(authorization.id())) {
             throw new IllegalStateException("Stored authorization scope mismatch");
         }
-        return authorization;
+        return resolve(authorization);
     }
 
     private Authorization resolve(Authorization authorization) {
         Instant observedAt = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        Authorization resolved = authorization.resolve(observedAt);
-        if (resolved != authorization) {
-            return authorizationRepository.save(resolved);
-        }
-        return authorization;
+        return authorization.resolve(observedAt);
     }
 
     private static void requireMerchant(String merchantId) {

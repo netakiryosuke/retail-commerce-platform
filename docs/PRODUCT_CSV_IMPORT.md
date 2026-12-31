@@ -47,9 +47,9 @@ flowchart LR
   subgraph P["商品マスタ"]
     subgraph B["ProductImportApplicationService"]
       U34(["UC34 CSVテンプレート取得"])
-      U35(["UC35 CSV受領・検証・プレビュー"])
+      U35(["UC35 CSV受領"])
       U36(["UC36 取込状態/結果照会"])
-      U37(["UC37 検証済ファイルの一括登録・更新確定"])
+      U37(["UC37 商品一括取込"])
     end
   end
   A --> U34 & U35 & U36 & U37
@@ -58,11 +58,16 @@ flowchart LR
 | UC | ApplicationService メソッド | 意味 |
 |---|---|---|
 | 34 | ProductImportTemplate downloadTemplate(ProductImportTemplateVersion productImportTemplateVersion) | 固定v1 CSV取得 |
-| 35 | ProductImport validate(ProductImportSource productImportSource, String reasonCode, IdempotencyKey idempotencyKey) | 入力検証と既存版・参照解決。商品は未変更 |
+| 35 | ProductImport receive(InputStream csv, String reasonCode, IdempotencyKey idempotencyKey) | CSV受領の内部処理として解析・仮検証・既存版/参照解決、プレビュー作成。商品は未変更 |
 | 36 | ProductImport lookup(ProductImportId productImportId) | 自分の検証・適用結果、行別エラー、失効状態 |
-| 37 | ProductImport apply(ProductImportId productImportId, long expectedProductImportVersion, String reasonCode, IdempotencyKey idempotencyKey) | 最新対象・参照版を再照合、全商品/SKUと取込結果を同一TXで確定 |
+| 37 | ProductImport importProducts(ProductImportId productImportId, long expectedProductImportVersion, String reasonCode, IdempotencyKey idempotencyKey) | 利用者確認済みの一括取込。最新対象・参照版を再照合・再検証、全商品/SKUと取込結果を同一TXで確定 |
 
-ファイルをApplicationServiceへ渡す際はSpringのMultipartFileをDomainに漏らさず、Application層のファイル入力抽象/Parser Portを使用。CSV解析はInfrastructure、ControllerはHTTP形式・DTO変換。ProductImportはプレビュー/確定/期限/結果の状態を持つ別集約、Productは既存集約のまま。Product/SKUを直接SQLで更新しない。個別サービスと同じドメインモデル/Repository/参照チェックを共有し、複数集約を1ローカルトランザクションで操作するApplicationServiceの調整処理とする。Controllerを内部呼び出ししない。共通依存/個別サービスの責務分離を崩さない。
+POSTはUC35の受領、PATCHはUC37の一括取込。検証は独立UCではなく受領および一括取込の内部処理であり、プレビューは受領の結果として返す。一括取込のJavaメソッド名は予約語 `import` を避け `importProducts` とする。
+
+- ControllerはHTTP/multipart形式・DTOの変換を担当し、`MultipartFile#getInputStream()` で開いた `InputStream` を同期的に `receive` に渡す。Controllerがストリームの所有者としてtry-with-resources等で成功/失敗ともに閉じ、ApplicationService/Parserは受領呼出中にのみ消費して保持・非同期化しない。単一CSVなので独自の `ProductImportSource` 抽象は設けない。Spring型はApplicationService/Domainに漏らさない。
+- ApplicationServiceはApplication層のParser Portを通してInfrastructureでCSV構文を解析・型付けし、読み込み中の実バイト数を制限する（2MiBを超えたことが分かる最初の1byteで中断して413、申告Content-Length等だけを信用しない）。上限内でファイルのSHA-256/実サイズを確定し、全行の型付き値を得る。Domain/DBに生ファイル・ストリームを渡さず、原本を保持しない。
+- `ProductImportDomainService` は解析・型付け済みの複数行と既存Product集約/参照情報を入力として、行間・複数集約の業務制約を検証する（商品内・商品間のコード/JAN一意性、商品属性の整合等）。CSV形式解析やファイルI/O、トランザクション、Repositoryの取得/保存は担わない。個別Product/Skuの不変条件は既存Domainと共通にし、DomainServiceに複製しない。ApplicationServiceがRepository取得・DomainService呼出・結果返却/保存を調整する。受領でProduct/Skuの永続変更は行わない。
+- `importProducts` は受領時の解析・型付きstaging値を復元し、最新の完全Product集約・参照コード/ID/版をロック下で再取得/照合、DomainServiceおよび既存Domain不変条件で再検証してから既存Product Repositoryで保存する。全商品/Sku、監査、取込結果・冪等記録の確定は1ローカルTX（詳細§4）。ProductImportはプレビュー/確定/期限/結果の状態を持つ別集約、Productは既存集約のまま。Product/Skuを直接SQLで更新せず、Controllerを内部呼出ししない。共通依存/個別サービスの責務分離を崩さない。
 
 ## 4. 状態・トランザクション・冪等
 
@@ -75,9 +80,9 @@ stateDiagram-v2
   VALIDATED --> EXPIRED: 24時間経過
 ```
 
-1. アップロードはファイル全体を上限内で解析し、SHA-256/ファイルサイズ、CSV構文を解析し型付けした行（列ごとの文字列・数値・真偽値・NULLを解釈。入力文字列を勝手に正規化する意味ではない）、Product/Sku/参照の存在と版・CREATE時の未存在を検証して保存。既存の集約を組み立てて不変条件の候補検証。エラーは一行ごとに論理レコード番号（ヘッダ1、最初のデータ2）と列、非PIIの理由コード。INVALIDのまま適用不可、修正済みCSVで新規プレビューを作る。原本は保存しない。
+1. CSV受領（UC35）は読み込み中に2MiB上限を検証し、ファイル全体を上限内で解析して、SHA-256/ファイルサイズ、CSV構文を解析し型付けした行（列ごとの文字列・数値・真偽値・NULLを解釈。入力文字列を勝手に正規化する意味ではない）、Product/Sku/参照の存在と版・CREATE時の未存在を検証して保存。既存の集約を組み立て、型付き行とともにDomainServiceおよび既存Domainで不変条件を仮検証。エラーは一行ごとに論理レコード番号（ヘッダ1、最初のデータ2）と列、非PIIの理由コード。INVALIDのまま適用不可、修正済みCSVで新規プレビューを作る。原本は保存しない。
 2. プレビュー成功時の想定件数（新商品/更新商品/新SKU/更新SKU/変更なしSKU）と検証版を返す。更新商品は属性または配下SKUが実変更される既存商品を重複なしで数え、SKU結果は処理対象行ごとに計数。INVALIDは適用予定件数0と個別エラーを返す。適用は利用者が確認し明示的に行う。24時間有効、登録/更新競合や期限を超えたものは再アップロード/再検証。プレビュー後に他者の商品/SKU/参照版が変わったら勝手に上書きしない。ファイル全行を適用するので行選択や部分成功はなし。実デモの1000行ならローカルTXで実施し、巨大ファイル/非同期は将来。
-3. 適用開始時に取込行、対象Product、参照を一貫した順序でロック・照合。既存版・SKU所属・状態・一意制約・未存在・参照コード/ID版、ACTIVE/RETIREDを含む全SKUの最大数と有効SKU最少数を再検証。不一致なら全体をSTALE/409、入力/業務矛盾は全体拒否。新規やSKU追加はDB一意制約を最終防御にし、デッドロック/タイムアウト/DB障害時は全体をrollback、状態が確定しない場合にSTALEと誤認しない。トランザクション結果が不明ならGETで正本確認。同一TXで商品/SKU/監査・APPLIED/結果を確定するためAPPLIEDなのに商品が未反映、またその逆を許さない。商品とSKUの版を個別APIと同じ意味で増加（変更なしなら不要）。競合例外で業務変更rollback後、別TXで再度取込行をロックして結果が未成立と確認できた場合のみSTALE等を記録する。DB障害なら503、同じキーで再試行。正しい再試行で二重登録しない。
+3. 一括取込（UC37）開始時に型付きstaging行を復元し、取込行、対象Product、参照を一貫した順序でロック・照合。既存版・SKU所属・状態・一意制約・未存在・参照コード/ID版、ACTIVE/RETIREDを含む全SKUの最大数と有効SKU最少数をDomainServiceおよび既存Domainで再検証して既存Product Repositoryで保存。不一致なら全体をSTALE/409、入力/業務矛盾は全体拒否。新規やSKU追加はDB一意制約を最終防御にし、デッドロック/タイムアウト/DB障害時は全体をrollback、状態が確定しない場合にSTALEと誤認しない。トランザクション結果が不明ならGETで正本確認。同一TXで商品/SKU/監査・APPLIED/結果を確定するためAPPLIEDなのに商品が未反映、またその逆を許さない。商品とSKUの版を個別APIと同じ意味で増加（変更なしなら不要）。競合例外で業務変更rollback後、別TXで再度取込行をロックして結果が未成立と確認できた場合のみSTALE等を記録する。DB障害なら503、同じキーで再試行。正しい再試行で二重登録しない。
 4. Idempotency-Keyは主体/操作スコープで（既存 `idempotency_records` の actor_scope_hash/key_hash/request_digest を利用し、生キーやpayloadは保存しない）、uploadはテンプレ版・ファイルのSHA-256・理由を、applyはimportId/版/理由を入力digestに含める。現在の本人認可・操作権限を確認後、同じキー・同じ入力は同じimportIdの現在の結果とETagを返す（uploadは201/Location、apply成功再送は200。古いIf-Matchでも同じ成功済み操作は再実行せず200。レスポンス本文の保存は不要）。違う入力は409、別キーでAPPLIEDを再確定する要求は409（If-Matchが古ければ412）、期限超過したVALIDATEDは410。同一キーでDB障害後に再試行する場合は確定/未確定を永続記録から判定。冪等記録とimportId/状態/結果の永続化は対応する作成・確定TX内。同一ファイルの別キー/別importは別プレビューしCREATE競合/最新版を再検証。失効・確定した古いimportIdを再適用しない。状態・取込結果・対応冪等記録はプレビューのcreated_atから90日（デモ案・運用設定）保持し、その間、期限切れVALIDATEDはEXPIREDとしてGET 200・適用410、削除後はGET/PATCH 404。APPLIED/STALE/INVALIDをEXPIREDに上書きしない。保持期限後の同一キーは新規リクエストとして扱われ得るので再送保証は保持期間内。一般の商品監査は既存監査の保持方針を変更しない。生データのない監査目的のID・版・ハッシュ・件数・理由を保持する。
 
 ## 5. DB/ERD（新規物理表、既存Product/SKUは変更なし）

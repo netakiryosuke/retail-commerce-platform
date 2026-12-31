@@ -4464,8 +4464,8 @@
     },
     "/product-imports": {
       "post": {
-        "operationId": "validateProductImport",
-        "summary": "CSV受領・検証",
+        "operationId": "receiveProductImport",
+        "summary": "CSV受領",
         "description": "staff product.import AND product.write。商品未変更、プレビューかINVALIDを作成。ファイル上限2MiB・1000行。 上限はヘッダ除外の論理データ行。同一キー・同一入力は同一importIdの現在の状態を201/Location/ETagで返す。ファイル原本・原価は保存しない。",
         "security": [
           {
@@ -4812,8 +4812,8 @@
         }
       },
       "patch": {
-        "operationId": "applyProductImport",
-        "summary": "一括登録・更新確定",
+        "operationId": "importProducts",
+        "summary": "商品一括取込",
         "description": "staff product.import AND product.write、本人のみ。VALIDATEDを明示確定、全件同一TX。期限/版/参照/一意性再検証。 同一成功済み操作（キー・入力一致）の再送は古いIf-Matchでも200、再実行なし。別キーでは状態409／古いIf-Match412、期限切れVALIDATED/EXPIREDは410。",
         "security": [
           {

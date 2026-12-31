@@ -133,6 +133,8 @@ class JdbcPointMutationRepositoryIntegrationTest {
         // When・Then
         Assertions.assertThatThrownBy(() -> fixture.mutationRepository.save(record))
                 .isInstanceOf(IllegalTransactionStateException.class);
+        Assertions.assertThatThrownBy(() -> fixture.accountRepository.findByIdForUpdate(memberId))
+                .isInstanceOf(IllegalTransactionStateException.class);
         Assertions.assertThat(fixture.accountRepository.findById(memberId)).isEmpty();
     }
 
@@ -199,8 +201,6 @@ class JdbcPointMutationRepositoryIntegrationTest {
             Assertions.assertThatThrownBy(() -> fixture.accountRepository.findByIdForUpdate(memberId))
                     .isInstanceOf(IllegalTransactionStateException.class);
         });
-        Assertions.assertThatThrownBy(() -> new JdbcPointMutationRepository(fixture.dataSource, other.accountRepository))
-                .isInstanceOf(IllegalArgumentException.class);
         Assertions.assertThat(fixture.accountRepository.findById(memberId)).isEmpty();
         Assertions.assertThat(operationCount(fixture, memberId)).isZero();
     }

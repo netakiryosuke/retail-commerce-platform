@@ -4,6 +4,7 @@ import com.netakiryosuke.point.domain.entity.PointAccount;
 import com.netakiryosuke.point.domain.entity.PointLedgerDelta;
 import com.netakiryosuke.point.domain.entity.PointMutationRecord;
 import com.netakiryosuke.point.domain.entity.PointValidityPeriod;
+import com.netakiryosuke.point.domain.repository.PointAccountRepository;
 import com.netakiryosuke.point.domain.repository.PointMutationRepository;
 import com.netakiryosuke.point.domain.valueobject.PointOperationKind;
 import java.sql.Types;
@@ -14,29 +15,24 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import javax.sql.DataSource;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 public class JdbcPointMutationRepository implements PointMutationRepository {
     private final JdbcClient jdbcClient;
-    private final JdbcPointAccountRepository accountRepository;
+    private final PointAccountRepository accountRepository;
 
-    public JdbcPointMutationRepository(DataSource dataSource, JdbcPointAccountRepository accountRepository) {
-        if (dataSource != accountRepository.dataSource()) {
-            throw new IllegalArgumentException("Point repositories must share the same DataSource");
-        }
-        this.jdbcClient = JdbcClient.create(dataSource);
+    public JdbcPointMutationRepository(JdbcClient jdbcClient, PointAccountRepository accountRepository) {
+        this.jdbcClient = jdbcClient;
         this.accountRepository = accountRepository;
     }
 
     @Override
+    @Transactional(propagation = Propagation.MANDATORY)
     public PointMutationRecord save(PointMutationRecord pointMutationRecord) {
-        return accountRepository.inWriteTransaction(() -> persist(pointMutationRecord));
-    }
-
-    private PointMutationRecord persist(PointMutationRecord pointMutationRecord) {
         requireTimestampPrecision(pointMutationRecord);
         PointAccount before = pointMutationRecord.mutation().before();
         PointAccount after = pointMutationRecord.mutation().account();
@@ -68,7 +64,8 @@ public class JdbcPointMutationRepository implements PointMutationRepository {
                     (member_id, balance, available_principal, realized_debt, reserved, state, version, current_epoch)
                 VALUES (:memberId, :balance, :principal, :debt, :reserved, :state, :version, :epoch)
                 """);
-        int insertedRows = accountParameters(insert, account).update();
+        int insertedRows = accountParameters(insert, account)
+                .update();
         requireOneRow(insertedRows);
     }
 
@@ -79,7 +76,9 @@ public class JdbcPointMutationRepository implements PointMutationRepository {
                     current_epoch = :epoch
                 WHERE member_id = :memberId AND version = :expectedVersion
                 """);
-        int updatedRows = accountParameters(update, account).param("expectedVersion", expectedVersion).update();
+        int updatedRows = accountParameters(update, account)
+                .param("expectedVersion", expectedVersion)
+                .update();
         requireOneRow(updatedRows);
     }
 
@@ -102,7 +101,8 @@ public class JdbcPointMutationRepository implements PointMutationRepository {
                 .param("orderSequence", record.orderSequence())
                 .param("inputHash", record.inputHash())
                 .param("resultRef", record.resultRef())
-                .param("completedAt", timestamp(record.completedAt())).update();
+                .param("completedAt", timestamp(record.completedAt()))
+                .update();
         requireOneRow(insertedRows);
     }
 
@@ -117,7 +117,8 @@ public class JdbcPointMutationRepository implements PointMutationRepository {
                             (member_id, epoch, last_earned_on, valid_through, closed_at)
                         VALUES (:memberId, :epoch, :lastEarnedOn, :validThrough, :closedAt)
                         """);
-                int insertedRows = periodParameters(insert, after.memberId(), period).update();
+                int insertedRows = periodParameters(insert, after.memberId(), period)
+                        .update();
                 requireOneRow(insertedRows);
             } else if (!existing.equals(period)) {
                 JdbcClient.StatementSpec update = jdbcClient.sql("""
@@ -125,7 +126,8 @@ public class JdbcPointMutationRepository implements PointMutationRepository {
                         SET last_earned_on = :lastEarnedOn, valid_through = :validThrough, closed_at = :closedAt
                         WHERE member_id = :memberId AND epoch = :epoch AND closed_at IS NULL
                         """);
-                int updatedRows = periodParameters(update, after.memberId(), period).update();
+                int updatedRows = periodParameters(update, after.memberId(), period)
+                        .update();
                 requireOneRow(updatedRows);
             }
         }
@@ -158,22 +160,28 @@ public class JdbcPointMutationRepository implements PointMutationRepository {
                 .param("epoch", entry.epoch(), Types.BIGINT)
                 .param("occurredAt", timestamp(entry.occurredAt()))
                 .param("actorRef", record.actorRef())
-                .param("reason", record.reason()).update();
+                .param("reason", record.reason())
+                .update();
         requireOneRow(insertedRows);
     }
 
     private static JdbcClient.StatementSpec accountParameters(JdbcClient.StatementSpec statement, PointAccount account) {
         return statement.param("memberId", account.memberId())
-                .param("balance", account.balance()).param("principal", account.availablePrincipal())
-                .param("debt", account.realizedDebt()).param("reserved", account.reserved())
-                .param("state", account.state().name()).param("version", account.version())
+                .param("balance", account.balance())
+                .param("principal", account.availablePrincipal())
+                .param("debt", account.realizedDebt())
+                .param("reserved", account.reserved())
+                .param("state", account.state().name())
+                .param("version", account.version())
                 .param("epoch", account.currentEpoch(), Types.BIGINT);
     }
 
     private static JdbcClient.StatementSpec periodParameters(JdbcClient.StatementSpec statement, UUID memberId,
             PointValidityPeriod period) {
-        return statement.param("memberId", memberId).param("epoch", period.epoch())
-                .param("lastEarnedOn", period.lastEarnedOn()).param("validThrough", period.validThrough())
+        return statement.param("memberId", memberId)
+                .param("epoch", period.epoch())
+                .param("lastEarnedOn", period.lastEarnedOn())
+                .param("validThrough", period.validThrough())
                 .param("closedAt", period.closedAt() == null ? null : timestamp(period.closedAt()), Types.TIMESTAMP_WITH_TIMEZONE);
     }
 

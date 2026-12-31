@@ -68,8 +68,8 @@ public class JdbcAuthorizationRepository implements AuthorizationRepository, Aut
                        capture_row.final_outcome AS capture_outcome, capture_row.effective_at AS capture_effective_at,
                        capture_row.failure_code AS capture_failure_code, capture_operation.created_at AS capture_accepted_at
                 FROM mock_psp.authorizations AS authorization_row
-                JOIN mock_psp.payment_methods AS payment_method_row ON payment_method_row.id = authorization_row.method_id
-                JOIN mock_psp.payment_customers AS payment_customer_row
+                INNER JOIN mock_psp.payment_methods AS payment_method_row ON payment_method_row.id = authorization_row.method_id
+                INNER JOIN mock_psp.payment_customers AS payment_customer_row
                     ON payment_customer_row.id = payment_method_row.customer_id
                     AND payment_customer_row.merchant_id = authorization_row.merchant_id
                 LEFT JOIN mock_psp.psp_operations AS acceptance
@@ -145,7 +145,7 @@ public class JdbcAuthorizationRepository implements AuthorizationRepository, Aut
                        payment_method_row.brand, payment_method_row.last_four, payment_method_row.created_at,
                        payment_customer_row.merchant_id, payment_customer_row.merchant_reference
                 FROM mock_psp.payment_methods AS payment_method_row
-                JOIN mock_psp.payment_customers AS payment_customer_row ON payment_customer_row.id = payment_method_row.customer_id
+                INNER JOIN mock_psp.payment_customers AS payment_customer_row ON payment_customer_row.id = payment_method_row.customer_id
                 WHERE payment_method_row.id = :paymentMethodId AND payment_customer_row.merchant_id = :merchantId
                     AND payment_method_row.state = 'ACTIVE'
                 FOR UPDATE OF payment_method_row

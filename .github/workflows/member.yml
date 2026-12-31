@@ -22,7 +22,7 @@ jobs:
         run: |
           targets=(member)
           git cat-file -e "$BASE_SHA^{commit}"
-          for name in product-master inventory ec; do
+          for name in product-master inventory ec mock-psp point core; do
             if [[ -d services/$name ]] || git cat-file -e "$BASE_SHA:services/$name" 2>/dev/null; then
               targets+=("$name")
             fi

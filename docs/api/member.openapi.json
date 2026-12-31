@@ -1035,7 +1035,10 @@
         "required": true,
         "schema": {
           "type": "string",
-          "format": "uuid"
+          "format": "uuid",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
         }
       },
       "MemberId": {
@@ -1045,7 +1048,10 @@
         "description": "会員基盤の内部ID。顧客ブラウザに露出しない。呼出主体ごとの対象認可が必須。",
         "schema": {
           "type": "string",
-          "format": "uuid"
+          "format": "uuid",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
         }
       },
       "WithdrawalIdempotency": {
@@ -1055,7 +1061,10 @@
         "description": "BFFサーバーで最終送信前に生成し画面に表示するUUID（退会処理の受付番号）。受付時に認証済み対象・操作に結び付ける。再送は同じキー・同じ内容。番号だけでは処理結果を開示しない。",
         "schema": {
           "type": "string",
-          "format": "uuid"
+          "format": "uuid",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
         }
       }
     },
@@ -1253,7 +1262,10 @@
         "properties": {
           "requestId": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "status": {
             "enum": [
@@ -1304,7 +1316,10 @@
         "properties": {
           "memberId": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           }
         },
         "required": [
@@ -1377,7 +1392,10 @@
         "properties": {
           "memberId": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "memberCode": {
             "type": "string",
@@ -1505,7 +1523,10 @@
         "properties": {
           "memberId": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "purchaseAllowed": {
             "type": "boolean"

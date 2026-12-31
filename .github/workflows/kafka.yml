@@ -1,0 +1,35 @@
+name: Kafka CI
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify Kafka Compose foundation
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git cat-file -e "$BASE_SHA^{commit}"
+          git cat-file -e "$HEAD_SHA^{commit}"
+          # 基盤導入前だけは対象外。削除による検査の回避は許容しない。
+          if git cat-file -e "$BASE_SHA:infra/local/kafka" 2>/dev/null ||
+             git cat-file -e "$HEAD_SHA:infra/local/kafka" 2>/dev/null ||
+             [[ -e infra/local/kafka ]]; then
+            test -f infra/local/kafka/smoke.sh
+            bash infra/local/kafka/smoke.sh
+          else
+            echo "Kafka基盤がbase/head/checkoutに存在しないため、初回導入前は疎通検査対象外です。"
+          fi

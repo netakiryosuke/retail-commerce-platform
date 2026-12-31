@@ -18,7 +18,7 @@ public class ConsentDao {
     public Optional<Consent> selectByMemberId(UUID memberId) {
         return jdbcClient.sql("""
                 SELECT terms_version, accepted_at, newsletter, direct_mail
-                FROM registration_consent WHERE member_id = :memberId
+                FROM registration_consents WHERE member_id = :memberId
                 """).param("memberId", memberId)
                 .query((resultSet, rowNumber) -> new Consent(resultSet.getString("terms_version"),
                         resultSet.getTimestamp("accepted_at").toInstant(), resultSet.getBoolean("newsletter"),
@@ -27,7 +27,7 @@ public class ConsentDao {
 
     public void insert(UUID memberId, Consent consent) {
         int recorded = jdbcClient.sql("""
-                INSERT INTO registration_consent
+                INSERT INTO registration_consents
                     (member_id, terms_version, accepted_at, newsletter, direct_mail)
                 VALUES (:memberId, :termsVersion, :acceptedAt, :newsletter, :directMail)
                 """).param("memberId", memberId).param("termsVersion", consent.termsVersion())

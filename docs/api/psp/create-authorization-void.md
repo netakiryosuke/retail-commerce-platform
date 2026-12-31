@@ -54,7 +54,7 @@ EC backend M2M限定・商店/対象所属を検証。実カード情報・実�
 | `authorizationId` | 文字列 | 必須、uuid | 元与信ID |
 | `state` | 文字列 | 必須、`PENDING` / `SUCCEEDED` / `FAILED` | 外部取引状態 |
 | `completedAt` | 文字列 / null | 必須 |  |
-| `failureCode` | 文字列 / null | 必須 |  |
+| `failureCode` | 文字列 / null | 必須、非NULL時1〜128 Unicodeコードポイント | 許可された失敗コード |
 
 ### レスポンスステータス
 

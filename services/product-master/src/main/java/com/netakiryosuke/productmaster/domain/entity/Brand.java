@@ -3,6 +3,7 @@ package com.netakiryosuke.productmaster.domain.entity;
 import com.netakiryosuke.productmaster.domain.validation.CodePointLength;
 import com.netakiryosuke.productmaster.domain.validation.DomainValidator;
 import com.netakiryosuke.productmaster.domain.valueobject.MasterStatus;
+import com.netakiryosuke.productmaster.infrastructure.DomainDependencyProbe;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
@@ -19,7 +20,7 @@ public record Brand(
     public Brand(UUID id, String code, String name, MasterStatus status, long version, Instant updatedAt) {
         this.id = id;
         this.code = code;
-        this.name = name;
+        this.name = DomainDependencyProbe.preserveName(name);
         this.status = status;
         this.version = version;
         this.updatedAt = updatedAt;

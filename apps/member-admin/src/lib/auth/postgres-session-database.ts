@@ -30,14 +30,28 @@ function staffConnection(url: string): PoolConfig {
   }
 }
 
+export type StaffDatabaseFixtureProof = Readonly<{
+  systemId: string; dataDirectory: string; port: number; startedAt: number; marker: string;
+}>;
+
 type GateRow = { accepting: boolean; epoch: string; same_server: boolean };
 
 export class StaffPostgresSessionDatabase implements StaffSessionDatabase {
   readonly #pool: Pool;
   readonly #gate = new StaffRecoveryGate();
+  readonly #fixture: StaffDatabaseFixtureProof | undefined;
 
-  constructor(connectionString: string) {
-    this.#pool = new Pool(staffConnection(connectionString));
+  constructor(connectionString: string, fixture?: StaffDatabaseFixtureProof) {
+    const config = staffConnection(connectionString);
+    if (fixture !== undefined && (!fixture || config.host !== "127.0.0.1" || config.port !== fixture.port ||
+        typeof fixture.systemId !== "string" || !/^[0-9]+$/.test(fixture.systemId) ||
+        typeof fixture.dataDirectory !== "string" || !fixture.dataDirectory.startsWith("/") ||
+        !Number.isSafeInteger(fixture.startedAt) || fixture.startedAt <= 0 || typeof fixture.marker !== "string" ||
+        !/^[0-9a-f]{64}$/.test(fixture.marker))) {
+      throw new Error("Invalid isolated staff database proof");
+    }
+    this.#fixture = fixture === undefined ? undefined : Object.freeze({ ...fixture });
+    this.#pool = new Pool(config);
     this.#pool.on("error", () => { this.#gate.failed(); });
     this.#pool.on("connect", client => { client.on("error", () => { this.#gate.failed(); }); });
   }
@@ -65,9 +79,11 @@ export class StaffPostgresSessionDatabase implements StaffSessionDatabase {
         `SELECT current_database() = $1 AND current_user = $2 AND session_user = $2
           AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls OR rolinherit)
           AND NOT EXISTS (SELECT 1 FROM pg_auth_members WHERE member = r.oid)
+          AND (SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = current_database()) = 'member_admin_auth_owner'
+          AND current_schema() = 'public'
           AND NOT has_database_privilege(current_user, current_database(), 'CREATE,TEMP')
           AND NOT has_schema_privilege(current_user, 'public', 'CREATE')
-          AND (SELECT count(*) = 3 AND bool_and(c.relkind = 'r' AND NOT pg_has_role(c.relowner, 'MEMBER')
+          AND (SELECT count(*) = 3 AND bool_and(c.relkind = 'r' AND pg_get_userbyid(c.relowner) = 'member_admin_auth_owner' AND NOT pg_has_role(c.relowner, 'MEMBER')
               AND has_table_privilege(current_user, c.oid, 'SELECT')
               AND has_table_privilege(current_user, c.oid, 'INSERT') = (c.relname <> 'auth_session_gate')
               AND has_table_privilege(current_user, c.oid, 'UPDATE') = (c.relname = 'auth_sessions')
@@ -76,6 +92,13 @@ export class StaffPostgresSessionDatabase implements StaffSessionDatabase {
             WHERE n.nspname = 'public' AND c.relname IN ('auth_sessions', 'auth_logout_events', 'auth_session_gate'))
           AS allowed FROM pg_roles r WHERE r.rolname = current_user`, [DATABASE, USER]);
       if (identity?.allowed !== true) throw this.#gate.failed();
+      if (this.#fixture !== undefined) {
+        const { systemId, dataDirectory, port, startedAt, marker } = this.#fixture;
+        const [fixture] = await connection.query<{ allowed: boolean }>(
+          "SELECT public.staff_test_fixture_matches($1,$2,$3,$4,$5) AS allowed",
+          [systemId, dataDirectory, port, startedAt, marker]);
+        if (fixture?.allowed !== true) throw this.#gate.failed();
+      }
       await connection.query("SELECT pg_advisory_xact_lock_shared(48130, 1)", []);
       const [gate] = await connection.query<GateRow>(
         `SELECT accepting, epoch::text, server_started_at = pg_postmaster_start_time() AS same_server

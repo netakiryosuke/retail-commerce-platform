@@ -2,7 +2,7 @@
 BEGIN;
 DO $staff_database_guard$
 BEGIN
-  IF current_database() <> 'member_admin_auth' OR current_user <> (
+  IF current_database() <> 'member_admin_auth' OR current_user <> 'member_admin_auth_owner' OR current_user <> (
     SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = current_database()
   ) THEN
     RAISE EXCEPTION 'Dedicated staff database ownership required';

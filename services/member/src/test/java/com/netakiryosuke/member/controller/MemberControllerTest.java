@@ -216,17 +216,18 @@ class MemberControllerTest {
         context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
                 "fixture", "synthetic", List.of(new SimpleGrantedAuthority("SCOPE_other"))));
         SecurityContextHolder.setContext(context);
+        // When
+        Throwable failure;
         try {
-            Assertions.assertThat(AopUtils.isAopProxy(memberApplicationService)).isTrue();
-            // When
-            Throwable failure = Assertions.catchThrowable(() -> memberApplicationService.lookup(MEMBER_ID));
-            // Then
-            Assertions.assertThat(failure).isInstanceOf(AccessDeniedException.class);
-            Assertions.assertThat(USERINFO_CALLS.get()).isZero();
-            Mockito.verifyNoInteractions(identityRepository, memberRepository);
+            failure = Assertions.catchThrowable(() -> memberApplicationService.lookup(MEMBER_ID));
         } finally {
             SecurityContextHolder.clearContext();
         }
+        // Then
+        Assertions.assertThat(AopUtils.isAopProxy(memberApplicationService)).isTrue();
+        Assertions.assertThat(failure).isInstanceOf(AccessDeniedException.class);
+        Assertions.assertThat(USERINFO_CALLS.get()).isZero();
+        Mockito.verifyNoInteractions(identityRepository, memberRepository);
     }
 
     @Test

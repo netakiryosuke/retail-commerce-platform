@@ -3,6 +3,8 @@ package com.netakiryosuke.ec.infrastructure.repository;
 import com.netakiryosuke.ec.domain.entity.CartClaim;
 import com.netakiryosuke.ec.test.support.GuardedCartFixtureDataSource;
 import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
@@ -24,13 +26,16 @@ class JdbcCartClaimRepositoryIntegrationTest {
     @Test
     @DisplayName("引継ぎの確定済みID・会員・マイクロ秒時刻を実DBから復元する")
     void restoresClaim() {
-        transaction.executeWithoutResult(status -> {
+        // Given
+        UUID claimId = UUID.randomUUID();
+        UUID cartId = UUID.randomUUID();
+        UUID memberId = UUID.randomUUID();
+        OffsetDateTime now = OffsetDateTime.parse("2027-01-01T00:00:00.123456Z");
+        CartClaim expected = new CartClaim(claimId, cartId, memberId, now.toInstant());
+
+        // When
+        List<Optional<CartClaim>> results = transaction.execute(status -> {
             status.setRollbackOnly();
-            // Given
-            UUID claimId = UUID.randomUUID();
-            UUID cartId = UUID.randomUUID();
-            UUID memberId = UUID.randomUUID();
-            OffsetDateTime now = OffsetDateTime.parse("2027-01-01T00:00:00.123456Z");
             Assertions.assertThat(jdbcClient.sql("""
                     INSERT INTO ec.carts (id, owner_member_id, version, created_at, updated_at, state)
                     VALUES (:cartId, :memberId, 1, :now, :now, 'CLAIMED')
@@ -41,10 +46,10 @@ class JdbcCartClaimRepositoryIntegrationTest {
                     """).param("claimId", claimId).param("cartId", cartId).param("memberId", memberId)
                     .param("now", now).update()).isEqualTo(1);
 
-            // When・Then
-            Assertions.assertThat(repository.findById(claimId))
-                    .contains(new CartClaim(claimId, cartId, memberId, now.toInstant()));
-            Assertions.assertThat(repository.findById(UUID.randomUUID())).isEmpty();
+            return List.of(repository.findById(claimId), repository.findById(UUID.randomUUID()));
         });
+
+        // Then
+        Assertions.assertThat(results).containsExactly(Optional.of(expected), Optional.empty());
     }
 }

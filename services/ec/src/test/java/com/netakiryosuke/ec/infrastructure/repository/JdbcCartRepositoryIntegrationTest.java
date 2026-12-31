@@ -6,6 +6,7 @@ import com.netakiryosuke.ec.domain.valueobject.CartState;
 import com.netakiryosuke.ec.test.support.GuardedCartFixtureDataSource;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
@@ -28,15 +29,18 @@ class JdbcCartRepositoryIntegrationTest {
     @Test
     @DisplayName("一つの実DB照会で親と明細の数量・版を落とさず復元する")
     void restoresCartSnapshot() {
-        transaction.executeWithoutResult(status -> {
+        // Given
+        UUID cartId = UUID.randomUUID();
+        UUID memberId = UUID.randomUUID();
+        UUID first = UUID.fromString("018f0000-0000-7000-8000-000000000001");
+        UUID second = UUID.fromString("018f0000-0000-7000-8000-000000000002");
+        Cart expected = new Cart(cartId, memberId, CartState.CLAIMED, 4,
+                List.of(new CartItem(first, 2, 1), new CartItem(second, 9007199254740991L, 4)));
+
+        // When
+        Optional<Cart> result = transaction.execute(status -> {
+            // 試験行の作成と照会を同一TXに閉じ、試験結果に関わらずロールバックする。
             status.setRollbackOnly();
-            // Given
-            UUID cartId = UUID.randomUUID();
-            UUID memberId = UUID.randomUUID();
-            UUID first = UUID.fromString("018f0000-0000-7000-8000-000000000001");
-            UUID second = UUID.fromString("018f0000-0000-7000-8000-000000000002");
-            Cart expected = new Cart(cartId, memberId, CartState.CLAIMED, 4,
-                    List.of(new CartItem(first, 2, 1), new CartItem(second, 9007199254740991L, 4)));
             Assertions.assertThat(jdbcClient.sql("""
                     INSERT INTO ec.carts (id, owner_member_id, version, created_at, updated_at, state)
                     VALUES (:id, :memberId, :version, :now, :now, 'CLAIMED')
@@ -50,28 +54,33 @@ class JdbcCartRepositoryIntegrationTest {
                         .param("quantity", item.quantity()).param("lineVersion", item.lineVersion()).update()).isEqualTo(1);
             }
 
-            // When・Then
-            Assertions.assertThat(repository.findById(cartId)).contains(expected);
+            return repository.findById(cartId);
         });
+
+        // Then
+        Assertions.assertThat(result).contains(expected);
     }
 
     @Test
     @DisplayName("所有証明を持つ匿名カートの明細なし状態を復元し証明そのものを返さない")
     void restoresAnonymousEmptyCart() {
-        transaction.executeWithoutResult(status -> {
+        // Given
+        UUID cartId = UUID.randomUUID();
+        Cart expected = new Cart(cartId, null, CartState.ACTIVE, 0, List.of());
+
+        // When
+        List<Optional<Cart>> results = transaction.execute(status -> {
             status.setRollbackOnly();
-            // Given
-            UUID cartId = UUID.randomUUID();
             Assertions.assertThat(jdbcClient.sql("""
                     INSERT INTO ec.carts (id, capability_hash, capability_key_version, version, created_at, updated_at, state)
                     VALUES (:id, :digest, :keyVersion, 0, :now, :now, 'ACTIVE')
                     """).param("id", cartId).param("digest", "a".repeat(64)).param("keyVersion", "fixture")
                     .param("now", NOW).update()).isEqualTo(1);
 
-            // When・Then
-            Assertions.assertThat(repository.findById(cartId))
-                    .contains(new Cart(cartId, null, CartState.ACTIVE, 0, List.of()));
-            Assertions.assertThat(repository.findById(UUID.randomUUID())).isEmpty();
+            return List.of(repository.findById(cartId), repository.findById(UUID.randomUUID()));
         });
+
+        // Then
+        Assertions.assertThat(results).containsExactly(Optional.of(expected), Optional.empty());
     }
 }

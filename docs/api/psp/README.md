@@ -26,3 +26,5 @@
 | [返金結果照会](lookup-refund.md) | GET | `/refunds/{refundId}` |
 
 共通型、文字列長、Unicode、Domain/DB制約は[詳細設計 §4.1](../../PSP_API_ERD_USECASES.md) を参照。支払手段一覧の要素も同じPaymentMethod制約を適用する。HTTPパス・JSONフィールド・業務契約は変更しない。
+
+エラー応答は [共通Problem Details契約](../PROBLEM_DETAILS.md)（`application/problem+json`、401時の `WWW-Authenticate`）に従う。

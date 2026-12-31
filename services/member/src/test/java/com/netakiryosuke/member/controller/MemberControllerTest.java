@@ -35,6 +35,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
 import org.assertj.core.api.Assertions;
 import org.springframework.aop.support.AopUtils;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -142,7 +143,7 @@ class MemberControllerTest {
         // When
         HttpResponse<String> response = request(MEMBER_ID, token);
         // Then
-        Assertions.assertThat(response.statusCode()).isEqualTo(403);
+        assertProblem(response, 403, "FORBIDDEN", "Forbidden", "The requested operation is not permitted.");
         Assertions.assertThat(USERINFO_CALLS.get()).isEqualTo(2);
         Mockito.verify(memberRepository).findById(MEMBER_ID);
     }
@@ -157,11 +158,20 @@ class MemberControllerTest {
         String signed = accessToken("member-api", "storefront", "openid email member.read");
         String tampered = signed.substring(0, signed.lastIndexOf('.') + 1) + "AA";
         // When
-        List<Integer> statuses = List.of(request(MEMBER_ID, null).statusCode(),
-                request(MEMBER_ID, wrongAudience).statusCode(), request(MEMBER_ID, wrongClient).statusCode(),
-                request(MEMBER_ID, noRead).statusCode(), request(MEMBER_ID, tampered).statusCode());
+        List<HttpResponse<String>> responses = List.of(request(MEMBER_ID, null),
+                request(MEMBER_ID, wrongAudience), request(MEMBER_ID, wrongClient),
+                request(MEMBER_ID, noRead), request(MEMBER_ID, tampered));
         // Then
-        Assertions.assertThat(statuses).containsExactly(401, 401, 401, 403, 401);
+        Assertions.assertThat(responses.stream().map(HttpResponse::statusCode)).containsExactly(401, 401, 401, 403, 401);
+        for (HttpResponse<String> response : responses) {
+            if (response.statusCode() == 401) {
+                assertProblem(response, 401, "UNAUTHORIZED", "Unauthorized", "Authentication is required.");
+                Assertions.assertThat(response.headers().firstValue("WWW-Authenticate")).contains("Bearer");
+            } else {
+                assertProblem(response, 403, "FORBIDDEN", "Forbidden", "The requested operation is not permitted.");
+            }
+            Assertions.assertThat(response.body()).doesNotContain(wrongAudience, wrongClient, noRead, tampered);
+        }
         Assertions.assertThat(USERINFO_CALLS.get()).isZero();
         Mockito.verifyNoInteractions(identityRepository, memberRepository);
     }
@@ -176,8 +186,9 @@ class MemberControllerTest {
         Mockito.when(identityRepository.findByIssuerAndSubject(ISSUER, SUBJECT)).thenReturn(Optional.empty());
         HttpResponse<String> unregistered = request(MEMBER_ID, token);
         // Then
-        Assertions.assertThat(other.statusCode()).isEqualTo(404);
-        Assertions.assertThat(unregistered.statusCode()).isEqualTo(404);
+        String firstInstance = assertProblem(other, 404, "NOT_FOUND", "Not Found", "The requested resource is not available.");
+        String secondInstance = assertProblem(unregistered, 404, "NOT_FOUND", "Not Found", "The requested resource is not available.");
+        Assertions.assertThat(firstInstance).isNotEqualTo(secondInstance);
         Assertions.assertThat(other.body()).doesNotContain("fixture@example.test");
         Assertions.assertThat(unregistered.body()).doesNotContain("fixture@example.test");
         Mockito.verifyNoInteractions(memberRepository);
@@ -201,10 +212,10 @@ class MemberControllerTest {
         USERINFO_STATUS.set(503);
         HttpResponse<String> unavailable = request(MEMBER_ID, token);
         // Then
-        Assertions.assertThat(invalid.statusCode()).isEqualTo(403);
-        Assertions.assertThat(unverified.statusCode()).isEqualTo(403);
-        Assertions.assertThat(mismatched.statusCode()).isEqualTo(503);
-        Assertions.assertThat(unavailable.statusCode()).isEqualTo(503);
+        assertProblem(invalid, 403, "FORBIDDEN", "Forbidden", "The requested operation is not permitted.");
+        assertProblem(unverified, 403, "FORBIDDEN", "Forbidden", "The requested operation is not permitted.");
+        assertProblem(mismatched, 503, "DEPENDENCY_UNAVAILABLE", "Service Unavailable", "A required service is unavailable.");
+        assertProblem(unavailable, 503, "DEPENDENCY_UNAVAILABLE", "Service Unavailable", "A required service is unavailable.");
         Mockito.verifyNoInteractions(identityRepository, memberRepository);
     }
 
@@ -245,9 +256,9 @@ class MemberControllerTest {
         USERINFO_STATUS.set(302);
         HttpResponse<String> redirect = request(MEMBER_ID, token);
         // Then
-        Assertions.assertThat(invalidEmail.statusCode()).isEqualTo(503);
-        Assertions.assertThat(malformed.statusCode()).isEqualTo(503);
-        Assertions.assertThat(redirect.statusCode()).isEqualTo(503);
+        assertProblem(invalidEmail, 503, "DEPENDENCY_UNAVAILABLE", "Service Unavailable", "A required service is unavailable.");
+        assertProblem(malformed, 503, "DEPENDENCY_UNAVAILABLE", "Service Unavailable", "A required service is unavailable.");
+        assertProblem(redirect, 503, "DEPENDENCY_UNAVAILABLE", "Service Unavailable", "A required service is unavailable.");
         Assertions.assertThat(REDIRECT_HITS.get()).isZero();
         Mockito.verifyNoInteractions(identityRepository, memberRepository);
     }
@@ -258,15 +269,69 @@ class MemberControllerTest {
         // Given
         String token = accessToken("member-api", "storefront", "openid email member.read");
         // When
-        HttpResponse<String> response = request("1-1-1-1-1", token);
+        HttpResponse<String> response = request("1-1-1-1-1?email=private-query-value", token, "text/html");
         // Then
-        Assertions.assertThat(response.statusCode()).isEqualTo(422);
-        JsonNode body = JSON_MAPPER.readTree(response.body());
-        Assertions.assertThat(body.size()).isEqualTo(2);
-        Assertions.assertThat(body.path("code").asString()).isEqualTo("INVALID_INPUT");
-        Assertions.assertThat(body.path("correlationId").asString()).isNotBlank();
+        assertProblem(response, 422, "INVALID_INPUT", "Unprocessable Content", "The request contains invalid input.");
+        Assertions.assertThat(response.body()).doesNotContain("1-1-1-1-1", "private-query-value", token);
         Assertions.assertThat(USERINFO_CALLS.get()).isZero();
         Mockito.verifyNoInteractions(identityRepository, memberRepository);
+    }
+
+    @Test
+    @DisplayName("DB障害と予期しない例外は固定詳細・不透明な発生IDだけを返す")
+    void sanitizedDependencyAndUnexpectedFailures() throws Exception {
+        // Given
+        String token = accessToken("member-api", "storefront", "openid email member.read");
+        Mockito.when(memberRepository.findById(MEMBER_ID)).thenThrow(
+                new DataAccessResourceFailureException("private-database-value"),
+                new IllegalStateException("private-unexpected-value"));
+        // When
+        HttpResponse<String> dependency = request(MEMBER_ID, token);
+        HttpResponse<String> unexpected = request(MEMBER_ID, token);
+        // Then
+        assertProblem(dependency, 503, "DEPENDENCY_UNAVAILABLE", "Service Unavailable", "A required service is unavailable.");
+        assertProblem(unexpected, 500, "INTERNAL_ERROR", "Internal Server Error", "The request could not be completed.");
+        Assertions.assertThat(dependency.body()).doesNotContain("private-database-value", token);
+        Assertions.assertThat(unexpected.body()).doesNotContain("private-unexpected-value", token);
+    }
+
+    @Test
+    @DisplayName("非公開Actuatorは404のままProblemDetailを返し内部パスを開示しない")
+    void hiddenActuatorProblem() throws Exception {
+        // Given
+        HttpRequest request = HttpRequest.newBuilder(URI.create(
+                "http://127.0.0.1:" + port + "/actuator/private-path-value?token=private-query-value"))
+                .header("Accept", "text/html").build();
+        // When
+        HttpResponse<String> response;
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            response = client.send(request, HttpResponse.BodyHandlers.ofString());
+        }
+        // Then
+        assertProblem(response, 404, "NOT_FOUND", "Not Found", "The requested resource is not available.");
+        Assertions.assertThat(response.body()).doesNotContain("private-path-value", "private-query-value");
+    }
+
+    private String assertProblem(HttpResponse<String> response, int status, String code, String title, String detail)
+            throws Exception {
+        Assertions.assertThat(response.statusCode()).isEqualTo(status);
+        Assertions.assertThat(response.headers().firstValue("Content-Type")).contains("application/problem+json");
+        Assertions.assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");
+        JsonNode body = JSON_MAPPER.readTree(response.body());
+        Assertions.assertThat(body.size()).isEqualTo(7);
+        Assertions.assertThat(body.path("type").asString()).isEqualTo("about:blank");
+        Assertions.assertThat(body.path("title").asString()).isEqualTo(title);
+        Assertions.assertThat(body.path("status").isIntegralNumber()).isTrue();
+        Assertions.assertThat(body.path("status").asInt()).isEqualTo(status);
+        Assertions.assertThat(body.path("detail").asString()).isEqualTo(detail);
+        Assertions.assertThat(body.path("code").asString()).isEqualTo(code);
+        String instance = body.path("instance").asString();
+        String correlationId = body.path("correlationId").asString();
+        Assertions.assertThat(instance).matches("urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}");
+        Assertions.assertThat(correlationId).matches("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}");
+        Assertions.assertThat(instance).isNotEqualTo("urn:uuid:" + correlationId);
+        Assertions.assertThat(response.body()).doesNotContain(MEMBER_ID.toString(), SUBJECT, ISSUER, "fixture@example.test");
+        return instance;
     }
 
     private HttpResponse<String> request(UUID memberId, String token) throws Exception {
@@ -274,8 +339,12 @@ class MemberControllerTest {
     }
 
     private HttpResponse<String> request(String memberId, String token) throws Exception {
+        return request(memberId, token, "application/json");
+    }
+
+    private HttpResponse<String> request(String memberId, String token, String accept) throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder(
-                URI.create("http://127.0.0.1:" + port + "/members/" + memberId));
+                URI.create("http://127.0.0.1:" + port + "/members/" + memberId)).header("Accept", accept);
         if (token != null) {
             request.header("Authorization", "Bearer " + token);
         }

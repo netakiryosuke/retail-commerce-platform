@@ -1,26 +1,30 @@
 package com.netakiryosuke.member.security;
 
+import com.netakiryosuke.member.controller.MemberProblemDetails;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
+import tools.jackson.databind.json.JsonMapper;
 
 @Configuration(proxyBeanMethods = false)
 @EnableMethodSecurity
 class MemberSecurityConfiguration {
     @Bean
     SecurityFilterChain memberSecurityFilterChain(HttpSecurity http,
-            @CustomerJwt ObjectProvider<JwtDecoder> jwtDecoders)
+            @CustomerJwt ObjectProvider<JwtDecoder> jwtDecoders, JsonMapper jsonMapper)
             throws Exception {
         http.csrf(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
@@ -30,9 +34,9 @@ class MemberSecurityConfiguration {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(errors -> errors
                         .authenticationEntryPoint((request, response, exception) ->
-                                reject(request, response, 401, "UNAUTHORIZED"))
+                                reject(request, response, HttpStatus.UNAUTHORIZED, jsonMapper))
                         .accessDeniedHandler((request, response, exception) ->
-                                reject(request, response, 403, "FORBIDDEN")))
+                                reject(request, response, HttpStatus.FORBIDDEN, jsonMapper)))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
                         .requestMatchers(HttpMethod.GET, "/members/{memberid}").hasAuthority("SCOPE_member.read")
@@ -42,26 +46,23 @@ class MemberSecurityConfiguration {
             http.oauth2ResourceServer(resource -> resource
                     .jwt(jwt -> jwt.decoder(decoder))
                     .authenticationEntryPoint((request, response, exception) ->
-                            reject(request, response, 401, "UNAUTHORIZED"))
+                            reject(request, response, HttpStatus.UNAUTHORIZED, jsonMapper))
                     .accessDeniedHandler((request, response, exception) ->
-                            reject(request, response, 403, "FORBIDDEN")));
+                            reject(request, response, HttpStatus.FORBIDDEN, jsonMapper)));
         }
         return http.build();
     }
 
-    private void reject(HttpServletRequest request, HttpServletResponse response, int status, String code)
+    private void reject(HttpServletRequest request, HttpServletResponse response, HttpStatus status, JsonMapper jsonMapper)
             throws IOException {
-        if (request.getRequestURI().startsWith("/actuator/")) {
-            response.setStatus(404);
-            return;
+        HttpStatus responseStatus = request.getRequestURI().startsWith("/actuator/")
+                ? HttpStatus.NOT_FOUND : status;
+        response.setStatus(responseStatus.value());
+        if (responseStatus == HttpStatus.UNAUTHORIZED) {
+            response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
         }
-        response.setStatus(status);
-        if (status == 401) {
-            response.setHeader("WWW-Authenticate", "Bearer");
-        }
-        response.setHeader("Cache-Control", "no-store");
-        response.setContentType("application/json");
-        response.getWriter().write("{\"code\":\"" + code + "\",\"correlationId\":\""
-                + UUID.randomUUID() + "\"}");
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+        response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+        jsonMapper.writeValue(response.getOutputStream(), MemberProblemDetails.create(responseStatus));
     }
 }

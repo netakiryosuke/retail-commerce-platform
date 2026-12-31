@@ -23,31 +23,123 @@ for name, directory, pattern in [
         raise SystemExit(f"{name} の検査対象を確認してください: {sorted(files ^ configured)}")
 PY
 
-export COMPOSE_PROJECT_NAME="product-master-check-$(openssl rand -hex 6)"
+export COMPOSE_PROJECT_NAME="product-master-check-$(openssl rand -hex 16)"
+[[ "$COMPOSE_PROJECT_NAME" =~ ^product-master-check-[0-9a-f]{32}$ ]]
 export PRODUCT_MASTER_PORT=0
 export COMPOSE_FILE=compose.yaml
+compose=(docker compose -f "$COMPOSE_FILE" -p "$COMPOSE_PROJECT_NAME")
 DB_ADMIN_PASSWORD=$(openssl rand -hex 24)
 PRODUCT_MASTER_PASSWORD=$(openssl rand -hex 24)
 export DB_ADMIN_PASSWORD PRODUCT_MASTER_PASSWORD
-docker compose config --quiet
-trap 'docker compose down -v' EXIT
-docker compose up -d --wait --wait-timeout 180
-url="http://$(docker compose port product-master 8080)"
+"${compose[@]}" config --quiet
+# 同名の未ラベルvolume/networkもComposeが採用するため、ラベルと実名の両方を確認する。
+project_label="com.docker.compose.project=$COMPOSE_PROJECT_NAME"
+volume_name="${COMPOSE_PROJECT_NAME}_data"
+network_name="${COMPOSE_PROJECT_NAME}_default"
+container_names() {
+  docker ps -a --format '{{.Names}}'
+}
+expected_container_names=(
+  "${COMPOSE_PROJECT_NAME}-db-1"
+  "${COMPOSE_PROJECT_NAME}-product-master-1"
+  "${COMPOSE_PROJECT_NAME}_db_1"
+  "${COMPOSE_PROJECT_NAME}_product-master_1"
+)
+existing_containers=$(docker ps -aq --filter "label=$project_label")
+existing_volumes=$(docker volume ls -q --filter "label=$project_label")
+existing_networks=$(docker network ls -q --filter "label=$project_label")
+existing_container_names=$(container_names)
+existing_volume_names=$(docker volume ls --format '{{.Name}}')
+existing_network_names=$(docker network ls --format '{{.Name}}')
+if [[ -n "$existing_containers$existing_volumes$existing_networks" ]] ||
+   grep -Fxq "$volume_name" <<< "$existing_volume_names" ||
+   grep -Fxq "$network_name" <<< "$existing_network_names"; then
+  echo '既存Composeリソースとの衝突を検出したため中止します。' >&2
+  exit 1
+fi
+for container_name in "${expected_container_names[@]}"; do
+  if grep -Fxq "$container_name" <<< "$existing_container_names"; then
+    echo '既存Composeコンテナとの衝突を検出したため中止します。' >&2
+    exit 1
+  fi
+done
+
+# 起動後と破棄前の双方で、実名が存在する場合はこのprojectの所有ラベルを要求する。
+verify_project_ownership() {
+  local names labels container_name expected_service
+  names=$(docker volume ls --format '{{.Name}}') || return 1
+  if grep -Fxq "$volume_name" <<< "$names"; then
+    labels=$(docker volume inspect -f '{{index .Labels "com.docker.compose.project"}}:{{index .Labels "com.docker.compose.volume"}}' "$volume_name") || return 1
+    [[ "$labels" == "$COMPOSE_PROJECT_NAME:data" ]] || return 1
+  fi
+  names=$(docker network ls --format '{{.Name}}') || return 1
+  if grep -Fxq "$network_name" <<< "$names"; then
+    labels=$(docker network inspect -f '{{index .Labels "com.docker.compose.project"}}:{{index .Labels "com.docker.compose.network"}}' "$network_name") || return 1
+    [[ "$labels" == "$COMPOSE_PROJECT_NAME:default" ]] || return 1
+  fi
+  names=$(container_names) || return 1
+  for container_name in "${expected_container_names[@]}"; do
+    if grep -Fxq "$container_name" <<< "$names"; then
+      if [[ "$container_name" == *-db-1 || "$container_name" == *_db_1 ]]; then
+        expected_service=db
+      else
+        expected_service=product-master
+      fi
+      labels=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}:{{index .Config.Labels "com.docker.compose.service"}}' "$container_name") || return 1
+      [[ "$labels" == "$COMPOSE_PROJECT_NAME:$expected_service" ]] || return 1
+    fi
+  done
+}
+cleanup() {
+  if ! verify_project_ownership; then
+    echo 'Compose所有ラベルを確認できないため、破棄を中止します。' >&2
+    exit 1
+  fi
+  "${compose[@]}" down -v
+}
+trap cleanup EXIT
+"${compose[@]}" up -d --wait --wait-timeout 180
+verify_project_ownership
+url="http://$("${compose[@]}" port product-master 8080)"
 echo '専用DBへの接続と初回マイグレーションが成功し、状態だけを返す'
 test "$(curl -fsS "$url/actuator/health")" = '{"status":"UP"}'
 test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/actuator/env")" = 404
-test "$(docker inspect -f '{{len .HostConfig.PortBindings}}' "$(docker compose ps -q db)")" = 0
+test "$(docker inspect -f '{{len .HostConfig.PortBindings}}' "$("${compose[@]}" ps -q db)")" = 0
 check_database() {
-  docker compose exec -T db psql -U product_master_app -d product_master -Atc "
+  "${compose[@]}" exec -T db psql -U product_master_app -d product_master -Atc "
     SELECT COUNT(*) FROM public.flyway_schema_history
-    WHERE version = '1' AND success AND installed_by = current_user
+    WHERE ((version = '1' AND script = 'V1__create_service_schema.sql')
+        OR (version = '2' AND script = 'V2__create_product_master_tables.sql'))
+      AND success AND installed_by = current_user
       AND current_database() = 'product_master' AND current_schema() = 'product_master'
-      AND NOT (SELECT rolsuper OR rolcreatedb OR rolcreaterole FROM pg_roles WHERE rolname = current_user)
-  " | grep -qx 1
+      AND NOT (SELECT rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls FROM pg_roles WHERE rolname = current_user)
+  " | grep -qx 2
 }
 check_database
-docker compose restart product-master
-docker compose up -d --wait --wait-timeout 180
-url="http://$(docker compose port product-master 8080)"
+echo '商品・SKU・原価の実DB制約を検証する'
+"${compose[@]}" exec -T db psql -X -v ON_ERROR_STOP=1 -U product_master_app -d product_master \
+  < src/test/resources/sql/product_master_constraints.sql
+# CIのLinux runnerから隔離Composeネットワークへ接続し、DBをホストへ公開せずJDBCを試験する。
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+  db_address=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$("${compose[@]}" ps -q db)")
+  [[ "$db_address" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
+  db_marker=$(openssl rand -hex 32)
+  [[ "$db_marker" =~ ^[0-9a-f]{64}$ ]]
+  # 接続先がこの使い捨てDBであることをJDBC側の各接続で確認するための目印。
+  "${compose[@]}" exec -T db psql -X -v ON_ERROR_STOP=1 -v marker="$db_marker" -U product_master_app -d product_master <<'SQL'
+CREATE TABLE product_master.persistence_test_marker (
+    token VARCHAR(64) PRIMARY KEY CHECK (token ~ '^[0-9a-f]{64}$')
+);
+INSERT INTO product_master.persistence_test_marker (token) VALUES (:'marker');
+SQL
+  PRODUCT_MASTER_JDBC_TEST_URL="jdbc:postgresql://$db_address:5432/product_master" \
+    PRODUCT_MASTER_JDBC_TEST_USER=product_master_app \
+    PRODUCT_MASTER_JDBC_TEST_PASSWORD="$PRODUCT_MASTER_PASSWORD" \
+    PRODUCT_MASTER_JDBC_TEST_MARKER="$db_marker" \
+    ./mvnw -B -ntp -Dtest=JdbcProductPersistenceIntegrationTest,JdbcSkuCostRepositoryIntegrationTest,JdbcProductCategoryRepositoryIntegrationTest,ProductPersistenceFixtureIntegrationTest test
+fi
+"${compose[@]}" restart product-master
+"${compose[@]}" up -d --wait --wait-timeout 180
+url="http://$("${compose[@]}" port product-master 8080)"
 test "$(curl -fsS "$url/actuator/health")" = '{"status":"UP"}'
 check_database

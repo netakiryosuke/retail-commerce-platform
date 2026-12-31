@@ -46,6 +46,9 @@ check_database() {
   " | grep -qx 1
 }
 check_database
+echo '商品・SKU・原価の実DB制約を検証する'
+docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U product_master_app -d product_master \
+  < src/test/resources/sql/product_master_constraints.sql
 docker compose restart product-master
 docker compose up -d --wait --wait-timeout 180
 url="http://$(docker compose port product-master 8080)"

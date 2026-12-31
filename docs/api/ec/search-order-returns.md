@@ -53,11 +53,14 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 
 | 項目名 | 型 | 必須・書式 | 説明 |
 |---|---|---|---|
-| `content` | OrderReturn[] | 必須、最小0件、最大100件 |  |
+| `content` | OrderReturn[] | 必須、最小0件、最大100件 | [単一返品と同じ全業務属性](lookup-order-return.md#正常系-responsebody)（決定時刻・全明細・固定配賦を含む） |
 | `number` | 整数 | 必須、最小0 | ページ番号 |
 | `size` | 整数 | 必須、最小1 | ページサイズ |
 | `totalElements` | 整数 | 必須、最小0 | 全件数 |
 | `totalPages` | 整数 | 必須、最小0 | 総ページ数 |
+
+
+本人/権限スタッフに返品自身の全業務明細と決定時刻を返す。元出荷IDと元明細IDは組で参照し、返品自身の明細IDとは区別する。金融開始時に固定する配賦は未固定なら全項目null、固定後は元取引の値を返す（正の額または0、金融確定前の配賦は返金成功ではない）。値引後税込配賦額＝税込配賦額−ポイント値引配賦額＝税抜配賦額＋税額、使用返還ptと付与取消ptは元配賦の金融順序を維持する。再計算・負符号への変換はしない。送料は元出荷の別行の既存返金条件に従い、商品返品明細に架空送料行は加えない。`refundAmount` は金融確定額（該当する送料返金を含む）で、未確定null。従来の本人/対象/ケース認可とPII制限を維持し、操作者・会員ID・ケース参照・内部検品理由/操作キー・PSP参照・処理権は返さない。通常表示の取捨選択はBFF。
 
 ### レスポンスステータス
 
@@ -79,20 +82,31 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
     {
       "id": "99999999-9999-4999-8999-999999999999",
       "orderId": "77777777-7777-4777-8777-777777777777",
-      "state": "REQUESTED",
+      "state": "REFUNDED",
       "lines": [
         {
-          "originalLineId": "88888888-8888-4888-8888-888888888888",
+          "lineId": "018f0000-0000-7000-8000-000000000009",
+          "originalShipmentId": "88888888-8888-4888-8888-888888888888",
+          "originalLineId": "018f0000-0000-7000-8000-000000000006",
           "requestedQuantity": 1,
-          "approvedQuantity": null,
-          "resellableQuantity": null
+          "approvedQuantity": 1,
+          "resellableQuantity": 1,
+          "allocatedGrossAmount": 1000,
+          "allocatedPointDiscountAmount": 100,
+          "allocatedChargeAmount": 900,
+          "allocatedTaxAmount": 82,
+          "allocatedNetAmount": 818,
+          "allocatedUsedPoints": 100,
+          "allocatedEarnedPoints": 8,
+          "firstUnitOrdinal": 1
         }
       ],
       "reason": "都合による返品",
-      "refundAmount": null,
-      "inventoryReturnState": "WAITING",
-      "version": 1,
-      "requestedAt": "2026-12-30T10:00:00Z"
+      "refundAmount": 900,
+      "inventoryReturnState": "PENDING",
+      "version": 4,
+      "requestedAt": "2026-12-30T11:00:00Z",
+      "decidedAt": "2026-12-30T12:00:00Z"
     }
   ],
   "number": 0,

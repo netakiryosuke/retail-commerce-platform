@@ -547,7 +547,7 @@ erDiagram
   }
 ```
 
-複合FK order_return_lines(original_shipment_id,original_shipment_line_id)→shipment_lines。同一元注文の行のみ、申請時数量予約・承認数量/固定通番/額は確定後不変。処理結果不明の原返金操作は新キー禁止。返金操作は履歴保持し同一返品で成功1件以下。証憑のkindごと部分UNIQUE（ORDER_IDで原本1、RETURN_IDで返金明細1）、storage_key/hashはREADY時必須。保全・マスク監査に生PIIを複製しない。
+複合FK order_return_lines(original_shipment_id,original_shipment_line_id)→shipment_lines。UC50〜54の応答は返品自身のline_idと元出荷/元明細ID、固定配賦各列（未固定null）、first_unit_ordinal、order_returns.decided_atの業務属性を返す。内部監査・ケース・外部操作情報や配送PIIは公開しない。同一元注文の行のみ、申請時数量予約・承認数量/固定通番/額は確定後不変。処理結果不明の原返金操作は新キー禁止。返金操作は履歴保持し同一返品で成功1件以下。証憑のkindごと部分UNIQUE（ORDER_IDで原本1、RETURN_IDで返金明細1）、storage_key/hashはREADY時必須。保全・マスク監査に生PIIを複製しない。
 
 ## 6. 会員取引受付閉鎖・外部操作復旧・Outbox
 

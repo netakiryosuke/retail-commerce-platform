@@ -2,6 +2,7 @@ package com.netakiryosuke.core.domain.entity;
 
 import com.netakiryosuke.core.domain.valueobject.LedgerAmounts;
 import com.netakiryosuke.core.domain.valueobject.SaleLineType;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.assertj.core.api.Assertions;
@@ -95,6 +96,37 @@ class ReturnDocumentTest {
         Assertions.assertThatThrownBy(() -> ReturnDocument.post(SalesLedgerFixture.id(23), original.id(), SalesLedgerFixture.ORDER_ID, SalesLedgerFixture.id(99), SalesLedgerFixture.id(24),
                 SalesLedgerFixture.id(25), SalesLedgerFixture.RETURN_TIME, first.signedAmounts(), List.of(first), original, List.of()))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("返品伝票の明細と照合対象を呼び出し側の変更から保護する")
+    void preservesImmutablePostingDuringValidation() {
+        // Given
+        SaleDocument original = SalesLedgerFixture.twoUnits();
+        SaleLine source = original.lines().getFirst();
+        ReturnLine first = ReturnLine.reverse(SalesLedgerFixture.id(10), source, 1, 1,
+                new LedgerAmounts(1100, 1, 999, 100, 1099), 1, 2);
+        ReturnDocument postedFirst = postReturn(original, SalesLedgerFixture.id(20), first, List.of());
+        ReturnLine second = ReturnLine.reverse(SalesLedgerFixture.id(11), source, 1, 0,
+                new LedgerAmounts(1100, 0, 1000, 100, 1100), 0, 1);
+        List<ReturnLine> lines = new ArrayList<>(List.of(second));
+        List<ReturnDocument> previousReturns = new ArrayList<>(List.of(postedFirst));
+
+        // When
+        ReturnDocument postedSecond = ReturnDocument.post(SalesLedgerFixture.id(21), original.id(),
+                original.orderId(), original.sourceShipmentId(), SalesLedgerFixture.id(121),
+                SalesLedgerFixture.id(221), SalesLedgerFixture.RETURN_TIME, second.signedAmounts(),
+                lines, original, previousReturns);
+        lines.clear();
+        postedSecond.validateAgainst(original, previousReturns);
+        Throwable mutation = Assertions.catchThrowable(() -> postedSecond.lines().clear());
+
+        // Then
+        Assertions.assertThat(postedSecond.lines()).containsExactly(second);
+        Assertions.assertThat(mutation).isInstanceOf(UnsupportedOperationException.class);
+        Assertions.assertThat(previousReturns).containsExactly(postedFirst);
+        Assertions.assertThat(postedFirst.lines()).containsExactly(first);
+        Assertions.assertThat(original).isEqualTo(SalesLedgerFixture.twoUnits());
     }
 
     private static ReturnDocument postReturn(SaleDocument original, UUID id, ReturnLine line,

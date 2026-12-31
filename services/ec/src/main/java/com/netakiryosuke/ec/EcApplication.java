@@ -1,6 +1,6 @@
 package com.netakiryosuke.ec;
 
-import com.netakiryosuke.ec.infrastructure.configuration.OutboxPublisherProperties;
+import com.netakiryosuke.ec.configuration.OutboxPublisherProperties;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;

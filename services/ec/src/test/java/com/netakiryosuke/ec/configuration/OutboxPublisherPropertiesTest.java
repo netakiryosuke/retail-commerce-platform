@@ -1,10 +1,11 @@
-package com.netakiryosuke.ec.infrastructure.configuration;
+package com.netakiryosuke.ec.configuration;
 
 import java.time.Duration;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.context.properties.bind.validation.BindValidationException;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -44,6 +45,19 @@ class OutboxPublisherPropertiesTest {
     }
 
     @Test
+    @DisplayName("処理権期限未満の正のACK待機時間は許容する")
+    void acceptsLeaseBoundary() {
+        // Given
+        ApplicationContextRunner override = runner.withPropertyValues("ec.outbox.ack-timeout=119999ms");
+
+        // When・Then
+        override.run(context -> {
+            OutboxPublisherProperties properties = context.getBean(OutboxPublisherProperties.class);
+            Assertions.assertThat(properties.ackTimeout()).isEqualTo(Duration.ofMillis(119999));
+        });
+    }
+
+    @Test
     @DisplayName("空topicおよび処理権以上・非正のACK待機時間を束縛時に拒否する")
     void rejectsInvalidProperties() {
         // Given
@@ -54,7 +68,7 @@ class OutboxPublisherPropertiesTest {
         for (String value : invalid) {
             runner.withPropertyValues(value).run(context ->
                     Assertions.assertThat(context.getStartupFailure()).isNotNull()
-                            .hasRootCauseInstanceOf(IllegalArgumentException.class));
+                            .hasRootCauseInstanceOf(BindValidationException.class));
         }
     }
 

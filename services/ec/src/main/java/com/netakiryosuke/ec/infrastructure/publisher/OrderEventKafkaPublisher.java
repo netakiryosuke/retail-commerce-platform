@@ -1,6 +1,6 @@
 package com.netakiryosuke.ec.infrastructure.publisher;
 
-import com.netakiryosuke.ec.infrastructure.configuration.OutboxPublisherProperties;
+import com.netakiryosuke.ec.configuration.OutboxPublisherProperties;
 import com.netakiryosuke.ec.infrastructure.dao.OutboxDeliveryDao.ClaimedOutboxEvent;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;

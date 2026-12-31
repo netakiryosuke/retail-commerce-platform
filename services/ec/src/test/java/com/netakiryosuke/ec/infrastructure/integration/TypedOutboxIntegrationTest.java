@@ -2,7 +2,7 @@ package com.netakiryosuke.ec.infrastructure.integration;
 
 import com.netakiryosuke.ec.domain.event.OrderEvent;
 import com.netakiryosuke.ec.domain.repository.OrderEventRepository;
-import com.netakiryosuke.ec.infrastructure.configuration.OutboxPublisherProperties;
+import com.netakiryosuke.ec.configuration.OutboxPublisherProperties;
 import com.netakiryosuke.ec.infrastructure.dao.OutboxDeliveryDao.ClaimedOutboxEvent;
 import com.netakiryosuke.ec.infrastructure.dao.OutboxDeliveryDao;
 import com.netakiryosuke.ec.infrastructure.job.OutboxDeliveryJob;

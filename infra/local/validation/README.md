@@ -23,13 +23,13 @@ LD_LIBRARY_PATH="$RETAIL_PG_LIB" "$RETAIL_PG_BIN/postgres" --version
 - 固定版の公式配布URLとSHA-256/512は [bootstrap.sh](bootstrap.sh) の `sources.tsv` 定義にある。Temurin 25.0.5.1+2、Maven 3.10.3、Node 26.15.1、Keycloak 26.8.4、Kafka 4.2.2、PostgreSQL 17.12（Debian 13）、Chromium headless shell 156.0.8078.79を展開する。Kafka SHA-512は[Apache公式チェックサム](https://archive.apache.org/dist/kafka/4.2.2/kafka_2.13-4.2.2.tgz.sha512)の固定値。Debianのarchive入替等で固定版が取得不能になった場合は無断で別版に切り替えない。
 - TLS検証付きHTTPSで一時ファイルへダウンロードし、digestが一致した場合だけキャッシュに移す。途中失敗時は自分の作業用一時ディレクトリだけを片付ける。既存ダウンロードのchecksum不一致は上書き・削除せず停止する。
 - キャッシュとメタデータは所有者専用（ディレクトリ0700、通常ファイル0600、単一リンク）に限定し、作成前から祖先がroot/本人所有の実ディレクトリでgroup/other writableでないことを確認する。例外はroot所有sticky /tmp直下の本人専用0700ディレクトリだけ。symlinkを含む祖先・親移動・特殊ファイル・予期しないメタデータを拒絶する。検証時は同一ユーザーの信頼済みcheckout・私有環境を使用し、親ディレクトリやキャッシュを並行して変更しない。展開・起動バージョン確認・manifest生成が済んだreleaseだけを同じfilesystem内で原子的にrenameする。
-- 再実行時も固定アーカイブのdigestを確認し、新しい私有stagingへ別途展開して独立の期待manifestを生成する。保存済みreceiptを権威として信頼せず、期待manifestとキャッシュの全ファイルdigest/一覧/ファイル・ディレクトリmode/シンボリックリンク先/内部hardlink構造を一致確認した後に初めてキャッシュ内env.shや実行ファイルを使用する。このためキャッシュ再使用でも再展開分のCPU/一時ディスクが必要だが、正常な既存アーカイブは再ダウンロードしない。以前の候補版receipt・途中状態・内容変更済みreleaseはそのまま残し、別キャッシュを指定する。強制上書きはない。
+- 再実行時も固定アーカイブのdigestを確認し、新しい私有stagingへ別途展開して独立の期待manifestを生成する。各ツールのversion確認は新しい私有HOME/作業ディレクトリと固定ツール/System PATH・JAVA_HOMEで実行し、呼出元のJVM/Maven/Nodeオプション・rcを引き継がない。保存済みreceiptを権威として信頼せず、期待manifestとキャッシュの全ファイルdigest/一覧/ファイル・ディレクトリmode/シンボリックリンク先/内部hardlink構造を一致確認した後に初めてキャッシュ内env.shや実行ファイルを使用する。このためキャッシュ再使用でも再展開分のCPU/一時ディスクが必要だが、正常な既存アーカイブは再ダウンロードしない。以前の候補版receipt・途中状態・内容変更済みreleaseはそのまま残し、別キャッシュを指定する。強制上書きはない。
 - `release/tools` は固定版の展開物なので、実DB、Kafka log、Keycloak data、ブラウザprofile、Maven repositoryは別の使い捨てディレクトリに置く。Keycloakは起動時に展開物を更新する可能性があるため、起動用のコピーを作る。
 - この環境が再初期化されると利用者キャッシュも失われる場合がある。bootstrapを再実行すれば固定版に復旧できるが、消失したテストログや実行結果を復元したとは扱わない。
 
 ## Maven と環境の HTTPS proxy
 
-信頼済みcheckoutで、他の利用者が書込めない所有者専用のMavenキャッシュ（ルート/repositoryは0700）を指定し、対象サービスのディレクトリで既存の検証を実行する。共有・他者所有・symlink・hardlink・特殊ファイルのある依存キャッシュ、およびMaven cache/settingsの上書き指定は拒否する。キャッシュ祖先も上記同様に検査する。この補助は既知の通常検証/テスト/Harness goal・安全な限定property・固定Mockito agentに引数を限定し、任意のJVMやtransport設定を引き継がない。MAVEN_ARGS、MAVEN_OPTS、JAVA_TOOL_OPTIONS、JDK_JAVA_OPTIONS、_JAVA_OPTIONS等を除外し、既存サービスの.mvn/maven.configにある--ignore-transitive-repositoriesのみ許可する。Gitの完全なcheckout、base/head SHAがない場合はcheck-diffを成功扱いにしない。
+信頼済みcheckoutで、他の利用者が書込めない所有者専用のMavenキャッシュ（ルート/repositoryは0700）を指定し、対象サービスのディレクトリで既存の検証を実行する。共有・他者所有・symlink・hardlink・特殊ファイルのある依存キャッシュ、およびMaven cache/settingsの上書き指定は拒否する。キャッシュ祖先も上記同様に検査する。この補助は既知の通常検証/テスト/Harness goal・安全な限定property・固定Mockito agentに引数を限定する。SQL資源の個別検査は既存POMのexecution IDに対応する `check-resources@migrations` に限り、裸のcheck-resourcesは認めない。OpenAPIのSpectralは既存CIが `@stoplight/spectral-cli@6.17.1` を `--ignore-scripts` 付きで固定取得する（.github/workflows/member.yml）。任意package.jsonを実行入口にできる `harness.spectralPackage` の上書きはこの補助では許可せず、OpenAPI検査が必要ならこの既存CIを用いる。この補助は任意のJVMやtransport設定を引き継がない。MAVEN_ARGS、MAVEN_OPTS、JAVA_TOOL_OPTIONS、JDK_JAVA_OPTIONS、_JAVA_OPTIONS等を除外し、既存サービスの.mvn/maven.configにある--ignore-transitive-repositoriesのみ許可する。Gitの完全なcheckout、base/head SHAがない場合はcheck-diffを成功扱いにしない。
 
 ```bash
 repo_root="$(git rev-parse --show-toplevel)"
@@ -37,7 +37,7 @@ cd "$repo_root/services/ec"
 bash "$repo_root/infra/local/validation/maven-local.sh" "$HOME/retail-maven-cache" -B -ntp clean verify
 ```
 
-Dotの既存HTTPS proxyは呼出ごとにportが変わることがある。`maven-local.sh` は同じinvocationの `HTTPS_PROXY` / `https_proxy` から認証情報を含まない一時Maven settingsを生成し、終了時に削除する。補助スクリプト自体はproxy URLや実際のhost/portを表示しない（Mavenの接続エラーの診断にはhost/portが出ることがある）。認証情報付きproxyは転記せず停止し、別の認可済み設定を用いる。OS導入済みの `/etc/ssl/certs/java/cacerts` をMaven JVMから参照し、TLSの証明書検証は維持する。利用可能な認可済みproxyまたはtruststoreがない場合はCIへ引き継ぎ、TLS無効化や別経路での回避は行わない。
+Dotの既存HTTPS proxyは呼出ごとにportが変わることがある。`maven-local.sh` は同じinvocationの `HTTPS_PROXY` / `https_proxy` から認証情報を含まない一時Maven settingsを生成し、終了時に削除する。補助スクリプト自体はproxy URLや実際のhost/portを表示しない（Mavenの接続エラーの診断にはhost/portが出ることがある）。この補助で実測したのはHTTPS宛てのHTTP CONNECT proxy（HTTPS_PROXYの値がhttp://host:port）だけ。https:// proxy自体や認証情報付きproxyは未検証のため受け付けず、別の認可済み設定を用いる。OS導入済みの `/etc/ssl/certs/java/cacerts` をMaven JVMから参照し、TLSの証明書検証は維持する。利用可能な認可済みproxyまたはtruststoreがない場合はCIへ引き継ぎ、TLS無効化や別経路での回避は行わない。
 
 Mockitoの動的attachがDot上で失敗する場合のみ、**そのプロジェクトの宣言済みMockito JAR** の `Premain-Class` を確認して、ローカルSurefire起動時に明示的にagentを指定する。（例: 実測したMockito 5.24.0。バージョンを無断変更しない。）
 

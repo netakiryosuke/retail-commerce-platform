@@ -213,22 +213,32 @@ ENV
 }
 
 check_versions() (
+    # Start every version probe from a private empty HOME/cwd with no inherited JVM,
+    # Maven, Node, Keycloak or Kafka options and a trusted system/tool PATH.
+    export PATH=/usr/bin:/bin
     . "$1/env.sh"
-    local output
-    output=$("$JAVA_HOME/bin/java" -version 2>&1) || die 'JDK version command failed'
+    local output version_home
+    version_home=$(mktemp -d "$work/.version-home-XXXXXXXX")
+    private_directory "$version_home"
+    cd -- "$version_home"
+    local -a clean_environment=(env -i "PATH=$PATH" "JAVA_HOME=$JAVA_HOME"
+        "HOME=$version_home" "TMPDIR=$version_home" "MAVEN_PROJECTBASEDIR=$version_home"
+        "MAVEN_SKIP_RC=true" "LANG=C.UTF-8" "LC_ALL=C.UTF-8")
+    output=$("${clean_environment[@]}" "$JAVA_HOME/bin/java" -version 2>&1) || die 'JDK version command failed'
     [[ "$output" == *'Temurin-25.0.5.1+2'* ]] || die 'unexpected JDK version'
-    output=$("$MAVEN_HOME/bin/mvn" --version 2>&1) || die 'Maven version command failed'
+    output=$("${clean_environment[@]}" "$MAVEN_HOME/bin/mvn" --version 2>&1) || die 'Maven version command failed'
     [[ "$output" == *'Apache Maven 3.10.3'* ]] || die 'unexpected Maven version'
-    [[ "$("$RETAIL_VALIDATION_HOME/node-v26.15.1-linux-x64/bin/node" --version)" == v26.15.1 ]] || die 'unexpected Node version'
-    output=$(timeout 30 "$RETAIL_KEYCLOAK_HOME/bin/kc.sh" --version 2>&1) || die 'Keycloak version command failed'
+    [[ "$("${clean_environment[@]}" "$RETAIL_VALIDATION_HOME/node-v26.15.1-linux-x64/bin/node" --version)" == v26.15.1 ]] \
+        || die 'unexpected Node version'
+    output=$("${clean_environment[@]}" timeout 30 "$RETAIL_KEYCLOAK_HOME/bin/kc.sh" --version 2>&1) || die 'Keycloak version command failed'
     [[ "$output" == *'26.8.4'* ]] || die 'unexpected Keycloak version'
-    output=$(KAFKA_OPTS=-XX:-UseBASE64Intrinsics timeout 30 "$RETAIL_KAFKA_HOME/bin/kafka-topics.sh" --version 2>&1) || die 'Kafka version command failed'
+    output=$("${clean_environment[@]}" KAFKA_OPTS=-XX:-UseBASE64Intrinsics timeout 30 "$RETAIL_KAFKA_HOME/bin/kafka-topics.sh" --version 2>&1) || die 'Kafka version command failed'
     [[ "$output" == *'4.2.2'* ]] || die 'unexpected Kafka version'
     for executable in postgres psql initdb; do
-        output=$(LD_LIBRARY_PATH="$RETAIL_PG_LIB" "$RETAIL_PG_BIN/$executable" --version 2>&1) || die "PostgreSQL version command failed: $executable"
+        output=$("${clean_environment[@]}" "LD_LIBRARY_PATH=$RETAIL_PG_LIB" "$RETAIL_PG_BIN/$executable" --version 2>&1) || die "PostgreSQL version command failed: $executable"
         [[ "$output" == *'17.12'* ]] || die "unexpected PostgreSQL version: $executable"
     done
-    output=$(timeout 20 "$RETAIL_CHROMIUM_HEADLESS_SHELL" --version 2>&1) || die 'Chromium headless shell version command failed'
+    output=$("${clean_environment[@]}" timeout 20 "$RETAIL_CHROMIUM_HEADLESS_SHELL" --version 2>&1) || die 'Chromium headless shell version command failed'
     [[ "$output" == *'156.0.8078.79'* ]] || die 'unexpected Chromium headless shell version'
 )
 

@@ -5,6 +5,9 @@ umask 077
 [[ $# -ge 1 ]] || { printf 'usage: maven-local.sh <writable-maven-cache> [maven arguments...]\n' >&2; exit 2; }
 [[ "$(id -u)" != 0 ]] || { printf 'run as an unprivileged user\n' >&2; exit 2; }
 : "${RETAIL_VALIDATION_HOME:?source the verified validation tools env.sh first}"
+export JAVA_HOME="$RETAIL_VALIDATION_HOME/jdk25"
+export MAVEN_HOME="$RETAIL_VALIDATION_HOME/apache-maven-3.10.3"
+export PATH="$JAVA_HOME/bin:$MAVEN_HOME/bin:$RETAIL_VALIDATION_HOME/node-v26.15.1-linux-x64/bin:/usr/bin:/bin"
 requested_cache=$1
 shift
 cache=$(python3 - "$requested_cache" <<'PY'
@@ -105,9 +108,9 @@ flags = {
 goals = {"clean", "test", "verify", "package"}
 harness = "io.github.netakiryosuke:spring-api-harness-maven-plugin:0.6.0:"
 goals.update(harness + name for name in (
-    "catalog", "check", "check-build", "check-java-sql", "check-resources", "check-diff",
+    "catalog", "check", "check-build", "check-java-sql", "check-resources@migrations", "check-diff",
 ))
-properties = {"test", "harness.repository", "harness.base", "harness.head", "harness.spectralPackage"}
+properties = {"test", "harness.repository", "harness.base", "harness.head"}
 
 for argument in sys.argv[2:]:
     if argument in flags or argument in goals:
@@ -181,7 +184,7 @@ try:
         raise ValueError()
     proxy = urlsplit(raw_proxy)
     host, port = proxy.hostname, proxy.port
-    if proxy.scheme not in ("http", "https") or not host or not port:
+    if proxy.scheme != "http" or not host or not port:
         raise ValueError()
     if proxy.username is not None or proxy.password is not None or proxy.path or "?" in raw_proxy or "#" in raw_proxy:
         raise ValueError()
@@ -210,6 +213,6 @@ PY
 fi
 env -u MAVEN_ARGS -u MAVEN_OPTS -u JAVA_TOOL_OPTIONS -u JDK_JAVA_OPTIONS -u _JAVA_OPTIONS \
     -u MAVEN_PROJECTBASEDIR -u MAVEN_CONFIG -u MAVEN_USER_HOME -u MAVEN_EXT_CLASS_PATH \
-    -u MAVEN_DEBUG_OPTS -u MAVEN_CMD_LINE_ARGS \
+    -u MAVEN_DEBUG_OPTS -u MAVEN_CMD_LINE_ARGS -u NODE_OPTIONS -u NODE_PATH -u CLASSPATH -u JDK_JAVAC_OPTIONS \
     MAVEN_SKIP_RC=true MAVEN_OPTS="-Djavax.net.ssl.trustStore=/etc/ssl/certs/java/cacerts" \
     "$MAVEN_HOME/bin/mvn" "${settings_args[@]}" "$@" "-Dmaven.repo.local=$cache/repository"

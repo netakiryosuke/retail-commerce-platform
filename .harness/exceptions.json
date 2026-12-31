@@ -1443,6 +1443,18 @@
     },
     {
       "module": ".",
+      "ruleId": "maven.check-scope-change",
+      "file": "services/product-master/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/executions/migrations/configuration/files",
+      "fingerprint": "0d0a73e7e4f88197587b695230be399f0e43a0d53700231e3a8b8f36bad8f55d",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T19:11:46Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/218#issuecomment-8263168169",
+      "reason": "#50 商品マスタV2 migration SQLをHarness検査対象に追加。#218承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
       "ruleId": "maven.direct-dependency-change",
       "file": "services/core/pom.xml",
       "target": "org.springframework.boot:spring-boot-starter-validation:jar: (追加前) → (managed)",

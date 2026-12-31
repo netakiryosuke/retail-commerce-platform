@@ -64,6 +64,11 @@ public record ReturnDocument(
         if (!sum.equals(signedAmounts)) {
             throw new IllegalArgumentException("Return document totals differ from lines");
         }
+        validateDerivedTotals();
+    }
+
+    private void validateDerivedTotals() {
+        // 集約の導出値が許容範囲を超える伝票を生成時点で拒否する。
         costAmount();
         returnLoss();
         usedPointsReturned();

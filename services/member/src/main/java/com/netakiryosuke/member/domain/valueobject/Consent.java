@@ -6,8 +6,15 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
 
-public record Consent(@NotBlank @CodePointLength(max = 64) String termsVersion,
-                      @NotNull Instant acceptedAt, boolean newsletter, boolean directMail) {
+public record Consent(
+    @NotBlank
+    @CodePointLength(max = 64)
+    String termsVersion,
+    @NotNull
+    Instant acceptedAt,
+    boolean newsletter,
+    boolean directMail
+) {
     public Consent(String termsVersion, Instant acceptedAt, boolean newsletter, boolean directMail) {
         this.termsVersion = termsVersion;
         this.acceptedAt = acceptedAt;

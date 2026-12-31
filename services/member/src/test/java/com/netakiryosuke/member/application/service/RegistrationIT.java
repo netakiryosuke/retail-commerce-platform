@@ -182,7 +182,7 @@ class RegistrationIT {
         migrationConnection = dataSource.getConnection();
         migrationConnection.setAutoCommit(false);
         try (Statement statement = migrationConnection.createStatement()) {
-            // 専用スキーマに実際のV1/V2を適用し、公開スキーマの稼働データには触れない。
+            // 公開スキーマの稼働データを変更せずに旧版からの移行を検証するため。
             statement.execute("CREATE SCHEMA " + migrationSchema);
             statement.execute("SET LOCAL search_path TO " + migrationSchema);
             executeMigration(statement, "V1__create_member_schema.sql");

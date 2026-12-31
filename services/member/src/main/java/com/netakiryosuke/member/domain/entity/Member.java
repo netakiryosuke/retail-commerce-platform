@@ -21,8 +21,17 @@ public sealed interface Member {
         return new Full(id(), code(), version() + 1, registrationConsent(), profile);
     }
 
-    record Provisional(@NotNull UUID id, @NotNull UUID code, @PositiveOrZero long version,
-                       @NotNull @Valid Consent registrationConsent) implements Member {
+    record Provisional(
+        @NotNull
+        UUID id,
+        @NotNull
+        UUID code,
+        @PositiveOrZero
+        long version,
+        @NotNull
+        @Valid
+        Consent registrationConsent
+    ) implements Member {
         public Provisional(UUID id, UUID code, long version, Consent registrationConsent) {
             this.id = id;
             this.code = code;
@@ -33,8 +42,20 @@ public sealed interface Member {
         }
     }
 
-    record Full(@NotNull UUID id, @NotNull UUID code, @PositiveOrZero long version,
-                @NotNull @Valid Consent registrationConsent, @NotNull @Valid Profile profile) implements Member {
+    record Full(
+        @NotNull
+        UUID id,
+        @NotNull
+        UUID code,
+        @PositiveOrZero
+        long version,
+        @NotNull
+        @Valid
+        Consent registrationConsent,
+        @NotNull
+        @Valid
+        Profile profile
+    ) implements Member {
         public Full(UUID id, UUID code, long version, Consent registrationConsent, Profile profile) {
             this.id = id;
             this.code = code;

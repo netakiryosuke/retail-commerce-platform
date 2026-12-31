@@ -119,3 +119,6 @@
 エラーコード名は設計候補。原価やPII、生tokenをログに出力しない。
 
 [OpenAPI定義書](../core.openapi.json) ／ [基幹API一覧](README.md)
+
+
+内部offsetはKafkaの非負longとして保持し、公開上限超過時は既存Error形の明示失敗（丸め・切捨て・文字列化なし）。元offset・監査/再投入照合は不変。[共通契約](../../ORDER_EVENT_ID_CONTRACT.md)の422 `NUMERIC_RANGE_EXCEEDED` を設計候補とする。

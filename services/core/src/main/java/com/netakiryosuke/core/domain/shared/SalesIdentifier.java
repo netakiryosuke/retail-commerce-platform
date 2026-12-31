@@ -1,4 +1,4 @@
-package com.netakiryosuke.core.domain.valueobject;
+package com.netakiryosuke.core.domain.shared;
 
 import java.util.UUID;
 

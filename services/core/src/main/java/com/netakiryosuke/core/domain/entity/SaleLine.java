@@ -5,7 +5,7 @@ import com.netakiryosuke.core.domain.valueobject.CostSnapshot;
 import com.netakiryosuke.core.domain.valueobject.LedgerAmounts;
 import com.netakiryosuke.core.domain.valueobject.ProductSnapshot;
 import com.netakiryosuke.core.domain.valueobject.SaleLineType;
-import com.netakiryosuke.core.domain.valueobject.SalesNumbers;
+import com.netakiryosuke.core.domain.shared.SalesNumbers;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotNull;

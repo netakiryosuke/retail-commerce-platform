@@ -1,4 +1,4 @@
-package com.netakiryosuke.core.domain.valueobject;
+package com.netakiryosuke.core.domain.shared;
 
 public final class SalesNumbers {
     public static final long MAX = 9007199254740991L;

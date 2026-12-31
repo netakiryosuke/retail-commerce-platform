@@ -3,7 +3,7 @@ package com.netakiryosuke.core.domain.entity;
 import com.netakiryosuke.core.domain.valueobject.CostSnapshot;
 import com.netakiryosuke.core.domain.valueobject.LedgerAmounts;
 import com.netakiryosuke.core.domain.valueobject.SaleLineType;
-import com.netakiryosuke.core.domain.valueobject.SalesNumbers;
+import com.netakiryosuke.core.domain.shared.SalesNumbers;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;

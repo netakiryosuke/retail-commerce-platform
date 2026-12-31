@@ -1,5 +1,6 @@
 package com.netakiryosuke.core.domain.valueobject;
 
+import com.netakiryosuke.core.domain.shared.SalesNumbers;
 import com.netakiryosuke.core.domain.validation.DomainValidator;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotNull;

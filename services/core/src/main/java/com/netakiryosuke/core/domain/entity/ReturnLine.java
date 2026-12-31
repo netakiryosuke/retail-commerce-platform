@@ -3,7 +3,7 @@ package com.netakiryosuke.core.domain.entity;
 import com.netakiryosuke.core.domain.validation.DomainValidator;
 import com.netakiryosuke.core.domain.valueobject.LedgerAmounts;
 import com.netakiryosuke.core.domain.valueobject.SaleLineType;
-import com.netakiryosuke.core.domain.valueobject.SalesNumbers;
+import com.netakiryosuke.core.domain.shared.SalesNumbers;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;

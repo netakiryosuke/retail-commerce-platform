@@ -1,5 +1,6 @@
 package com.netakiryosuke.core.domain.valueobject;
 
+import com.netakiryosuke.core.domain.shared.SalesNumbers;
 import java.util.UUID;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;

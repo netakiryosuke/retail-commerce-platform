@@ -1,5 +1,6 @@
 package com.netakiryosuke.core.domain.valueobject;
 
+import com.netakiryosuke.core.domain.shared.SalesNumbers;
 import jakarta.validation.ConstraintViolationException;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;

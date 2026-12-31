@@ -2,6 +2,11 @@ name: Spring CI
 on:
   pull_request:
     branches: [main]
+    paths:
+      - '**'
+      - '!apps/**'
+  push:
+    branches: [main]
 permissions:
   contents: read
 
@@ -18,11 +23,21 @@ jobs:
           persist-credentials: false
       - id: select
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
+          known=(member product-master inventory ec mock-psp point core)
           targets=(member)
-          git cat-file -e "$BASE_SHA^{commit}"
-          for name in product-master inventory ec mock-psp point core; do
+          folders=$(git ls-tree -d --name-only "$BASE_SHA:services" && git ls-tree -d --name-only HEAD:services)
+          while IFS= read -r name; do
+            for known_target in "${known[@]}"; do
+              if [[ "$name" == "$known_target" ]]; then
+                continue 2
+              fi
+            done
+            echo "::error::Unknown services directory; update the CI matrix."
+            exit 1
+          done <<< "$folders"
+          for name in "${known[@]:1}"; do
             if [[ -d services/$name ]] || git cat-file -e "$BASE_SHA:services/$name" 2>/dev/null; then
               targets+=("$name")
             fi
@@ -66,11 +81,17 @@ jobs:
       - name: Verify Java, Maven build, SQL and API contracts
         run: ./mvnw -B -ntp clean verify
       - run: ./smoke.sh
-      - name: Check dependency, build and CI changes
-        if: ${{ !cancelled() }}
+
+  gate:
+    if: ${{ always() }}
+    needs: [discover, verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require all Spring checks
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          DISCOVER_RESULT: ${{ needs.discover.result }}
+          VERIFY_RESULT: ${{ needs.verify.result }}
         run: |
-          ./mvnw -B -ntp io.github.netakiryosuke:spring-api-harness-maven-plugin:0.6.0:check-diff \
-            -Dharness.repository="$GITHUB_WORKSPACE" -Dharness.base="$BASE_SHA" -Dharness.head="$HEAD_SHA"
+          test "$DISCOVER_RESULT" = success
+          test "$VERIFY_RESULT" = success

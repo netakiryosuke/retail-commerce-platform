@@ -33,34 +33,55 @@ public class JdbcPaymentCustomerRepository implements PaymentCustomerRepository 
     @Override
     public Optional<PaymentCustomer> findActiveForUpdate(String merchantId, PaymentMethodId paymentMethodId) {
         PspJdbcTransaction.require(dataSource, jdbcClient);
-        return jdbcClient.sql("""
-                SELECT payment_method_row.id AS method_id, payment_method_row.customer_id,
-                       payment_method_row.mock_instrument_code, payment_method_row.state,
-                       payment_method_row.brand, payment_method_row.last_four, payment_method_row.created_at,
-                       payment_customer_row.merchant_id, payment_customer_row.merchant_reference
-                FROM mock_psp.payment_methods AS payment_method_row
-                INNER JOIN mock_psp.payment_customers AS payment_customer_row ON payment_customer_row.id = payment_method_row.customer_id
-                WHERE payment_method_row.id = :paymentMethodId AND payment_customer_row.merchant_id = :merchantId
-                    AND payment_method_row.state = 'ACTIVE'
-                FOR UPDATE OF payment_method_row
-                """).params(Map.of("paymentMethodId", paymentMethodId.value(),
-                        "merchantId", merchantId)).query(JdbcPaymentCustomerRepository::mapPaymentCustomer).list()
-                .stream().findFirst();
+        Optional<PaymentCustomerRow> parent = jdbcClient.sql("""
+                SELECT payment_customer_row.id, payment_customer_row.merchant_id, payment_customer_row.merchant_reference
+                FROM mock_psp.payment_customers AS payment_customer_row
+                INNER JOIN mock_psp.payment_methods AS selected_method ON selected_method.customer_id = payment_customer_row.id
+                WHERE selected_method.id = :paymentMethodId AND payment_customer_row.merchant_id = :merchantId
+                FOR UPDATE OF payment_customer_row
+                """).params(Map.of("paymentMethodId", paymentMethodId.value(), "merchantId", merchantId))
+                .query(JdbcPaymentCustomerRepository::mapCustomerRow).optional();
+        if (parent.isEmpty()) {
+            return Optional.empty();
+        }
+        PaymentCustomerRow customerRow = parent.orElseThrow();
+        List<PaymentMethod> paymentMethods = jdbcClient.sql("""
+                SELECT id, customer_id, mock_instrument_code, state, brand, last_four, created_at
+                FROM mock_psp.payment_methods
+                WHERE customer_id = :paymentCustomerId
+                ORDER BY id
+                FOR UPDATE
+                """).param("paymentCustomerId", customerRow.paymentCustomerId().value())
+                .query(JdbcPaymentCustomerRepository::mapPaymentMethod).list();
+        boolean selectedActive = paymentMethods.stream().anyMatch(paymentMethod ->
+                paymentMethod.id().equals(paymentMethodId) && paymentMethod.state() == PaymentMethodState.ACTIVE);
+        if (!selectedActive) {
+            return Optional.empty();
+        }
+        return Optional.of(new PaymentCustomer(customerRow.paymentCustomerId(), customerRow.merchantId(),
+                customerRow.merchantCustomerReference(), paymentMethods));
     }
 
-    private static PaymentCustomer mapPaymentCustomer(ResultSet resultSet, int rowNumber) throws SQLException {
+    private static PaymentCustomerRow mapCustomerRow(ResultSet resultSet, int rowNumber) throws SQLException {
+        return new PaymentCustomerRow(new PaymentCustomerId(resultSet.getObject("id", UUID.class)),
+                resultSet.getString("merchant_id"),
+                new MerchantCustomerReference(resultSet.getObject("merchant_reference", UUID.class)));
+    }
+
+    private static PaymentMethod mapPaymentMethod(ResultSet resultSet, int rowNumber) throws SQLException {
         try {
-            PaymentCustomerId paymentCustomerId = new PaymentCustomerId(resultSet.getObject("customer_id", UUID.class));
-            PaymentMethod paymentMethod = new PaymentMethod(new PaymentMethodId(resultSet.getObject("method_id", UUID.class)),
-                    paymentCustomerId, PspStoredValues.enumValue(MockInstrumentCode.class, resultSet.getString("mock_instrument_code")),
+            return new PaymentMethod(new PaymentMethodId(resultSet.getObject("id", UUID.class)),
+                    new PaymentCustomerId(resultSet.getObject("customer_id", UUID.class)),
+                    PspStoredValues.enumValue(MockInstrumentCode.class, resultSet.getString("mock_instrument_code")),
                     PspStoredValues.enumValue(PaymentMethodState.class, resultSet.getString("state")),
                     resultSet.getString("brand"), resultSet.getString("last_four"), instant(resultSet, "created_at"));
-            return new PaymentCustomer(paymentCustomerId, resultSet.getString("merchant_id"),
-                    new MerchantCustomerReference(resultSet.getObject("merchant_reference", UUID.class)), List.of(paymentMethod));
         } catch (IllegalArgumentException exception) {
             throw new IllegalStateException("Stored payment method is invalid", exception);
         }
     }
+
+    private record PaymentCustomerRow(PaymentCustomerId paymentCustomerId, String merchantId,
+            MerchantCustomerReference merchantCustomerReference) {}
 
     private static Instant instant(ResultSet resultSet, String column) throws SQLException {
         OffsetDateTime value = resultSet.getObject(column, OffsetDateTime.class);

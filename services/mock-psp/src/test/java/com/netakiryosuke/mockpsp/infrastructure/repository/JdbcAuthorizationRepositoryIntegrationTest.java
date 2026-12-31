@@ -441,6 +441,43 @@ class JdbcAuthorizationRepositoryIntegrationTest {
         org.mockito.Mockito.verifyNoInteractions(different);
     }
 
+    @Test
+    @DisplayName("顧客集約をロックして他の有効・無効手段を含む完全な状態に復元する")
+    void rehydratesAllPaymentMethods() {
+        transactions.executeWithoutResult(transaction -> {
+            try {
+                Fixture fixture = seed();
+                PaymentMethodId otherActive = new PaymentMethodId(newUuidV7());
+                PaymentMethodId otherInactive = new PaymentMethodId(newUuidV7());
+                for (PaymentMethodId methodId : List.of(otherActive, otherInactive)) {
+                    PaymentMethod method = PaymentMethod.register(methodId, fixture.paymentCustomer().id(),
+                            MockInstrumentCode.MOCK_MASTERCARD, NOW);
+                    jdbcTemplate.update("""
+                            INSERT INTO mock_psp.payment_methods
+                                (id, customer_id, mock_instrument_code, state, brand, last_four, created_at)
+                            VALUES (:paymentMethodId, :customerId, :instrument, :state, :brand, :lastFour, :createdAt)
+                            """, Map.of("paymentMethodId", method.id().value(), "customerId", method.paymentCustomerId().value(),
+                            "instrument", method.mockInstrumentCode().name(), "state", methodId.equals(otherInactive) ? "INACTIVE" : "ACTIVE",
+                            "brand", method.brand(), "lastFour", method.lastFour(), "createdAt", OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC)));
+                }
+                JdbcPaymentCustomerRepository customerRepository = context.getBean(JdbcPaymentCustomerRepository.class);
+                PaymentCustomer restored = customerRepository.findActiveForUpdate(fixture.merchantId(),
+                        fixture.verification().paymentMethodId()).orElseThrow();
+                Assertions.assertThat(restored.paymentMethods()).hasSize(3);
+                Assertions.assertThat(restored.lookupPaymentMethod(otherActive).state().name()).isEqualTo("ACTIVE");
+                Assertions.assertThat(restored.lookupPaymentMethod(otherInactive).state().name()).isEqualTo("INACTIVE");
+                Assertions.assertThat(customerRepository.findActiveForUpdate(fixture.merchantId(), otherInactive)).isEmpty();
+                Assertions.assertThat(customerRepository.findActiveForUpdate("other-merchant", otherActive)).isEmpty();
+                persistenceApplicationService.insert(accept(fixture, NOW), operation(fixture, PspOperationType.AUTHORIZE,
+                        fixture.authorizationId().value(), NOW));
+                Assertions.assertThat(customerRepository.findActiveForUpdate(fixture.merchantId(), otherActive)
+                        .orElseThrow().paymentMethods()).containsExactlyInAnyOrderElementsOf(restored.paymentMethods());
+            } finally {
+                transaction.setRollbackOnly();
+            }
+        });
+    }
+
     private OffsetDateTime verificationUsedAt(Fixture fixture) {
         return jdbcTemplate.queryForObject("""
                 SELECT used_at FROM mock_psp.mock_verifications WHERE id = :verificationId

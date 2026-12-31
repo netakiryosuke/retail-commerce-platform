@@ -77,3 +77,11 @@ Keycloak の顧客 Realm で `storefront` の Backchannel Logout URL を BFF の
 失効記録後の応答は空の 200。不正入力は 400、設定・鍵取得・DB の障害は 503 を返す。Keycloak の管理操作成功だけでは配送を確認できない。再送を前提にせず、保護操作では別途 API 側で IdP のセッション現行性を確認する。失効記録の欠落が疑われる場合は上記の復旧手順を守る。稼働中の BFF と試験用 DB を共有しない。
 
 `npm test` で未設定時の拒否を、上記の `npm run test:postgres` でローカル JWKS と署名済み通知を使った POST から実 DB までの失効を検証する。通常ログイン・サインアウト・Cookie 発行はこのルートの対象外。
+
+### 顧客ログインとログアウト
+
+BCLの設定に加え、サーバーに AUTH_URL（末尾スラッシュなしの固定HTTPS origin）、AUTH_SECRET（独立した32バイト以上の乱数をbase64url化）、STOREFRONT_KEYCLOAK_CLIENT_SECRET を設定する。顧客Realmでメール確認を必須とし、storefront に同一originの /api/auth/callback/keycloak とログアウト後の / を登録する。入口でHost・転送ヘッダーを固定し、認証URLのクエリやCookieをログに残さない。
+
+- /api/auth/signin からログインする。認可パラメータの上書きを防ぐため、Keycloakへのログイン開始は同一originのクエリなしPOSTに限定する。
+- GET /api/auth/session は有効時に期限だけを返す。Cookieの暗号化参照だけでは認可しない。保護業務APIでのIdP現行性・会員資格の確認は後続。
+- 同一originから POST /api/auth/signout するとDB失効後にCookieを消し、303でKeycloakへ進む。SSO終了は別途完了が必要。DB障害時は503でCookieを保持し、上記の復旧手順に従う。

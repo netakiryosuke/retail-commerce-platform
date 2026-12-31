@@ -3,6 +3,8 @@ name: Workflow CI
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [main]
 
 permissions:
   contents: read
@@ -25,5 +27,5 @@ jobs:
           tar -xzf "$tools/actionlint.tar.gz" -C "$tools" actionlint
           "$tools/actionlint"
 
-      - name: Test App requests with a mock API
-        run: node --test .github/app.test.mjs .github/roadmap.test.mjs
+      - name: Test workflow tooling with mock APIs and Git fixtures
+        run: node --test .github/app.test.mjs .github/roadmap.test.mjs .github/actions/ci-targets.test.mjs

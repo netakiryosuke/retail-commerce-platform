@@ -3,6 +3,8 @@ name: Kafka CI
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [main]
 
 permissions:
   contents: read
@@ -16,20 +18,21 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify Kafka Compose foundation
-        shell: bash
+      - id: select
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node .github/actions/ci-targets.mjs
+      - name: Require valid Kafka selection
+        env:
+          KAFKA: ${{ steps.select.outputs.kafka }}
         run: |
-          git cat-file -e "$BASE_SHA^{commit}"
-          git cat-file -e "$HEAD_SHA^{commit}"
-          # 基盤導入前だけは対象外。削除による検査の回避は許容しない。
-          if git cat-file -e "$BASE_SHA:infra/local/kafka" 2>/dev/null ||
-             git cat-file -e "$HEAD_SHA:infra/local/kafka" 2>/dev/null ||
-             [[ -e infra/local/kafka ]]; then
-            test -f infra/local/kafka/smoke.sh
-            bash infra/local/kafka/smoke.sh
-          else
-            echo "Kafka基盤がbase/head/checkoutに存在しないため、初回導入前は疎通検査対象外です。"
-          fi
+          case "$KAFKA" in true|false) ;; *) exit 1;; esac
+      - name: Verify Kafka Compose foundation
+        if: steps.select.outputs.kafka == 'true'
+        run: |
+          test -f infra/local/kafka/smoke.sh
+          bash infra/local/kafka/smoke.sh
+      - name: Explain Kafka smoke omission
+        if: steps.select.outputs.kafka == 'false'
+        run: echo '変更対象のKafka基盤検査なし。'

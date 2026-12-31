@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import javax.sql.DataSource;
 import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -71,10 +72,25 @@ public class JdbcSaleDocumentRepository implements SaleDocumentRepository {
 
     @Override
     public SaleDocument save(SaleDocument document) {
+        return inWriteTransaction(() -> insert(document));
+    }
+
+    DataSource dataSource() {
+        return dataSource;
+    }
+
+    <T> T inWriteTransaction(Supplier<T> operation) {
         return participant.execute(status -> {
             requireWriteTransaction();
-            return insert(document);
+            return operation.get();
         });
+    }
+
+    Optional<SaleDocument> lockById(UUID id) {
+        Optional<UUID> locked = jdbcClient.sql("""
+                SELECT id FROM core.sale_documents WHERE id = :id FOR UPDATE
+                """).param("id", id).query(UUID.class).optional();
+        return locked.isEmpty() ? Optional.empty() : findById(id);
     }
 
     private SaleDocument insert(SaleDocument document) {

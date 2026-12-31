@@ -3,14 +3,14 @@
   "eventId": "33333333-3333-4333-8333-333333333333",
   "eventType": "OrderShipped",
   "source": "ec",
-  "orderId": "order-example-001",
-  "memberId": "member-example-001",
+  "orderId": "018f0000-0000-7000-8000-000000000001",
+  "memberId": "018f0000-0000-7000-8000-000000000002",
   "orderSequence": 2,
   "occurredAt": "2026-12-30T10:00:00Z",
-  "businessKey": "ordershipped:order-example-001",
+  "businessKey": "ordershipped:018f0000-0000-7000-8000-000000000001",
   "correlationId": "correlation-example-001",
   "payload": {
-    "shipmentId": "shipment-example-001",
+    "shipmentId": "018f0000-0000-7000-8000-000000000004",
     "currency": "JPY",
     "pointReservationId": "55555555-5555-4555-8555-555555555555",
     "grossAmount": 1380,
@@ -22,7 +22,7 @@
     "earnRuleVersion": "2026-v1",
     "lines": [
       {
-        "lineId": "line-1",
+        "lineId": "018f0000-0000-7000-8000-000000000006",
         "lineType": "PRODUCT",
         "skuId": "66666666-6666-4666-8666-666666666666",
         "skuName": "サンプル食品",
@@ -39,7 +39,7 @@
         "earnedPoints": 9
       },
       {
-        "lineId": "line-shipping",
+        "lineId": "018f0000-0000-7000-8000-000000000007",
         "lineType": "SHIPPING",
         "quantity": 1,
         "grossAmount": 300,

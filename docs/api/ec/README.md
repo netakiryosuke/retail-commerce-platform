@@ -121,3 +121,5 @@
 |---|---|---|
 | [個別削除要請記録](create-privacy-erasure-case.md) | POST | `/privacy-erasure-cases` |
 | [個別削除結果照会](lookup-privacy-erasure-case.md) | GET | `/privacy-erasure-cases/{caseId}` |
+
+エラー応答は [共通Problem Details契約](../PROBLEM_DETAILS.md)（`application/problem+json`、401時の `WWW-Authenticate`）に従う。

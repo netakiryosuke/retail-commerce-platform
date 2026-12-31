@@ -14,3 +14,5 @@
 | [退会処理状態取得](get-withdrawal-request.md) | GET | `/members/{memberId}/withdrawal-requests/{requestId}` |
 | [会員認証関連の取得](list-member-identities.md) | GET | `/member-identities` |
 | [会員資格取得](get-eligibility.md) | GET | `/member-eligibilities/{memberId}` |
+
+エラー応答は [共通Problem Details契約](../PROBLEM_DETAILS.md)（`application/problem+json`、401時の `WWW-Authenticate`）に従う。

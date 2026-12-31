@@ -42,3 +42,5 @@
 | [CSV受領](validate-product-import.md) | POST | `/product-imports` |
 | [取込状態・結果照会](lookup-product-import.md) | GET | `/product-imports/{productImportId}` |
 | [商品一括取込](apply-product-import.md) | PATCH | `/product-imports/{productImportId}` |
+
+エラー応答は [共通Problem Details契約](../PROBLEM_DETAILS.md)（`application/problem+json`、401時の `WWW-Authenticate`）に従う。

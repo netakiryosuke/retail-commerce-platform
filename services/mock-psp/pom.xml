@@ -102,6 +102,10 @@
             <ruleSet>spring</ruleSet>
             <ruleSet>testing</ruleSet>
           </ruleSets>
+          <!-- #163 業務 Domain がない基盤限定。最初の Domain 実装と同時に削除する。 -->
+          <disabledRules>
+            <disabledRule>layered.domain-dependency</disabledRule>
+          </disabledRules>
           <ruleSettings>
             <spring.pathPattern>/[a-z][a-z0-9/{}-]*</spring.pathPattern>
           </ruleSettings>

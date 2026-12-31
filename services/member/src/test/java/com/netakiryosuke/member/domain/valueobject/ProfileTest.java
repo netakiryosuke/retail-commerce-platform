@@ -81,6 +81,25 @@ class ProfileTest {
         Assertions.assertThat(profileWith("gender", "　".repeat(33)).gender()).isNull();
     }
 
+    @Test
+    @DisplayName("PostgreSQLに格納不能なNULと孤立サロゲートを拒否し、有効な補助文字を維持する")
+    void representableEncoding() {
+        // Given
+        String[] invalidValues = {"個人情報" + (char) 0, "個人情報" + Character.MIN_HIGH_SURROGATE,
+                "個人情報" + Character.MIN_LOW_SURROGATE};
+        String validSupplementary = "𠮷";
+        // When
+        // Then
+        for (String field : new String[]{"name", "kana", "phone", "address", "gender"}) {
+            for (String invalidValue : invalidValues) {
+                Assertions.assertThatIllegalArgumentException().isThrownBy(() -> profileWith(field, invalidValue))
+                        .withMessage("ドメインの入力制約に違反しています").withNoCause();
+            }
+        }
+        Assertions.assertThat(profileWith("name", validSupplementary).name()).isEqualTo(validSupplementary);
+        Assertions.assertThat(profileWith("name", "氏" + (char) 1).name()).isEqualTo("氏" + (char) 1);
+    }
+
     private Profile profileWith(String field, String value) {
         return new Profile(field.equals("name") ? value : "名",
                 field.equals("kana") ? value : "カナ", birthDate,

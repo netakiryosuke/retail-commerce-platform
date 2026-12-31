@@ -13,6 +13,12 @@ public final class CodePointLengthValidator implements ConstraintValidator<CodeP
 
     @Override
     public boolean isValid(String value, ConstraintValidatorContext context) {
-        return value == null || value.codePointCount(0, value.length()) <= max;
+        if (value == null) {
+            return true;
+        }
+        // PostgreSQL UTF-8 はNULと孤立サロゲートを格納できない。正しいサロゲート対は1文字として扱う。
+        return value.codePointCount(0, value.length()) <= max
+                && value.codePoints().noneMatch(codePoint -> codePoint == 0
+                || (codePoint >= Character.MIN_SURROGATE && codePoint <= Character.MAX_SURROGATE));
     }
 }

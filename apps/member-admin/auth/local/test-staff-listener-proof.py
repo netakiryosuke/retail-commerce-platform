@@ -84,6 +84,44 @@ class ListenerProofTest(unittest.TestCase):
         self.write_tables()
         PROBE["checked_listeners"](self.listeners(), PORT)
 
+    def test_exact_mapped_http_target_and_ss_representation_equivalence(self):
+        self.tables["tcp"] = ""
+        self.tables["tcp6"] = row("::ffff:127.0.0.1", PORT, "0A", 111, 6)
+        self.tables["udp"] = ""
+        self.tables["udp6"] = ""
+        self.write_tables()
+        owned = self.listeners()
+        PROBE["checked_listeners"](owned, PORT)
+        expected = ("tcp", ipaddress.ip_address("127.0.0.1"), PORT)
+        globals_ = PROBE["verify_loopback_listeners"].__globals__
+        for mandatory, supplemental in ((owned, [expected]), ([expected], owned)):
+            with patch.dict(globals_, {"procfs_listeners": Mock(return_value=mandatory),
+                                        "ss_listeners": Mock(return_value=supplemental)}):
+                self.assertEqual(PROBE["verify_loopback_listeners"](GROUP, PORT, {}, self.proc), "procfs+ss")
+
+    def test_wrong_mapped_native_and_multiple_targets_fail_closed(self):
+        for address, label in (("::ffff:192.0.2.2", "non-loopback"),
+                               ("::ffff:127.0.0.2", "target-mismatch"),
+                               ("127.0.0.2", "target-mismatch"),
+                               ("::1", "target-mismatch")):
+            with self.subTest(address=address):
+                listener = ("tcp", ipaddress.ip_address(address), PORT)
+                with self.assertRaisesRegex(PROBE["ListenerProofError"], "^" + label + "$"):
+                    PROBE["checked_listeners"]([listener], PORT, allow_pending=True)
+        self.tables["tcp"] = row("127.0.0.1", PORT, "0A", 111)
+        for second in ("127.0.0.1", "::ffff:127.0.0.1", "::1"):
+            with self.subTest(second=second):
+                if ":" in second:
+                    self.tables["tcp6"] = row(second, PORT, "0A", 333, 6)
+                    self.tables["tcp"] = row("127.0.0.1", PORT, "0A", 111)
+                else:
+                    self.tables["tcp6"] = ""
+                    self.tables["tcp"] = (row("127.0.0.1", PORT, "0A", 111)
+                                          + row(second, PORT, "0A", 333))
+                self.write_tables()
+                with self.assertRaisesRegex(PROBE["ListenerProofError"], "^multiple-targets$"):
+                    PROBE["checked_listeners"](self.listeners(), PORT)
+
     def test_rejects_owned_wildcard_or_nonloopback_listener(self):
         for table, value in (
             ("tcp", row("0.0.0.0", PORT, "0A", 111)),

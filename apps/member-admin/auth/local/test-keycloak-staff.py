@@ -384,6 +384,7 @@ class ListenerReason(Enum):
     FOREIGN_TARGET = "foreign-target"
     NON_LOOPBACK = "non-loopback"
     TARGET_MISMATCH = "target-mismatch"
+    MULTIPLE_TARGETS = "multiple-targets"
     SS_COMMAND = "ss-command"
     SS_PARSE = "ss-parse"
     SS_MISMATCH = "ss-mismatch"
@@ -535,6 +536,15 @@ def procfs_listeners(group, proc=Path("/proc"), get_group=os.getpgid, get_sessio
     raise ListenerProofError(ListenerReason.UNSTABLE)
 
 
+def normalized_target(listener, port):
+    protocol, address, local_port = listener
+    expected = ipaddress.ip_address("127.0.0.1")
+    if (protocol == "tcp" and local_port == port and isinstance(address, ipaddress.IPv6Address)
+            and address.ipv4_mapped == expected):
+        return protocol, expected, local_port
+    return listener
+
+
 def checked_listeners(owned, port, allow_pending=False):
     expected = ("tcp", ipaddress.ip_address("127.0.0.1"), port)
     for _, address, _ in owned:
@@ -542,10 +552,12 @@ def checked_listeners(owned, port, allow_pending=False):
             require_listener(address.ipv4_mapped.is_loopback, ListenerReason.NON_LOOPBACK)
         else:
             require_listener(address.is_loopback, ListenerReason.NON_LOOPBACK)
-    targets = {listener for listener in owned if listener[0] == "tcp" and listener[2] == port}
+    targets = [normalized_target(listener, port) for listener in owned
+               if listener[0] == "tcp" and listener[2] == port]
     if not targets and allow_pending:
         raise ListenerNotReady()
-    require_listener(targets == {expected}, ListenerReason.TARGET_MISMATCH)
+    require_listener(len(targets) <= 1, ListenerReason.MULTIPLE_TARGETS)
+    require_listener(targets == [expected], ListenerReason.TARGET_MISMATCH)
 
 
 def verify_loopback_listeners(group, port, environment, work, allow_pending=False):
@@ -559,7 +571,8 @@ def verify_loopback_listeners(group, port, environment, work, allow_pending=Fals
     except ListenerProofError:
         raise ListenerProofError(ListenerReason.SS_MISMATCH) from None
     # ss may omit connected bound UDP sockets; the mandatory procfs proof covers them.
-    require_listener(set(supplemental) <= set(owned), ListenerReason.SS_MISMATCH)
+    require_listener({normalized_target(listener, port) for listener in supplemental}
+                     <= {normalized_target(listener, port) for listener in owned}, ListenerReason.SS_MISMATCH)
     return "procfs+ss"
 
 

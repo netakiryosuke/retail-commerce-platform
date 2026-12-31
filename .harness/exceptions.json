@@ -36,6 +36,18 @@
       "approvedAt": "2026-12-31T16:40:11Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/189#issuecomment-8259859455",
       "reason": "#148/#188 開発Appの起票専用入口を追加。既存App権限・既存操作・品質ゲートを維持し、actor/Issue/HEAD・入力・再実行・競合対策を独立レビューとテストで確認。#189の承認対象は本指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": ".github/workflows/kafka.yml",
+      "target": ".github/workflows/kafka.yml",
+      "fingerprint": "fdb8108a89e5a87e2785e5a70f58a7f4ffc4073282269f74a4bbb87aaa8c6b6e",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T08:15:03Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/165#issuecomment-8248562293",
+      "reason": "#162 Kafka基盤のsmoke専用CIを追加。既存検査・権限を維持し、BASE/HEADでの基盤存在確認・欠損/削除時の失敗・smoke失敗伝播を検証。#165で承認された本指紋のみ。"
     }
   ]
 }

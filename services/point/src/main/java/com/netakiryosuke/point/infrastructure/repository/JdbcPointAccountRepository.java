@@ -79,7 +79,7 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
                 ), invalid_operations AS (
                     SELECT COUNT(*) AS invalid_count
                     FROM operation_history
-                    JOIN point.point_operations ON operation_history.operation_key = point_operations.operation_key
+                    INNER JOIN point.point_operations ON operation_history.operation_key = point_operations.operation_key
                     WHERE operation_history.first_sequence <> 1
                         OR operation_history.last_sequence <> operation_history.entry_count
                         OR operation_history.entry_count NOT BETWEEN 1 AND 2
@@ -109,9 +109,9 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
                        COALESCE(ledger_totals.ledger_count, 0) AS ledger_count,
                        COALESCE(ledger_totals.invalid_rows, 0) AS invalid_rows,
                        invalid_operations.invalid_count,
-                       EXISTS (SELECT 1 FROM ledger_rows WHERE sequence = 1
-                           AND resulting_balance - balance_delta = 0) AS has_initial_balance,
-                       EXISTS (SELECT 1 FROM ledger_rows WHERE resulting_balance = point_accounts.balance)
+                       EXISTS (SELECT 1 FROM ledger_rows WHERE ledger_rows.sequence = 1
+                           AND ledger_rows.resulting_balance - ledger_rows.balance_delta = 0) AS has_initial_balance,
+                       EXISTS (SELECT 1 FROM ledger_rows WHERE ledger_rows.resulting_balance = point_accounts.balance)
                            AS has_final_balance,
                        COALESCE(ledger_totals.balance_sum, 0) AS balance_sum,
                        COALESCE(ledger_totals.reserved_sum, 0) AS reserved_sum,

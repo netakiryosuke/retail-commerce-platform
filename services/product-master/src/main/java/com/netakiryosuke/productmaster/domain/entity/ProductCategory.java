@@ -10,13 +10,22 @@ import java.time.Instant;
 import java.util.UUID;
 
 public record ProductCategory(
-        @NotNull UUID id,
-        @NotBlank @CodePointLength(max = 64) String code,
-        @NotBlank @CodePointLength(max = 100) String name,
+        @NotNull
+        UUID id,
+        @NotBlank
+        @CodePointLength(max = 64)
+        String code,
+        @NotBlank
+        @CodePointLength(max = 100)
+        String name,
         UUID parentId,
-        @NotNull MasterStatus status,
-        @PositiveOrZero long version,
-        @NotNull Instant updatedAt) {
+        @NotNull
+        MasterStatus status,
+        @PositiveOrZero
+        long version,
+        @NotNull
+        Instant updatedAt
+) {
     public ProductCategory(UUID id, String code, String name, UUID parentId, MasterStatus status, long version, Instant updatedAt) {
         this.id = id;
         this.code = code;

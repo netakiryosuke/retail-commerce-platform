@@ -14,19 +14,35 @@ import java.util.Objects;
 import java.util.UUID;
 
 public record Sku(
-        @NotNull UUID id,
-        @NotNull UUID productId,
-        @NotBlank @CodePointLength(max = 64) String code,
-        @Pattern(regexp = "(?:[0-9]{8}|[0-9]{13})") String jan,
-        @CodePointLength(max = 64) String color,
-        @CodePointLength(max = 64) String size,
-        @NotNull UUID taxClassificationId,
-        @NotNull @Valid StandardPrice standardPrice,
-        @NotNull Boolean pointEarnAllowed,
-        @NotNull Boolean pointRedeemAllowed,
-        @NotNull MasterStatus status,
-        @PositiveOrZero long version,
-        @NotNull Instant updatedAt) {
+        @NotNull
+        UUID id,
+        @NotNull
+        UUID productId,
+        @NotBlank
+        @CodePointLength(max = 64)
+        String code,
+        @Pattern(regexp = "(?:[0-9]{8}|[0-9]{13})")
+        String jan,
+        @CodePointLength(max = 64)
+        String color,
+        @CodePointLength(max = 64)
+        String size,
+        @NotNull
+        UUID taxClassificationId,
+        @NotNull
+        @Valid
+        StandardPrice standardPrice,
+        @NotNull
+        Boolean pointEarnAllowed,
+        @NotNull
+        Boolean pointRedeemAllowed,
+        @NotNull
+        MasterStatus status,
+        @PositiveOrZero
+        long version,
+        @NotNull
+        Instant updatedAt
+) {
     public Sku(UUID id, UUID productId, String code, String jan, String color, String size,
             UUID taxClassificationId, StandardPrice standardPrice, Boolean pointEarnAllowed,
             Boolean pointRedeemAllowed, MasterStatus status, long version, Instant updatedAt) {

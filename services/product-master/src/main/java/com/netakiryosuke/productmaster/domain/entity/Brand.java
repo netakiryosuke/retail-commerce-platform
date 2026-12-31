@@ -10,12 +10,21 @@ import java.time.Instant;
 import java.util.UUID;
 
 public record Brand(
-        @NotNull UUID id,
-        @NotBlank @CodePointLength(max = 64) String code,
-        @NotBlank @CodePointLength(max = 100) String name,
-        @NotNull MasterStatus status,
-        @PositiveOrZero long version,
-        @NotNull Instant updatedAt) {
+        @NotNull
+        UUID id,
+        @NotBlank
+        @CodePointLength(max = 64)
+        String code,
+        @NotBlank
+        @CodePointLength(max = 100)
+        String name,
+        @NotNull
+        MasterStatus status,
+        @PositiveOrZero
+        long version,
+        @NotNull
+        Instant updatedAt
+) {
     public Brand(UUID id, String code, String name, MasterStatus status, long version, Instant updatedAt) {
         this.id = id;
         this.code = code;

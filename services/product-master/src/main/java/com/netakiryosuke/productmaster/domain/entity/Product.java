@@ -17,15 +17,28 @@ import java.util.Set;
 import java.util.UUID;
 
 public record Product(
-        @NotNull UUID id,
-        @NotBlank @CodePointLength(max = 64) String code,
-        @NotBlank @CodePointLength(max = 200) String name,
-        @NotNull UUID brandId,
-        @NotNull UUID categoryId,
-        @NotNull MasterStatus status,
-        @PositiveOrZero long version,
-        @NotNull Instant updatedAt,
-        @NotNull @Size(min = 1, max = 100) List<@NotNull @Valid Sku> skus) {
+        @NotNull
+        UUID id,
+        @NotBlank
+        @CodePointLength(max = 64)
+        String code,
+        @NotBlank
+        @CodePointLength(max = 200)
+        String name,
+        @NotNull
+        UUID brandId,
+        @NotNull
+        UUID categoryId,
+        @NotNull
+        MasterStatus status,
+        @PositiveOrZero
+        long version,
+        @NotNull
+        Instant updatedAt,
+        @NotNull
+        @Size(min = 1, max = 100)
+        List<@NotNull @Valid Sku> skus
+) {
     public Product(UUID id, String code, String name, UUID brandId, UUID categoryId,
             MasterStatus status, long version, Instant updatedAt, List<Sku> skus) {
         this.id = id;

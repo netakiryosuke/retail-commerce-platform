@@ -9,13 +9,21 @@ import java.util.UUID;
 
 // 商品集約・公開SKUには原価を保持しない。原価権限で扱う独立した版。
 public record SkuCost(
-        @NotNull UUID id,
-        @NotNull UUID skuId,
-        @PositiveOrZero @Max(9007199254740991L) long unitCostYen,
-        @NotNull Instant effectiveFrom,
+        @NotNull
+        UUID id,
+        @NotNull
+        UUID skuId,
+        @PositiveOrZero
+        @Max(9007199254740991L)
+        long unitCostYen,
+        @NotNull
+        Instant effectiveFrom,
         Instant effectiveTo,
-        @PositiveOrZero long version,
-        @NotNull Instant updatedAt) {
+        @PositiveOrZero
+        long version,
+        @NotNull
+        Instant updatedAt
+) {
     public SkuCost(UUID id, UUID skuId, long unitCostYen, Instant effectiveFrom, Instant effectiveTo,
             long version, Instant updatedAt) {
         this.id = id;

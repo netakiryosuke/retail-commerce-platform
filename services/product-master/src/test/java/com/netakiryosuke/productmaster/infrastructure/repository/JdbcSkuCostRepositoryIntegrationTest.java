@@ -99,6 +99,39 @@ class JdbcSkuCostRepositoryIntegrationTest {
         });
     }
 
+    @Test
+    @DisplayName("複数SKUの原価を一括取得し期間終了直前と開始境界・対象外を区別する")
+    void findsEffectiveCostsAtPeriodBoundary() {
+        // Given
+        fixture = new ProductPersistenceFixture();
+
+        // When・Then
+        fixture.transactionTemplate.executeWithoutResult(transaction -> {
+            try {
+                UUID firstSkuId = fixture.registerProduct().skus().getFirst().id();
+                UUID secondSkuId = fixture.registerProduct().skus().getFirst().id();
+                UUID outsideSkuId = fixture.registerProduct().skus().getFirst().id();
+                SkuCost firstOldCost = cost(firstSkuId, NOW, FUTURE);
+                SkuCost firstNewCost = cost(firstSkuId, FUTURE, null);
+                SkuCost secondCost = cost(secondSkuId, NOW, FUTURE);
+                fixture.costRepository.save(firstOldCost);
+                fixture.costRepository.save(firstNewCost);
+                fixture.costRepository.save(secondCost);
+                fixture.costRepository.save(cost(outsideSkuId, NOW, null));
+
+                List<UUID> requested = List.of(firstSkuId, secondSkuId);
+                Assertions.assertThat(fixture.costRepository.findEffectiveCosts(requested, FUTURE.minusNanos(1)))
+                        .containsExactlyInAnyOrder(firstOldCost, secondCost);
+                Assertions.assertThat(fixture.costRepository.findEffectiveCosts(requested, FUTURE))
+                        .containsExactly(firstNewCost);
+                Assertions.assertThat(fixture.costRepository.findEffectiveCosts(requested, NOW.minusNanos(1)))
+                        .isEmpty();
+            } finally {
+                transaction.setRollbackOnly();
+            }
+        });
+    }
+
     private void registerConcurrently(SkuCost first, SkuCost second) throws Exception {
         CountDownLatch inserted = new CountDownLatch(1);
         CountDownLatch allowCommit = new CountDownLatch(1);

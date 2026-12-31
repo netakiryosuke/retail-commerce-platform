@@ -19,6 +19,7 @@ import java.util.Objects;
 import java.util.Properties;
 import java.util.UUID;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.TransactionDefinition;
@@ -56,7 +57,7 @@ final class ProductPersistenceFixture {
         brandRepository = new JdbcBrandRepository(jdbcTemplate);
         categoryRepository = new JdbcProductCategoryRepository(jdbcTemplate);
         taxClassificationRepository = new JdbcTaxClassificationRepository(jdbcTemplate);
-        costRepository = new JdbcSkuCostRepository(jdbcTemplate);
+        costRepository = new JdbcSkuCostRepository(JdbcClient.create(jdbcTemplate));
         transactionTemplate = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
         transactionTemplate.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         transactionTemplate.setTimeout(20);

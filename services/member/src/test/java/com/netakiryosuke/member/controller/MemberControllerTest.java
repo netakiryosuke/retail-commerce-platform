@@ -1,0 +1,248 @@
+package com.netakiryosuke.member.controller;
+
+import com.netakiryosuke.member.domain.entity.Member;
+import com.netakiryosuke.member.domain.entity.MemberIdentityLink;
+import com.netakiryosuke.member.domain.repository.MemberIdentityLinkRepository;
+import com.netakiryosuke.member.domain.repository.MemberRepository;
+import com.netakiryosuke.member.domain.valueobject.Consent;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.math.BigInteger;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.Signature;
+import java.security.interfaces.RSAPublicKey;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import javax.sql.DataSource;
+import org.assertj.core.api.Assertions;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import tools.jackson.databind.json.JsonMapper;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = {"spring.flyway.enabled=false", "server.address=127.0.0.1"})
+class MemberControllerTest {
+    private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
+    private static final KeyPair KEY_PAIR = keyPair();
+    private static final AtomicReference<String> TOKEN = new AtomicReference<>();
+    private static final AtomicInteger USERINFO_STATUS = new AtomicInteger(200);
+    private static final AtomicInteger USERINFO_CALLS = new AtomicInteger();
+    private static final AtomicReference<Boolean> VERIFIED = new AtomicReference<>(true);
+    private static final AtomicReference<String> CURRENT_SUBJECT = new AtomicReference<>();
+    private static final HttpServer IDP = startIdp();
+    private static final String ISSUER = "http://127.0.0.1:" + IDP.getAddress().getPort() + "/realms/customer";
+    private static final UUID MEMBER_ID = UUID.fromString("018f0000-0000-7000-8000-000000000001");
+    private static final UUID MEMBER_CODE = UUID.fromString("11111111-1111-4111-8111-111111111111");
+    private static final String SUBJECT = "fixture-customer";
+
+    @MockitoBean
+    private DataSource dataSource;
+    @MockitoBean
+    private MemberRepository memberRepository;
+    @MockitoBean
+    private MemberIdentityLinkRepository identityRepository;
+    @LocalServerPort
+    private int port;
+
+    @DynamicPropertySource
+    static void configure(DynamicPropertyRegistry registry) {
+        registry.add("member.security.customer.issuer", () -> ISSUER);
+    }
+
+    @AfterAll
+    static void stopIdp() {
+        IDP.stop(0);
+    }
+
+    @BeforeEach
+    void prepare() {
+        USERINFO_STATUS.set(200);
+        USERINFO_CALLS.set(0);
+        VERIFIED.set(true);
+        CURRENT_SUBJECT.set(SUBJECT);
+        Mockito.when(identityRepository.findByIssuerAndSubject(ISSUER, SUBJECT))
+                .thenReturn(Optional.of(new MemberIdentityLink(ISSUER, SUBJECT, MEMBER_ID)));
+        Mockito.when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(
+                new Member.Provisional(MEMBER_ID, MEMBER_CODE, 0, new Consent("2026-12", Instant.EPOCH))));
+    }
+
+    @Test
+    @DisplayName("実署名token・現在の確認済みメール・本人対応でのみ会員を取得し、共有cacheを禁止する")
+    void authenticatedOwnMember() throws Exception {
+        // Given
+        String token = accessToken("member-api", "storefront", "openid email member.read");
+        // When
+        HttpResponse<String> response = request(MEMBER_ID, token);
+        // Then
+        Assertions.assertThat(response.statusCode()).isEqualTo(200);
+        Assertions.assertThat(response.headers().firstValue("ETag")).contains("\"0\"");
+        Assertions.assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");
+        var responseBody = JSON_MAPPER.readTree(response.body());
+        Assertions.assertThat(responseBody.path("memberId").asString()).isEqualTo(MEMBER_ID.toString());
+        Assertions.assertThat(responseBody.path("verifiedEmail").asString()).isEqualTo("fixture@example.test");
+        Assertions.assertThat(response.body()).doesNotContain(SUBJECT, token);
+        Assertions.assertThat(USERINFO_CALLS.get()).isGreaterThan(0);
+    }
+
+    @Test
+    @DisplayName("未認証・別audience/client・権限なし・改ざん署名をIdP照会前に拒否する")
+    void rejectedTokensNeverLookup() throws Exception {
+        // Given
+        String wrongAudience = accessToken("member-admin-api", "storefront", "openid email member.read");
+        String wrongClient = accessToken("member-api", "member-admin", "openid email member.read");
+        String noRead = accessToken("member-api", "storefront", "openid email");
+        String signed = accessToken("member-api", "storefront", "openid email member.read");
+        String tampered = signed.substring(0, signed.lastIndexOf('.') + 1) + "AA";
+        // When / Then
+        Assertions.assertThat(request(MEMBER_ID, null).statusCode()).isEqualTo(401);
+        Assertions.assertThat(request(MEMBER_ID, wrongAudience).statusCode()).isEqualTo(401);
+        Assertions.assertThat(request(MEMBER_ID, wrongClient).statusCode()).isEqualTo(401);
+        Assertions.assertThat(request(MEMBER_ID, noRead).statusCode()).isEqualTo(403);
+        Assertions.assertThat(request(MEMBER_ID, tampered).statusCode()).isEqualTo(401);
+        Assertions.assertThat(USERINFO_CALLS.get()).isZero();
+        Mockito.verifyNoInteractions(identityRepository, memberRepository);
+    }
+
+    @Test
+    @DisplayName("他人のUUID・未登録本人は同じ404で個人情報を返さない")
+    void otherAndUnregistered() throws Exception {
+        // Given
+        String token = accessToken("member-api", "storefront", "openid email member.read");
+        // When
+        HttpResponse<String> other = request(UUID.randomUUID(), token);
+        Mockito.when(identityRepository.findByIssuerAndSubject(ISSUER, SUBJECT)).thenReturn(Optional.empty());
+        HttpResponse<String> unregistered = request(MEMBER_ID, token);
+        // Then
+        Assertions.assertThat(other.statusCode()).isEqualTo(404);
+        Assertions.assertThat(unregistered.statusCode()).isEqualTo(404);
+        Assertions.assertThat(other.body()).doesNotContain("fixture@example.test");
+        Assertions.assertThat(unregistered.body()).doesNotContain("fixture@example.test");
+        Mockito.verifyNoInteractions(memberRepository);
+    }
+
+    @Test
+    @DisplayName("IdPの現在無効と依存障害を区別して会員DBを参照せず拒否する")
+    void currentIdentityFailures() throws Exception {
+        // Given
+        String token = accessToken("member-api", "storefront", "openid email member.read");
+        // When
+        USERINFO_STATUS.set(401);
+        HttpResponse<String> invalid = request(MEMBER_ID, token);
+        USERINFO_STATUS.set(200);
+        VERIFIED.set(false);
+        HttpResponse<String> unverified = request(MEMBER_ID, token);
+        VERIFIED.set(true);
+        CURRENT_SUBJECT.set("other-subject");
+        HttpResponse<String> mismatched = request(MEMBER_ID, token);
+        CURRENT_SUBJECT.set(SUBJECT);
+        USERINFO_STATUS.set(503);
+        HttpResponse<String> unavailable = request(MEMBER_ID, token);
+        // Then
+        Assertions.assertThat(invalid.statusCode()).isEqualTo(403);
+        Assertions.assertThat(unverified.statusCode()).isEqualTo(403);
+        Assertions.assertThat(mismatched.statusCode()).isEqualTo(503);
+        Assertions.assertThat(unavailable.statusCode()).isEqualTo(503);
+        Mockito.verifyNoInteractions(identityRepository, memberRepository);
+    }
+
+    private HttpResponse<String> request(UUID memberId, String token) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(
+                URI.create("http://127.0.0.1:" + port + "/members/" + memberId));
+        if (token != null) {
+            request.header("Authorization", "Bearer " + token);
+        }
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        }
+    }
+
+    private static String accessToken(String audience, String client, String scope) throws Exception {
+        Instant now = Clock.systemUTC().instant();
+        String header = encoded(JSON_MAPPER.writeValueAsBytes(Map.of("alg", "RS256", "typ", "JWT", "kid", "fixture")));
+        String claims = encoded(JSON_MAPPER.writeValueAsBytes(Map.of(
+                "iss", ISSUER, "sub", SUBJECT, "aud", List.of(audience), "azp", client, "typ", "Bearer",
+                "scope", scope, "iat", now.minusSeconds(1).getEpochSecond(), "exp", now.plusSeconds(120).getEpochSecond())));
+        String signed = header + "." + claims;
+        Signature signature = Signature.getInstance("SHA256withRSA");
+        signature.initSign(KEY_PAIR.getPrivate());
+        signature.update(signed.getBytes(StandardCharsets.US_ASCII));
+        String token = signed + "." + encoded(signature.sign());
+        TOKEN.set(token);
+        return token;
+    }
+
+    private static KeyPair keyPair() {
+        try {
+            KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+            generator.initialize(2048);
+            return generator.generateKeyPair();
+        } catch (Exception exception) {
+            throw new IllegalStateException(exception);
+        }
+    }
+
+    private static HttpServer startIdp() {
+        try {
+            HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            RSAPublicKey key = (RSAPublicKey) KEY_PAIR.getPublic();
+            server.createContext("/realms/customer/protocol/openid-connect/certs", exchange ->
+                    respond(exchange, 200, JSON_MAPPER.writeValueAsBytes(Map.of("keys", List.of(Map.of(
+                            "kty", "RSA", "kid", "fixture", "alg", "RS256", "use", "sig",
+                            "n", unsigned(key.getModulus()), "e", unsigned(key.getPublicExponent())))))));
+            server.createContext("/realms/customer/protocol/openid-connect/userinfo", exchange -> {
+                USERINFO_CALLS.incrementAndGet();
+                int status = USERINFO_STATUS.get();
+                if (!("Bearer " + TOKEN.get()).equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
+                    status = 401;
+                }
+                respond(exchange, status, JSON_MAPPER.writeValueAsBytes(Map.of(
+                        "sub", CURRENT_SUBJECT.get(), "email_verified", VERIFIED.get(), "email", "fixture@example.test")));
+            });
+            server.start();
+            return server;
+        } catch (IOException exception) {
+            throw new IllegalStateException(exception);
+        }
+    }
+
+    private static String unsigned(BigInteger value) {
+        byte[] bytes = value.toByteArray();
+        return encoded(bytes[0] == 0 ? Arrays.copyOfRange(bytes, 1, bytes.length) : bytes);
+    }
+
+    private static String encoded(byte[] bytes) {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    private static void respond(HttpExchange exchange, int status, byte[] body) throws IOException {
+        exchange.getResponseHeaders().add("Content-Type", "application/json");
+        exchange.sendResponseHeaders(status, body.length);
+        try (var output = exchange.getResponseBody()) {
+            output.write(body);
+        }
+    }
+}

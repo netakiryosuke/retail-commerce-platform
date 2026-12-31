@@ -61,3 +61,14 @@ curl -fsS http://127.0.0.1:8080/actuator/health
 ## 版の更新時
 
 [Spring](https://spring.io/security/)・[PostgreSQL](https://www.postgresql.org/support/security/17/)・[Maven](https://maven.apache.org/security.html) の修正情報と OSV を確認し、CI の Temurin 25.0.5.1+2 と Compose の JRE・PostgreSQL 17.12 のダイジェストを更新する。ビルド用プラグインの依存上書きは [Plexus Utils](https://github.com/advisories/GHSA-6fmv-xxpf-w3cw) と [Commons Lang](https://github.com/advisories/GHSA-j288-q9x7-2f5v) の修正版を使うため。上流更新時に解決版を再確認する。
+
+## #31 本人会員照会の実装候補
+
+最初の追加範囲は顧客本人の `GET /members/{memberId}`（UC04/13）。署名済みの顧客access tokenをSpring Resource Serverで検証し、既存#30と同じcustomer Realm・RS256・`member-api` audience・`storefront` client・`Bearer` type・時刻条件、`openid email` scopeを要求する。WebルートとApplicationServiceのMethod Securityの両方で設計の `member.read` scopeを要求する。スタッフ/M2Mの経路はまだ許可しない。
+
+- `member.security.customer.issuer` は信頼済み設定のcustomer Realm URL。設定なしの単体基盤ではhealthだけを許可し、本人APIを登録しない。外部HTTP issuer、別Realm、任意のqueryや資格情報を拒否する。開発時のloopback HTTP以外はHTTPS。JWKSとUserInfo URLをその固定設定から導出し、token中のURLや未検証issuerからHTTP送信先を作らない。外部リダイレクトを追跡しない。
+- Keycloakの現在のUserInfoを検証済みaccess tokenで照会し、subject一致と現在の確認済メールを要求する（Keycloak実装はセッション・ユーザー有効状態を確認する）。古いJWTのメールclaimだけで認可しない。現在無効/確認未済は403、依存照会不能・応答不整合は503。UserInfoの生レスポンス・生tokenは返さない。実Keycloakとの構成/claim/失効の統合確認が必要。
+- ApplicationServiceはSecurityContextから検証済みissuer/subjectを得る。本人のIdentityLinkで解決したmemberIdだけを参照し、未登録/他人への照会を同じ404にする。ETagと許可済みのMember表現をControllerで組み立て、共有cacheを禁止する。withdrawalPendingは現時点で未実装の退会調整表に依存しないためfalseとし、#33の実退会状態を導入する際には本人照会の拒否条件も同時に整合する。
+- 本候補でPOST/PATCHや既存RegistrationServiceの外部公開は行わない。登録/直接本登録/昇格の認可・承認済み冪等記録・サーバー規約同意時刻、プロフィール/販促同意履歴と版付きDB更新、失敗時の原子性と退会競合は後続sliceで実装する。#31全体の受入とはしない。
+- POM候補: Spring Boot管理の `spring-boot-starter-security-oauth2-resource-server` 新規依存のみ。check-diffの正確なfingerprintと必要なPO承認が得られるまでマージしない。既存台帳・CI・V1〜V3は変更していない。
+- `MemberControllerTest` は組み立てた実RSA署名token、loopback専用JWK/UserInfo fixture、プロキシ化されたApplicationServiceと既存Repository境界を通常のJUnitで確認する。DBの実永続化・実Keycloakの統合試験は後続の検証に必要。

@@ -104,12 +104,46 @@ public class JdbcAuthorizationRepository implements AuthorizationRepository {
         } else {
             Authorization current = findForUpdateByMerchantIdAndId(authorization.merchantId(), authorization.id())
                     .orElseThrow(() -> new IllegalStateException("Authorization not found"));
-            if (authorization.version() <= current.version()) {
-                throw new IllegalStateException("Authorization version conflict");
-            }
+            requirePersistableUpdate(current, authorization);
             update(current, authorization, current.version());
         }
         return authorization;
+    }
+
+    private static void requirePersistableUpdate(Authorization current, Authorization replacement) {
+        long versionAdvance = replacement.version() - current.version();
+        boolean newCapture = current.capture() == null && replacement.capture() != null;
+        boolean newVoid = current.authorizationVoid() == null && replacement.authorizationVoid() != null;
+        // Domainのresolveは1版、resolveに続くcapture/void開始は最大2版進む。業務遷移の可否はApplicationServiceが検証する。
+        if ((newCapture && newVoid) || (versionAdvance != 1 && (versionAdvance != 2 || newCapture == newVoid))) {
+            throw new IllegalStateException("Authorization version conflict");
+        }
+        if (!current.id().equals(replacement.id())
+                || !Objects.equals(current.merchantId(), replacement.merchantId())
+                || !current.paymentMethodId().equals(replacement.paymentMethodId())
+                || !current.merchantAttemptId().equals(replacement.merchantAttemptId())
+                || !current.amount().equals(replacement.amount())
+                || !current.decision().equals(replacement.decision())
+                || (current.expiresAt() != null && !current.expiresAt().equals(replacement.expiresAt()))) {
+            throw new IllegalStateException("Authorization immutable evidence conflict");
+        }
+        Capture currentCapture = current.capture();
+        Capture replacementCapture = replacement.capture();
+        if (currentCapture != null && (replacementCapture == null
+                || !currentCapture.id().equals(replacementCapture.id())
+                || !currentCapture.authorizationId().equals(replacementCapture.authorizationId())
+                || !currentCapture.amount().equals(replacementCapture.amount())
+                || !currentCapture.acceptedAt().equals(replacementCapture.acceptedAt())
+                || !currentCapture.decision().equals(replacementCapture.decision()))) {
+            throw new IllegalStateException("Capture immutable evidence conflict");
+        }
+        AuthorizationVoid currentVoid = current.authorizationVoid();
+        AuthorizationVoid replacementVoid = replacement.authorizationVoid();
+        if (currentVoid != null && (replacementVoid == null
+                || !currentVoid.authorizationId().equals(replacementVoid.authorizationId())
+                || !currentVoid.decision().equals(replacementVoid.decision()))) {
+            throw new IllegalStateException("Void immutable evidence conflict");
+        }
     }
 
     private void insert(Authorization authorization) {

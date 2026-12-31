@@ -486,6 +486,69 @@ class JdbcAuthorizationRepositoryIntegrationTest {
         });
     }
 
+    @Test
+    @DisplayName("Repositoryは既存与信の版飛越と受付時不変値の偽造更新を拒否する")
+    void rejectsForgedRepositoryReplacement() {
+        // Given
+        Instant effectiveAt = NOW.plusSeconds(1);
+        // When・Then
+        transactions.executeWithoutResult(transaction -> {
+            try {
+                Fixture fixture = seed();
+                AuthorizationAcceptance acceptance = accept(fixture, effectiveAt);
+                persistenceApplicationService.insert(acceptance, operation(fixture, PspOperationType.AUTHORIZE,
+                        fixture.authorizationId().value(), NOW));
+                Authorization current = acceptance.authorization().resolve(effectiveAt);
+                persistenceApplicationService.update(current, acceptance.authorization().version(), effectiveAt);
+                Authorization skipped = copyWith(current, current.merchantAttemptId(), current.amount(), current.version() + 3);
+                Authorization twoWithoutOperation = copyWith(current, current.merchantAttemptId(), current.amount(), current.version() + 2);
+                Authorization forgedAmount = copyWith(current, current.merchantAttemptId(), new Money(2000, Money.Currency.JPY),
+                        current.version() + 1);
+                Authorization forgedAttempt = copyWith(current, new MerchantAttemptId(UUID.randomUUID()), current.amount(),
+                        current.version() + 1);
+                for (Authorization replacement : List.of(current, skipped, twoWithoutOperation, forgedAmount, forgedAttempt)) {
+                    Assertions.assertThatThrownBy(() -> authorizationRepository.save(replacement))
+                            .isInstanceOf(IllegalStateException.class);
+                    Assertions.assertThat(authorizationRepository.findByMerchantIdAndId(fixture.merchantId(), fixture.authorizationId()))
+                            .contains(current);
+                }
+            } finally {
+                transaction.setRollbackOnly();
+            }
+        });
+    }
+
+    @Test
+    @DisplayName("未確定与信の解決とcapture受付を一度に行う正当な2版更新を保存する")
+    void persistsResolveAndCaptureInOneUpdate() {
+        // Given
+        Instant effectiveAt = NOW.plusSeconds(1);
+        CaptureId captureId = new CaptureId(newUuidV7());
+        // When・Then
+        transactions.executeWithoutResult(transaction -> {
+            try {
+                Fixture fixture = seed();
+                AuthorizationAcceptance acceptance = accept(fixture, effectiveAt);
+                persistenceApplicationService.insert(acceptance, operation(fixture, PspOperationType.AUTHORIZE,
+                        fixture.authorizationId().value(), NOW));
+                Authorization pending = acceptance.authorization();
+                Authorization captured = pending.beginCapture(captureId, AMOUNT, succeededAt(effectiveAt), effectiveAt);
+                Assertions.assertThat(captured.version()).isEqualTo(2);
+                persistenceApplicationService.update(captured, pending.version(), effectiveAt,
+                        operation(fixture, PspOperationType.CAPTURE, captureId.value(), effectiveAt));
+                Assertions.assertThat(authorizationRepository.findByMerchantIdAndId(fixture.merchantId(), fixture.authorizationId()))
+                        .contains(captured);
+            } finally {
+                transaction.setRollbackOnly();
+            }
+        });
+    }
+
+    private static Authorization copyWith(Authorization current, MerchantAttemptId merchantAttemptId, Money amount, long version) {
+        return new Authorization(current.id(), current.paymentMethodId(), current.merchantId(), merchantAttemptId, amount,
+                current.state(), current.decision(), current.expiresAt(), version, current.authorizationVoid(), current.capture());
+    }
+
     private OffsetDateTime verificationUsedAt(Fixture fixture) {
         return jdbcTemplate.queryForObject("""
                 SELECT used_at FROM mock_psp.mock_verifications WHERE id = :verificationId

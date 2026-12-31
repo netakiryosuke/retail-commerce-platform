@@ -58,6 +58,9 @@ EC専用、checkoutId+attemptIdの一意条件。応答喪失時に予約状態�
 | 7 | `reservations[].points` | 整数 | ポイント数、必須、int64、1以上、9007199254740991以下 |
 | 8 | `reservations[].status` | 文字列 | リソース状態、必須、`HELD` / `CONSUMED` / `RELEASED` |
 | 9 | `reservations[].version` | 整数 | リソース版、必須、int64、0以上、9007199254740991以下 |
+| 10 | `reservations[].reservedAt` | 文字列 | 予約確定時刻、必須、date-time、再送・状態変更で不変 |
+| 11 | `reservations[].epoch` | 整数 | 予約の期限世代、必須、int64、1以上、9007199254740991以下 |
+| 12 | `reservations[].protectedPrincipal` | 整数 | 予約保証額のうち実在原資c、必須、int64、0以上、points以下。CONSUMED/RELEASEDは0 |
 
 ### レスポンスステータス
 
@@ -85,7 +88,10 @@ EC専用、checkoutId+attemptIdの一意条件。応答喪失時に予約状態�
       "orderId": null,
       "points": 100,
       "status": "HELD",
-      "version": 1
+      "version": 1,
+      "reservedAt": "2026-12-30T10:00:00Z",
+      "epoch": 1,
+      "protectedPrincipal": 100
     }
   ]
 }

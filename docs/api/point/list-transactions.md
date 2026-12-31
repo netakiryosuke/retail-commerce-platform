@@ -69,6 +69,10 @@
 | 14 | `size` | 整数 | ページサイズ、必須、1以上、100以下 |
 | 15 | `totalElements` | 整数 | 総件数、必須、int64、0以上、9007199254740991以下 |
 | 16 | `totalPages` | 整数 | 総ページ数、必須、int64、0以上、9007199254740991以下 |
+| 17 | `content[].sequence` | 整数 | 同一操作内の履歴順、必須、int32、1以上。口座全体の因果順序ではない |
+| 18 | `content[].epoch` | 整数 / null | 対象期限世代、必須、非null時int64、1以上、9007199254740991以下。該当なしはnull |
+| 19 | `content[].availablePrincipalDelta` | 整数 | 利用可能原資Aの増減、必須、int64、-9007199254740991以上、9007199254740991以下 |
+| 20 | `content[].realizedDebtDelta` | 整数 | 確定債務Dの増減、必須、int64、-9007199254740991以上、9007199254740991以下 |
 
 ### レスポンスステータス
 
@@ -97,7 +101,11 @@
       "resultingBalance": 1000,
       "resultingReserved": 100,
       "occurredAt": "2026-12-30T10:00:00Z",
-      "operationRef": "operation-example"
+      "operationRef": "operation-example",
+      "sequence": 1,
+      "epoch": 1,
+      "availablePrincipalDelta": 100,
+      "realizedDebtDelta": 0
     }
   ],
   "page": 0,

@@ -59,6 +59,10 @@
 | 9 | `operationRef` | 文字列 | 元業務参照、必須、最小1文字、最大128文字 |
 | 10 | `reasonCode` | 文字列 | 運用理由コード、任意、最小1文字、最大64文字 |
 | 11 | `actorRef` | 文字列 | 操作者参照（許可スタッフのみ）、任意、最小1文字、最大128文字 |
+| 12 | `sequence` | 整数 | 同一操作内の履歴順、必須、int32、1以上。口座全体の因果順序ではない |
+| 13 | `epoch` | 整数 / null | 対象期限世代、必須、非null時int64、1以上、9007199254740991以下。該当なしはnull |
+| 14 | `availablePrincipalDelta` | 整数 | 利用可能原資Aの増減、必須、int64、-9007199254740991以上、9007199254740991以下 |
+| 15 | `realizedDebtDelta` | 整数 | 確定債務Dの増減、必須、int64、-9007199254740991以上、9007199254740991以下 |
 
 ### レスポンスステータス
 
@@ -85,7 +89,11 @@
   "resultingBalance": 1000,
   "resultingReserved": 100,
   "occurredAt": "2026-12-30T10:00:00Z",
-  "operationRef": "operation-example"
+  "operationRef": "operation-example",
+  "sequence": 1,
+  "epoch": 1,
+  "availablePrincipalDelta": 100,
+  "realizedDebtDelta": 0
 }
 ```
 

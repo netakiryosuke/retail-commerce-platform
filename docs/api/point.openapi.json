@@ -2081,6 +2081,37 @@
             "format": "int64",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "availablePrincipal": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "readOnly": true,
+            "description": "同一口座スナップショットの記録済み利用可能原資A。資格・現在期限を評価したavailableとは異なる。"
+          },
+          "realizedDebt": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "readOnly": true,
+            "description": "同一口座スナップショットの確定債務D。"
+          },
+          "currentEpoch": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "readOnly": true,
+            "description": "現在の期限世代番号。未付与時はnull。"
           }
         },
         "required": [
@@ -2090,7 +2121,10 @@
           "available",
           "validThrough",
           "state",
-          "version"
+          "version",
+          "availablePrincipal",
+          "realizedDebt",
+          "currentEpoch"
         ],
         "additionalProperties": false
       },
@@ -2166,6 +2200,45 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 128
+          },
+          "sequence": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 2147483647,
+            "readOnly": true,
+            "description": "同一操作内の履歴順（1始まり）。口座全体の因果順序ではない。"
+          },
+          "epoch": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "readOnly": true,
+            "description": "対象の期限世代。該当しない操作はnull。"
+          },
+          "availablePrincipalDelta": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "readOnly": true,
+            "description": "記録済み利用可能原資Aの増減。"
+          },
+          "realizedDebtDelta": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "readOnly": true,
+            "description": "確定債務Dの増減。"
           }
         },
         "required": [
@@ -2177,7 +2250,11 @@
           "resultingBalance",
           "resultingReserved",
           "occurredAt",
-          "operationRef"
+          "operationRef",
+          "sequence",
+          "epoch",
+          "availablePrincipalDelta",
+          "realizedDebtDelta"
         ],
         "additionalProperties": false
       },
@@ -2355,6 +2432,28 @@
             "format": "int64",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "reservedAt": {
+            "type": "string",
+            "format": "date-time",
+            "readOnly": true,
+            "description": "予約を確定した時刻。再送や状態変更でも不変。"
+          },
+          "epoch": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "readOnly": true,
+            "description": "予約が属する期限世代。"
+          },
+          "protectedPrincipal": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "readOnly": true,
+            "description": "予約保証額pointsのうち実在原資c。0〜points、終端状態は0。"
           }
         },
         "required": [
@@ -2365,7 +2464,10 @@
           "orderId",
           "points",
           "status",
-          "version"
+          "version",
+          "reservedAt",
+          "epoch",
+          "protectedPrincipal"
         ],
         "additionalProperties": false
       },

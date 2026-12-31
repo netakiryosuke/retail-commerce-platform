@@ -78,6 +78,13 @@ HTTP操作とUCは必ずしも一対一ではない。退会処理のCOMMITTED/A
 
 ApplicationService・RepositoryはDomain（PointAccount/PointReservation/PointTransaction/EarnRule/PointAccountClosure）と意味ある値を返す。ControllerはHTTP Request/Response変換、普通のオーバーフェッチはBFF、履歴の操作者/監査詳細は認可されたスタッフのみ。外部資格照合・EC静穏照合はポイントDBロック外、同一口座の状態/版、予約、履歴、冪等記録は同一TXで検証・更新。参照は利用可能額の状態評価のみ、期限到来後の次回状態変更時に失効履歴を同じロック下で永続化。予約rと実在元原資cを区別。失効のみでDを増やさず、閉鎖世代の解除は最新cだけを失効、保証r−cの解放は残高減算しない。出荷はr全額消費、c不足はA/Dで精算。詳細はPOINT_LIFECYCLE §4。操作途中の別基盤障害を成功扱いしない。
 
+### 1.1 業務属性のHTTP表現と入力境界（#250 設計変更候補）
+
+- UC01のPointAccountは既存残高・予約・現在利用可能額・期限に加え、同一口座スナップショットの記録済み利用可能原資 `availablePrincipal`、確定債務 `realizedDebt`、現在期限世代 `currentEpoch`（未付与時null）を返す。現在の資格/期限評価後の `available` と記録済み原資Aを混同しない。既存の本人・許可スタッフ・用途限定EC M2Mの対象認可を拡張しない。全期限世代履歴と全予約明細は、他チャネル・履歴量・用途別読取権限の確認を別途行うため今回追加しない。
+- UC04〜07のPointReservationは、既存保証額 `points` に実在原資 `protectedPrincipal`（0〜points、終端では0）、不変の予約確定時刻 `reservedAt`、対象期限世代 `epoch` を加える。従来どおり作成元・対象予約を認可し、他チャネルの予約・内部予約キーを含めない。
+- UC02/03/11のPointTransactionは同一操作内 `sequence`（1始まり、口座全体の因果順序とは別）、期限世代 `epoch`（該当なしnull）、原資・債務差分 `availablePrincipalDelta` / `realizedDebtDelta` を返す。予約原資変動の個別reservation参照、内部キー・監査actorRef/reasonCodeの開示拡張は行わない。既存の履歴認可・日時/IDによる公開表示順と履歴不変性は維持する。
+- UCのクラス/署名・ERD・操作/権限は変更しない。今回追加する属性はサーバーが確定したDomainの読取値であり、POST/PATCHの入力へ追加しない。入力は既承認のDomain Entity/VOとBean Validationを可能な範囲で利用し、HTTP形式・部分入力・サーバー所有属性を区別するために必要な場合だけRequest DTOを置く（例：予約要求はPointReservationの確定済みID/版/状態/原資/期限世代を受け取らず、UC04の引数を使う）。通常の表示用絞り込みはBFFで行い、APIの権限・機密境界は維持する。
+
 ## 2. ERD（#145制約改訂候補）
 
 物理表名は複数形snake_case、Domainクラスは単数形。複合PK/UNIQUEとNULL条件は図下の制約を正本とする。外部ID間の横断FKは作らない。

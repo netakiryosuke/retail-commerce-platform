@@ -55,6 +55,9 @@
 | 5 | `validThrough` | 文字列 / null | 有効期限（JST業務日）、必須 |
 | 6 | `state` | 文字列 | 口座状態、必須、`ACTIVE` / `PREPARED` / `CLOSED` |
 | 7 | `version` | 整数 | リソース版、必須、int64、0以上、9007199254740991以下 |
+| 8 | `availablePrincipal` | 整数 | 記録済み利用可能原資A、必須、int64、0以上、9007199254740991以下。資格・現在期限評価後のavailableとは区別する。 |
+| 9 | `realizedDebt` | 整数 | 確定債務D、必須、int64、0以上、9007199254740991以下 |
+| 10 | `currentEpoch` | 整数 / null | 現在の期限世代、必須、非null時int64、1以上、9007199254740991以下。未付与時null |
 
 ### レスポンスステータス
 
@@ -79,7 +82,10 @@
   "available": 900,
   "validThrough": "2027-12-30",
   "state": "ACTIVE",
-  "version": 1
+  "version": 1,
+  "availablePrincipal": 900,
+  "realizedDebt": 0,
+  "currentEpoch": 1
 }
 ```
 

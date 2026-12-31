@@ -74,6 +74,9 @@ ECが購入受付・固定使用pt・試行を同一TXで永続化した後に�
 | 6 | `points` | 整数 | ポイント数、必須、int64、1以上、9007199254740991以下 |
 | 7 | `status` | 文字列 | リソース状態、必須、`HELD` / `CONSUMED` / `RELEASED` |
 | 8 | `version` | 整数 | リソース版、必須、int64、0以上、9007199254740991以下 |
+| 9 | `reservedAt` | 文字列 | 予約確定時刻、必須、date-time、再送・状態変更で不変 |
+| 10 | `epoch` | 整数 | 予約の期限世代、必須、int64、1以上、9007199254740991以下 |
+| 11 | `protectedPrincipal` | 整数 | 予約保証額のうち実在原資c、必須、int64、0以上、points以下。CONSUMED/RELEASEDは0 |
 
 ### レスポンスステータス
 
@@ -100,7 +103,10 @@ ECが購入受付・固定使用pt・試行を同一TXで永続化した後に�
   "orderId": null,
   "points": 100,
   "status": "HELD",
-  "version": 1
+  "version": 1,
+  "reservedAt": "2026-12-30T10:00:00Z",
+  "epoch": 1,
+  "protectedPrincipal": 100
 }
 ```
 

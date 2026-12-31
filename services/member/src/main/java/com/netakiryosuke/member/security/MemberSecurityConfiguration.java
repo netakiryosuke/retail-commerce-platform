@@ -5,6 +5,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
@@ -23,6 +24,7 @@ import tools.jackson.databind.json.JsonMapper;
 @EnableMethodSecurity
 class MemberSecurityConfiguration {
     @Bean
+    @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
     SecurityFilterChain memberSecurityFilterChain(HttpSecurity http,
             @CustomerJwt ObjectProvider<JwtDecoder> jwtDecoders, JsonMapper jsonMapper)
             throws Exception {

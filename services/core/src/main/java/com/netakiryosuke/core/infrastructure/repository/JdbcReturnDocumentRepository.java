@@ -42,6 +42,7 @@ public class JdbcReturnDocumentRepository implements ReturnDocumentRepository {
         loaded.ifPresent(document -> {
             SaleDocument original = saleRepository.findById(document.saleDocumentId()).orElseThrow();
             long sequence = sequence(document, original);
+            requireStoredReturnScope(original);
             document.validateAgainst(original, priorReturns(document, original, sequence));
         });
         return loaded;
@@ -58,6 +59,7 @@ public class JdbcReturnDocumentRepository implements ReturnDocumentRepository {
         // 元売上行をロックした後に履歴を再取得し、並行返品の先行確定分を必ず累積に含める。
         SaleDocument original = saleRepository.lockById(document.saleDocumentId()).orElseThrow();
         long sequence = sequence(document, original);
+        requireStoredReturnScope(original);
         if (hasLaterReturn(original, sequence)) {
             throw new IllegalStateException("Return event precedes a posted return");
         }
@@ -100,6 +102,28 @@ public class JdbcReturnDocumentRepository implements ReturnDocumentRepository {
                 """).param("eventId", document.eventId()).param("orderId", original.orderId())
                 .param("shipmentEventId", original.eventId()).query(Long.class).optional()
                 .orElseThrow(() -> new IllegalStateException("Unmatched return inbound event"));
+    }
+
+    private void requireStoredReturnScope(SaleDocument original) {
+        boolean corrupt = jdbcClient.sql("""
+                SELECT EXISTS (
+                    SELECT 1 FROM core.return_documents
+                    WHERE return_documents.sale_document_id = :saleId
+                        AND NOT EXISTS (
+                            SELECT 1 FROM core.inbound_events AS return_event
+                            INNER JOIN core.inbound_events AS shipment_event
+                                ON shipment_event.order_id = return_event.order_id
+                            WHERE return_event.event_id = return_documents.event_id
+                                AND return_event.order_id = :orderId AND return_event.event_type = 'ReturnRefunded'
+                                AND shipment_event.event_id = :shipmentEventId AND shipment_event.event_type = 'OrderShipped'
+                                AND return_event.order_sequence > shipment_event.order_sequence
+                        )
+                )
+                """).param("saleId", original.id()).param("orderId", original.orderId())
+                .param("shipmentEventId", original.eventId()).query(Boolean.class).single();
+        if (corrupt) {
+            throw new IllegalStateException("Stored return event does not match original sale");
+        }
     }
 
     private boolean hasLaterReturn(SaleDocument original, long sequence) {

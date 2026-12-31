@@ -216,6 +216,45 @@ class JdbcReturnDocumentRepositoryIntegrationTest {
         Assertions.assertThat(inboundCount(fixture, other)).isZero();
     }
 
+    @Test
+    @DisplayName("元売上に紐づく既存赤伝の受信型・注文・通番改ざんを累積から除外しない")
+    void rejectsCorruptStoredReturnScope() {
+        // Given
+        CorePersistenceFixture fixture = fixture();
+        SaleDocument sale = sale(fixture, false);
+        SaleDocument otherSale = sale(fixture, false);
+        SaleLine product = sale.lines().getFirst();
+        ReturnDocument first = returned(sale, id(8), NOW.plusSeconds(10), List.of(
+                ReturnLine.reverse(id(4), product, 1, 1, new LedgerAmounts(1100, 1, 999, 100, 1099), 1, 2)));
+        ReturnDocument next = returned(sale, id(9), NOW.plusSeconds(20), List.of(
+                ReturnLine.reverse(id(5), product, 1, 1, new LedgerAmounts(1100, 0, 1000, 100, 1100), 0, 1)));
+        commit(fixture, first, 3);
+
+        // When・Then
+        assertTamperRejected(fixture, first, next, () -> fixture.jdbcClient.sql("""
+                UPDATE core.inbound_events SET event_type = 'OrderCancelled' WHERE event_id = :eventId
+                """).param("eventId", first.eventId()).update());
+        assertTamperRejected(fixture, first, next, () -> fixture.jdbcClient.sql("""
+                UPDATE core.inbound_events SET order_id = :orderId WHERE event_id = :eventId
+                """).param("orderId", otherSale.orderId()).param("eventId", first.eventId()).update());
+        assertTamperRejected(fixture, first, next, () -> fixture.jdbcClient.sql("""
+                UPDATE core.inbound_events SET order_sequence = 4 WHERE event_id = :eventId
+                """).param("eventId", sale.eventId()).update());
+    }
+
+    private static void assertTamperRejected(CorePersistenceFixture fixture, ReturnDocument first,
+            ReturnDocument next, Runnable tamper) {
+        Assertions.assertThatThrownBy(() -> fixture.transactionTemplate.executeWithoutResult(status -> {
+            tamper.run();
+            inbound(fixture, next, 5, "ReturnRefunded");
+            Assertions.assertThatThrownBy(() -> fixture.returnRepository.save(next))
+                    .isInstanceOf(IllegalStateException.class).hasMessage("Stored return event does not match original sale");
+        })).isInstanceOf(UnexpectedRollbackException.class);
+        Assertions.assertThat(fixture.returnRepository.findById(first.id())).contains(first);
+        Assertions.assertThat(fixture.returnRepository.findById(next.id())).isEmpty();
+        Assertions.assertThat(inboundCount(fixture, next)).isZero();
+    }
+
     private static CorePersistenceFixture fixture() {
         return new CorePersistenceFixture(System.getenv("CORE_JDBC_TEST_MARKER"));
     }

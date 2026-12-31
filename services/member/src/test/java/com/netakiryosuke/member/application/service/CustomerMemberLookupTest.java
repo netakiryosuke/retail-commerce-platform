@@ -15,9 +15,12 @@ import java.util.UUID;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mockito;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionStatus;
 
 class CustomerMemberLookupTest {
     private static final String ISSUER = "https://id.example.test/realms/customer";
@@ -29,6 +32,7 @@ class CustomerMemberLookupTest {
     private final MemberIdentityLinkRepository identityRepository = Mockito.mock(MemberIdentityLinkRepository.class);
     private final MemberRepository memberRepository = Mockito.mock(MemberRepository.class);
     private final PlatformTransactionManager transactionManager = Mockito.mock(PlatformTransactionManager.class);
+    private final TransactionStatus transactionStatus = Mockito.mock(TransactionStatus.class);
     private final CustomerMemberLookup lookup = new CustomerMemberLookup(identityProvider, identityRepository,
             memberRepository, transactionManager);
 
@@ -37,6 +41,7 @@ class CustomerMemberLookupTest {
     void lookupOwnMember() {
         // Given
         Mockito.when(identityProvider.current()).thenReturn(customer());
+        stubTransaction();
         Mockito.when(identityRepository.findByIssuerAndSubject(ISSUER, SUBJECT))
                 .thenReturn(Optional.of(new MemberIdentityLink(ISSUER, SUBJECT, memberId)));
         Mockito.when(memberRepository.findById(memberId)).thenReturn(Optional.of(member));
@@ -46,11 +51,17 @@ class CustomerMemberLookupTest {
         // Then
         Assertions.assertThat(result).isEqualTo(member);
         Assertions.assertThat(email).isEqualTo("fixture@example.test");
-        Mockito.verify(identityProvider).current();
-        Mockito.verify(identityRepository).findByIssuerAndSubject(ISSUER, SUBJECT);
-        Mockito.verify(memberRepository).findById(memberId);
-        Mockito.verify(transactionManager).getTransaction(Mockito.argThat(definition ->
-                definition.isReadOnly() && definition.getIsolationLevel() == TransactionDefinition.ISOLATION_REPEATABLE_READ));
+        ArgumentCaptor<TransactionDefinition> definition = ArgumentCaptor.forClass(TransactionDefinition.class);
+        InOrder order = Mockito.inOrder(identityProvider, transactionManager, identityRepository, memberRepository);
+        order.verify(identityProvider).current();
+        order.verify(transactionManager).getTransaction(definition.capture());
+        order.verify(identityRepository).findByIssuerAndSubject(ISSUER, SUBJECT);
+        order.verify(memberRepository).findById(memberId);
+        order.verify(transactionManager).commit(transactionStatus);
+        Assertions.assertThat(definition.getValue().isReadOnly()).isTrue();
+        Assertions.assertThat(definition.getValue().getIsolationLevel())
+                .isEqualTo(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        Mockito.verifyNoMoreInteractions(identityProvider, transactionManager, identityRepository, memberRepository);
     }
 
     @Test
@@ -58,12 +69,14 @@ class CustomerMemberLookupTest {
     void rejectDifferentMember() {
         // Given
         Mockito.when(identityProvider.current()).thenReturn(customer());
+        stubTransaction();
         Mockito.when(identityRepository.findByIssuerAndSubject(ISSUER, SUBJECT))
                 .thenReturn(Optional.of(new MemberIdentityLink(ISSUER, SUBJECT, memberId)));
         // When
         Throwable failure = Assertions.catchThrowable(() -> lookup.lookup(UUID.randomUUID()));
         // Then
         Assertions.assertThat(failure).isInstanceOf(MemberNotFoundException.class);
+        Mockito.verify(transactionManager).rollback(transactionStatus);
         Mockito.verifyNoInteractions(memberRepository);
     }
 
@@ -72,11 +85,13 @@ class CustomerMemberLookupTest {
     void authenticatedWithoutMembership() {
         // Given
         Mockito.when(identityProvider.current()).thenReturn(customer());
+        stubTransaction();
         Mockito.when(identityRepository.findByIssuerAndSubject(ISSUER, SUBJECT)).thenReturn(Optional.empty());
         // When
         Throwable failure = Assertions.catchThrowable(() -> lookup.lookup(memberId));
         // Then
         Assertions.assertThat(failure).isInstanceOf(MemberNotFoundException.class);
+        Mockito.verify(transactionManager).rollback(transactionStatus);
         Mockito.verifyNoInteractions(memberRepository);
     }
 
@@ -89,7 +104,7 @@ class CustomerMemberLookupTest {
         Throwable failure = Assertions.catchThrowable(() -> lookup.lookup(memberId));
         // Then
         Assertions.assertThat(failure).isInstanceOf(IdentityUnavailableException.class);
-        Mockito.verifyNoInteractions(identityRepository, memberRepository);
+        Mockito.verifyNoInteractions(transactionManager, identityRepository, memberRepository);
     }
 
     @Test
@@ -97,6 +112,7 @@ class CustomerMemberLookupTest {
     void rejectOtherTargetAfterLookup() {
         // Given
         Mockito.when(identityProvider.current()).thenReturn(customer());
+        stubTransaction();
         Mockito.when(identityRepository.findByIssuerAndSubject(ISSUER, SUBJECT))
                 .thenReturn(Optional.of(new MemberIdentityLink(ISSUER, SUBJECT, memberId)));
         Mockito.when(memberRepository.findById(memberId)).thenReturn(Optional.of(member));
@@ -106,7 +122,43 @@ class CustomerMemberLookupTest {
         // Then
         Assertions.assertThat(failure).isInstanceOf(MemberNotFoundException.class);
         Mockito.verify(identityProvider).current();
+        Mockito.verify(transactionManager).getTransaction(Mockito.any(TransactionDefinition.class));
+        Mockito.verify(identityRepository).findByIssuerAndSubject(ISSUER, SUBJECT);
         Mockito.verify(memberRepository).findById(memberId);
+        Mockito.verify(transactionManager).commit(transactionStatus);
+        Mockito.verifyNoMoreInteractions(identityProvider, transactionManager, identityRepository, memberRepository);
+    }
+
+    @Test
+    @DisplayName("メールを先に取得しても同じ本人会員スナップショットを共有する")
+    void emailFirstUsesSameSnapshot() {
+        // Given
+        AuthenticatedIdentityProvider.VerifiedCustomer current = customer();
+        Mockito.when(identityProvider.current()).thenReturn(current);
+        stubTransaction();
+        Mockito.when(identityRepository.findByIssuerAndSubject(ISSUER, SUBJECT))
+                .thenReturn(Optional.of(new MemberIdentityLink(ISSUER, SUBJECT, memberId)));
+        Mockito.when(memberRepository.findById(memberId)).thenReturn(Optional.of(member));
+
+        // When
+        VerifiedEmail verifiedEmail = lookup.lookupVerifiedEmail(memberId);
+        Member result = lookup.lookup(memberId);
+        Member repeatedResult = lookup.lookup(memberId);
+
+        // Then
+        Assertions.assertThat(verifiedEmail).isSameAs(current.verifiedEmail());
+        Assertions.assertThat(result).isSameAs(member);
+        Assertions.assertThat(repeatedResult).isSameAs(member);
+        Mockito.verify(identityProvider).current();
+        Mockito.verify(transactionManager).getTransaction(Mockito.any(TransactionDefinition.class));
+        Mockito.verify(identityRepository).findByIssuerAndSubject(ISSUER, SUBJECT);
+        Mockito.verify(memberRepository).findById(memberId);
+        Mockito.verify(transactionManager).commit(transactionStatus);
+        Mockito.verifyNoMoreInteractions(identityProvider, transactionManager, identityRepository, memberRepository);
+    }
+
+    private void stubTransaction() {
+        Mockito.when(transactionManager.getTransaction(Mockito.any(TransactionDefinition.class))).thenReturn(transactionStatus);
     }
 
     private AuthenticatedIdentityProvider.VerifiedCustomer customer() {

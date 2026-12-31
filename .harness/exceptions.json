@@ -1416,6 +1416,126 @@
       "approvedAt": "2026-12-31T18:20:14Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/211#issuecomment-8262085279",
       "reason": "#74 初Domain実装に伴い#163の一時除外を削除しlayered.domain-dependencyを復元。#211承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.direct-dependency-change",
+      "file": "services/point/pom.xml",
+      "target": "org.springframework.boot:spring-boot-starter-validation:jar: (追加前) → (managed)",
+      "fingerprint": "be05aa8b478ee0bdd291067d6d1e52af46f07fd00258ef56001d546c09d5e3eb",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T18:20:14Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/211#issuecomment-8262085279",
+      "reason": "#86 Domain Bean ValidationをBoot管理の実装で追加。#211承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.check-scope-change",
+      "file": "services/point/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/configuration/disabledRules",
+      "fingerprint": "5efb9b691d746d625fdcb08b5f1554ba4c656a974b37b42c2a2b2760806026a5",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T18:20:14Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/211#issuecomment-8262085279",
+      "reason": "#86 初Domain実装に伴い#163の一時除外を削除しlayered.domain-dependencyを復元。#211承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.check-scope-change",
+      "file": "services/product-master/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/executions/migrations/configuration/files",
+      "fingerprint": "0d0a73e7e4f88197587b695230be399f0e43a0d53700231e3a8b8f36bad8f55d",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T19:11:46Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/218#issuecomment-8263168169",
+      "reason": "#50 商品マスタV2 migration SQLをHarness検査対象に追加。#218承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.direct-dependency-change",
+      "file": "services/ec/pom.xml",
+      "target": "org.apache.kafka:kafka-clients:jar: (追加前) → (managed)",
+      "fingerprint": "0e1c87d230428e8efe6926fe27c01b5fbef527fa555807b30d286607e760d4a6",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T20:06:12Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/229#issuecomment-8264259697",
+      "reason": "#106 Outbox Kafka実結合試験のtest依存をBoot管理版で追加。#229承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.direct-dependency-change",
+      "file": "services/ec/pom.xml",
+      "target": "org.springframework.boot:spring-boot-starter-validation:jar: (追加前) → (managed)",
+      "fingerprint": "6a575fd165eb1f50cb707a7548ae912a0bdc33e5e0f41b238777b266801c5169",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T20:06:12Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/229#issuecomment-8264259697",
+      "reason": "#106 Outbox初DomainのBean ValidationをBoot管理版で追加。#229承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": "services/ec/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/executions/typed-outbox-validation-migration/configuration/resourceSet",
+      "fingerprint": "114dee4c28f4c9ae665179facd67fcaaa34714d27e4929fdce8e8b45154ca304",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T20:06:12Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/229#issuecomment-8264259697",
+      "reason": "#106 Outbox結合試験fixture SQLをHarnessの検査対象に追加。#229承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": "services/ec/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/executions/typed-outbox-validation-migration/goals",
+      "fingerprint": "8611e39f8786afdad85824f16d1052689fe9f748bf5a61220abf0da2500f8bdc",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T20:06:12Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/229#issuecomment-8264259697",
+      "reason": "#106 Outbox結合試験fixture SQLをHarnessの検査対象に追加。#229承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": "services/ec/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/executions/typed-outbox-validation-migration/phase",
+      "fingerprint": "ae17e4a64854c18165e074b8d3b3134d529d8cdc0e1f7db414952015b14ab126",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T20:06:12Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/229#issuecomment-8264259697",
+      "reason": "#106 Outbox結合試験fixture SQLをHarnessの検査対象に追加。#229承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.check-scope-change",
+      "file": "services/ec/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/configuration/disabledRules",
+      "fingerprint": "45ece6309d61d2b8d4a357e2a9e302f7697e93e853366a5acc85fb7514b8207f",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T20:06:12Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/229#issuecomment-8264259697",
+      "reason": "#106 初Domain実装に伴い#68の一時除外を削除しlayered.domain-dependencyを復元。#229承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.check-scope-change",
+      "file": "services/ec/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/executions/typed-outbox-validation-migration/configuration/files",
+      "fingerprint": "043df3047cc5d0842bb66bc9e6d5422da3eb93cd090ba44586e3961fbd76980f",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T20:06:12Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/229#issuecomment-8264259697",
+      "reason": "#106 Outbox結合試験fixture SQLをHarnessの検査対象に追加。#229承認済み実測指紋のみ。"
     }
   ]
 }

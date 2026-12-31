@@ -8,7 +8,7 @@ export interface StaffSessionQuery {
   query<Row>(sql: string, values: readonly unknown[]): Promise<readonly Row[]>;
 }
 
-// Each operation must use the dedicated staff DB and hold the recovery gate lock until commit.
+// 復旧時に旧セッションを使わせないため、スタッフ専用DBの各操作はコミットまで復旧ゲートのロックを保持する。
 export interface StaffSessionDatabase extends StaffSessionQuery {
   transaction<T>(work: (connection: StaffSessionQuery) => Promise<T>): Promise<T>;
 }

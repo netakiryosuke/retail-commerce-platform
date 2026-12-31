@@ -7,6 +7,7 @@ import com.netakiryosuke.member.domain.repository.MemberRepository;
 import com.netakiryosuke.member.domain.valueobject.Consent;
 import com.netakiryosuke.member.domain.valueobject.Profile;
 import com.netakiryosuke.member.security.AuthenticatedIdentity;
+import com.netakiryosuke.member.test.support.GuardedMemberFixtureDataSource;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.ResultSet;
@@ -15,6 +16,7 @@ import java.sql.Savepoint;
 import java.sql.Statement;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
@@ -28,12 +30,31 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE,
+        properties = {"spring.flyway.enabled=false", "spring.sql.init.mode=never"})
+@Import(RegistrationIT.FixtureConfiguration.class)
 class RegistrationIT {
+    @TestConfiguration(proxyBeanMethods = false)
+    static class FixtureConfiguration {
+        @Bean
+        DataSource dataSource() {
+            if (!Objects.equals("true", System.getenv("MEMBER_JDBC_TEST_ISOLATED"))) {
+                throw new IllegalStateException("RegistrationIT requires an isolated member fixture");
+            }
+            return GuardedMemberFixtureDataSource.create(
+                    System.getenv("MEMBER_JDBC_TEST_URL"), System.getenv("MEMBER_JDBC_TEST_ADDRESS"),
+                    System.getenv("MEMBER_JDBC_TEST_USER"), System.getenv("MEMBER_JDBC_TEST_PASSWORD"),
+                    System.getenv("MEMBER_JDBC_TEST_MARKER"));
+        }
+    }
+
     private final RegistrationService registrationService;
     private final MemberRepository memberRepository;
     private final MemberIdentityLinkRepository memberIdentityLinkRepository;

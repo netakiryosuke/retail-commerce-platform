@@ -24,6 +24,18 @@
       "approvedAt": "2026-12-31T08:15:03Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/165#issuecomment-8248562293",
       "reason": "#161 共通Spring CIの対象にmock-psp、point、coreを追加。既存検査・失敗伝播を維持し、BASE/HEADの存在による選択を検証。#165の承認対象は本指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": ".github/workflows/github-app.yml",
+      "target": ".github/workflows/github-app.yml",
+      "fingerprint": "47b5dc473e91a02b70d40f339efbb038db41422eafd3e5b4a12540d9530ed909",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T16:40:11Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/189#issuecomment-8259859455",
+      "reason": "#148/#188 開発Appの起票専用入口を追加。既存App権限・既存操作・品質ゲートを維持し、actor/Issue/HEAD・入力・再実行・競合対策を独立レビューとテストで確認。#189の承認対象は本指紋のみ。"
     }
   ]
 }

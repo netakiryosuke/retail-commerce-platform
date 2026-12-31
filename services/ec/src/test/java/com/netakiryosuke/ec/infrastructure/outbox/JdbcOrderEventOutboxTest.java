@@ -1,6 +1,6 @@
 package com.netakiryosuke.ec.infrastructure.outbox;
 
-import com.netakiryosuke.ec.application.outbox.OrderEvent;
+import com.netakiryosuke.ec.domain.event.OrderEvent;
 import java.time.Instant;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -21,8 +21,10 @@ class JdbcOrderEventOutboxTest {
         UUID memberId = UUID.fromString("018f0000-0000-7000-8000-000000000003");
         OrderEvent event = new OrderEvent(eventId, orderId, memberId, 1, Instant.EPOCH,
                 "correlation", new OrderEvent.Accepted(orderId, null, 0));
-        // When / Then
-        Assertions.assertThatThrownBy(() -> orderEventOutbox.append(event)).isInstanceOf(IllegalStateException.class);
+        // When
+        Throwable failure = Assertions.catchThrowable(() -> orderEventOutbox.append(event));
+        // Then
+        Assertions.assertThat(failure).isInstanceOf(IllegalStateException.class);
         Mockito.verifyNoInteractions(dataSource);
     }
 }

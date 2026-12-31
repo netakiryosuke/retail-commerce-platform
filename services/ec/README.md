@@ -1,6 +1,6 @@
 # EC バックエンドの開発基盤
 
-[設計書](../../docs/PRODUCT_PRICE_TAX_INVENTORY.md) のうち #48 は単体起動までを扱います。業務テーブル・業務 API・他サービス接続はありません。
+[設計書](../../docs/PRODUCT_PRICE_TAX_INVENTORY.md) のうち #48 は単体起動までを扱います。業務注文テーブル・業務 API・他サービス実運用接続はありません。
 
 JDK 25、Python 3、Docker Compose v2、Bash、curl、OpenSSL を用意し、このディレクトリで実行します。
 
@@ -18,7 +18,7 @@ DB はホストに公開しません。専用 DB `ec` とロール `ec_app` を�
 
 [会員基盤と同じ検査手順](../member/README.md)で Harness 0.6.0 の全 Java 規約セット、ビルド、埋め込み SQL、マイグレーションを検査します。OpenAPI は対象追加時に有効化されます。
 
-[一時除外 #68](https://github.com/netakiryosuke/retail-commerce-platform/issues/68) は業務 Domain が未作成の間の `layered.domain-dependency` だけです。#54 または先行する最初の業務 Domain 実装 と同じ PR で POM のこの除外を削除し、実際の Domain が検出されること、一時コピーで Domain から Infrastructure への依存が FAIL になること、元のコードで全規約の検査が通ることを確認してからマージします。
+[一時除外 #68](https://github.com/netakiryosuke/retail-commerce-platform/issues/68) の `layered.domain-dependency` は本差分の最初の実Domainイベント・portと同時に削除する。実際の Domain が検出されること、一時コピーで Domain から Infrastructure への依存が FAIL になること、元のコードで全規約の検査が通ることを実測してからマージする。
 
 差分検査は完全な Git 履歴で以下を実行します。
 
@@ -30,9 +30,9 @@ DB はホストに公開しません。専用 DB `ec` とロール `ec_app` を�
 
 ## #106 Outbox の業務接続候補（未起動）
 
-`application.outbox.OrderEvent` は共有v1の許可項目だけを型付きで扱う業務接続用の契約であり、業務Domain集約ではない。注文・会員・出荷等の正本UUID参照、新規v7 eventId、UTC時刻、安全整数、合計・送料・ポイント・文字境界を照合する。新規EC発行の業務キーは成立・取消ではorderId、出荷ではshipmentId、金融返品ではreturnIdから生成する。既存wireの不透明キー契約・fixtureは変更しない。取消のcancellationId・correlationId・eventIdは永続化済みの正本操作から受け取り、配信回復では生成しない。名称はマスタの確定値、相関IDや操作識別子は非PIIの元システム値とする。配送先/顧客名/原価/PAN/CVC等の任意JSONフィールドを受け付けない。
+`domain.event.OrderEvent` は確定済み業務事実を表すDomainイベントであり、共有v1の許可項目・局所制約と相関不変条件を型付きで保持する。注文集約そのものではない。注文・会員・出荷等の正本UUID参照、新規v7 eventId、UTC時刻、安全整数、合計・送料・ポイント・文字境界を照合する。新規EC発行の業務キーは成立・取消ではorderId、出荷ではshipmentId、金融返品ではreturnIdから生成する。既存wireの不透明キー契約・fixtureは変更しない。取消のcancellationId・correlationId・eventIdは永続化済みの正本操作から受け取り、配信回復では生成しない。名称はマスタの確定値、相関IDや操作識別子は非PIIの元システム値とする。配送先/顧客名/原価/PAN/CVC等の任意JSONフィールドを受け付けない。
 
-`OrderEventOutbox` のJDBC実装はEC書込TXを必須とし、実注文行を排他・会員照合して後続順序と元出荷参照を検証する。同じ確定eventId・業務キー・sequence・JSONの完全重複だけを冪等に扱い、内容不一致は失敗する。配信コードは短いREQUIRES_NEW TXで処理権を発行、固定topic/注文IDキーでACKを待ち、現在の処理権でのみ送信済みに更新する。異常時は同じ保存済みJSONを再送し、先行未送信を追い越さない。Kafkaクライアントとの接続はACK確認を必須とするポートで分離している。
+Domainの `domain.repository.OrderEventOutbox` のJDBC実装はEC書込TXを必須とし、実注文行を排他・会員照合して後続順序と元出荷参照を検証する。同じ確定eventId・業務キー・sequence・JSONの完全重複だけを冪等に扱い、内容不一致は失敗する。配信コードは短いREQUIRES_NEW TXで処理権を発行、固定topic/注文IDキーでACKを待ち、現在の処理権でのみ送信済みに更新する。異常時は同じ保存済みJSONを再送し、先行未送信を追い越さない。Kafkaクライアントとの接続はACK確認を必須とするポートで分離している。
 
 **この候補では実運用のBean・定期処理・Kafkaクライアント依存・本番migrationを登録していない。** #76の実注文表 `ec.ec_orders(id UUID PK)` が作られてから、その表と同時か後の番号のFlyway migrationに `ec.outbox_events(order_id UUID NOT NULL REFERENCES ec.ec_orders(id))` を追加する。隔離検証枝 `wip/dot-106-ec-outbox` の候補SQLの列・CHECK・UNIQUE・索引を再利用し、FKと正本の実テーブルを同時に検証する。既存のV1を書き換えず、確定migrationをPOMの既存Harness検査対象へ登録し、smokeで適用履歴とスキーマを確認する。この物理整備は#76の注文成立TXで必要だが、現在の#106設計・配信部品を#76に依存させない。
 
@@ -45,7 +45,7 @@ DB はホストに公開しません。専用 DB `ec` とロール `ec_app` を�
 本差分のテストは実際の `OrderEventOutbox`、`JdbcOrderEventOutbox`、`OutboxDeliveryStore`、`OrderEventKafkaPublisher`、`OutboxDeliveryJob` を専用のSpring TXプロキシで使用する。test resourceにだけ最小の `ec_orders(id,member_id)` と外部キー付きOutboxを準備する。#76の業務表・業務TX、実認可/監査、元集約・返金配賦の実照合を代替しない。
 
 1. Java 25 + Maven wrapperで `./mvnw -B -ntp clean verify` と既存 `./smoke.sh` を実行。共有v1正例6件に対し実エンコーダでwireの全項目を比較し、新規v7・既存v4参照、Unicode 200 codepoints、点数/金額境界を検査する。本番Flywayのmigration対象はV1のまま。
-2. 完全履歴のCI環境で、既存check-diffコマンドを候補の実HEADとmainのmerge-baseで実行する。追加提案はテストスコープKafkaクライアントと独立したfixture SQL検査executionだけ。fingerprintを取得し、必要なPO承認まで台帳・本番依存を変更しない。
+2. 完全履歴のCI環境で、既存check-diffコマンドを候補の実HEADとmainのmerge-baseで実行する。追加提案はDomain検証用のBoot管理Validation starter、テストスコープKafkaクライアント、独立fixture SQL検査execution、#68の一時除外削除。fingerprintを取得し、必要なPO承認まで台帳・本番依存を変更しない。
 3. `bash outbox-validation.sh` を同じJDK25/Docker実行環境で実行し、専用loopback PostgreSQLとKafkaコンテナに対して実際の型付き書込/並行処理/ACK喪失・再送/独立group offsetを確認する。環境変数だけで通常のアプリに入り込まない。テスト用のDB識別子とKafka cluster IDを照合してから移行・送信する。専用DBのwrong marker時はmigration履歴が作られないことを確認する。
 4. 本番Kafka transportの依存追加・設定は、この検証のテストadapter `FixtureKafkaTransport` からACK待機上限、idempotence、acks=allを引き継ぐ。本番Kafka client依存を追加する際は別の正確なPOM差分/fingerprintを承認後に登録する。実用Beanは#76の正本スキーマと必要認可・業務TXが整うまで有効にしない。#106の検証は候補のCIで明示実行し、既存CI定義の変更は別承認とする。
 

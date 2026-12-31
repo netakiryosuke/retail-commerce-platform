@@ -1,6 +1,6 @@
 package com.netakiryosuke.ec.infrastructure.outbox;
 
-import com.netakiryosuke.ec.application.outbox.OrderEvent;
+import com.netakiryosuke.ec.domain.event.OrderEvent;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;

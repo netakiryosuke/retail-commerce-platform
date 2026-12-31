@@ -4,16 +4,20 @@ import java.time.Duration;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
-import com.netakiryosuke.ec.application.outbox.OrderEvent;
-import com.netakiryosuke.ec.application.outbox.OrderEventOutbox;
+import com.netakiryosuke.ec.domain.event.OrderEvent;
+import com.netakiryosuke.ec.domain.repository.OrderEventOutbox;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.AdminClientConfig;
@@ -22,6 +26,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.TestInstance;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.StringDeserializer;
@@ -38,6 +43,7 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -185,14 +191,15 @@ class TypedOutboxIntegrationTest {
     void appendRequiresTransaction() {
         // Given
         TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
-        // When / Then
-        Assertions.assertThatThrownBy(this::appendAccepted)
-                .isInstanceOf(org.springframework.transaction.IllegalTransactionStateException.class);
+        // When
+        Throwable outsideTransaction = Assertions.catchThrowable(this::appendAccepted);
         transactionTemplate.executeWithoutResult(status -> {
             insertOrder(ORDER_ID, MEMBER_ID);
             appendAccepted();
             status.setRollbackOnly();
         });
+        // Then
+        Assertions.assertThat(outsideTransaction).isInstanceOf(IllegalTransactionStateException.class);
         Assertions.assertThat(outboxDeliveryStore.claim()).isEmpty();
         Assertions.assertThat(orderCount(ORDER_ID)).isZero();
     }
@@ -265,18 +272,17 @@ class TypedOutboxIntegrationTest {
             appendAccepted(OTHER_EVENT_ID, OTHER_ORDER_ID);
         });
         // When
-        try (var executor = Executors.newFixedThreadPool(2)) {
-            transactionTemplate.executeWithoutResult(status -> {
+        List<UUID> claimedIds;
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            claimedIds = transactionTemplate.execute(status -> {
                 jdbcClient.sql("SELECT event_id FROM ec.outbox_events WHERE event_id = :eventId FOR UPDATE")
                         .param("eventId", FIRST_EVENT_ID).query(UUID.class).single();
                 try {
-                    var results = executor.<Optional<ClaimedOutboxEvent>>invokeAll(
+                    List<Future<Optional<ClaimedOutboxEvent>>> results = executor.<Optional<ClaimedOutboxEvent>>invokeAll(
                             List.of(outboxDeliveryStore::claim, outboxDeliveryStore::claim), 10, TimeUnit.SECONDS);
                     // 別TXで先行行が必ずロックされている間に二つのclaim結果を確認する。
-                    List<UUID> claimedIds = java.util.stream.Stream.concat(
-                            results.get(0).get().stream(), results.get(1).get().stream())
+                    return Stream.concat(results.get(0).get().stream(), results.get(1).get().stream())
                             .map(ClaimedOutboxEvent::eventId).toList();
-                    Assertions.assertThat(claimedIds).containsExactly(OTHER_EVENT_ID);
                 } catch (InterruptedException exception) {
                     Thread.currentThread().interrupt();
                     throw new IllegalStateException(exception);
@@ -285,6 +291,8 @@ class TypedOutboxIntegrationTest {
                 }
             });
         }
+        // Then
+        Assertions.assertThat(claimedIds).containsExactly(OTHER_EVENT_ID);
         Assertions.assertThat(outboxDeliveryStore.claim().orElseThrow().eventId()).isEqualTo(FIRST_EVENT_ID);
     }
 
@@ -294,22 +302,24 @@ class TypedOutboxIntegrationTest {
         // Given
         TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
         transactionTemplate.executeWithoutResult(status -> insertOrder(ORDER_ID, MEMBER_ID));
-        // When / Then
-        Assertions.assertThatThrownBy(() -> transactionTemplate.executeWithoutResult(status -> appendCancelled()))
-                .isInstanceOf(IllegalStateException.class);
-        Assertions.assertThatThrownBy(() -> transactionTemplate.executeWithoutResult(status ->
-                appendAccepted(FIRST_EVENT_ID, ORDER_ID, OTHER_ORDER_ID, "correlation")))
-                .isInstanceOf(IllegalStateException.class);
+        // When
+        Throwable missingSequence = Assertions.catchThrowable(() ->
+                transactionTemplate.executeWithoutResult(status -> appendCancelled()));
+        Throwable wrongMember = Assertions.catchThrowable(() -> transactionTemplate.executeWithoutResult(status ->
+                appendAccepted(FIRST_EVENT_ID, ORDER_ID, OTHER_ORDER_ID, "correlation")));
         transactionTemplate.executeWithoutResult(status -> {
             appendAccepted();
             appendAccepted();
         });
-        Assertions.assertThatThrownBy(() -> transactionTemplate.executeWithoutResult(status ->
-                appendAccepted(FIRST_EVENT_ID, ORDER_ID, MEMBER_ID, "different-correlation")))
-                .isInstanceOf(IllegalStateException.class);
-        Assertions.assertThatThrownBy(() -> transactionTemplate.executeWithoutResult(status ->
-                appendAccepted(SECOND_EVENT_ID, ORDER_ID, MEMBER_ID, "correlation")))
-                .isInstanceOf(IllegalStateException.class);
+        Throwable changedPayload = Assertions.catchThrowable(() -> transactionTemplate.executeWithoutResult(status ->
+                appendAccepted(FIRST_EVENT_ID, ORDER_ID, MEMBER_ID, "different-correlation")));
+        Throwable changedEventId = Assertions.catchThrowable(() -> transactionTemplate.executeWithoutResult(status ->
+                appendAccepted(SECOND_EVENT_ID, ORDER_ID, MEMBER_ID, "correlation")));
+        // Then
+        Assertions.assertThat(missingSequence).isInstanceOf(IllegalStateException.class);
+        Assertions.assertThat(wrongMember).isInstanceOf(IllegalStateException.class);
+        Assertions.assertThat(changedPayload).isInstanceOf(IllegalStateException.class);
+        Assertions.assertThat(changedEventId).isInstanceOf(IllegalStateException.class);
         Assertions.assertThat(outboxDeliveryStore.backlog().unsentCount()).isEqualTo(1);
         Assertions.assertThat(jdbcClient.sql("SELECT business_key FROM ec.outbox_events WHERE event_id = :eventId")
                 .param("eventId", FIRST_EVENT_ID).query(String.class).single())
@@ -323,21 +333,25 @@ class TypedOutboxIntegrationTest {
         TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
         transactionTemplate.executeWithoutResult(status -> insertOrder(ORDER_ID, MEMBER_ID));
         // When
-        try (var executor = Executors.newSingleThreadExecutor()) {
-            transactionTemplate.executeWithoutResult(status -> {
+        Throwable lockedFailure;
+        try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            lockedFailure = transactionTemplate.execute(status -> {
                 jdbcClient.sql("SELECT id FROM ec.ec_orders WHERE id = :orderId FOR UPDATE")
                         .param("orderId", ORDER_ID).query(UUID.class).single();
-                var blocked = executor.submit(() -> transactionTemplate.executeWithoutResult(workerStatus -> {
+                Future<?> blocked = executor.submit(() -> transactionTemplate.executeWithoutResult(workerStatus -> {
                     jdbcClient.sql("SET LOCAL lock_timeout = '500ms'").update();
                     appendAccepted();
                 }));
-                // Then: 元注文ロックが保持された状態の別TXでは失敗する。
-                Assertions.assertThatThrownBy(() -> blocked.get(5, TimeUnit.SECONDS))
-                        .isInstanceOf(ExecutionException.class).hasCauseInstanceOf(IllegalStateException.class);
+                // 元注文ロックを保持したまま別TXの結果を取得する。
+                Throwable failure = Assertions.catchThrowable(() -> blocked.get(5, TimeUnit.SECONDS));
                 Assertions.assertThat(outboxDeliveryStore.backlog().unsentCount()).isZero();
+                return failure;
             });
         }
         transactionTemplate.executeWithoutResult(status -> appendAccepted());
+        // Then
+        Assertions.assertThat(lockedFailure).isInstanceOf(ExecutionException.class)
+                .hasCauseInstanceOf(IllegalStateException.class);
         Assertions.assertThat(outboxDeliveryStore.backlog().unsentCount()).isEqualTo(1);
     }
 
@@ -351,19 +365,23 @@ class TypedOutboxIntegrationTest {
             appendAccepted();
             appendCancelled();
         });
-        // When / Then
-        Assertions.assertThatThrownBy(() -> transactionTemplate.executeWithoutResult(status ->
-                appendRefund(ORDER_ID, SHIPMENT_ID, 3))).isInstanceOf(IllegalStateException.class);
+        // When
+        Throwable cancelledOrder = Assertions.catchThrowable(() -> transactionTemplate.executeWithoutResult(status ->
+                appendRefund(ORDER_ID, SHIPMENT_ID, 3)));
         transactionTemplate.executeWithoutResult(status -> {
             insertOrder(OTHER_ORDER_ID, MEMBER_ID);
             appendAccepted(OTHER_EVENT_ID, OTHER_ORDER_ID);
             appendShipped(OTHER_ORDER_ID);
         });
-        Assertions.assertThatThrownBy(() -> transactionTemplate.executeWithoutResult(status ->
-                appendRefund(OTHER_ORDER_ID, OTHER_ORDER_ID, 3))).isInstanceOf(IllegalStateException.class);
-        Assertions.assertThatThrownBy(() -> transactionTemplate.executeWithoutResult(status ->
-                appendRefund(OTHER_ORDER_ID, SHIPMENT_ID, 4))).isInstanceOf(IllegalStateException.class);
+        Throwable wrongShipment = Assertions.catchThrowable(() -> transactionTemplate.executeWithoutResult(status ->
+                appendRefund(OTHER_ORDER_ID, OTHER_ORDER_ID, 3)));
+        Throwable missingSequence = Assertions.catchThrowable(() -> transactionTemplate.executeWithoutResult(status ->
+                appendRefund(OTHER_ORDER_ID, SHIPMENT_ID, 4)));
         transactionTemplate.executeWithoutResult(status -> appendRefund(OTHER_ORDER_ID, SHIPMENT_ID, 3));
+        // Then
+        Assertions.assertThat(cancelledOrder).isInstanceOf(IllegalStateException.class);
+        Assertions.assertThat(wrongShipment).isInstanceOf(IllegalStateException.class);
+        Assertions.assertThat(missingSequence).isInstanceOf(IllegalStateException.class);
         Assertions.assertThat(jdbcClient.sql("SELECT business_key FROM ec.outbox_events WHERE event_id = :eventId")
                 .param("eventId", THIRD_EVENT_ID).query(String.class).single())
                 .isEqualTo("returnrefunded:" + RETURN_ID);
@@ -383,28 +401,31 @@ class TypedOutboxIntegrationTest {
             appendAccepted();
         });
         ClaimedOutboxEvent claimed = outboxDeliveryStore.claim().orElseThrow();
-        try (var firstConsumer = consumer(bootstrapServers);
-             var secondConsumer = consumer(bootstrapServers)) {
+        boolean staleAcknowledgement;
+        // When
+        try (KafkaConsumer<String, String> firstConsumer = consumer(bootstrapServers);
+             KafkaConsumer<String, String> secondConsumer = consumer(bootstrapServers)) {
             subscribeAtEnd(firstConsumer, topic);
             subscribeAtEnd(secondConsumer, topic);
-            // When: 最初のACKをDBに反映できず、期限切れ後に同じイベントを再送する。
-            try (var firstTransport = new FixtureKafkaTransport(bootstrapServers)) {
+            // 最初のACKをDBに反映できず、期限切れ後に同じイベントを再送する。
+            try (FixtureKafkaTransport firstTransport = new FixtureKafkaTransport(bootstrapServers)) {
                 Assertions.assertThat(new OrderEventKafkaPublisher(firstTransport).publish(claimed)).isTrue();
             }
             jdbcClient.sql("""
                     UPDATE ec.outbox_events SET lease_until = CURRENT_TIMESTAMP - INTERVAL '1 second'
                     WHERE event_id = :eventId
                     """).param("eventId", FIRST_EVENT_ID).update();
-            try (var restartedTransport = new FixtureKafkaTransport(bootstrapServers)) {
+            try (FixtureKafkaTransport restartedTransport = new FixtureKafkaTransport(bootstrapServers)) {
                 new OutboxDeliveryJob(outboxDeliveryStore,
                         new OrderEventKafkaPublisher(restartedTransport)).deliverNext();
             }
-            Assertions.assertThat(outboxDeliveryStore.acknowledge(claimed)).isFalse();
-            // Then
+            staleAcknowledgement = outboxDeliveryStore.acknowledge(claimed);
             assertReceivedTwice(firstConsumer, claimed);
             assertReceivedTwice(secondConsumer, claimed);
-            Assertions.assertThat(outboxDeliveryStore.backlog().unsentCount()).isZero();
         }
+        // Then
+        Assertions.assertThat(staleAcknowledgement).isFalse();
+        Assertions.assertThat(outboxDeliveryStore.backlog().unsentCount()).isZero();
     }
 
     private static void requireFixtureKafka(String bootstrapServers, String clusterId) throws Exception {
@@ -444,8 +465,8 @@ class TypedOutboxIntegrationTest {
         TopicPartition partition = null;
         long lastOffset = -1;
         for (int attempt = 0; attempt < 20 && received < 2; attempt++) {
-            for (var record : consumer.poll(Duration.ofSeconds(1))) {
-                if (claimed.orderId().toString().equals(record.key())) {
+            for (ConsumerRecord<String, String> record : consumer.poll(Duration.ofSeconds(1))) {
+                if (Objects.equals(claimed.orderId().toString(), record.key())) {
                     Assertions.assertThat(record.value()).isEqualTo(claimed.payload());
                     Assertions.assertThat(record.offset()).isGreaterThan(lastOffset);
                     lastOffset = record.offset();

@@ -1,6 +1,6 @@
 package com.netakiryosuke.ec.infrastructure.outbox;
 
-import com.netakiryosuke.ec.application.outbox.OrderEvent;
+import com.netakiryosuke.ec.domain.event.OrderEvent;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import tools.jackson.databind.json.JsonMapper;

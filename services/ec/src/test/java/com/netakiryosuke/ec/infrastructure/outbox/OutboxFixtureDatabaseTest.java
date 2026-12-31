@@ -1,6 +1,8 @@
 package com.netakiryosuke.ec.infrastructure.outbox;
 
 import java.sql.SQLException;
+import java.util.Arrays;
+import java.util.List;
 import javax.sql.DataSource;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
@@ -18,7 +20,7 @@ class OutboxFixtureDatabaseTest {
             "jdbc:postgresql://127.0.0.1:65536/ec_outbox_test"
         };
         // When
-        java.util.List<Throwable> failures = java.util.Arrays.stream(urls)
+        List<Throwable> failures = Arrays.stream(urls)
                 .map(url -> Assertions.catchThrowable(() -> OutboxFixtureDatabase.guarded(url,
                         "0123456789abcdef0123456789abcdef0123456789abcdef",
                         "0123456789abcdef0123456789abcdef0123456789abcdef", "127.0.0.1", 5432, null)))

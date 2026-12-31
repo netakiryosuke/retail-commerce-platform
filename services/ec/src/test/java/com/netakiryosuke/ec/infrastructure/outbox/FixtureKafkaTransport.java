@@ -1,5 +1,6 @@
 package com.netakiryosuke.ec.infrastructure.outbox;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -31,12 +32,12 @@ final class FixtureKafkaTransport implements AcknowledgedKafkaTransport, AutoClo
         try {
             producer.send(new ProducerRecord<>(topic, key, payload)).get(40, TimeUnit.SECONDS);
         } catch (ExecutionException | TimeoutException | RuntimeException exception) {
-            throw new IllegalStateException("Kafka ACKを確認できませんでした");
+            throw new IllegalStateException("Kafka ACKを確認できませんでした", exception);
         }
     }
 
     @Override
     public void close() {
-        producer.close(java.time.Duration.ofSeconds(10));
+        producer.close(Duration.ofSeconds(10));
     }
 }

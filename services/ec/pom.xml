@@ -26,6 +26,10 @@
     </dependency>
     <dependency>
       <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-validation</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-flyway</artifactId>
     </dependency>
     <dependency>
@@ -107,10 +111,6 @@
             <ruleSet>spring</ruleSet>
             <ruleSet>testing</ruleSet>
           </ruleSets>
-          <!-- #68 業務 Domain がない基盤限定。最初の Domain 実装と同時に削除する。 -->
-          <disabledRules>
-            <disabledRule>layered.domain-dependency</disabledRule>
-          </disabledRules>
           <ruleSettings>
             <spring.pathPattern>/[a-z][a-z0-9/{}-]*</spring.pathPattern>
           </ruleSettings>

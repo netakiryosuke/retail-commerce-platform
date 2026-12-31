@@ -1,7 +1,7 @@
 package com.netakiryosuke.ec.infrastructure.outbox;
 
-import com.netakiryosuke.ec.application.outbox.OrderEvent;
-import com.netakiryosuke.ec.application.outbox.OrderEventOutbox;
+import com.netakiryosuke.ec.domain.event.OrderEvent;
+import com.netakiryosuke.ec.domain.repository.OrderEventOutbox;
 import java.sql.Types;
 import java.util.UUID;
 import javax.sql.DataSource;

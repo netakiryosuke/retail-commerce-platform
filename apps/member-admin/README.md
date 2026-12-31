@@ -39,3 +39,15 @@ Server Component が BFF として `server-only` の固定モックを読み、C
 - SSO終了URLは専用clientと登録済み戻り先だけとし、アプリの永続失効とCookie削除より前には誘導しない。Back-channel logoutの検証後は専用ストアに失効・再送記録を永続化してから成功応答する。
 
 実IdP設定・専用Auth.js/暗号化セッションストアの配線、期限・refresh・並行失効・復旧ゲート、SSO終了とBack-channel logout配信、保護APIへの現行性確認とMethod Security、実ブラウザ結合試験は後続の必須作業。JWTの署名済み権限だけで実会員データにアクセスさせない。現段階のunit testは署名fixtureでMFA/issuer/audience/client/roles・Cookie設定を検証する。
+
+## 会員管理BFF専用認証DB（#37）
+
+顧客・EC管理・会員・KeycloakのDB/ロール/鍵は再利用しない。#115の既存001〜004の契約を専用論理DB `member_admin_auth` に適用する。アプリロールは非所有の `member_admin_auth_app`、所有者は別ロール。現在はサーバー内部のストアとPostgreSQLアダプターまでであり、Auth.js・公開ログイン・BCL HTTP入口は未配線。
+
+使い捨てのPostgreSQL 17.12検証インスタンスだけを新規に起動し、所有者 `member_admin_auth_owner` で `postgres` DBに接続して `db/init-local.sql` を適用する。インスタンスは専用privateデータディレクトリ・未使用ポート・127.0.0.1へのみlistenし、所有者パスワード、アプリパスワード、64桁小文字hexの検証マーカーはその都度ランダム生成して環境変数で渡す。パスワードをCLI引数・ログ・Gitへ記載しない。初期化と実DBテストは専用fixture以外に実行しない。
+
+- `MEMBER_ADMIN_AUTH_TEST_APP_PASSWORD` / `MEMBER_ADMIN_AUTH_TEST_MARKER` は初期化用の使い捨て値。
+- `MEMBER_ADMIN_AUTH_TEST_ISOLATED=true`、同じ数値loopbackホスト・明示ポート・専用DBの `MEMBER_ADMIN_AUTH_TEST_DATABASE_URL` と `MEMBER_ADMIN_AUTH_TEST_ADMIN_DATABASE_URL`、同じマーカーを設定して `npm run test:postgres` を実行。アプリ/所有者の接続をいずれもDB内マーカーと照合してからテストする。
+- `npm test` はDBへ接続しないunit test。実DBでは独立poolのrefresh/失効競合、受付停止・DB障害観測、復旧後の旧参照/古い認証時刻の拒否、DB起動時刻不一致を確認する。
+
+復旧時は顧客BFFと同じく外部入口を遮断してから専用DB所有者が `db/operations/close.sql` / `recover.sql` を実行する。障害前世代を観測しなかったBFFは復旧後に再起動し、旧セッションを復元しない。受付再開には旧参照拒否・新認証の確認が必要。これは実運用の自動復旧や認証入口の公開を意味しない。

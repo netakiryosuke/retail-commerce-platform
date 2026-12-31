@@ -8,6 +8,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -32,7 +33,7 @@ class AuthorizationApplicationService {
             return List.of();
         }
         Authorization candidate = observed.orElseThrow();
-        if (!merchantId.equals(candidate.merchantId()) || !merchantAttemptId.equals(candidate.merchantAttemptId())) {
+        if (!Objects.equals(merchantId, candidate.merchantId()) || !merchantAttemptId.equals(candidate.merchantAttemptId())) {
             throw new IllegalStateException("Stored authorization scope mismatch");
         }
         return List.of(resolve(candidate));
@@ -43,7 +44,7 @@ class AuthorizationApplicationService {
         requireMerchant(merchantId);
         Authorization authorization = authorizationRepository.findByMerchantIdAndId(merchantId, authorizationId)
                 .orElseThrow(AuthorizationNotFoundException::new);
-        if (!merchantId.equals(authorization.merchantId()) || !authorizationId.equals(authorization.id())) {
+        if (!Objects.equals(merchantId, authorization.merchantId()) || !authorizationId.equals(authorization.id())) {
             throw new IllegalStateException("Stored authorization scope mismatch");
         }
         return resolve(authorization);

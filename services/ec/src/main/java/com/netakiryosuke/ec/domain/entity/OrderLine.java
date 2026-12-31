@@ -81,9 +81,6 @@ public record OrderLine(
         this.allocatedDiscount = allocatedDiscount;
         this.chargeAmount = chargeAmount;
         DomainValidator.validate(this);
-        if (lineId.equals(sourceCheckoutLineId)) {
-            throw new IllegalArgumentException("Order line must have its own identifier");
-        }
         // 使用ポイントは商品税込額の値引きであり、送料・税内訳の再計算はこの明細では行わない。
         if (usedPoints != allocatedDiscount || allocatedDiscount > grossAmount
                 || (!pointRedeemAllowed && usedPoints != 0) || grossAmount - allocatedDiscount != chargeAmount) {

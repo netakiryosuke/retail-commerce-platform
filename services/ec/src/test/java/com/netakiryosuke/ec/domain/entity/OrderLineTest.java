@@ -102,13 +102,16 @@ class OrderLineTest {
     }
 
     @Test
-    @DisplayName("固定明細の独立したIDと採用価格種別を必須とする")
-    void rejectsMissingOrReusedIdentifier() {
+    @DisplayName("固定明細IDと元Checkout明細IDを別項目として保持し、必須値の欠損を拒否する")
+    void retainsIdentifiersIndependently() {
         // Given
-        // When・Then
+        // When
+        OrderLine line = line(checkoutLineId, "分類", "商品", 1, 100,
+                PriceType.INCLUSIVE, 800, true, true, "rule", 100, 0, 0, 100);
+        // Then
+        Assertions.assertThat(line.lineId()).isEqualTo(checkoutLineId);
+        Assertions.assertThat(line.sourceCheckoutLineId()).isEqualTo(checkoutLineId);
         Assertions.assertThatIllegalArgumentException().isThrownBy(() -> line(null, "分類", "商品", 1, 100,
-                PriceType.INCLUSIVE, 800, true, true, "rule", 100, 0, 0, 100));
-        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> line(checkoutLineId, "分類", "商品", 1, 100,
                 PriceType.INCLUSIVE, 800, true, true, "rule", 100, 0, 0, 100));
         Assertions.assertThatIllegalArgumentException().isThrownBy(() -> line(lineId, "分類", "商品", 1, 100,
                 null, 800, true, true, "rule", 100, 0, 0, 100));

@@ -28,7 +28,6 @@ function authHandlers(onStoreError: () => void) {
   const auth = createAuthConfig(settings, store, verifier);
   const jwt = auth.callbacks?.jwt;
   if (!jwt) throw new Error("Missing session callback");
-  // Auth.js はコールバックの例外を匿名応答に変換する。障害時にCookie削除を返さないよう要求単位で識別する。
   return NextAuth({
     ...auth,
     callbacks: {
@@ -50,7 +49,6 @@ const unavailable = () => new Response(null, { status: 503, headers: { "Cache-Co
 export async function customerAuthentication(request: NextRequest) {
   const path = request.nextUrl.pathname;
   try {
-    // Auth.js 標準の signout はDB失効を保証しないため、許可する操作を限定する。
     if (request.method === "POST" && path === "/api/auth/signout") {
       return await customerLogout(request, configuration(), dependenciesForSession().store);
     }

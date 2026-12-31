@@ -48,7 +48,7 @@
 
 | 項目名 | 型 | 必須・書式 | 説明 |
 |---|---|---|---|
-| `content` | Inventory[] | 必須、最小0件、最大100件 |  |
+| `content` | Inventory[] | 必須、最小0件、最大100件 | [在庫照会](lookup-inventory.md)と同一表現。各要素の `updatedAt` は必須 |
 | `number` | 整数 | 必須、最小0 | ページ番号 |
 | `size` | 整数 | 必須、最小1 | ページサイズ |
 | `totalElements` | 整数 | 必須、最小0 | 全件数 |
@@ -77,6 +77,7 @@
       "reserved": 2,
       "available": 8,
       "version": 1,
+      "updatedAt": "2026-12-30T09:45:00Z",
       "evaluatedAt": "2026-12-30T10:00:00Z"
     }
   ],

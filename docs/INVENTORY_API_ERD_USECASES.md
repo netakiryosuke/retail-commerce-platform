@@ -65,6 +65,8 @@ flowchart LR
 
 在庫登録時の商品SKU存在確認は用途限定商品マスタAPI GET /products/{productId}/skus/{skuId}（承認済み#116のSKU照会に用途限定の inventory.product.read M2M権限、原価/価格管理権限なし）をDB TX外で実施。登録入力のproductIdはSKUの所属照合用で、在庫の正本キーはSKU IDのみ。未知・所属不一致SKUには登録不可、販売可否自体はECが商品マスタの最新公開情報・掲載状態を検証。登録済みSKUの在庫を商品廃止で破壊しない。ECが指定するcheckout/order/shipment/return IDは認可されたEC backendの永続参照。顧客データ・価格・原価は保持しない。
 
+**#250 応答表現見直し候補（未承認）**：通常の `Inventory` はDomain Entity/VOとBean Validationを活用し、画面用の応答DTOや残高の二重モデルを作らない。ERD `inventory_balances.updated_at` に保存されるサーバー更新時刻（初回登録/実在庫残高行更新時、Instant、PostgreSQLマイクロ秒精度）を `updatedAt` として通常の在庫検索・登録・照会の成功応答に必須追加する。現在の在庫Domain実装候補のInventory.updatedAtと整合。既存 `evaluatedAt` は引当等を評価する一貫したスナップショットの時刻で、残高更新時刻ではない。予約の期限到来等でreserved/availableが変化しても残高行を実際に変更しない限りupdatedAtは変更しない。現在のreserved（DomainのeffectiveReserved）・availableの派生値および評価時刻は従来のHTTP表現へ写像し、永続カウンタ追加や重複DTOは不要。EC用途限定の `InventoryAvailability` はskuId/available/evaluatedAtのみ（updatedAt・実在庫・引当済数・版を追加しない）。在庫登録POSTの入力は既存skuId/productId（所属確認）だけで、productIdを在庫残高の正本に追加せず、数量・版・時刻はサーバー決定。別の入力DTO/写像を使う必要があるのは登録時Domainの属性・所属確認用入力との差があるため。管理用API・M2M認可・HTTP Methodは変更しない。未実装契約のrequired応答追加として実装/BFF検証を揃える（厳格スキーマでは差分になる）。受入：登録0残高でupdatedAtをサーバー確定、一覧/単一照会で同じ保存時刻、予約の失効/評価だけで更新時刻を書換えない、入力から時刻を変更不可・ECの限定応答/権限不変。
+
 ## 2. 状態・同時実行
 
 実在庫 onHand >=0、effectiveReserved = 現時点における有効な HELD（expiresAt>now）＋COMMITTED の明細数量集計、available=onHand−effectiveReserved >=0。実在庫だけをSKU行に保持、引当済数と販売可能数は予約から導出し二重正本にしない。GETは一貫したスナップショット・1つの現在時刻で評価、期限経過HeldはEXPIREDと表示する（読取で状態変更・履歴追記しない）。予約への次の書込でEXPIREDを確定し、失効履歴を追記可。期限を過ぎた予約を再利用せず、期限切れ処理の遅延でも在庫販売を妨げない。常駐在庫ジョブなし。集計負荷が顕在化した場合のみ永続カウンタの導入を再設計する。
@@ -186,7 +188,7 @@ erDiagram
 
 ### 3.1 API・Domain・DBの型と制約（#131/#143）
 
-既存OpenAPIの範囲を明記する。新しいAPIフィールドやJSON/HTTP契約、業務制約は追加しない。APIの `id`、`delta`、`kind`、`lines`、`attemptId` 等はControllerで上記Java引数に対応させる。
+既存OpenAPIの範囲を明記する。#250の通常Inventory応答に限る必須updatedAt追加候補（§1）を除き、新しいAPIフィールドやJSON/HTTP契約、業務制約は追加しない。APIの `id`、`delta`、`kind`、`lines`、`attemptId` 等はControllerで上記Java引数に対応させる。
 
 | 対象 | API・Domain | 物理型・制約 |
 |---|---|---|

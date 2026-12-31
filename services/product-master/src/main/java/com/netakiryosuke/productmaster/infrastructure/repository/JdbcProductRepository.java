@@ -33,17 +33,17 @@ public class JdbcProductRepository implements ProductRepository {
     @Override
     public Optional<Product> findById(UUID productId) {
         return jdbcTemplate.query("""
-                SELECT p.id AS product_id, p.code AS product_code, p.name AS product_name,
-                       p.brand_id, p.category_id, p.status AS product_status,
-                       p.version AS product_version, p.updated_at AS product_updated_at,
-                       s.id AS sku_id, s.code AS sku_code, s.jan, s.color, s.size,
-                       s.tax_classification_id, s.standard_price_yen, s.standard_price_type,
-                       s.point_earn_allowed, s.point_redeem_allowed, s.status AS sku_status,
-                       s.version AS sku_version, s.updated_at AS sku_updated_at
-                FROM product_master.products AS p
-                LEFT JOIN product_master.skus AS s ON s.product_id = p.id
-                WHERE p.id = :productId
-                ORDER BY s.id
+                SELECT products.id AS product_id, products.code AS product_code, products.name AS product_name,
+                       products.brand_id, products.category_id, products.status AS product_status,
+                       products.version AS product_version, products.updated_at AS product_updated_at,
+                       skus.id AS sku_id, skus.code AS sku_code, skus.jan, skus.color, skus.size,
+                       skus.tax_classification_id, skus.standard_price_yen, skus.standard_price_type,
+                       skus.point_earn_allowed, skus.point_redeem_allowed, skus.status AS sku_status,
+                       skus.version AS sku_version, skus.updated_at AS sku_updated_at
+                FROM product_master.products
+                LEFT JOIN product_master.skus ON skus.product_id = products.id
+                WHERE products.id = :productId
+                ORDER BY skus.id
                 """, Map.of("productId", productId), JdbcProductRepository::mapProduct);
     }
 

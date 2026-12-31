@@ -29,4 +29,27 @@ class MasterTest {
         Assertions.assertThat(retired.retire(now)).isSameAs(retired);
         Assertions.assertThatThrownBy(() -> retired.update("新名称", now)).isInstanceOf(IllegalStateException.class);
     }
+
+    @Test
+    @DisplayName("ブランド・分類の必須IDと版の境界を生成時に検証する")
+    void validatesIdsAndVersions() {
+        UUID id = UUID.randomUUID();
+        Instant now = Instant.parse("2027-01-01T00:00:00Z");
+        Assertions.assertThat(new Brand(id, "B", "ブランド", MasterStatus.ACTIVE, 0, now).version()).isZero();
+        Assertions.assertThat(new ProductCategory(id, "C", "分類", null, MasterStatus.ACTIVE, 1, now).version())
+                .isEqualTo(1);
+        Assertions.assertThat(new TaxClassification(id, "T", "一般品", MasterStatus.ACTIVE, 0, now).version()).isZero();
+        Assertions.assertThatThrownBy(() -> new Brand(id, "B", "ブランド", MasterStatus.ACTIVE, -1, now))
+                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> new ProductCategory(id, "C", "分類", null, MasterStatus.ACTIVE, -1, now))
+                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> new TaxClassification(id, "T", "一般品", MasterStatus.ACTIVE, -1, now))
+                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> new Brand(null, "B", "ブランド", MasterStatus.ACTIVE, 0, now))
+                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> new ProductCategory(null, "C", "分類", null, MasterStatus.ACTIVE, 0, now))
+                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> new TaxClassification(null, "T", "一般品", MasterStatus.ACTIVE, 0, now))
+                .isInstanceOf(ConstraintViolationException.class);
+    }
 }

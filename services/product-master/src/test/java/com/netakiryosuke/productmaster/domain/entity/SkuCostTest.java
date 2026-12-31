@@ -53,6 +53,20 @@ class SkuCostTest {
         Assertions.assertThat(cost(7654321, NOW, null).toString()).doesNotContain("7654321");
     }
 
+    @Test
+    @DisplayName("原価版の必須IDと版の境界を生成時に検証する")
+    void validatesIdsAndVersions() {
+        UUID costId = UUID.randomUUID();
+        Assertions.assertThat(cost(600, NOW, null).version()).isZero();
+        Assertions.assertThat(new SkuCost(costId, SKU_ID, 600, NOW, null, 1, NOW).version()).isEqualTo(1);
+        Assertions.assertThatThrownBy(() -> new SkuCost(costId, SKU_ID, 600, NOW, null, -1, NOW))
+                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> new SkuCost(null, SKU_ID, 600, NOW, null, 0, NOW))
+                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> new SkuCost(costId, null, 600, NOW, null, 0, NOW))
+                .isInstanceOf(ConstraintViolationException.class);
+    }
+
     private static SkuCost cost(long amount, Instant effectiveFrom, Instant effectiveTo) {
         return new SkuCost(UUID.randomUUID(), SKU_ID, amount, effectiveFrom, effectiveTo, 0, NOW);
     }

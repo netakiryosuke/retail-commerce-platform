@@ -127,11 +127,15 @@ class ProductTest {
         Assertions.assertThat(product.name()).isEqualTo(supplementary.repeat(200));
         Assertions.assertThatThrownBy(() -> product.update(supplementary.repeat(201), BRAND_ID, CATEGORY_ID, NOW))
                 .isInstanceOf(ConstraintViolationException.class);
-        Assertions.assertThatThrownBy(() -> sku("SKU-1", null, "e\u0301".repeat(33), null))
+        String combining = "e\u0301".repeat(32);
+        Assertions.assertThat(sku("SKU-1", null, combining, null).color()).isEqualTo(combining);
+        Assertions.assertThatThrownBy(() -> sku("SKU-1", null, combining + "e", null))
                 .isInstanceOf(ConstraintViolationException.class);
         Assertions.assertThatThrownBy(() -> sku("SKU-1", null, "", null))
                 .isInstanceOf(ConstraintViolationException.class);
         Assertions.assertThatThrownBy(() -> sku("SKU-1", null, "\uD800", null))
+                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> sku("SKU-1", null, "\uDC00", null))
                 .isInstanceOf(ConstraintViolationException.class);
         Assertions.assertThatThrownBy(() -> sku("SKU-1", null, "\0", null))
                 .isInstanceOf(ConstraintViolationException.class);
@@ -150,6 +154,69 @@ class ProductTest {
         Assertions.assertThatThrownBy(() -> new StandardPrice(0, null)).isInstanceOf(ConstraintViolationException.class);
         Assertions.assertThatThrownBy(() -> new Sku(UUID.randomUUID(), PRODUCT_ID, "SKU-1", null, null, null,
                 TAX_CLASSIFICATION_ID, STANDARD_PRICE, null, true, MasterStatus.ACTIVE, 0, NOW))
+                .isInstanceOf(ConstraintViolationException.class);
+    }
+
+    @Test
+    @DisplayName("SKU更新時にID・所属商品ID・業務コードを変更できない")
+    void rejectsSkuIdentityChanges() {
+        Sku sku = sku("SKU-1", null, null, null);
+        Product product = product(List.of(sku));
+        Sku changedId = new Sku(UUID.randomUUID(), PRODUCT_ID, sku.code(), null, null, null,
+                TAX_CLASSIFICATION_ID, STANDARD_PRICE, true, true, MasterStatus.ACTIVE, 0, NOW);
+        Sku changedProductId = new Sku(sku.id(), UUID.randomUUID(), sku.code(), null, null, null,
+                TAX_CLASSIFICATION_ID, STANDARD_PRICE, true, true, MasterStatus.ACTIVE, 0, NOW);
+        Sku changedCode = new Sku(sku.id(), PRODUCT_ID, "OTHER-CODE", null, null, null,
+                TAX_CLASSIFICATION_ID, STANDARD_PRICE, true, true, MasterStatus.ACTIVE, 0, NOW);
+        Assertions.assertThatThrownBy(() -> product.updateSku(changedId, NOW)).isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> product.updateSku(changedProductId, NOW)).isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> product.updateSku(changedCode, NOW)).isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThat(product.skus()).containsExactly(sku);
+        Assertions.assertThat(product.version()).isZero();
+    }
+
+    @Test
+    @DisplayName("商品とSKUの版は0以上でなければならない")
+    void validatesVersions() {
+        Sku sku = sku("SKU-1", null, null, null);
+        Product initial = product(List.of(sku));
+        Assertions.assertThat(initial.version()).isZero();
+        Assertions.assertThat(sku.version()).isZero();
+        Product restored = new Product(PRODUCT_ID, "P", "商品", BRAND_ID, CATEGORY_ID,
+                MasterStatus.ACTIVE, 1, NOW, List.of(sku));
+        Assertions.assertThat(restored.version()).isEqualTo(1);
+        Sku restoredSku = new Sku(sku.id(), PRODUCT_ID, sku.code(), null, null, null,
+                TAX_CLASSIFICATION_ID, STANDARD_PRICE, true, true, MasterStatus.ACTIVE, 1, NOW);
+        Assertions.assertThat(restoredSku.version()).isEqualTo(1);
+        Assertions.assertThatThrownBy(() -> new Product(PRODUCT_ID, "P", "商品", BRAND_ID, CATEGORY_ID,
+                MasterStatus.ACTIVE, -1, NOW, List.of(sku))).isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> new Sku(sku.id(), PRODUCT_ID, sku.code(), null, null, null,
+                TAX_CLASSIFICATION_ID, STANDARD_PRICE, true, true, MasterStatus.ACTIVE, -1, NOW))
+                .isInstanceOf(ConstraintViolationException.class);
+    }
+
+    @Test
+    @DisplayName("商品・SKUの必須IDとSKU集合のnullを生成時に拒否する")
+    void rejectsNullRequiredIdsAndSkus() {
+        Sku sku = sku("SKU-1", null, null, null);
+        List<Sku> skusWithNull = new ArrayList<>(List.of(sku));
+        skusWithNull.add(null);
+        Assertions.assertThatThrownBy(() -> product(skusWithNull)).isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> product(null)).isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> new Product(null, "P", "商品", BRAND_ID, CATEGORY_ID,
+                MasterStatus.ACTIVE, 0, NOW, List.of(sku))).isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> new Product(PRODUCT_ID, "P", "商品", null, CATEGORY_ID,
+                MasterStatus.ACTIVE, 0, NOW, List.of(sku))).isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> new Product(PRODUCT_ID, "P", "商品", BRAND_ID, null,
+                MasterStatus.ACTIVE, 0, NOW, List.of(sku))).isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> new Sku(null, PRODUCT_ID, sku.code(), null, null, null,
+                TAX_CLASSIFICATION_ID, STANDARD_PRICE, true, true, MasterStatus.ACTIVE, 0, NOW))
+                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> new Sku(sku.id(), null, sku.code(), null, null, null,
+                TAX_CLASSIFICATION_ID, STANDARD_PRICE, true, true, MasterStatus.ACTIVE, 0, NOW))
+                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> new Sku(sku.id(), PRODUCT_ID, sku.code(), null, null, null,
+                null, STANDARD_PRICE, true, true, MasterStatus.ACTIVE, 0, NOW))
                 .isInstanceOf(ConstraintViolationException.class);
     }
 

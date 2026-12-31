@@ -32,4 +32,6 @@ DB はホストに公開しません。専用 DB `inventory` とロール `inven
 
 通常のMVC例外は `presentation.GlobalExceptionHandler`（`@RestControllerAdvice`）に集約し、MVC外のServlet error dispatchだけを `presentation.ServletErrorController` で処理する。両経路の応答を [共通Problem Details契約](../../docs/api/PROBLEM_DETAILS.md) に統一する。未定義URLの404、非対応methodの405とAllow、その他のframework statusを維持し、固定detail・発生ごとのUUIDv4 instance・独立した相関IDを返す。任意の入力・生例外・URLを返さない。この変更は業務APIや認証経路を追加しない。
 
+現段階ではSpring Security未導入のため、直接のHTTP REQUEST `/error` は既存の安全なfallback（500）、Servlet ERROR dispatchは元statusを返す。認証導入時は通常REQUESTの認可を維持する。SecurityFilterChainがERROR dispatchを拒否して元statusを上書きする場合だけ、DispatcherType.ERRORかつ正確な`/error`に限り例外処理を通す（直接REQUESTや他パスの認可を緩めず、`/error`の全面permitAllやfilter除外はしない）。その際に認証付き実HTTPで直接要求の拒否、正常に認可された経路のERROR dispatch、他のERROR/通常経路の拒否、元status・ヘッダー・機微情報非露出を検証する。本PRではSecurity設定を追加しない。
+
 運用監視のActuator `/actuator/health` は既存の状態応答（200 `{"status":"UP"}`、DB障害時503 `{"status":"DOWN"}`）をそのまま維持する。HTTP結合試験ではテスト専用FilterのsendErrorによる実Servlet ERROR dispatchと、通常MVC例外を区別して確認する。既存health/smokeも維持する。

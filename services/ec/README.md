@@ -27,3 +27,41 @@ DB はホストに公開しません。専用 DB `ec` とロール `ec_app` を�
   -Dharness.repository="$(git rev-parse --show-toplevel)" \
   -Dharness.base="$(git rev-parse origin/main)" -Dharness.head="$(git rev-parse HEAD)"
 ```
+
+## #106 Outbox の業務接続候補（未起動）
+
+`application.outbox.OrderEvent` は共有v1の許可項目だけを型付きで扱う業務接続用の契約であり、業務Domain集約ではない。注文・会員・出荷等の正本UUID参照、新規v7 eventId、UTC時刻、安全整数、合計・送料・ポイント・文字境界を照合する。新規EC発行の業務キーは成立・取消ではorderId、出荷ではshipmentId、金融返品ではreturnIdから生成する。既存wireの不透明キー契約・fixtureは変更しない。取消のcancellationId・correlationId・eventIdは永続化済みの正本操作から受け取り、配信回復では生成しない。名称はマスタの確定値、相関IDや操作識別子は非PIIの元システム値とする。配送先/顧客名/原価/PAN/CVC等の任意JSONフィールドを受け付けない。
+
+`OrderEventOutbox` のJDBC実装はEC書込TXを必須とし、実注文行を排他・会員照合して後続順序と元出荷参照を検証する。同じ確定eventId・業務キー・sequence・JSONの完全重複だけを冪等に扱い、内容不一致は失敗する。配信コードは短いREQUIRES_NEW TXで処理権を発行、固定topic/注文IDキーでACKを待ち、現在の処理権でのみ送信済みに更新する。異常時は同じ保存済みJSONを再送し、先行未送信を追い越さない。Kafkaクライアントとの接続はACK確認を必須とするポートで分離している。
+
+**この候補では実運用のBean・定期処理・Kafkaクライアント依存・本番migrationを登録していない。** #76の実注文表 `ec.ec_orders(id UUID PK)` が作られてから、その表と同時か後の番号のFlyway migrationに `ec.outbox_events(order_id UUID NOT NULL REFERENCES ec.ec_orders(id))` を追加する。隔離検証枝 `wip/dot-106-ec-outbox` の候補SQLの列・CHECK・UNIQUE・索引を再利用し、FKと正本の実テーブルを同時に検証する。既存のV1を書き換えず、確定migrationをPOMの既存Harness検査対象へ登録し、smokeで適用履歴とスキーマを確認する。この物理整備は#76の注文成立TXで必要だが、現在の#106設計・配信部品を#76に依存させない。
+
+#76以降の業務PRで、元注文ロック・会員/操作/金額/版/元明細の正本照合・認可・監査、安定したcancel操作IDとイベント採番を実装し、注文成立/取消/出荷/金融返品の元業務確定と必ず同一TXでappendすること。回復ジョブは注文側の確定済み結果を再使用し、旧注文状態や返品配賦の検証なしにこのポート単独で業務確定を行わない。禁止データを自由文字列へ混入させないことも呼出元の正本参照と検査で保証する。
+
+具体的なKafkaクライアントの実運用Beanは、既存隔離検証枝のProducer設定（acks=all・idempotence・期限設定）を元に、`org.apache.kafka:kafka-clients` の本番依存追加をHarness差分検査して必要なPO承認を得てから実装・登録する。DB claim/ack/retryのSpring TXプロキシを明示設定し、実際の非公開Kafka接続・認可と実DB/Kafka試験を通すまではワーカーを有効化しない。#106単体の候補をもって業務発行・外部キーの受入を完了とはしない。
+
+### 型付き実装の隔離検証（#106候補）
+
+本差分のテストは実際の `OrderEventOutbox`、`JdbcOrderEventOutbox`、`OutboxDeliveryStore`、`OrderEventKafkaPublisher`、`OutboxDeliveryJob` を専用のSpring TXプロキシで使用する。test resourceにだけ最小の `ec_orders(id,member_id)` と外部キー付きOutboxを準備する。#76の業務表・業務TX、実認可/監査、元集約・返金配賦の実照合を代替しない。
+
+1. Java 25 + Maven wrapperで `./mvnw -B -ntp clean verify` と既存 `./smoke.sh` を実行。共有v1正例6件に対し実エンコーダでwireの全項目を比較し、新規v7・既存v4参照、Unicode 200 codepoints、点数/金額境界を検査する。本番Flywayのmigration対象はV1のまま。
+2. 完全履歴のCI環境で、既存check-diffコマンドを候補の実HEADとmainのmerge-baseで実行する。追加提案はテストスコープKafkaクライアントと独立したfixture SQL検査executionだけ。fingerprintを取得し、必要なPO承認まで台帳・本番依存を変更しない。
+3. `bash outbox-validation.sh` を同じJDK25/Docker実行環境で実行し、専用loopback PostgreSQLとKafkaコンテナに対して実際の型付き書込/並行処理/ACK喪失・再送/独立group offsetを確認する。環境変数だけで通常のアプリに入り込まない。テスト用のDB識別子とKafka cluster IDを照合してから移行・送信する。専用DBのwrong marker時はmigration履歴が作られないことを確認する。
+4. 本番Kafka transportの依存追加・設定は、この検証のテストadapter `FixtureKafkaTransport` からACK待機上限、idempotence、acks=allを引き継ぐ。本番Kafka client依存を追加する際は別の正確なPOM差分/fingerprintを承認後に登録する。実用Beanは#76の正本スキーマと必要認可・業務TXが整うまで有効にしない。#106の検証は候補のCIで明示実行し、既存CI定義の変更は別承認とする。
+
+### Dockerなしの使い捨てfixture（Dot Cloud、#205）
+
+これは上記3の実PostgreSQL/Kafka結合試験をローカルで再現する補助であり、Compose/既存CI/Harnessの代替ではない。#205で承認された [検証ツール](https://github.com/netakiryosuke/retail-commerce-platform/blob/9f1f4525b6af72133a0eb0fc029e50464af2ea07/infra/local/validation/README.md) を**信頼済みの別main checkout**から復元・検証する（この候補の親commitには#205が未収録）。本番・共有環境、他のサービスが同居する環境では実行しない。非rootで、本人が管理する安全なHOMEと私有Maven cacheを使用する。
+
+```bash
+# trusted_main: #205がマージされたmainの専用checkout、tool_cache/maven_cache: 私有絶対パス
+bash "$trusted_main/infra/local/validation/bootstrap.sh" "$tool_cache"
+source "$tool_cache/retail-validation-v1/release/tools/env.sh"
+cd /path/to/verified-outbox-candidate/services/ec
+# 通常の依存取得・単体試験は既存コマンドと#205 helperで先に実施する。
+bash "$trusted_main/infra/local/validation/maven-local.sh" "$maven_cache" -B -ntp test
+# 必要時は#205記載の宣言済みMockito startup agentを明示する。試験skipは行わない。
+bash outbox-validation-local.sh "$trusted_main/infra/local/validation/maven-local.sh" "$maven_cache"
+```
+
+専用のランダムな3ポート、PG SCRAM資格情報・fixture marker、Kafka KRaft cluster IDを生成し、ループバック限定で自分の子プロセスだけを起動する。DB作成・marker挿入の各psql接続で実data directory・認証主体・DB名・listen先を照合し、Kafkaは実cluster IDをtopic作成直前にも確認する。Java結合試験のDataSourceは各物理接続ごとに読み取り専用TXでDB名・session/current user・server address/port・current schema・marker表の所有者・必要時data directory・一回限りのmarkerを照合し、一致後だけFlyway/JdbcClientに接続を渡す。Kafkaも実cluster IDを照合してから配信する。Docker版では専用コンテナIDから得た内部addressと固定PGDATAを照合対象にする。port競合・identity不一致・readiness timeoutは失敗として中止し、既存serviceを停止しない。Mavenは明示したツール・private HOME・fixture設定だけを継承するclean envとofflineの既存宣言依存で指定2テストを実行する。実行後は親PID・開始時刻・専用process groupを再照合して停止を有限時間待つ。Kafkaの強制停止も同一groupを再確認した場合だけ、PostgreSQLは別groupの子を残し得る強制停止を行わない。停止を確認できない場合は該当dataを残して失敗とし、他processを止めない。私有HOMEに今回の合成試験ログを残す。資格情報・markerをログ/コマンド出力に表示しない。Docker/Compose試験、TLS/ACL、実注文業務TXや本番認可を実施したとは扱わない。

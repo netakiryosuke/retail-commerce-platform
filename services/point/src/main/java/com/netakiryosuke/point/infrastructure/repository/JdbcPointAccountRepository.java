@@ -88,7 +88,8 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
                                    OR (kind = 'REVOKE' AND balance_delta < 0
                                        AND available_principal_delta <= 0 AND realized_debt_delta >= 0)
                                    OR (kind = 'EXPIRE' AND epoch IS NOT NULL AND balance_delta <= 0
-                                       AND balance_delta = available_principal_delta AND realized_debt_delta = 0)
+                                       AND balance_delta = available_principal_delta AND realized_debt_delta = 0
+                                       AND running_principal = 0)
                                )) AS invalid_rows
                     FROM ledger_rows GROUP BY member_id
                 ), operation_history AS (
@@ -142,6 +143,16 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
                             OR CAST(occurred_at AT TIME ZONE 'Asia/Tokyo' AS DATE) < prior_earned_on
                     ) AS invalid_count
                     FROM epoch_earn_order
+                ), epoch_earns AS (
+                    SELECT epoch, account_version_after, sequence FROM ledger_rows WHERE kind = 'EARN'
+                ), epoch_expiries AS (
+                    SELECT epoch, account_version_after, sequence FROM ledger_rows WHERE kind = 'EXPIRE'
+                ), invalid_epoch_order AS (
+                    SELECT COUNT(*) AS invalid_count
+                    FROM epoch_earns
+                    INNER JOIN epoch_expiries ON epoch_expiries.epoch = epoch_earns.epoch - 1
+                    WHERE (epoch_expiries.account_version_after, epoch_expiries.sequence)
+                        >= (epoch_earns.account_version_after, epoch_earns.sequence)
                 ), epoch_history AS (
                     SELECT member_id, epoch, MIN(occurred_at) FILTER (WHERE kind = 'EARN') AS opened_at,
                            MAX(CAST(occurred_at AT TIME ZONE 'Asia/Tokyo' AS DATE))
@@ -163,6 +174,7 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
                        COALESCE(ledger_totals.invalid_rows, 0) AS invalid_rows,
                        invalid_operations.invalid_count, version_totals.final_version, version_totals.invalid_versions,
                        invalid_earn_order.invalid_count AS invalid_earn_order_count,
+                       invalid_epoch_order.invalid_count AS invalid_epoch_order_count,
                        COALESCE(ledger_totals.balance_sum, 0) AS balance_sum,
                        COALESCE(ledger_totals.reserved_sum, 0) AS reserved_sum,
                        COALESCE(ledger_totals.principal_sum, 0) AS principal_sum,
@@ -175,6 +187,7 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
                 CROSS JOIN invalid_operations
                 CROSS JOIN version_totals
                 CROSS JOIN invalid_earn_order
+                CROSS JOIN invalid_epoch_order
                 WHERE point_accounts.member_id = :memberId
                 ORDER BY point_validity_periods.epoch
                 """).param("memberId", memberId).query((ResultSetExtractor<Optional<PointAccount>>) JdbcPointAccountRepository::mapAccount);
@@ -238,7 +251,7 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
         String state = rows.getString("state");
         if (rows.getLong("invalid_rows") != 0 || rows.getLong("invalid_count") != 0
                 || rows.getLong("invalid_versions") != 0 || rows.getLong("final_version") != version
-                || rows.getLong("invalid_earn_order_count") != 0
+                || rows.getLong("invalid_earn_order_count") != 0 || rows.getLong("invalid_epoch_order_count") != 0
                 || rows.getLong("ledger_count") != version || reserved != 0 || !Objects.equals(state, "ACTIVE")) {
             throw new IllegalStateException("Stored point history is outside supported account movement");
         }

@@ -367,6 +367,89 @@ class JdbcPointMutationRepositoryIntegrationTest {
     }
 
     @Test
+    @DisplayName("失効後の原資残存と次世代付与後の旧世代失効を拒否する")
+    void rejectsExpiryThatLeavesPrincipalOrFollowsNextEpochEarn() {
+        // Given
+        PointPersistenceFixture fixture = new PointPersistenceFixture();
+        UUID memberId = UUID.randomUUID();
+        Instant expired = NOW.plusSeconds(367L * 86400);
+        PointMutationRecord first = record(PointAccount.empty(memberId).earn(10, NOW),
+                PointOperationKind.ORDER_SHIPPED, NOW);
+        PointMutationRecord second = record(first.mutation().account().earn(20, NOW),
+                PointOperationKind.ORDER_SHIPPED, NOW);
+        PointMutationRecord third = record(second.mutation().account().earn(5, expired),
+                PointOperationKind.ORDER_SHIPPED, expired);
+        commit(fixture, first);
+        commit(fixture, second);
+        commit(fixture, third);
+
+        // When・Then
+        Assertions.assertThat(fixture.accountRepository.findById(memberId)).contains(third.mutation().account());
+        fixture.transactionTemplate.executeWithoutResult(status -> {
+            fixture.jdbcClient.sql("""
+                    UPDATE point.point_transactions
+                    SET balance_delta = -29, available_principal_delta = -29, resulting_balance = 1
+                    WHERE operation_key = :operationKey AND kind = 'EXPIRE'
+                    """).param("operationKey", third.operationKey()).update();
+            fixture.jdbcClient.sql("""
+                    UPDATE point.point_transactions SET resulting_balance = 6
+                    WHERE operation_key = :operationKey AND kind = 'EARN'
+                    """).param("operationKey", third.operationKey()).update();
+            fixture.jdbcClient.sql("""
+                    UPDATE point.point_accounts SET balance = 6, available_principal = 6
+                    WHERE member_id = :memberId
+                    """).param("memberId", memberId).update();
+            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findById(memberId))
+                    .isInstanceOf(IllegalStateException.class);
+            status.setRollbackOnly();
+        });
+        fixture.transactionTemplate.executeWithoutResult(status -> {
+            fixture.jdbcClient.sql("""
+                    UPDATE point.point_operations SET completed_at = :expired
+                    WHERE operation_key = :operationKey
+                    """).param("expired", expired.atOffset(ZoneOffset.UTC))
+                    .param("operationKey", second.operationKey()).update();
+            fixture.jdbcClient.sql("""
+                    UPDATE point.point_transactions SET epoch = 2, occurred_at = :expired
+                    WHERE operation_key = :operationKey
+                    """).param("expired", expired.atOffset(ZoneOffset.UTC))
+                    .param("operationKey", second.operationKey()).update();
+            fixture.jdbcClient.sql("""
+                    UPDATE point.point_transactions
+                    SET balance_delta = -10, available_principal_delta = -10, resulting_balance = 20
+                    WHERE operation_key = :operationKey AND kind = 'EXPIRE'
+                    """).param("operationKey", third.operationKey()).update();
+            fixture.jdbcClient.sql("""
+                    UPDATE point.point_transactions SET resulting_balance = 25
+                    WHERE operation_key = :operationKey AND kind = 'EARN'
+                    """).param("operationKey", third.operationKey()).update();
+            fixture.jdbcClient.sql("""
+                    UPDATE point.point_accounts SET balance = 25, available_principal = 25
+                    WHERE member_id = :memberId
+                    """).param("memberId", memberId).update();
+            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findById(memberId))
+                    .isInstanceOf(IllegalStateException.class);
+            fixture.jdbcClient.sql("""
+                    UPDATE point.point_transactions
+                    SET balance_delta = -30, available_principal_delta = -30, resulting_balance = 0
+                    WHERE operation_key = :operationKey AND kind = 'EXPIRE'
+                    """).param("operationKey", third.operationKey()).update();
+            fixture.jdbcClient.sql("""
+                    UPDATE point.point_transactions SET resulting_balance = 5
+                    WHERE operation_key = :operationKey AND kind = 'EARN'
+                    """).param("operationKey", third.operationKey()).update();
+            fixture.jdbcClient.sql("""
+                    UPDATE point.point_accounts SET balance = 5, available_principal = 5
+                    WHERE member_id = :memberId
+                    """).param("memberId", memberId).update();
+            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findById(memberId))
+                    .isInstanceOf(IllegalStateException.class);
+            status.setRollbackOnly();
+        });
+        Assertions.assertThat(fixture.accountRepository.findById(memberId)).contains(third.mutation().account());
+    }
+
+    @Test
     @DisplayName("異なる会員口座や版片側だけの操作参照をDBが拒否する")
     void rejectsInvalidAccountAssociation() {
         // Given

@@ -21,9 +21,7 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 
 final class FrameworkProblemDetails {
-    private static final Set<HttpMethod> STANDARD_METHODS = Set.of(HttpMethod.GET, HttpMethod.HEAD,
-            HttpMethod.POST, HttpMethod.PUT, HttpMethod.PATCH, HttpMethod.DELETE, HttpMethod.OPTIONS,
-            HttpMethod.TRACE, HttpMethod.CONNECT);
+    private static final Set<HttpMethod> STANDARD_METHODS = Set.of(HttpMethod.values());
     private static final Set<MediaType> SUPPORTED_MEDIA_TYPES = Set.of(MediaType.APPLICATION_JSON,
             MediaType.parseMediaType("application/merge-patch+json"));
     private static final DateTimeFormatter HTTP_DATE = DateTimeFormatter

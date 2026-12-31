@@ -142,3 +142,4 @@ jobs:
       - run: node .github/app.mjs execute
         env:
           APP_TOKEN: ${{ steps.smoke.outputs.token || steps.pr.outputs.token || steps.issues.outputs.token || steps.conversation.outputs.token }}
+          READ_TOKEN: ${{ github.token }}

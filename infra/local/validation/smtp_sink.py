@@ -66,6 +66,23 @@ class SmtpSink(socketserver.StreamRequestHandler):
                 self.wfile.write(b"503 command not supported or out of sequence\r\n")
 
 
+def safe_ancestry(path):
+    owner = os.getuid()
+    for parent in reversed(path.parents):
+        entry = parent.lstat()
+        if not stat.S_ISDIR(entry.st_mode) or entry.st_uid not in (0, owner):
+            raise SystemExit("cache ancestry must be real directories owned by root or the current user")
+        mode = stat.S_IMODE(entry.st_mode)
+        if mode & 0o022:
+            if parent != pathlib.Path("/tmp") or entry.st_uid != 0 or not mode & stat.S_ISVTX:
+                raise SystemExit("cache ancestry must not be group/other writable")
+            child = parent / path.relative_to(parent).parts[0]
+            if child != path:
+                child_entry = child.lstat()
+                if (not stat.S_ISDIR(child_entry.st_mode) or child_entry.st_uid != owner
+                        or stat.S_IMODE(child_entry.st_mode) != 0o700):
+                    raise SystemExit("a sticky tmp ancestor needs an owned private immediate child")
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("capture_directory", type=pathlib.Path)
@@ -75,9 +92,9 @@ def main():
     if ".." in args.capture_directory.parts:
         parser.error("capture directory must not contain parent traversal components")
     capture_directory = pathlib.Path(os.path.abspath(args.capture_directory))
-    for parent in reversed(capture_directory.parents):
-        if parent.is_symlink() or not parent.is_dir():
-            parser.error("capture directory ancestors must be existing, non-symlink directories")
+    if any(ord(character) < 32 or ord(character) == 127 for character in str(args.capture_directory)):
+        parser.error("capture path must not contain control characters")
+    safe_ancestry(capture_directory)
     try:
         capture_directory.mkdir(mode=0o700)
     except FileExistsError:
@@ -85,6 +102,7 @@ def main():
     entry = capture_directory.lstat()
     if not stat.S_ISDIR(entry.st_mode) or stat.S_IMODE(entry.st_mode) != 0o700 or entry.st_uid != os.getuid():
         parser.error("capture directory must be an owned private 0700 directory")
+    safe_ancestry(capture_directory)
     if any(capture_directory.iterdir()):
         parser.error("capture directory must be empty and disposable")
     with socketserver.TCPServer(("127.0.0.1", 0), SmtpSink) as server:

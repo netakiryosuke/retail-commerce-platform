@@ -24,9 +24,45 @@ private_file() {
     [[ "$(stat -c '%u:%a:%h' -- "$1")" == "$owner:600:1" ]] || die "cache file must be owned with mode 0600 and one link: $1"
 }
 
-[[ ! -L "$1" ]] || die 'caller cache directory must not be a symlink'
-mkdir -p -- "$1"
-caller_cache=$(realpath -- "$1")
+caller_cache=$(python3 - "$1" <<'PY'
+import os
+import pathlib
+import stat
+import sys
+
+def safe_ancestry(path):
+    owner = os.getuid()
+    for parent in reversed(path.parents):
+        entry = parent.lstat()
+        if not stat.S_ISDIR(entry.st_mode) or entry.st_uid not in (0, owner):
+            raise SystemExit("cache ancestry must be real directories owned by root or the current user")
+        mode = stat.S_IMODE(entry.st_mode)
+        if mode & 0o022:
+            if parent != pathlib.Path("/tmp") or entry.st_uid != 0 or not mode & stat.S_ISVTX:
+                raise SystemExit("cache ancestry must not be group/other writable")
+            child = parent / path.relative_to(parent).parts[0]
+            if child != path:
+                child_entry = child.lstat()
+                if (not stat.S_ISDIR(child_entry.st_mode) or child_entry.st_uid != owner
+                        or stat.S_IMODE(child_entry.st_mode) != 0o700):
+                    raise SystemExit("a sticky tmp ancestor needs an owned private immediate child")
+
+raw = sys.argv[1]
+if any(ord(character) < 32 or ord(character) == 127 for character in raw) or ".." in pathlib.Path(raw).parts:
+    raise SystemExit("cache path must not contain control characters or parent traversal")
+path = pathlib.Path(os.path.abspath(raw))
+safe_ancestry(path)
+try:
+    path.mkdir(mode=0o700)
+except FileExistsError:
+    pass
+entry = path.lstat()
+if not stat.S_ISDIR(entry.st_mode) or entry.st_uid != os.getuid() or stat.S_IMODE(entry.st_mode) != 0o700:
+    raise SystemExit("caller cache must be a real owned private 0700 directory")
+safe_ancestry(path)
+print(path)
+PY
+)
 private_directory "$caller_cache"
 cache="$caller_cache/retail-validation-v1"
 [[ ! -L "$cache" ]] || die 'cache namespace must not be a symlink'

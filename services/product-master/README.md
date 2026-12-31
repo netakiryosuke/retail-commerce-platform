@@ -27,3 +27,7 @@ DB はホストに公開しません。専用 DB `product_master` とロール `
   -Dharness.repository="$(git rev-parse --show-toplevel)" \
   -Dharness.base="$(git rev-parse origin/main)" -Dharness.head="$(git rev-parse HEAD)"
 ```
+
+## 商品・SKUの内部照会（#50）
+
+UC02 / UC07 を `ProductApplicationService` で実装し、商品集約と所属SKUの参照を同じRepositoryから行います。まだHTTP APIには接続せず、公開時には操作別Method Security（在庫M2Mは子SKUの所属確認のみ）と共通Problem Details契約を適用します。存在しない親・SKUは同じ固定例外とし、原価の取得や書込処理はこのスライスに含めません。

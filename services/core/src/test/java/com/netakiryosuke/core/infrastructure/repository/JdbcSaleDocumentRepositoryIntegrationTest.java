@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.dao.DataAccessException;
 import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.transaction.UnexpectedRollbackException;
 
 @EnabledIfEnvironmentVariable(named = "CORE_JDBC_TEST_MARKER", matches = "[0-9a-f]{64}")
 class JdbcSaleDocumentRepositoryIntegrationTest {
@@ -90,6 +91,91 @@ class JdbcSaleDocumentRepositoryIntegrationTest {
         Assertions.assertThatThrownBy(() -> fixture.transactionTemplate.executeWithoutResult(
                 status -> fixture.repository.save(document))).isInstanceOf(DataAccessException.class);
         Assertions.assertThat(fixture.repository.findById(document.id())).contains(document);
+    }
+
+    @Test
+    @DisplayName("明細IDの逆順入力でも保存結果と復元結果は一致する")
+    void normalizesLineOrder() {
+        // Given
+        CorePersistenceFixture fixture = fixture();
+        SaleDocument original = document();
+        SaleLine product = original.lines().getFirst();
+        SaleLine shipping = new SaleLine(new UUID(0x0195f8ab12347001L, 0x8000000000000001L),
+                UUID.randomUUID(), SaleLineType.SHIPPING, null, 1, new LedgerAmounts(100, 0, 100, 0, 100),
+                0, 0, 0, null);
+        SaleDocument reversed = SaleDocument.post(original.id(), original.orderId(), original.sourceShipmentId(),
+                original.eventId(), original.postingTime(), original.amounts().plus(shipping.amounts()),
+                List.of(shipping, product));
+
+        // When
+        SaleDocument saved = fixture.transactionTemplate.execute(status -> {
+            inbound(fixture, reversed);
+            return fixture.repository.save(reversed);
+        });
+
+        // Then
+        Assertions.assertThat(fixture.repository.findById(reversed.id())).contains(saved);
+        Assertions.assertThat(saved.lines()).containsExactly(product, shipping);
+    }
+
+    @Test
+    @DisplayName("明細重複の途中例外を捕捉しても受信記録と伝票をロールバックする")
+    void rollsBackWhenCallerCatchesLineFailure() {
+        // Given
+        CorePersistenceFixture fixture = fixture();
+        SaleDocument original = document();
+        fixture.transactionTemplate.executeWithoutResult(status -> {
+            inbound(fixture, original);
+            fixture.repository.save(original);
+        });
+        SaleDocument other = SaleDocument.post(id(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                original.postingTime(), original.amounts(), original.lines());
+
+        // When・Then
+        Assertions.assertThatThrownBy(() -> fixture.transactionTemplate.executeWithoutResult(status -> {
+            inbound(fixture, other);
+            Assertions.assertThatThrownBy(() -> fixture.repository.save(other)).isInstanceOf(DataAccessException.class);
+        })).isInstanceOf(UnexpectedRollbackException.class);
+        Assertions.assertThat(fixture.repository.findById(other.id())).isEmpty();
+        Assertions.assertThat(fixture.jdbcClient.sql("""
+                SELECT COUNT(*) FROM core.inbound_events WHERE event_id = :id
+                """).param("id", other.eventId()).query(Long.class).single()).isZero();
+        Assertions.assertThat(fixture.repository.findById(original.id())).contains(original);
+    }
+
+    @Test
+    @DisplayName("別注文の取込記録を流用せず、捕捉された不一致もロールバックする")
+    void rejectsMismatchedInbound() {
+        // Given
+        CorePersistenceFixture fixture = fixture();
+        SaleDocument actual = document();
+        SaleDocument mismatch = SaleDocument.post(id(), UUID.randomUUID(), actual.sourceShipmentId(),
+                actual.eventId(), actual.postingTime(), actual.amounts(), actual.lines());
+
+        // When・Then
+        Assertions.assertThatThrownBy(() -> fixture.transactionTemplate.executeWithoutResult(status -> {
+            inbound(fixture, actual);
+            Assertions.assertThatThrownBy(() -> fixture.repository.save(mismatch)).isInstanceOf(IllegalStateException.class);
+        })).isInstanceOf(UnexpectedRollbackException.class);
+        Assertions.assertThat(fixture.repository.findById(mismatch.id())).isEmpty();
+        Assertions.assertThat(fixture.jdbcClient.sql("""
+                SELECT COUNT(*) FROM core.inbound_events WHERE event_id = :id
+                """).param("id", actual.eventId()).query(Long.class).single()).isZero();
+    }
+
+    @Test
+    @DisplayName("別DataSourceの業務TXを流用できない")
+    void rejectsWrongDataSource() {
+        // Given
+        CorePersistenceFixture fixture = fixture();
+        CorePersistenceFixture other = fixture();
+        SaleDocument document = document();
+
+        // When・Then
+        other.transactionTemplate.executeWithoutResult(status ->
+                Assertions.assertThatThrownBy(() -> fixture.repository.save(document))
+                        .isInstanceOf(IllegalTransactionStateException.class));
+        Assertions.assertThat(fixture.repository.findById(document.id())).isEmpty();
     }
 
     private static CorePersistenceFixture fixture() {

@@ -9,6 +9,7 @@ import com.netakiryosuke.core.domain.valueobject.LedgerAmounts;
 import com.netakiryosuke.core.domain.valueobject.PostingTime;
 import com.netakiryosuke.core.domain.valueobject.ProductSnapshot;
 import com.netakiryosuke.core.domain.valueobject.SaleLineType;
+import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -17,22 +18,28 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.ConnectionHolder;
+import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Repository
 public class JdbcSaleDocumentRepository implements SaleDocumentRepository {
     private final JdbcClient jdbcClient;
+    private final DataSource dataSource;
     private final TransactionTemplate participant;
 
     public JdbcSaleDocumentRepository(DataSource dataSource) {
+        this.dataSource = Objects.requireNonNull(dataSource);
         jdbcClient = JdbcClient.create(dataSource);
         DataSourceTransactionManager manager = new DataSourceTransactionManager(dataSource);
         manager.setValidateExistingTransaction(true);
@@ -64,7 +71,10 @@ public class JdbcSaleDocumentRepository implements SaleDocumentRepository {
 
     @Override
     public SaleDocument save(SaleDocument document) {
-        return participant.execute(status -> insert(document));
+        return participant.execute(status -> {
+            requireWriteTransaction();
+            return insert(document);
+        });
     }
 
     private SaleDocument insert(SaleDocument document) {
@@ -90,7 +100,31 @@ public class JdbcSaleDocumentRepository implements SaleDocumentRepository {
         for (SaleLine line : document.lines()) {
             insertLine(document.id(), line);
         }
-        return document;
+        return findById(document.id()).orElseThrow();
+    }
+
+    private void requireWriteTransaction() {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                || TransactionSynchronizationManager.isCurrentTransactionReadOnly()
+                || !Integer.valueOf(TransactionDefinition.ISOLATION_READ_COMMITTED)
+                    .equals(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel())
+                || !(TransactionSynchronizationManager.getResource(dataSource) instanceof ConnectionHolder holder)
+                || !holder.isSynchronizedWithTransaction()) {
+            throw new IllegalStateException("Sales writes require an enlisted READ COMMITTED transaction");
+        }
+        boolean valid = false;
+        try {
+            Connection connection = holder.getConnection();
+            valid = !connection.getAutoCommit() && !connection.isReadOnly()
+                    && connection.getTransactionIsolation() == Connection.TRANSACTION_READ_COMMITTED
+                    && DataSourceUtils.isConnectionTransactional(connection, dataSource);
+        } catch (SQLException ignored) {
+            // JDBC例外の接続情報が外部へ伝播しないよう検証結果のみを使用する。
+            valid = false;
+        }
+        if (!valid) {
+            throw new IllegalStateException("Sales connection is not enlisted for writing");
+        }
     }
 
     private void insertLine(UUID documentId, SaleLine line) {

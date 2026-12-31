@@ -1,5 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { createHash } from 'node:crypto';
 
 const unexpectedPR = 'Check created PR immediately: unexpected head or base';
 
@@ -53,6 +54,155 @@ export function validate({
       !part.includes('..') && !part.endsWith('.') && !part.endsWith('.lock')), 'Invalid head');
   check(typeof reviewed_sha === 'string' && /^[0-9a-f]{40}$/.test(reviewed_sha), 'Invalid reviewed SHA');
   return { head, base, title, body };
+}
+
+const repository = 'netakiryosuke/retail-commerce-platform';
+const repositoryId = 1513492699;
+const ownerId = 212022772;
+const appUserId = 374186009;
+const marker = '/app-open-pr\n';
+
+function jsonFields(text) {
+  // トップレベルの平坦な JSON のみ許可し、エスケープ表記でも重複キーを拒否する。
+  const token = /[ \t\r\n]*("(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"|[{}:,]|1)/y;
+  let position = 0;
+  function next() {
+    token.lastIndex = position;
+    const match = token.exec(text);
+    check(match, 'Invalid request JSON');
+    position = token.lastIndex;
+    return match[1];
+  }
+  check(next() === '{', 'Invalid request JSON');
+  const data = Object.create(null);
+  while (true) {
+    const keyToken = next();
+    check(keyToken.startsWith('"'), 'Invalid request key');
+    const key = JSON.parse(keyToken);
+    check(['version', 'head', 'expectedHeadSha', 'title', 'body'].includes(key) &&
+      !Object.hasOwn(data, key), 'Unexpected or duplicate request key');
+    check(next() === ':', 'Invalid request JSON');
+    const value = next();
+    check(value === '1' || value.startsWith('"'), 'Invalid request value');
+    data[key] = JSON.parse(value);
+    const separator = next();
+    if (separator === '}') break;
+    check(separator === ',', 'Invalid request JSON');
+  }
+  check(/^[ \t\r\n]*$/.test(text.slice(position)) &&
+    Object.keys(data).length === 5 && data.version === 1, 'Invalid request JSON');
+  return data;
+}
+
+function isOwner(user) {
+  return user?.id === ownerId && user.type === 'User';
+}
+
+export function commentRequest(event, { repo, ref, attempt }) {
+  const { repository: target, issue, comment, sender } = event;
+  check(repo === repository && ref === 'refs/heads/main' && attempt === '1' &&
+    target?.id === repositoryId && target.full_name === repo && target.private === true &&
+    target.default_branch === 'main', 'Invalid repository or workflow run');
+  check(event.action === 'created' && isOwner(sender) && isOwner(comment?.user) &&
+    comment.author_association === 'OWNER', 'Invalid comment actor');
+  check(issue && !('pull_request' in issue) && issue.state === 'open' &&
+    Number.isSafeInteger(issue.id) && issue.id > 0 && Number.isSafeInteger(issue.number) && issue.number > 0 &&
+    issue.repository_url === 'https://api.github.com/repos/' + repo &&
+    issue.url === issue.repository_url + '/issues/' + issue.number &&
+    Number.isSafeInteger(comment.id) && comment.id > 0 && comment.issue_url === issue.url,
+    'Invalid issue target');
+  check(typeof comment.body === 'string' && comment.body.length <= 65536 &&
+    comment.body.startsWith(marker), 'Invalid request marker or size');
+  const request = jsonFields(comment.body.slice(marker.length));
+  const issueLink = 'https://github.com/' + repo + '/issues/' + issue.number;
+  const inputs = { operation: 'open-pr', base: 'main', head: request.head,
+    reviewed_sha: request.expectedHeadSha, title: request.title, body: request.body };
+  validate(inputs);
+  const digest = createHash('sha256').update(comment.body).digest('hex');
+  inputs.body += '\n\nRelated issue: ' + issueLink + '\nRequest: ' + issueLink + '#issuecomment-' + comment.id +
+    '\n<!-- app-open-pr issue=' + issue.id + ' comment=' + comment.id + ' sha256=' + digest + ' -->';
+  validate(inputs);
+  return { inputs, issue: { id: issue.id, number: issue.number, commentId: comment.id, commentBody: comment.body, digest } };
+}
+
+async function checkHead(root, inputs, api) {
+  const ref = await api(root + '/git/ref/heads/' + inputs.head);
+  check(ref?.ref === 'refs/heads/' + inputs.head && ref.object?.type === 'commit' &&
+    ref.object.sha === inputs.reviewed_sha, 'Head does not match reviewed SHA');
+}
+
+async function checkIssue(root, issue, api) {
+  if (!issue) return;
+  const target = await api(root + '/issues/' + issue.number);
+  check(target?.id === issue.id && target.number === issue.number && target.state === 'open' &&
+    !('pull_request' in target) && target.repository_url === 'https://api.github.com' + root &&
+    target.url === target.repository_url + '/issues/' + issue.number, 'Issue changed');
+  const comment = await api(root + '/issues/comments/' + issue.commentId);
+  check(comment?.id === issue.commentId && comment.issue_url === target.url &&
+    comment.body === issue.commentBody && isOwner(comment.user) && comment.author_association === 'OWNER',
+    'Request comment changed');
+}
+
+async function openPR(inputs, payload, repo, api, issue, report = () => {}) {
+  const root = '/repos/' + repo;
+  await checkHead(root, inputs, api);
+  async function findPRs() {
+    const query = new URLSearchParams({ state: issue ? 'all' : 'open',
+      head: repo.split('/')[0] + ':' + payload.head, base: payload.base, per_page: '100' });
+    const results = [];
+    for (let page = 1; page <= 30; page++) {
+      query.set('page', String(page));
+      const batch = await api(root + '/pulls?' + query);
+      check(Array.isArray(batch) && batch.length <= 100, 'Unexpected PR matches');
+      for (const match of batch) {
+        check(match?.head?.ref === payload.head && match.head.repo?.full_name === repo &&
+          match.base?.ref === payload.base && match.base.repo?.full_name === repo &&
+          ['open', 'closed'].includes(match.state), 'Unexpected PR match');
+        results.push(match);
+      }
+      if (batch.length < 100) return results;
+    }
+    throw new Error('PR search limit exceeded');
+  }
+  const matches = await findPRs();
+  if (issue) {
+    const provenance = '<!-- app-open-pr issue=' + issue.id + ' comment=' + issue.commentId + ' sha256=';
+    check(!matches.some(pr => pr.state === 'closed' && pr.body?.includes(provenance)), 'Previously closed request');
+  }
+  if (issue) check(!matches.some(pr => pr.state === 'closed' && pr.head.sha === inputs.reviewed_sha),
+    'Closed PR already used this HEAD');
+  const existing = matches.filter(pr => pr.state === 'open');
+  check(existing.length <= 1, 'Unexpected open PR matches');
+  function checkPR(pr, message) {
+    check(pr?.head?.sha === inputs.reviewed_sha && pr.head.ref === payload.head &&
+      pr.head.repo?.full_name === repo && pr.base?.ref === payload.base &&
+      pr.base.repo?.full_name === repo && pr.state === 'open' && pr.user?.id === appUserId &&
+      pr.user.type === 'Bot' && pr.title === payload.title && pr.body === payload.body &&
+      Number.isSafeInteger(pr.number) && pr.number > 0, message);
+    return pr.number;
+  }
+  await checkIssue(root, issue, api);
+  await checkHead(root, inputs, api);
+  let pr = existing[0];
+  if (!pr) {
+    try {
+      pr = await api(root + '/pulls', payload);
+    } catch (error) {
+      // POST の結果が不明でも再送せず、確認できた候補だけを記録する。
+      try {
+        for (const candidate of (await findPRs()).filter(match => match.state === 'open')) report(candidate);
+      } catch { /* 元の失敗を保持する */ }
+      throw error;
+    }
+  }
+  report(pr);
+  const number = checkPR(pr, existing.length ? 'Existing PR does not match request' : unexpectedPR);
+  const current = await api(root + '/pulls/' + number);
+  report(current);
+  checkPR(current, unexpectedPR);
+  await checkHead(root, inputs, api);
+  await checkIssue(root, issue, api);
+  return 'https://github.com/' + repo + '/pull/' + number;
 }
 
 // Unified diff headers give the first old/new file line for each hunk.
@@ -118,7 +268,7 @@ async function postLine(inputs, payload, repo, api) {
   return result.html_url;
 }
 
-export async function run(inputs, repo, api) {
+export async function run(inputs, repo, api, issue, report) {
   const payload = validate(inputs);
   if (!payload) {
     const { total_count, repositories } = await api('/installation/repositories');
@@ -153,41 +303,67 @@ export async function run(inputs, repo, api) {
       comment.html_url === url + '#issuecomment-' + comment.id, 'Invalid comment response');
     return comment.html_url;
   }
-  const ref = await api(root + '/git/ref/heads/' + payload.head);
-  check(ref.ref === 'refs/heads/' + payload.head && ref.object?.type === 'commit' &&
-    ref.object.sha === inputs.reviewed_sha, 'Head does not match reviewed SHA');
-  const pr = await api(root + '/pulls', payload);
-  check(pr.head?.sha === inputs.reviewed_sha && pr.head.ref === payload.head &&
-    pr.head.repo?.full_name === repo && pr.base?.ref === payload.base &&
-    Number.isSafeInteger(pr.number), unexpectedPR);
-  return 'https://github.com/' + repo + '/pull/' + pr.number;
+  return openPR(inputs, payload, repo, api, issue, report);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { GITHUB_EVENT_PATH, GITHUB_REPOSITORY, APP_TOKEN } = process.env;
+  const { GITHUB_EVENT_PATH, GITHUB_REPOSITORY, GITHUB_EVENT_NAME, GITHUB_REF,
+    GITHUB_RUN_ATTEMPT, GITHUB_OUTPUT, APP_TOKEN, READ_TOKEN } = process.env;
   let phase = 'validate';
   let status;
+  function apiWithToken(token) {
+    return async (path, payload) => {
+      phase = payload ? 'POST' : 'GET';
+      status = undefined;
+      const response = await fetch('https://api.github.com' + path, {
+        redirect: 'error',
+        method: payload ? 'POST' : 'GET',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      status = response.status;
+      if (!response.ok) {
+        const error = new Error('GitHub API request failed');
+        error.httpPhase = phase;
+        error.httpStatus = status;
+        throw error;
+      }
+      phase += ' response';
+      return response.json();
+    };
+  }
   try {
-    const inputs = JSON.parse(readFileSync(GITHUB_EVENT_PATH, 'utf8')).inputs;
-    if (process.argv[2] === 'validate') validate(inputs);
-    else {
+    const event = JSON.parse(readFileSync(GITHUB_EVENT_PATH, 'utf8'));
+    const { inputs, issue } = GITHUB_EVENT_NAME === 'issue_comment'
+      ? commentRequest(event, { repo: GITHUB_REPOSITORY, ref: GITHUB_REF, attempt: GITHUB_RUN_ATTEMPT })
+      : { inputs: event.inputs };
+    if (process.argv[2] === 'validate') {
+      validate(inputs);
+      if (issue) {
+        check(READ_TOKEN, 'Missing read token');
+        const root = '/repos/' + GITHUB_REPOSITORY;
+        const readAPI = apiWithToken(READ_TOKEN);
+        await checkIssue(root, issue, readAPI);
+        await checkHead(root, inputs, readAPI);
+      }
+      if (GITHUB_OUTPUT) {
+        // 同じhead/baseへの起票を手動とコメントの両方で直列化する。
+        const lock = inputs.operation === 'open-pr' ? 'pr-' + inputs.head.toLowerCase() : 'non-pr';
+        appendFileSync(GITHUB_OUTPUT, 'lock=' + lock + '\n');
+      }
+    } else {
       check(process.argv[2] === 'execute' && APP_TOKEN, 'Missing command or token');
-      console.log(await run(inputs, GITHUB_REPOSITORY, async (path, payload) => {
-        phase = payload ? 'POST' : 'GET';
-        status = undefined;
-        const response = await fetch('https://api.github.com' + path, {
-          redirect: 'error',
-          method: payload ? 'POST' : 'GET',
-          headers: { Authorization: 'Bearer ' + APP_TOKEN, 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        });
-        status = response.status;
-        check(response.ok, 'GitHub API request failed');
-        phase += ' response';
-        return response.json();
+      console.log(await run(inputs, GITHUB_REPOSITORY, apiWithToken(APP_TOKEN), issue, pr => {
+        if (Number.isSafeInteger(pr?.number) && pr.number > 0) {
+          const actual = /^[0-9a-f]{40}$/.test(pr.head?.sha) ? pr.head.sha : 'unknown';
+          console.log('PR candidate: https://github.com/' + GITHUB_REPOSITORY + '/pull/' + pr.number +
+            ' expected=' + inputs.reviewed_sha + ' actual=' + actual);
+        }
       }));
     }
   } catch (error) {
+    status = error?.httpStatus ?? status;
+    phase = error?.httpPhase ?? phase;
     const http = Number.isInteger(status) ? ' HTTP ' + status : '';
     console.error(error?.message === unexpectedPR ? unexpectedPR :
       'App request failed: ' + phase + http);

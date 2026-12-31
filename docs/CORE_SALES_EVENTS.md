@@ -229,7 +229,7 @@ DBのVARCHAR(n)はUTF-8のコードポイント数を上限とする（バイト
 
 [注文イベント・正本識別子/数値契約](ORDER_EVENT_ID_CONTRACT.md)に従い、共有schema/fixtures、基幹OpenAPI、商品原価API、ポイント、ECを整合する。SalesDocument.orderId/sourceId、SalesLine.lineId/originalLineId、検索orderIdは正本UUID、SKU/分類のSalesGroup.keyも正規UUID（他のグループ種別は既存文字列のまま）。原価参照は正本SKUと出荷確定時刻を使用し、欠損や架空IDを成功扱いしない。正本ID以外の文字列に関する既存NUL/不正Unicodeの拒否・隔離は維持する。APIパス/業務ルール/金額型は不変。実装配信前にPOレビューを行い、既存配信/データがあれば別途移行・互換性を確定する。
 
-集計・原価×数量、Kafka offsetの公開値は既存JSON安全整数上限Mを維持する。内部は正確な整数計算・overflow検知、範囲外の結果は既存Error envelopeの明示失敗（422 `NUMERIC_RANGE_EXCEEDED`を設計レビュー候補とする）。元値の丸め・切捨て・部分結果・文字列化は禁止。業務端数処理は既存ルールを維持。
+集計・原価×数量、Kafka offsetの公開値は既存JSON安全整数上限Mを維持する。内部は正確な整数計算・overflow検知、範囲外の結果は[共通Problem Details契約](api/PROBLEM_DETAILS.md#numeric-range-exceeded)に従って明示失敗（422 `NUMERIC_RANGE_EXCEEDED`を設計レビュー候補とする）。元値の丸め・切捨て・部分結果・文字列化は禁止。業務端数処理は既存ルールを維持。
 
 ### 4.3 Domain検証と後続受入（#131/#132）
 

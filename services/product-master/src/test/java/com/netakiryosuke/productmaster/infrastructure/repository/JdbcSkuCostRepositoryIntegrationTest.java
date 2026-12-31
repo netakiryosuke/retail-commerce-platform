@@ -120,11 +120,11 @@ class JdbcSkuCostRepositoryIntegrationTest {
                 fixture.costRepository.save(cost(outsideSkuId, NOW, null));
 
                 List<UUID> requested = List.of(firstSkuId, secondSkuId);
-                Assertions.assertThat(fixture.costRepository.findEffectiveCosts(requested, FUTURE.minusNanos(1)))
+                Assertions.assertThat(fixture.costRepository.findBySkuIdInAndEffectiveAt(requested, FUTURE.minusNanos(1)))
                         .containsExactlyInAnyOrder(firstOldCost, secondCost);
-                Assertions.assertThat(fixture.costRepository.findEffectiveCosts(requested, FUTURE))
+                Assertions.assertThat(fixture.costRepository.findBySkuIdInAndEffectiveAt(requested, FUTURE))
                         .containsExactly(firstNewCost);
-                Assertions.assertThat(fixture.costRepository.findEffectiveCosts(requested, NOW.minusNanos(1)))
+                Assertions.assertThat(fixture.costRepository.findBySkuIdInAndEffectiveAt(requested, NOW.minusNanos(1)))
                         .isEmpty();
             } finally {
                 transaction.setRollbackOnly();

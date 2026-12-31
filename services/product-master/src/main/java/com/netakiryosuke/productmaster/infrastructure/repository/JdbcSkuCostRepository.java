@@ -44,7 +44,7 @@ public class JdbcSkuCostRepository implements SkuCostRepository {
     }
 
     @Override
-    public List<SkuCost> findEffectiveCosts(List<UUID> skuIds, Instant shipmentOccurredAt) {
+    public List<SkuCost> findBySkuIdInAndEffectiveAt(List<UUID> skuIds, Instant shipmentOccurredAt) {
         // 保存された期間端点はマイクロ秒精度。切下げた検索時刻は半開区間の所属判定を変えない。
         OffsetDateTime effectiveAt = PostgresTimestamp.from(shipmentOccurredAt.truncatedTo(ChronoUnit.MICROS));
         return jdbcClient.sql("""

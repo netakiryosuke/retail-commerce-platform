@@ -2,6 +2,8 @@ package com.netakiryosuke.productmaster.application.service;
 
 import com.netakiryosuke.productmaster.domain.entity.SkuCost;
 import com.netakiryosuke.productmaster.domain.repository.SkuCostRepository;
+import com.netakiryosuke.productmaster.domain.valueobject.SkuCostId;
+import com.netakiryosuke.productmaster.domain.valueobject.SkuId;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
@@ -29,7 +31,7 @@ class SkuCostApplicationServiceTest {
         Mockito.when(skuCostRepository.findById(cost.id())).thenReturn(Optional.of(cost));
 
         // When
-        SkuCost result = skuCostApplicationService.lookup(cost.id());
+        SkuCost result = skuCostApplicationService.lookup(new SkuCostId(cost.id()));
 
         // Then
         Assertions.assertThat(result).isEqualTo(cost);
@@ -45,7 +47,7 @@ class SkuCostApplicationServiceTest {
         Mockito.when(skuCostRepository.findById(missingCostId)).thenReturn(Optional.empty());
 
         // When・Then
-        Assertions.assertThatThrownBy(() -> skuCostApplicationService.lookup(missingCostId))
+        Assertions.assertThatThrownBy(() -> skuCostApplicationService.lookup(new SkuCostId(missingCostId)))
                 .isInstanceOf(ProductResourceNotFoundException.class)
                 .hasMessage("Product resource not found");
     }
@@ -57,15 +59,15 @@ class SkuCostApplicationServiceTest {
         List<UUID> requested = List.of(firstSkuId, secondSkuId);
         SkuCost first = cost(firstSkuId, FROM, null);
         SkuCost second = cost(secondSkuId, FROM, SHIPPED_AT.plusSeconds(1));
-        Mockito.when(skuCostRepository.findEffectiveCosts(requested, SHIPPED_AT))
+        Mockito.when(skuCostRepository.findBySkuIdInAndEffectiveAt(requested, SHIPPED_AT))
                 .thenReturn(List.of(second, first));
 
         // When
-        List<SkuCost> result = skuCostApplicationService.lookupEffectiveCosts(requested, SHIPPED_AT);
+        List<SkuCost> result = skuCostApplicationService.lookupEffectiveCosts(requested.stream().map(SkuId::new).toList(), SHIPPED_AT);
 
         // Then
         Assertions.assertThat(result).containsExactly(first, second);
-        Mockito.verify(skuCostRepository).findEffectiveCosts(requested, SHIPPED_AT);
+        Mockito.verify(skuCostRepository).findBySkuIdInAndEffectiveAt(requested, SHIPPED_AT);
         Mockito.verifyNoMoreInteractions(skuCostRepository);
     }
 
@@ -74,13 +76,13 @@ class SkuCostApplicationServiceTest {
     void missingEffectiveCost() {
         // Given
         List<UUID> requested = List.of(firstSkuId, secondSkuId);
-        Mockito.when(skuCostRepository.findEffectiveCosts(requested, SHIPPED_AT))
+        Mockito.when(skuCostRepository.findBySkuIdInAndEffectiveAt(requested, SHIPPED_AT))
                 .thenReturn(List.of(cost(firstSkuId, FROM, null)));
 
         // When・Then
-        Assertions.assertThatThrownBy(() -> skuCostApplicationService.lookupEffectiveCosts(requested, SHIPPED_AT))
+        Assertions.assertThatThrownBy(() -> skuCostApplicationService.lookupEffectiveCosts(requested.stream().map(SkuId::new).toList(), SHIPPED_AT))
                 .isInstanceOf(ProductResourceNotFoundException.class);
-        Mockito.verify(skuCostRepository).findEffectiveCosts(requested, SHIPPED_AT);
+        Mockito.verify(skuCostRepository).findBySkuIdInAndEffectiveAt(requested, SHIPPED_AT);
         Mockito.verifyNoMoreInteractions(skuCostRepository);
     }
 
@@ -89,12 +91,12 @@ class SkuCostApplicationServiceTest {
     void overlappingEffectiveCosts() {
         // Given
         List<UUID> requested = List.of(firstSkuId);
-        Mockito.when(skuCostRepository.findEffectiveCosts(requested, SHIPPED_AT))
+        Mockito.when(skuCostRepository.findBySkuIdInAndEffectiveAt(requested, SHIPPED_AT))
                 .thenReturn(List.of(cost(firstSkuId, FROM, null),
                         cost(firstSkuId, FROM.minusSeconds(1), null)));
 
         // When・Then
-        Assertions.assertThatThrownBy(() -> skuCostApplicationService.lookupEffectiveCosts(requested, SHIPPED_AT))
+        Assertions.assertThatThrownBy(() -> skuCostApplicationService.lookupEffectiveCosts(requested.stream().map(SkuId::new).toList(), SHIPPED_AT))
                 .isInstanceOf(EffectiveSkuCostConflictException.class)
                 .hasMessage("Effective cost versions are inconsistent");
     }
@@ -104,14 +106,14 @@ class SkuCostApplicationServiceTest {
     void refusesUnexpectedCostVersion() {
         // Given
         List<UUID> requested = List.of(firstSkuId);
-        Mockito.when(skuCostRepository.findEffectiveCosts(requested, SHIPPED_AT))
+        Mockito.when(skuCostRepository.findBySkuIdInAndEffectiveAt(requested, SHIPPED_AT))
                 .thenReturn(List.of(cost(secondSkuId, FROM, null)),
                         List.of(cost(firstSkuId, FROM, SHIPPED_AT)));
 
         // When・Then
-        Assertions.assertThatThrownBy(() -> skuCostApplicationService.lookupEffectiveCosts(requested, SHIPPED_AT))
+        Assertions.assertThatThrownBy(() -> skuCostApplicationService.lookupEffectiveCosts(requested.stream().map(SkuId::new).toList(), SHIPPED_AT))
                 .isInstanceOf(EffectiveSkuCostConflictException.class);
-        Assertions.assertThatThrownBy(() -> skuCostApplicationService.lookupEffectiveCosts(requested, SHIPPED_AT))
+        Assertions.assertThatThrownBy(() -> skuCostApplicationService.lookupEffectiveCosts(requested.stream().map(SkuId::new).toList(), SHIPPED_AT))
                 .isInstanceOf(EffectiveSkuCostConflictException.class);
     }
 
@@ -121,10 +123,10 @@ class SkuCostApplicationServiceTest {
         // Given
         List<UUID> requested = IntStream.range(0, 100).mapToObj(index -> UUID.randomUUID()).toList();
         List<SkuCost> costs = requested.stream().map(skuId -> cost(skuId, FROM, null)).toList();
-        Mockito.when(skuCostRepository.findEffectiveCosts(requested, SHIPPED_AT)).thenReturn(costs);
+        Mockito.when(skuCostRepository.findBySkuIdInAndEffectiveAt(requested, SHIPPED_AT)).thenReturn(costs);
 
         // When
-        List<SkuCost> result = skuCostApplicationService.lookupEffectiveCosts(requested, SHIPPED_AT);
+        List<SkuCost> result = skuCostApplicationService.lookupEffectiveCosts(requested.stream().map(SkuId::new).toList(), SHIPPED_AT);
 
         // Then
         Assertions.assertThat(result).containsExactlyElementsOf(costs);
@@ -144,12 +146,12 @@ class SkuCostApplicationServiceTest {
         Assertions.assertThatThrownBy(() -> skuCostApplicationService.lookupEffectiveCosts(List.of(), SHIPPED_AT))
                 .isInstanceOf(IllegalArgumentException.class);
         Assertions.assertThatThrownBy(() -> skuCostApplicationService.lookupEffectiveCosts(
-                List.of(firstSkuId, firstSkuId), SHIPPED_AT)).isInstanceOf(IllegalArgumentException.class);
+                List.of(new SkuId(firstSkuId), new SkuId(firstSkuId)), SHIPPED_AT)).isInstanceOf(IllegalArgumentException.class);
         Assertions.assertThatThrownBy(() -> skuCostApplicationService.lookupEffectiveCosts(
-                Arrays.asList(firstSkuId, null), SHIPPED_AT)).isInstanceOf(IllegalArgumentException.class);
-        Assertions.assertThatThrownBy(() -> skuCostApplicationService.lookupEffectiveCosts(excessive, SHIPPED_AT))
+                Arrays.asList(new SkuId(firstSkuId), null), SHIPPED_AT)).isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> skuCostApplicationService.lookupEffectiveCosts(excessive.stream().map(SkuId::new).toList(), SHIPPED_AT))
                 .isInstanceOf(IllegalArgumentException.class);
-        Assertions.assertThatThrownBy(() -> skuCostApplicationService.lookupEffectiveCosts(List.of(firstSkuId), null))
+        Assertions.assertThatThrownBy(() -> skuCostApplicationService.lookupEffectiveCosts(List.of(new SkuId(firstSkuId)), null))
                 .isInstanceOf(IllegalArgumentException.class);
         Mockito.verifyNoInteractions(skuCostRepository);
     }
@@ -160,10 +162,10 @@ class SkuCostApplicationServiceTest {
         // Given
         List<UUID> requested = List.of(firstSkuId);
         IllegalStateException failure = new IllegalStateException("Stored cost version is invalid");
-        Mockito.when(skuCostRepository.findEffectiveCosts(requested, SHIPPED_AT)).thenThrow(failure);
+        Mockito.when(skuCostRepository.findBySkuIdInAndEffectiveAt(requested, SHIPPED_AT)).thenThrow(failure);
 
         // When・Then
-        Assertions.assertThatThrownBy(() -> skuCostApplicationService.lookupEffectiveCosts(requested, SHIPPED_AT))
+        Assertions.assertThatThrownBy(() -> skuCostApplicationService.lookupEffectiveCosts(requested.stream().map(SkuId::new).toList(), SHIPPED_AT))
                 .isSameAs(failure);
     }
 

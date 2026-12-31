@@ -2,6 +2,8 @@ package com.netakiryosuke.productmaster.application.service;
 
 import com.netakiryosuke.productmaster.domain.entity.SkuCost;
 import com.netakiryosuke.productmaster.domain.repository.SkuCostRepository;
+import com.netakiryosuke.productmaster.domain.valueobject.SkuCostId;
+import com.netakiryosuke.productmaster.domain.valueobject.SkuId;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -23,27 +25,27 @@ public class SkuCostApplicationService {
     }
 
     @Transactional(readOnly = true)
-    public SkuCost lookup(UUID skuCostId) {
+    public SkuCost lookup(SkuCostId skuCostId) {
         if (skuCostId == null) {
             throw new IllegalArgumentException("Invalid cost version reference");
         }
-        return skuCostRepository.findById(skuCostId)
+        return skuCostRepository.findById(skuCostId.value())
                 .orElseThrow(ProductResourceNotFoundException::new);
     }
 
     @Transactional(readOnly = true)
-    public List<SkuCost> lookupEffectiveCosts(List<UUID> skuIds, Instant shipmentOccurredAt) {
+    public List<SkuCost> lookupEffectiveCosts(List<SkuId> skuIds, Instant shipmentOccurredAt) {
         if (skuIds == null || skuIds.isEmpty() || skuIds.size() > MAX_BATCH_SIZE
                 || skuIds.stream().anyMatch(Objects::isNull) || shipmentOccurredAt == null) {
             throw new IllegalArgumentException("Invalid effective cost lookup");
         }
-        List<UUID> requestedSkuIds = List.copyOf(skuIds);
+        List<UUID> requestedSkuIds = skuIds.stream().map(SkuId::value).toList();
         Set<UUID> requestedSkuIdSet = new HashSet<>(requestedSkuIds);
         if (requestedSkuIdSet.size() != requestedSkuIds.size()) {
             throw new IllegalArgumentException("Duplicate SKU reference");
         }
 
-        List<SkuCost> effectiveCosts = skuCostRepository.findEffectiveCosts(requestedSkuIds, shipmentOccurredAt);
+        List<SkuCost> effectiveCosts = skuCostRepository.findBySkuIdInAndEffectiveAt(requestedSkuIds, shipmentOccurredAt);
         Map<UUID, SkuCost> effectiveCostsBySkuId = new HashMap<>();
         for (SkuCost skuCost : effectiveCosts) {
             if (!requestedSkuIdSet.contains(skuCost.skuId()) || !skuCost.isEffectiveAt(shipmentOccurredAt)

@@ -27,7 +27,7 @@ class JdbcSkuCostRepositoryTest {
 
     @Test
     @DisplayName("一括照会はSKU集合と精度を保持した出荷時刻を束縛し原価版を復元する")
-    void findEffectiveCosts() throws Exception {
+    void findBySkuIdInAndEffectiveAt() throws Exception {
         // Given
         List<UUID> skuIds = List.of(stored.skuId(), UUID.randomUUID());
         Instant shipmentOccurredAt = effectiveTo.minusNanos(1);
@@ -52,7 +52,7 @@ class JdbcSkuCostRepositoryTest {
         });
 
         // When
-        List<SkuCost> result = skuCostRepository.findEffectiveCosts(skuIds, shipmentOccurredAt);
+        List<SkuCost> result = skuCostRepository.findBySkuIdInAndEffectiveAt(skuIds, shipmentOccurredAt);
 
         // Then
         Assertions.assertThat(result).containsExactly(stored);

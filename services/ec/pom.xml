@@ -41,6 +41,7 @@
     <dependency>
       <groupId>org.apache.kafka</groupId>
       <artifactId>kafka-clients</artifactId>
+      <scope>test</scope>
     </dependency>
     <dependency>
       <groupId>org.springframework.boot</groupId>
@@ -136,7 +137,17 @@
               <resourceSet>sql</resourceSet>
               <files>
                 <file>src/main/resources/db/migration/V1__create_service_schema.sql</file>
-                <file>src/main/resources/db/migration/V2__create_outbox_events.sql</file>
+              </files>
+            </configuration>
+          </execution>
+          <execution>
+            <id>outbox-validation-migration</id>
+            <phase>verify</phase>
+            <goals><goal>check-resources</goal></goals>
+            <configuration>
+              <resourceSet>sql</resourceSet>
+              <files>
+                <file>src/test/resources/outbox/db/migration/V2__create_outbox_events.sql</file>
               </files>
             </configuration>
           </execution>

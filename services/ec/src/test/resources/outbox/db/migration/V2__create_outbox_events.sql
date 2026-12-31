@@ -28,7 +28,8 @@ CREATE TABLE ec.outbox_events (
     CHECK ((payload ->> 'businessKey' = business_key) IS TRUE),
     CHECK ((payload ->> 'eventType' = event_type) IS TRUE),
     CHECK ((payload -> 'schemaVersion' = TO_JSONB(schema_version)) IS TRUE),
-    CHECK ((payload ->> 'source' = 'ec') IS TRUE)
+    CHECK ((payload ->> 'source' = 'ec') IS TRUE),
+    CHECK ((CAST(payload ->> 'occurredAt' AS TIMESTAMPTZ) = occurred_at) IS TRUE)
 );
 
 CREATE INDEX outbox_events_retry_idx ON ec.outbox_events (state, next_attempt_at);

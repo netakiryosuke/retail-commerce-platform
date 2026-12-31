@@ -1,15 +1,12 @@
 package com.netakiryosuke.ec.infrastructure.outbox;
 
-import com.netakiryosuke.ec.application.port.OrderEventOutbox;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-@Component
-public class JdbcOrderEventOutbox implements OrderEventOutbox {
+class JdbcOrderEventOutbox {
     private final JdbcClient jdbcClient;
 
     public JdbcOrderEventOutbox(JdbcClient jdbcClient) {
@@ -18,7 +15,6 @@ public class JdbcOrderEventOutbox implements OrderEventOutbox {
 
     // 呼出元は注文行をロックし、契約を検証した同一業務TX内で新規イベントを確定する。
     // 冪等な業務再実行は既存の確定結果を返し、新たなイベントを割り当てない。
-    @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void append(UUID eventId, UUID orderId, long orderSequence, String businessKey,
             String eventType, OffsetDateTime occurredAt, String payload) {

@@ -4,12 +4,10 @@ import java.time.OffsetDateTime;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-@Component
-public class OutboxDeliveryStore {
+class OutboxDeliveryStore {
     private final JdbcClient jdbcClient;
 
     public OutboxDeliveryStore(JdbcClient jdbcClient) {
@@ -86,7 +84,7 @@ public class OutboxDeliveryStore {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean retry(ClaimedOutboxEvent event) {
-        int delaySeconds = 1 << Math.min(event.attemptCount() - 1, 8);
+        int delaySeconds = 1 << Math.min(event.attemptCount() + 2, 8);
         return jdbcClient.sql("""
                 UPDATE ec.outbox_events
                 SET state = 'PENDING', lease_id = NULL, lease_until = NULL,

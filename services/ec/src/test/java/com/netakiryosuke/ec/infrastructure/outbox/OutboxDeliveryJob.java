@@ -2,7 +2,6 @@ package com.netakiryosuke.ec.infrastructure.outbox;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.scheduling.annotation.Scheduled;
 
 class OutboxDeliveryJob {
     private static final Logger LOGGER = LoggerFactory.getLogger(OutboxDeliveryJob.class);
@@ -15,7 +14,6 @@ class OutboxDeliveryJob {
         this.orderEventKafkaPublisher = orderEventKafkaPublisher;
     }
 
-    @Scheduled(fixedDelay = 1000)
     void deliverNext() {
         try {
             outboxDeliveryStore.claim().ifPresent(this::deliver);
@@ -25,7 +23,6 @@ class OutboxDeliveryJob {
         }
     }
 
-    @Scheduled(fixedDelay = 60000)
     void reportBacklog() {
         try {
             OutboxDeliveryStore.Backlog backlog = outboxDeliveryStore.backlog();

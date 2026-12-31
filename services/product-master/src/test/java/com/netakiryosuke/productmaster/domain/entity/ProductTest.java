@@ -1,0 +1,164 @@
+package com.netakiryosuke.productmaster.domain.entity;
+
+import com.netakiryosuke.productmaster.domain.valueobject.MasterStatus;
+import com.netakiryosuke.productmaster.domain.valueobject.StandardPrice;
+import com.netakiryosuke.productmaster.domain.valueobject.StandardPriceType;
+import jakarta.validation.ConstraintViolationException;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.stream.IntStream;
+import org.assertj.core.api.Assertions;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+class ProductTest {
+    private static final UUID PRODUCT_ID = UUID.fromString("11111111-1111-4111-8111-111111111111");
+    private static final UUID BRAND_ID = UUID.fromString("22222222-2222-4222-8222-222222222222");
+    private static final UUID CATEGORY_ID = UUID.fromString("33333333-3333-4333-8333-333333333333");
+    private static final UUID TAX_CLASSIFICATION_ID = UUID.fromString("44444444-4444-4444-8444-444444444444");
+    private static final Instant NOW = Instant.parse("2027-01-01T00:00:00Z");
+    private static final StandardPrice STANDARD_PRICE = new StandardPrice(1000, StandardPriceType.INCLUSIVE);
+
+    @Test
+    @DisplayName("商品は生成時のSKU集合を保持し、外部から変更できない")
+    void immutableAggregate() {
+        List<Sku> initialSkus = new ArrayList<>(List.of(sku("SKU-1", null, null, null)));
+        Product product = product(initialSkus);
+        initialSkus.clear();
+        Assertions.assertThat(product.skus()).hasSize(1);
+        Assertions.assertThatThrownBy(() -> product.skus().clear()).isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    @DisplayName("所属違いとSKUコード・JAN・色サイズ組の重複を拒否する")
+    void rejectsInvalidSkuMembershipAndDuplicates() {
+        Sku initial = sku("SKU-1", "01234565", "青", null);
+        Product product = product(List.of(initial));
+        Sku foreign = new Sku(UUID.randomUUID(), UUID.randomUUID(), "SKU-2", null,
+                "赤", null, TAX_CLASSIFICATION_ID, STANDARD_PRICE, true, true, MasterStatus.ACTIVE, 0, NOW);
+        Assertions.assertThatThrownBy(() -> product.addSku(foreign, NOW)).isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> product.addSku(sku("SKU-1", null, "赤", null), NOW))
+                .isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> product.addSku(sku("SKU-2", "01234565", "赤", null), NOW))
+                .isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> product.addSku(sku("SKU-2", null, "青", null), NOW))
+                .isInstanceOf(IllegalArgumentException.class);
+        Product noVariation = product(List.of(sku("SKU-1", null, null, null)));
+        Assertions.assertThatThrownBy(() -> noVariation.addSku(sku("SKU-2", null, null, null), NOW))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("SKU追加・更新・廃止は親版も更新し、最後の有効SKUを廃止できない")
+    void enforcesAggregateVersionAndRetirement() {
+        Sku firstSku = sku("SKU-1", null, "赤", null);
+        Product product = product(List.of(firstSku));
+        Assertions.assertThatThrownBy(() -> product.retireSku(firstSku.id(), NOW))
+                .isInstanceOf(IllegalStateException.class);
+        Sku secondSku = sku("SKU-2", null, "青", null);
+        Product added = product.addSku(secondSku, NOW);
+        Sku replacement = new Sku(firstSku.id(), PRODUCT_ID, firstSku.code(), null, "緑", null,
+                TAX_CLASSIFICATION_ID, STANDARD_PRICE, false, false, MasterStatus.ACTIVE, firstSku.version(), NOW);
+        Product changed = added.updateSku(replacement, NOW);
+        Assertions.assertThat(changed.version()).isEqualTo(2);
+        Assertions.assertThat(changed.lookupSku(firstSku.id()).version()).isEqualTo(1);
+        Assertions.assertThat(changed.lookupSku(firstSku.id()).pointRedeemAllowed()).isFalse();
+        Product retiredChild = changed.retireSku(firstSku.id(), NOW);
+        Assertions.assertThat(retiredChild.version()).isEqualTo(3);
+        Assertions.assertThat(retiredChild.lookupSku(firstSku.id()).version()).isEqualTo(2);
+        Assertions.assertThat(retiredChild.retireSku(firstSku.id(), NOW)).isSameAs(retiredChild);
+        Assertions.assertThatThrownBy(() -> retiredChild.updateSku(replacement, NOW))
+                .isInstanceOf(IllegalStateException.class);
+        Product retired = retiredChild.retire(NOW);
+        Assertions.assertThat(retired.status()).isEqualTo(MasterStatus.RETIRED);
+        Assertions.assertThat(retired.skus()).allMatch(sku -> sku.status() == MasterStatus.RETIRED);
+        Assertions.assertThat(retired.retire(NOW)).isSameAs(retired);
+        Assertions.assertThatThrownBy(() -> retired.addSku(sku("SKU-3", null, "白", null), NOW))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    @DisplayName("復元時も稼働状態、最少SKU件数、必須項目を検証する")
+    void validatesRehydration() {
+        Sku firstSku = sku("SKU-1", null, null, null);
+        Assertions.assertThatThrownBy(() -> product(List.of())).isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> product(List.of(firstSku.retire(NOW))))
+                .isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> new Product(PRODUCT_ID, "P", "商品", BRAND_ID, CATEGORY_ID,
+                MasterStatus.RETIRED, 0, NOW, List.of(firstSku))).isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> new Product(PRODUCT_ID, "P", "", BRAND_ID, CATEGORY_ID,
+                MasterStatus.ACTIVE, 0, NOW, List.of(firstSku))).isInstanceOf(ConstraintViolationException.class);
+    }
+
+    @Test
+    @DisplayName("廃止SKUを含む商品内SKU件数の上限を検証する")
+    void validatesSkuCount() {
+        List<Sku> skus = IntStream.range(0, 100)
+                .mapToObj(index -> sku("SKU-" + index, null, "色-" + index, null)).toList();
+        Product product = product(skus);
+        Product retiredChild = product.retireSku(skus.getFirst().id(), NOW);
+        Assertions.assertThat(retiredChild.skus()).hasSize(100);
+        Assertions.assertThatThrownBy(() -> retiredChild.addSku(sku("SKU-101", null, "新色", null), NOW))
+                .isInstanceOf(ConstraintViolationException.class);
+    }
+
+    @Test
+    @DisplayName("JANは先頭ゼロを保持し、8桁・13桁のチェックディジットを確認する")
+    void validatesJan() {
+        Assertions.assertThat(sku("SKU-1", "01234565", null, null).jan()).isEqualTo("01234565");
+        Assertions.assertThat(sku("SKU-2", "4006381333931", null, null).jan()).isEqualTo("4006381333931");
+        Assertions.assertThatThrownBy(() -> sku("SKU-1", "01234566", null, null))
+                .isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> sku("SKU-1", "0123456", null, null))
+                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> sku("SKU-1", "０１２３４５６５", null, null))
+                .isInstanceOf(ConstraintViolationException.class);
+    }
+
+    @Test
+    @DisplayName("商品名とSKU属性はUnicodeコードポイント長を適用し、不正なUnicodeを拒否する")
+    void validatesUnicode() {
+        String supplementary = "🛍";
+        Sku firstSku = sku(supplementary.repeat(64), null, supplementary.repeat(64), null);
+        Product product = new Product(PRODUCT_ID, "P", supplementary.repeat(200), BRAND_ID, CATEGORY_ID,
+                MasterStatus.ACTIVE, 0, NOW, List.of(firstSku));
+        Assertions.assertThat(product.name()).isEqualTo(supplementary.repeat(200));
+        Assertions.assertThatThrownBy(() -> product.update(supplementary.repeat(201), BRAND_ID, CATEGORY_ID, NOW))
+                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> sku("SKU-1", null, "e\u0301".repeat(33), null))
+                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> sku("SKU-1", null, "", null))
+                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> sku("SKU-1", null, "\uD800", null))
+                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> sku("SKU-1", null, "\0", null))
+                .isInstanceOf(ConstraintViolationException.class);
+    }
+
+    @Test
+    @DisplayName("価格は整数円の境界と税区分、ポイント契約上の可否は明示値を検証する")
+    void validatesPriceAndPointContract() {
+        Assertions.assertThat(new StandardPrice(0, StandardPriceType.EXCLUSIVE).yen()).isZero();
+        Assertions.assertThat(new StandardPrice(9007199254740991L, StandardPriceType.INCLUSIVE).yen())
+                .isEqualTo(9007199254740991L);
+        Assertions.assertThatThrownBy(() -> new StandardPrice(-1, StandardPriceType.INCLUSIVE))
+                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> new StandardPrice(9007199254740992L, StandardPriceType.INCLUSIVE))
+                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> new StandardPrice(0, null)).isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> new Sku(UUID.randomUUID(), PRODUCT_ID, "SKU-1", null, null, null,
+                TAX_CLASSIFICATION_ID, STANDARD_PRICE, null, true, MasterStatus.ACTIVE, 0, NOW))
+                .isInstanceOf(ConstraintViolationException.class);
+    }
+
+    private static Product product(List<Sku> skus) {
+        return new Product(PRODUCT_ID, "P", "商品", BRAND_ID, CATEGORY_ID, MasterStatus.ACTIVE, 0, NOW, skus);
+    }
+
+    private static Sku sku(String code, String jan, String color, String size) {
+        return new Sku(UUID.randomUUID(), PRODUCT_ID, code, jan, color, size, TAX_CLASSIFICATION_ID,
+                STANDARD_PRICE, true, true, MasterStatus.ACTIVE, 0, NOW);
+    }
+}

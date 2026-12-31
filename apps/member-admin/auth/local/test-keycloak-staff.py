@@ -1,0 +1,409 @@
+#!/usr/bin/env python3
+"""Local-only real Keycloak OIDC password/OTP probe; no BFF or browser E2E."""
+import base64
+import hashlib
+import hmac
+import http.cookiejar
+import http.server
+import json
+import os
+import re
+from pathlib import Path
+import secrets
+import shutil
+import signal
+import socket
+import ssl
+import struct
+import subprocess
+import tempfile
+import threading
+import time
+from html.parser import HTMLParser
+from urllib.error import HTTPError
+from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
+from urllib.request import (build_opener, HTTPRedirectHandler, HTTPSHandler,
+                            HTTPCookieProcessor, ProxyHandler, Request)
+
+APP = Path(__file__).resolve().parents[2]
+CALLBACK = "https://localhost:3444/api/auth/callback/keycloak"
+ROLES = ["search", "status", "detail", "delegated-withdraw"]
+
+
+def require(condition):
+    if not condition:
+        raise RuntimeError("Probe assertion failed")
+
+
+def origin(url):
+    parsed = urlsplit(url)
+    require(not parsed.username and not parsed.password)
+    return parsed.scheme, parsed.hostname, parsed.port
+
+
+def free_port():
+    with socket.socket() as server:
+        server.bind(("127.0.0.1", 0))
+        return server.getsockname()[1]
+
+
+def encoded(value):
+    return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
+
+
+class LocalRedirect(HTTPRedirectHandler):
+    def __init__(self, issuer):
+        self.allowed = (origin(issuer), origin(CALLBACK))
+
+    def redirect_request(self, request, fp, code, msg, headers, newurl):
+        require(origin(newurl) in self.allowed)
+        if origin(newurl) == origin(CALLBACK):
+            require(urlsplit(newurl).path == urlsplit(CALLBACK).path)
+        return super().redirect_request(request, fp, code, msg, headers, newurl)
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+class CallbackServer(http.server.ThreadingHTTPServer):
+    def handle_error(self, *_):
+        pass
+
+
+class Callback(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def do_GET(self):
+        require(self.headers.get("Host") == "localhost:3444")
+        require(urlsplit(self.path).path == urlsplit(CALLBACK).path)
+        self.send_response(200)
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(b"Local probe callback")
+
+
+class Forms(HTMLParser):
+    def __init__(self, html):
+        super().__init__(convert_charrefs=True)
+        self.forms = {}
+        self.active = None
+        self.feed(html)
+
+    def handle_starttag(self, tag, attrs):
+        data = dict(attrs)
+        if tag == "form":
+            self.active = data.get("id")
+            if self.active:
+                self.forms[self.active] = (data["action"], {})
+        elif tag == "input" and self.active and data.get("name"):
+            if data.get("type") == "hidden" or (
+                data.get("type") == "radio" and "checked" in data
+            ):
+                self.forms[self.active][1][data["name"]] = data.get("value", "")
+
+    def handle_endtag(self, tag):
+        if tag == "form":
+            self.active = None
+
+
+def request(opener, url, form=None, body=None, headers=None, method=None):
+    headers = dict(headers or {})
+    if form is not None:
+        data = urlencode(form).encode()
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
+    elif body is not None:
+        data = json.dumps(body).encode()
+        headers["Content-Type"] = "application/json"
+    else:
+        data = None
+    try:
+        response = opener.open(Request(url, data=data, headers=headers, method=method), timeout=15)
+    except HTTPError as error:
+        response = error
+    with response:
+        return response.status, response.geturl(), response.read(2_000_000)
+
+
+def totp(seed, offset=0):
+    counter = int(time.time()) // 30 + offset
+    digest = hmac.new(seed.encode("utf-8"), struct.pack(">Q", counter), hashlib.sha1).digest()
+    index = digest[-1] & 15
+    return f"{(int.from_bytes(digest[index:index + 4], 'big') & 0x7fffffff) % 1000000:06d}"
+
+
+def next_window():
+    time.sleep(30 - (time.time() % 30) + 1)
+
+
+class Probe:
+    def __init__(self, issuer, tls):
+        self.issuer = issuer
+        self.root = issuer.rsplit("/realms/", 1)[0]
+        self.token_url = issuer + "/protocol/openid-connect/token"
+        self.tls = tls
+        self.direct = build_opener(ProxyHandler({}), NoRedirect())
+        self.headers = {}
+
+    def admin(self, username, password):
+        status, _, body = request(self.direct, self.root + "/realms/master/protocol/openid-connect/token", form={
+            "grant_type": "password", "client_id": "admin-cli", "username": username, "password": password,
+        })
+        require(status == 200)
+        self.headers = {"Authorization": "Bearer " + json.loads(body)["access_token"]}
+
+    def admin_request(self, path, body=None, method=None, expected=200):
+        status, _, raw = request(self.direct, self.root + "/admin/realms/staff" + path,
+                                 body=body, method=method, headers=self.headers)
+        require(status == expected)
+        return json.loads(raw) if raw else None
+
+    def provision_user(self, username):
+        users = self.admin_request("/users?" + urlencode({"username": username, "exact": "true"}))
+        require(len(users) == 1 and users[0]["username"] == username)
+        path = "/users/" + users[0]["id"]
+        self.admin_request(path, {"firstName": "Local", "lastName": "Staff",
+                                 "email": username + "@example.test", "requiredActions": ["CONFIGURE_TOTP"]},
+                           method="PUT", expected=204)
+        password = secrets.token_urlsafe(32)
+        self.admin_request(path + "/reset-password", {"type": "password", "value": password, "temporary": False},
+                           method="PUT", expected=204)
+        return password
+
+    def client_secret(self):
+        clients = self.admin_request("/clients?clientId=member-admin")
+        require(len(clients) == 1 and clients[0]["clientId"] == "member-admin")
+        return self.admin_request("/clients/" + clients[0]["id"] + "/client-secret")["value"]
+
+    def create_negative_client(self):
+        client = "local-cross-client-probe"
+        secret = secrets.token_urlsafe(32)
+        self.admin_request("/clients", {
+            "clientId": client, "enabled": True, "protocol": "openid-connect", "publicClient": False,
+            "secret": secret, "standardFlowEnabled": True, "directAccessGrantsEnabled": False,
+            "implicitFlowEnabled": False, "serviceAccountsEnabled": False, "fullScopeAllowed": False,
+            "redirectUris": [CALLBACK], "defaultClientScopes": ["basic", "acr"], "optionalClientScopes": [],
+            "attributes": {"pkce.code.challenge.method": "S256", "minimum.acr.value": "2", "default.acr.values": "2"},
+            "protocolMappers": [
+                {"name": "negative audience", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
+                 "config": {"included.custom.audience": "local-other-api", "access.token.claim": "true",
+                            "id.token.claim": "false"}},
+                {"name": "real AMR", "protocol": "openid-connect", "protocolMapper": "oidc-amr-mapper",
+                 "config": {"access.token.claim": "true", "id.token.claim": "true"}},
+            ],
+        }, method="POST", expected=201)
+        return client, secret
+
+    def start(self, client, acr="2"):
+        browser = build_opener(ProxyHandler({}), HTTPCookieProcessor(http.cookiejar.CookieJar()),
+                               HTTPSHandler(context=self.tls), LocalRedirect(self.issuer))
+        verifier, state, nonce = (secrets.token_urlsafe(32) for _ in range(3))
+        url = self.issuer + "/protocol/openid-connect/auth?" + urlencode({
+            "client_id": client, "redirect_uri": CALLBACK, "response_type": "code",
+            "scope": "openid", "prompt": "login", "acr_values": acr, "state": state, "nonce": nonce,
+            "code_challenge": encoded(hashlib.sha256(verifier.encode()).digest()), "code_challenge_method": "S256",
+        })
+        page = request(browser, url)
+        return browser, verifier, state, nonce, page
+
+    @staticmethod
+    def forms(page):
+        return Forms(page[2].decode("utf-8")).forms
+
+    def submit(self, browser, page, form_id, fields):
+        action, hidden = self.forms(page)[form_id]
+        url = urljoin(page[1], action)
+        require(origin(url) == origin(self.issuer) and urlsplit(url).path.startswith("/realms/staff/login-actions/"))
+        return request(browser, url, form={**hidden, **fields})
+
+    @staticmethod
+    def callback_code(page, state):
+        require(page[0] == 200 and origin(page[1]) == origin(CALLBACK))
+        require(urlsplit(page[1]).path == urlsplit(CALLBACK).path)
+        query = parse_qs(urlsplit(page[1]).query)
+        require(query.get("state") == [state] and "error" not in query and len(query.get("code", [])) == 1)
+        return query["code"][0]
+
+    def exchange(self, page, client, secret, verifier, state):
+        code = self.callback_code(page, state)
+        status, _, body = request(self.direct, self.token_url, form={
+            "grant_type": "authorization_code", "client_id": client, "client_secret": secret,
+            "redirect_uri": CALLBACK, "code": code, "code_verifier": verifier,
+        })
+        require(status == 200)
+        return json.loads(body)
+
+    def enroll(self, username, password, client, secret):
+        browser, verifier, state, _, page = self.start(client)
+        page = self.submit(browser, page, "kc-form-login", {"username": username, "password": password})
+        _, hidden = self.forms(page)["kc-totp-settings-form"]
+        seed = hidden["totpSecret"]
+        require(bool(seed))
+        page = self.submit(browser, page, "kc-totp-settings-form", {"totp": totp(seed), "userLabel": "Local test"})
+        self.exchange(page, client, secret, verifier, state)
+        return seed
+
+    def login(self, username, password, seed, client, secret):
+        browser, verifier, state, nonce, page = self.start(client)
+        page = self.submit(browser, page, "kc-form-login", {"username": username, "password": password})
+        require("kc-otp-login-form" in self.forms(page))
+        page = self.submit(browser, page, "kc-otp-login-form", {"otp": totp(seed)})
+        return self.exchange(page, client, secret, verifier, state), nonce
+
+    def negatives(self, username, password, seed, secret):
+        browser, _, _, _, page = self.start("member-admin")
+        page = self.submit(browser, page, "kc-form-login", {"username": username, "password": secrets.token_urlsafe(32)})
+        require("kc-form-login" in self.forms(page) and origin(page[1]) == origin(self.issuer))
+        browser, _, _, _, page = self.start("member-admin")
+        page = self.submit(browser, page, "kc-form-login", {"username": username, "password": password})
+        reject = next(f"{code:06d}" for code in range(10) if f"{code:06d}" not in [totp(seed, i) for i in (-1, 0, 1)])
+        page = self.submit(browser, page, "kc-otp-login-form", {"otp": reject})
+        require("kc-otp-login-form" in self.forms(page) and origin(page[1]) == origin(self.issuer))
+        browser, _, _, _, page = self.start("member-admin", acr="1")
+        if "kc-form-login" in self.forms(page):
+            page = self.submit(browser, page, "kc-form-login", {"username": username, "password": password})
+            require("kc-otp-login-form" in self.forms(page) and origin(page[1]) == origin(self.issuer))
+        else:
+            query = parse_qs(urlsplit(page[1]).query)
+            require("code" not in query and ("error" in query or page[0] >= 400))
+        for grant in ("password", "client_credentials"):
+            status, _, body = request(self.direct, self.token_url, form={
+                "grant_type": grant, "client_id": "member-admin", "client_secret": secret,
+                "username": username, "password": password,
+            })
+            require(status >= 400 and "access_token" not in json.loads(body))
+
+    def verify(self, tokens, nonce, mode, roles, client="member-admin", audience="member-admin-api", refreshed=None):
+        completed = subprocess.run(
+            ["node", "--conditions=react-server", str(APP / "auth/local/verify-staff-token-probe.mjs")],
+            cwd=APP, text=True, capture_output=True, timeout=30, input=json.dumps({
+                "issuer": self.issuer, "tokens": tokens, "nonce": nonce, "mode": mode,
+                "roles": roles, "client": client, "audience": audience, "refreshed": refreshed,
+            }),
+        )
+        require(completed.returncode == 0)
+
+
+def main():
+    stage = "environment"
+    process = None
+    callback = None
+    try:
+        source = Path(os.environ["KEYCLOAK_HOME"]).resolve()
+        require((source / "bin/kc.sh").is_file())
+        source_data = source / "data"
+        require(not source_data.exists() or (source_data.is_dir() and not any(source_data.iterdir())))
+        require(all(shutil.which(program) for program in ("node", "openssl", "ss")))
+        with tempfile.TemporaryDirectory(prefix="staff-keycloak-probe-") as directory:
+            work = Path(directory)
+            own_keycloak = work / "keycloak"
+            shutil.copytree(source, own_keycloak)
+            data = own_keycloak / "data"
+            require(not data.exists() or not any(data.iterdir()))
+            (data / "import").mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(APP / "auth/local/staff-realm.json", data / "import/staff-realm.json")
+            cert, key = work / "localhost.crt", work / "localhost.key"
+            subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                            "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost",
+                            "-keyout", str(key), "-out", str(cert)], check=True, capture_output=True)
+            tls = ssl.create_default_context(cafile=str(cert))
+            require(tls.check_hostname and tls.verify_mode == ssl.CERT_REQUIRED)
+            callback = CallbackServer(("127.0.0.1", 3444), Callback)
+            server_tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            server_tls.load_cert_chain(cert, key)
+            callback.socket = server_tls.wrap_socket(callback.socket, server_side=True)
+            threading.Thread(target=callback.serve_forever, daemon=True).start()
+            try:
+                stage = "Keycloak runtime and import"
+                executable = str(own_keycloak / "bin/kc.sh")
+                version = subprocess.run([executable, "--version"], check=True, capture_output=True, text=True)
+                require("26.8.4" in version.stdout + version.stderr)
+                port = free_port()
+                issuer = f"http://127.0.0.1:{port}/realms/staff"
+                username, password = "probe-" + secrets.token_hex(8), secrets.token_urlsafe(32)
+                environment = {key: value for key, value in os.environ.items() if not key.startswith(("KC_", "KEYCLOAK_"))}
+                environment.update({"KC_BOOTSTRAP_ADMIN_USERNAME": username,
+                                    "KC_BOOTSTRAP_ADMIN_PASSWORD": password, "KC_DB": "dev-file"})
+                process = subprocess.Popen([executable, "start-dev", "--import-realm", "--http-host=127.0.0.1",
+                                            f"--http-port={port}", f"--hostname=http://127.0.0.1:{port}",
+                                            "--health-enabled=false", "--metrics-enabled=false"],
+                                           cwd=own_keycloak, env=environment, stdout=subprocess.DEVNULL,
+                                           stderr=subprocess.DEVNULL, start_new_session=True)
+                probe = Probe(issuer, tls)
+                deadline = time.monotonic() + 180
+                while time.monotonic() < deadline:
+                    require(process.poll() is None)
+                    try:
+                        status, _, body = request(probe.direct, issuer + "/.well-known/openid-configuration")
+                        if status == 200 and json.loads(body)["issuer"] == issuer:
+                            break
+                    except OSError:
+                        pass
+                    time.sleep(2)
+                else:
+                    require(False)
+                listener = subprocess.run(["ss", "-ltnpH"], check=True, capture_output=True, text=True)
+                own = [line for line in listener.stdout.splitlines() if len(line.split()) > 4
+                       and line.split()[3].endswith(f":{port}")]
+                require(len(own) == 1 and own[0].split()[3] == f"127.0.0.1:{port}")
+                listeners = [int(pid) for pid in re.findall(r"pid=(\d+)", own[0])]
+                require(bool(listeners) and all(os.getpgid(pid) == process.pid for pid in listeners))
+                print("Keycloak 26.8.4: fresh staff issuer and loopback listener confirmed", flush=True)
+                stage = "synthetic credentials"
+                probe.admin(username, password)
+                realm = probe.admin_request("")
+                require(realm["otpPolicyType"] == "totp" and realm["otpPolicyAlgorithm"] == "HmacSHA1"
+                        and realm["otpPolicyDigits"] == 6 and realm["otpPolicyPeriod"] == 30)
+                secret = probe.client_secret()
+                reader = "local-member-reader"
+                reader_password = probe.provision_user(reader)
+                delegated = "local-member-withdrawal"
+                delegated_password = probe.provision_user(delegated)
+                no_role = "local-staff-no-member-role"
+                no_role_password = probe.provision_user(no_role)
+                stage = "OTP enrollment"
+                reader_seed = probe.enroll(reader, reader_password, "member-admin", secret)
+                delegated_seed = probe.enroll(delegated, delegated_password, "member-admin", secret)
+                no_role_seed = probe.enroll(no_role, no_role_password, "member-admin", secret)
+                stage = "fresh MFA and refresh"
+                next_window()
+                tokens, nonce = probe.login(reader, reader_password, reader_seed, "member-admin", secret)
+                status, _, body = request(probe.direct, probe.token_url, form={
+                    "grant_type": "refresh_token", "client_id": "member-admin", "client_secret": secret,
+                    "refresh_token": tokens["refresh_token"],
+                })
+                require(status == 200)
+                probe.verify(tokens, nonce, "positive", ROLES[:3], refreshed=json.loads(body))
+                tokens, nonce = probe.login(delegated, delegated_password, delegated_seed, "member-admin", secret)
+                probe.verify(tokens, nonce, "positive", ROLES)
+                print("Fresh password+OTP, signed staff claims and refresh confirmed", flush=True)
+                stage = "negative credential and weak ACR cases"
+                probe.negatives(reader, reader_password, reader_seed, secret)
+                stage = "no-role actual signed token"
+                tokens, nonce = probe.login(no_role, no_role_password, no_role_seed, "member-admin", secret)
+                probe.verify(tokens, nonce, "negative", [])
+                stage = "cross-client actual signed token"
+                client, other_secret = probe.create_negative_client()
+                next_window()
+                tokens, nonce = probe.login(reader, reader_password, reader_seed, client, other_secret)
+                probe.verify(tokens, nonce, "negative", [], client=client, audience="local-other-api")
+                print("Wrong credentials, weak ACR, direct grants, no-role and other client rejected", flush=True)
+            finally:
+                if process is not None and process.poll() is None:
+                    os.killpg(process.pid, signal.SIGTERM)
+                    try:
+                        process.wait(timeout=30)
+                    except subprocess.TimeoutExpired:
+                        os.killpg(process.pid, signal.SIGKILL)
+                        process.wait()
+                callback.shutdown()
+                callback.server_close()
+    except Exception as error:
+        print("Staff probe failed at stage:", stage, "-", type(error).__name__, flush=True)
+        raise SystemExit(1) from None
+
+
+if __name__ == "__main__":
+    main()

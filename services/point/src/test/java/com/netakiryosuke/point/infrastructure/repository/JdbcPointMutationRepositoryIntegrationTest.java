@@ -13,6 +13,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.dao.DataAccessException;
+import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.transaction.UnexpectedRollbackException;
 
 @EnabledIfEnvironmentVariable(named = "POINT_JDBC_TEST_MARKER", matches = "[0-9a-f]{64}")
 class JdbcPointMutationRepositoryIntegrationTest {
@@ -128,7 +130,7 @@ class JdbcPointMutationRepositoryIntegrationTest {
 
         // When・Then
         Assertions.assertThatThrownBy(() -> fixture.mutationRepository.save(record))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOf(IllegalTransactionStateException.class);
         Assertions.assertThat(fixture.accountRepository.findById(memberId)).isEmpty();
     }
 
@@ -149,10 +151,115 @@ class JdbcPointMutationRepositoryIntegrationTest {
                     """, Map.of("memberId", memberId));
             Assertions.assertThat(changed).isEqualTo(1);
             Assertions.assertThatThrownBy(() -> fixture.accountRepository.findById(memberId))
-                    .isInstanceOf(IllegalStateException.class).hasMessage("Stored point totals differ from ledger");
+                    .isInstanceOf(IllegalStateException.class);
             status.setRollbackOnly();
         });
         Assertions.assertThat(fixture.accountRepository.findById(memberId)).contains(record.mutation().account());
+    }
+
+    @Test
+    @DisplayName("残高合計が一致していても操作内の履歴通番が破損していれば復元しない")
+    void rejectsMalformedOperationHistory() {
+        // Given
+        PointPersistenceFixture fixture = new PointPersistenceFixture();
+        UUID memberId = UUID.randomUUID();
+        PointMutationRecord record = record(PointAccount.empty(memberId).earn(10, NOW),
+                PointOperationKind.ORDER_SHIPPED, NOW);
+        commit(fixture, record);
+
+        // When・Then
+        fixture.transactionTemplate.executeWithoutResult(status -> {
+            int changed = fixture.jdbcTemplate.update("""
+                    UPDATE point.point_transactions SET sequence = 2 WHERE id = :transactionId
+                    """, Map.of("transactionId", record.transactionIds().getFirst()));
+            Assertions.assertThat(changed).isEqualTo(1);
+            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findByIdForUpdate(memberId))
+                    .isInstanceOf(IllegalStateException.class);
+            status.setRollbackOnly();
+        });
+        Assertions.assertThat(fixture.accountRepository.findById(memberId)).contains(record.mutation().account());
+    }
+
+    @Test
+    @DisplayName("別DataSourceのトランザクションを更新・口座ロックに流用できない")
+    void rejectsWrongDataSourceTransaction() {
+        // Given
+        PointPersistenceFixture fixture = new PointPersistenceFixture();
+        PointPersistenceFixture other = new PointPersistenceFixture();
+        UUID memberId = UUID.randomUUID();
+        PointMutationRecord record = record(PointAccount.empty(memberId).earn(10, NOW),
+                PointOperationKind.ORDER_SHIPPED, NOW);
+
+        // When・Then
+        other.transactionTemplate.executeWithoutResult(status -> {
+            Assertions.assertThatThrownBy(() -> fixture.mutationRepository.save(record))
+                    .isInstanceOf(IllegalTransactionStateException.class);
+            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findByIdForUpdate(memberId))
+                    .isInstanceOf(IllegalTransactionStateException.class);
+        });
+        Assertions.assertThatThrownBy(() -> new JdbcPointMutationRepository(fixture.jdbcTemplate, other.accountRepository))
+                .isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThat(fixture.accountRepository.findById(memberId)).isEmpty();
+        Assertions.assertThat(operationCount(fixture, memberId)).isZero();
+    }
+
+    @Test
+    @DisplayName("途中の永続化例外を呼出側で捕捉しても先行操作・期限変更をコミットしない")
+    void rollsBackWhenCallerCatchesMutationFailure() {
+        // Given
+        PointPersistenceFixture fixture = new PointPersistenceFixture();
+        UUID memberId = UUID.randomUUID();
+        PointMutationRecord first = record(PointAccount.empty(memberId).earn(10, NOW), PointOperationKind.ORDER_SHIPPED, NOW);
+        commit(fixture, first);
+        Instant later = NOW.plusSeconds(86400);
+        PointMutationRecord next = record(first.mutation().account().earn(20, later), PointOperationKind.ORDER_SHIPPED, later);
+        PointMutationRecord duplicateHistory = new PointMutationRecord(next.mutation(), next.operationKey(), next.kind(),
+                next.businessKey(), next.orderId(), next.orderSequence(), next.inputHash(), next.resultRef(),
+                next.actorRef(), next.reason(), next.completedAt(), first.transactionIds());
+
+        // When・Then
+        Assertions.assertThatThrownBy(() -> fixture.transactionTemplate.executeWithoutResult(status -> {
+            Assertions.assertThatThrownBy(() -> fixture.mutationRepository.save(duplicateHistory))
+                    .isInstanceOf(DataAccessException.class);
+        })).isInstanceOf(UnexpectedRollbackException.class);
+        Assertions.assertThat(fixture.accountRepository.findById(memberId)).contains(first.mutation().account());
+        Assertions.assertThat(historyCount(fixture, memberId)).isEqualTo(1);
+        Assertions.assertThat(operationCount(fixture, memberId)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("SQL障害でない途中検証例外を捕捉しても参加トランザクションはrollback-onlyになる")
+    void rollsBackWhenCallerCatchesValidationFailure() {
+        // Given
+        PointPersistenceFixture fixture = new PointPersistenceFixture();
+        UUID memberId = UUID.randomUUID();
+        PointAccount initial = PointAccount.empty(memberId);
+        PointMutationRecord first = record(initial.earn(10, NOW), PointOperationKind.ORDER_SHIPPED, NOW);
+        PointMutationRecord stale = record(initial.earn(20, NOW), PointOperationKind.ORDER_SHIPPED, NOW);
+
+        // When・Then
+        Assertions.assertThatThrownBy(() -> fixture.transactionTemplate.executeWithoutResult(status -> {
+            fixture.mutationRepository.save(first);
+            Assertions.assertThatThrownBy(() -> fixture.mutationRepository.save(stale))
+                    .isInstanceOf(IllegalStateException.class).hasMessage("Point account snapshot conflict");
+        })).isInstanceOf(UnexpectedRollbackException.class);
+        Assertions.assertThat(fixture.accountRepository.findById(memberId)).isEmpty();
+        Assertions.assertThat(historyCount(fixture, memberId)).isZero();
+        Assertions.assertThat(operationCount(fixture, memberId)).isZero();
+    }
+
+    @Test
+    @DisplayName("異なるDBマーカーの接続は安全な固定メッセージで拒否する")
+    void rejectsWrongFixtureMarker() {
+        // Given
+        String actual = System.getenv("POINT_JDBC_TEST_MARKER");
+        String other = (actual.startsWith("0") ? "1" : "0") + actual.substring(1);
+
+        // When・Then
+        Assertions.assertThatThrownBy(() -> new PointPersistenceFixture(other))
+                .isInstanceOf(DataAccessException.class)
+                .hasRootCauseInstanceOf(java.sql.SQLException.class)
+                .hasRootCauseMessage("Isolated Point fixture could not be verified");
     }
 
     private static void commit(PointPersistenceFixture fixture, PointMutationRecord record) {

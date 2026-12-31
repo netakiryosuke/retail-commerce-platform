@@ -34,14 +34,22 @@ REFERENCES point.point_validity_periods (member_id, epoch) DEFERRABLE INITIALLY 
 CREATE TABLE point.point_operations (
     operation_key VARCHAR(128) COLLATE "C" PRIMARY KEY CHECK (char_length(operation_key) BETWEEN 1 AND 128),
     member_id UUID NOT NULL REFERENCES point.point_accounts (member_id),
-    kind VARCHAR(32) NOT NULL CHECK (kind IN ('OrderAccepted', 'OrderShipped', 'OrderCancelled', 'ReturnRefunded')),
+    kind VARCHAR(32) NOT NULL CHECK (kind IN (
+        'OrderAccepted', 'OrderShipped', 'OrderCancelled', 'ReturnRefunded',
+        'reserve', 'release', 'adjust', 'prepareClosure', 'commitClosure', 'abortClosure'
+    )),
     business_key VARCHAR(200) COLLATE "C" CHECK (char_length(business_key) BETWEEN 1 AND 200),
     order_id UUID,
     order_sequence BIGINT CHECK (order_sequence BETWEEN 1 AND 9007199254740991),
     input_hash VARCHAR(64) NOT NULL CHECK (input_hash ~ '^[0-9a-f]{64}$'),
     result_ref VARCHAR(128) NOT NULL CHECK (char_length(result_ref) BETWEEN 1 AND 128),
     completed_at TIMESTAMPTZ NOT NULL,
-    CHECK (business_key IS NOT NULL AND order_id IS NOT NULL AND order_sequence IS NOT NULL),
+    CHECK (
+        (kind IN ('OrderAccepted', 'OrderShipped', 'OrderCancelled', 'ReturnRefunded')
+            AND business_key IS NOT NULL AND order_id IS NOT NULL AND order_sequence IS NOT NULL)
+        OR (kind IN ('reserve', 'release', 'adjust', 'prepareClosure', 'commitClosure', 'abortClosure')
+            AND order_id IS NULL AND order_sequence IS NULL)
+    ),
     UNIQUE (operation_key, member_id),
     UNIQUE (kind, business_key),
     UNIQUE (order_id, order_sequence)

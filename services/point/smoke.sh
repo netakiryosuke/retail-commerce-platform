@@ -123,11 +123,30 @@ if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
   db_marker=$(openssl rand -hex 32)
   [[ "$db_marker" =~ ^[0-9a-f]{64}$ ]]
   # 接続先がこの使い捨てDBであることをJDBC側の各接続で確認するための目印。
-  "${compose[@]}" exec -T db psql -X -v ON_ERROR_STOP=1 -v marker="$db_marker" -U point_app -d point <<'SQL'
+  verify_project_ownership
+  "${compose[@]}" exec -T db sh -c 'PGPASSWORD="$POINT_PASSWORD" psql -X -q -h 127.0.0.1 -v ON_ERROR_STOP=1 -v marker="$1" -U point_app -d point' check "$db_marker" <<'SQL'
+BEGIN;
+DO $
+BEGIN
+    IF (
+        current_user = 'point_app' AND current_database() = 'point' AND current_schema() = 'point'
+        AND inet_server_addr() = CAST('127.0.0.1' AS inet) AND inet_server_port() = 5432
+        AND NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = current_user AND
+            (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls))
+        AND (SELECT COUNT(*) FROM public.flyway_schema_history
+             WHERE ((version = '1' AND script = 'V1__create_service_schema.sql')
+                 OR (version = '2' AND script = 'V2__create_point_account_ledger.sql'))
+             AND success AND installed_by = current_user) = 2
+    ) IS NOT TRUE THEN
+        RAISE EXCEPTION 'Disposable point fixture identity not verified';
+    END IF;
+END
+$$;
 CREATE TABLE point.persistence_test_marker (
     token VARCHAR(64) PRIMARY KEY CHECK (token ~ '^[0-9a-f]{64}$')
 );
 INSERT INTO point.persistence_test_marker (token) VALUES (:'marker');
+COMMIT;
 SQL
   POINT_JDBC_TEST_URL="jdbc:postgresql://$db_address:5432/point" \
     POINT_JDBC_TEST_USER=point_app \

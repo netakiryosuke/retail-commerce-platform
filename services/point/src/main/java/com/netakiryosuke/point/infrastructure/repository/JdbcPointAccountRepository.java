@@ -6,6 +6,7 @@ import com.netakiryosuke.point.domain.repository.PointAccountRepository;
 import com.netakiryosuke.point.domain.valueobject.PointAccountState;
 import jakarta.validation.ConstraintViolationException;
 import java.math.BigDecimal;
+import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
@@ -13,46 +14,115 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
+import javax.sql.DataSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.jdbc.datasource.ConnectionHolder;
+import org.springframework.jdbc.datasource.DataSourceUtils;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Repository
 public class JdbcPointAccountRepository implements PointAccountRepository {
     private final NamedParameterJdbcTemplate jdbcTemplate;
+    private final TransactionTemplate mandatoryWriteTransaction;
 
     public JdbcPointAccountRepository(NamedParameterJdbcTemplate jdbcTemplate) {
         this.jdbcTemplate = jdbcTemplate;
+        DataSourceTransactionManager transactionManager = new DataSourceTransactionManager(dataSource());
+        transactionManager.setValidateExistingTransaction(true);
+        mandatoryWriteTransaction = new TransactionTemplate(transactionManager);
+        mandatoryWriteTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_MANDATORY);
+        mandatoryWriteTransaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
 
     @Override
     public Optional<PointAccount> findById(UUID memberId) {
         return jdbcTemplate.query("""
-                WITH ledger_totals AS (
+                WITH ledger_rows AS (
+                    SELECT member_id, operation_key, sequence, kind, balance_delta, reserved_delta,
+                           available_principal_delta, realized_debt_delta, resulting_balance, resulting_reserved,
+                           epoch, occurred_at,
+                           LAG(resulting_balance) OVER (PARTITION BY operation_key ORDER BY sequence) AS prior_balance
+                    FROM point.point_transactions WHERE member_id = :memberId
+                ), ledger_totals AS (
                     SELECT member_id, SUM(balance_delta) AS balance_sum, SUM(reserved_delta) AS reserved_sum,
-                           SUM(available_principal_delta) AS principal_sum, SUM(realized_debt_delta) AS debt_sum
-                    FROM point.point_transactions WHERE member_id = :memberId GROUP BY member_id
-                ), first_earns AS (
-                    SELECT member_id, epoch, MIN(occurred_at) AS opened_at FROM point.point_transactions
-                    WHERE member_id = :memberId AND kind = 'EARN' GROUP BY member_id, epoch
+                           SUM(available_principal_delta) AS principal_sum, SUM(realized_debt_delta) AS debt_sum,
+                           COUNT(*) AS ledger_count,
+                           COUNT(*) FILTER (WHERE reserved_delta <> 0 OR resulting_reserved <> 0
+                               OR balance_delta <> available_principal_delta - realized_debt_delta
+                               OR resulting_balance - balance_delta NOT BETWEEN -9007199254740991 AND 9007199254740991
+                               OR (prior_balance IS NOT NULL AND resulting_balance - balance_delta <> prior_balance)
+                               OR NOT (
+                                   (kind = 'EARN' AND epoch IS NOT NULL AND balance_delta > 0
+                                       AND available_principal_delta >= 0 AND realized_debt_delta <= 0)
+                                   OR (kind = 'REVOKE' AND balance_delta < 0
+                                       AND available_principal_delta <= 0 AND realized_debt_delta >= 0)
+                                   OR (kind = 'EXPIRE' AND epoch IS NOT NULL AND balance_delta <= 0
+                                       AND balance_delta = available_principal_delta AND realized_debt_delta = 0)
+                               )) AS invalid_rows
+                    FROM ledger_rows GROUP BY member_id
+                ), operation_history AS (
+                    SELECT operation_key, COUNT(*) AS entry_count, MIN(sequence) AS first_sequence,
+                           MAX(sequence) AS last_sequence, MIN(occurred_at) AS first_at,
+                           MAX(occurred_at) AS last_at,
+                           COUNT(*) FILTER (WHERE kind = 'EARN') AS earn_count,
+                           COUNT(*) FILTER (WHERE kind = 'REVOKE') AS revoke_count,
+                           COUNT(*) FILTER (WHERE kind = 'EXPIRE' AND sequence = 1) AS initial_expiry
+                    FROM ledger_rows GROUP BY operation_key
+                ), invalid_operations AS (
+                    SELECT COUNT(*) AS invalid_count
+                    FROM operation_history
+                    JOIN point.point_operations ON operation_history.operation_key = point_operations.operation_key
+                    WHERE operation_history.first_sequence <> 1
+                        OR operation_history.last_sequence <> operation_history.entry_count
+                        OR operation_history.entry_count NOT BETWEEN 1 AND 2
+                        OR operation_history.first_at <> operation_history.last_at
+                        OR operation_history.last_at > point_operations.completed_at
+                        OR operation_history.initial_expiry <> operation_history.entry_count - 1
+                        OR NOT (
+                            (point_operations.kind = 'OrderShipped' AND operation_history.earn_count = 1
+                                AND operation_history.revoke_count = 0)
+                            OR (point_operations.kind = 'ReturnRefunded' AND operation_history.revoke_count = 1
+                                AND operation_history.earn_count = 0)
+                        )
+                ), epoch_history AS (
+                    SELECT member_id, epoch, MIN(occurred_at) FILTER (WHERE kind = 'EARN') AS opened_at,
+                           MAX(CAST(occurred_at AT TIME ZONE 'Asia/Tokyo' AS DATE))
+                               FILTER (WHERE kind = 'EARN') AS last_earn_date,
+                           COUNT(*) FILTER (WHERE kind = 'EXPIRE') AS expiry_count,
+                           MAX(occurred_at) FILTER (WHERE kind = 'EXPIRE') AS expired_at
+                    FROM ledger_rows WHERE epoch IS NOT NULL GROUP BY member_id, epoch
                 )
                 SELECT point_accounts.member_id, point_accounts.balance, point_accounts.reserved,
                        point_accounts.available_principal, point_accounts.realized_debt, point_accounts.state,
                        point_accounts.version, point_accounts.current_epoch, point_validity_periods.epoch,
                        point_validity_periods.last_earned_on, point_validity_periods.valid_through,
-                       point_validity_periods.closed_at, first_earns.opened_at,
+                       point_validity_periods.closed_at, epoch_history.opened_at, epoch_history.last_earn_date,
+                       epoch_history.expiry_count, epoch_history.expired_at,
+                       COALESCE(ledger_totals.ledger_count, 0) AS ledger_count,
+                       COALESCE(ledger_totals.invalid_rows, 0) AS invalid_rows,
+                       invalid_operations.invalid_count,
+                       EXISTS (SELECT 1 FROM ledger_rows WHERE sequence = 1
+                           AND resulting_balance - balance_delta = 0) AS has_initial_balance,
+                       EXISTS (SELECT 1 FROM ledger_rows WHERE resulting_balance = point_accounts.balance)
+                           AS has_final_balance,
                        COALESCE(ledger_totals.balance_sum, 0) AS balance_sum,
                        COALESCE(ledger_totals.reserved_sum, 0) AS reserved_sum,
                        COALESCE(ledger_totals.principal_sum, 0) AS principal_sum,
                        COALESCE(ledger_totals.debt_sum, 0) AS debt_sum
                 FROM point.point_accounts
                 LEFT JOIN point.point_validity_periods ON point_validity_periods.member_id = point_accounts.member_id
-                LEFT JOIN first_earns ON first_earns.member_id = point_validity_periods.member_id
-                    AND first_earns.epoch = point_validity_periods.epoch
+                LEFT JOIN epoch_history ON epoch_history.member_id = point_validity_periods.member_id
+                    AND epoch_history.epoch = point_validity_periods.epoch
                 LEFT JOIN ledger_totals ON ledger_totals.member_id = point_accounts.member_id
+                CROSS JOIN invalid_operations
                 WHERE point_accounts.member_id = :memberId
                 ORDER BY point_validity_periods.epoch
                 """, Map.of("memberId", memberId), JdbcPointAccountRepository::mapAccount);
@@ -60,19 +130,45 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
 
     @Override
     public Optional<PointAccount> findByIdForUpdate(UUID memberId) {
-        requireWriteTransaction();
-        List<UUID> locked = jdbcTemplate.queryForList("""
-                SELECT member_id FROM point.point_accounts WHERE member_id = :memberId FOR UPDATE
-                """, Map.of("memberId", memberId), UUID.class);
-        return locked.isEmpty() ? Optional.empty() : findById(memberId);
+        return inWriteTransaction(() -> {
+            List<UUID> locked = jdbcTemplate.queryForList("""
+                    SELECT member_id FROM point.point_accounts WHERE member_id = :memberId FOR UPDATE
+                    """, Map.of("memberId", memberId), UUID.class);
+            return locked.isEmpty() ? Optional.empty() : findById(memberId);
+        });
     }
 
-    static void requireWriteTransaction() {
+    DataSource dataSource() {
+        return Objects.requireNonNull(jdbcTemplate.getJdbcTemplate().getDataSource());
+    }
+
+    <T> T inWriteTransaction(Supplier<T> operation) {
+        // MANDATORY は同じDataSourceの実トランザクションを要求し、例外捕捉時も参加TXをrollback-onlyにする。
+        return mandatoryWriteTransaction.execute(status -> {
+            requireWriteTransaction();
+            return operation.get();
+        });
+    }
+
+    private void requireWriteTransaction() {
+        DataSource dataSource = dataSource();
         if (!TransactionSynchronizationManager.isActualTransactionActive()
                 || TransactionSynchronizationManager.isCurrentTransactionReadOnly()
                 || !Integer.valueOf(TransactionDefinition.ISOLATION_READ_COMMITTED)
-                    .equals(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel())) {
-            throw new IllegalStateException("Point writes require a READ COMMITTED transaction");
+                    .equals(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel())
+                || !(TransactionSynchronizationManager.getResource(dataSource) instanceof ConnectionHolder holder)
+                || !holder.isSynchronizedWithTransaction()) {
+            throw new IllegalStateException("Point writes require an enlisted READ COMMITTED transaction");
+        }
+        try {
+            Connection connection = holder.getConnection();
+            if (connection.getAutoCommit() || connection.isReadOnly()
+                    || connection.getTransactionIsolation() != Connection.TRANSACTION_READ_COMMITTED
+                    || !DataSourceUtils.isConnectionTransactional(connection, dataSource)) {
+                throw new IllegalStateException("Point connection is not enlisted for writing");
+            }
+        } catch (SQLException exception) {
+            throw new IllegalStateException("Point transaction connection could not be verified", exception);
         }
     }
 
@@ -88,6 +184,11 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
         long version = rows.getLong("version");
         Long epoch = rows.getObject("current_epoch", Long.class);
         String state = rows.getString("state");
+        if (rows.getLong("invalid_rows") != 0 || rows.getLong("invalid_count") != 0
+                || rows.getLong("ledger_count") != version || reserved != 0 || !Objects.equals(state, "ACTIVE")
+                || (version > 0 && (!rows.getBoolean("has_initial_balance") || !rows.getBoolean("has_final_balance")))) {
+            throw new IllegalStateException("Stored point history is outside supported account movement");
+        }
         if (rows.getBigDecimal("balance_sum").compareTo(BigDecimal.valueOf(balance)) != 0
                 || rows.getBigDecimal("reserved_sum").compareTo(BigDecimal.valueOf(reserved)) != 0
                 || rows.getBigDecimal("principal_sum").compareTo(BigDecimal.valueOf(principal)) != 0
@@ -100,11 +201,16 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
             if (periodEpoch != null) {
                 OffsetDateTime opened = rows.getObject("opened_at", OffsetDateTime.class);
                 OffsetDateTime closed = rows.getObject("closed_at", OffsetDateTime.class);
-                if (opened == null) {
-                    throw new IllegalStateException("Stored validity period lacks first earn");
-                }
                 LocalDate lastEarnedOn = rows.getObject("last_earned_on", LocalDate.class);
                 LocalDate validThrough = rows.getObject("valid_through", LocalDate.class);
+                long expiryCount = rows.getLong("expiry_count");
+                OffsetDateTime expiredAt = rows.getObject("expired_at", OffsetDateTime.class);
+                if (opened == null || !lastEarnedOn.equals(rows.getObject("last_earn_date", LocalDate.class))
+                        || (closed == null && expiryCount != 0)
+                        || (closed != null && (expiryCount != 1 || expiredAt == null
+                            || !closed.toInstant().equals(expiredAt.toInstant())))) {
+                    throw new IllegalStateException("Stored validity period differs from its history");
+                }
                 try {
                     periods.add(new PointValidityPeriod(periodEpoch, opened.toInstant(), lastEarnedOn,
                             validThrough, closed == null ? null : closed.toInstant()));
@@ -113,15 +219,9 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
                 }
             }
         } while (rows.next());
-        PointAccountState accountState = switch (state) {
-            case "ACTIVE" -> PointAccountState.ACTIVE;
-            case "PREPARED" -> PointAccountState.PREPARED;
-            case "CLOSED" -> PointAccountState.CLOSED;
-            default -> throw new IllegalStateException("Stored point state is invalid");
-        };
         try {
             return Optional.of(new PointAccount(memberId, balance, principal, debt, reserved,
-                    accountState, version, epoch, periods, List.of()));
+                    PointAccountState.ACTIVE, version, epoch, periods, List.of()));
         } catch (IllegalArgumentException | ConstraintViolationException | ArithmeticException exception) {
             throw new IllegalStateException("Stored point account is invalid", exception);
         }

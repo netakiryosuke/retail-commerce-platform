@@ -1,6 +1,7 @@
 package com.netakiryosuke.point.domain.entity;
 
 import com.netakiryosuke.point.domain.valueobject.PointOperationKind;
+import jakarta.validation.ConstraintViolationException;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -41,6 +42,21 @@ class PointMutationRecordTest {
                 .isInstanceOf(IllegalArgumentException.class);
         Assertions.assertThatThrownBy(() -> record(earn, List.of()))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("永続化の必須識別子が空文字または上限超過なら拒否する")
+    void rejectsEmptyOrOversizedMetadata() {
+        // Given
+        PointMutation mutation = PointAccount.empty(UUID.randomUUID()).earn(10, NOW);
+
+        // When・Then
+        for (String key : List.of("", "x".repeat(129))) {
+            Assertions.assertThatThrownBy(() -> new PointMutationRecord(mutation, key, PointOperationKind.ORDER_SHIPPED,
+                    "fixture-business", UUID.randomUUID(), 2, "a".repeat(64), "fixture-result",
+                    "fixture-actor", "fixture-reason", NOW, List.of(TRANSACTION_ID)))
+                    .isInstanceOf(ConstraintViolationException.class);
+        }
     }
 
     private static PointMutationRecord record(PointMutation mutation, List<UUID> transactionIds) {

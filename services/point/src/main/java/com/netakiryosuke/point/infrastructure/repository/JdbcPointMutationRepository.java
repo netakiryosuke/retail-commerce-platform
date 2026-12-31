@@ -23,13 +23,19 @@ public class JdbcPointMutationRepository implements PointMutationRepository {
     private final JdbcPointAccountRepository accountRepository;
 
     public JdbcPointMutationRepository(NamedParameterJdbcTemplate jdbcTemplate, JdbcPointAccountRepository accountRepository) {
+        if (jdbcTemplate.getJdbcTemplate().getDataSource() != accountRepository.dataSource()) {
+            throw new IllegalArgumentException("Point repositories must share the same DataSource");
+        }
         this.jdbcTemplate = jdbcTemplate;
         this.accountRepository = accountRepository;
     }
 
     @Override
     public PointMutationRecord save(PointMutationRecord pointMutationRecord) {
-        JdbcPointAccountRepository.requireWriteTransaction();
+        return accountRepository.inWriteTransaction(() -> persist(pointMutationRecord));
+    }
+
+    private PointMutationRecord persist(PointMutationRecord pointMutationRecord) {
         requireTimestampPrecision(pointMutationRecord);
         PointAccount before = pointMutationRecord.mutation().before();
         PointAccount after = pointMutationRecord.mutation().account();

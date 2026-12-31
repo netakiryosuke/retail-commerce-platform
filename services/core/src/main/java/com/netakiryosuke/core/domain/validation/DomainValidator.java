@@ -15,7 +15,6 @@ public final class DomainValidator {
 
     public static <T> void validate(T target) {
         if (!VALIDATOR.validate(target).isEmpty()) {
-            // 生の制約違反値を例外に載せない。
             throw new ConstraintViolationException("Invalid domain state", Set.of());
         }
     }

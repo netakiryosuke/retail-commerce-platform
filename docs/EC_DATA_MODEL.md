@@ -1,5 +1,7 @@
 # ECバック 物理データモデルと重要トランザクション（#117候補）
 
+正本IDの物理型 `uuid`、小文字ハイフン付き36字のAPI/イベント表記、新規単独PKの原則UUIDv7（既存参照はそのまま）は[共通識別子契約 #155](ORDER_EVENT_ID_CONTRACT.md)を参照。業務キー・外部ID・相関ID等は既存契約を維持し、UUIDの大小はsequenceの代用にしない。
+
 [UC/API](EC_API_ERD_USECASES.md) ／ [カラム名・物理型・PK/FK/UKを含む詳細ERD（6図）](EC_PHYSICAL_ERD.md)。以下は論理名から物理表へ具体化した候補（物理表名は複数形snake_case、Domainクラスは単数形）。各serviceの認証主体・DB・ロールを分離。外部SKU/Member/PSP/inventory/point IDsはDB横断FKを張らない。注文基盤の正本はEC。通貨JPY整数円、数量正整数、時刻UTC/JST業務日を区別。金額/数量計算のoverflowを拒否。版・作成更新時刻・操作者など必要な監査は記録、ログに秘密・個人情報は出さない。
 
 ## 共通の文字列型・Domain制約（#131）

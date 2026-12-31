@@ -46,26 +46,26 @@ flowchart LR
 
 | UC | ApplicationService / Java署名案 | 責務 |
 |---|---|---|
-| 01 | PaymentCustomerApplicationService / PaymentCustomer register(MerchantCustomerReference reference, IdempotencyKey key) | 商店内一意の不透明参照、PSP顧客ID作成 |
-| 02 | 同上 / List<PaymentCustomer> search(MerchantCustomerReference reference) | 応答喪失時のexact検索、最大1件 |
-| 03 | 同上 / PaymentCustomer lookup(PaymentCustomerId id) | 商店内顧客照会 |
-| 04 | 同上 / PaymentMethod registerMethod(PaymentCustomerId customerId, MockInstrumentCode instrumentCode, IdempotencyKey key) | 既知の模擬fixtureだけをトークン化、実カード入力なし |
-| 05 | 同上 / Page<PaymentMethod> searchMethods(PaymentCustomerId customerId, Pageable pageable) | 当該顧客の登録済み手段、表示用ブランド/末尾の模擬値 |
-| 06 | 同上 / PaymentMethod lookupMethod(PaymentCustomerId customerId, PaymentMethodId id) | 所属確認、単一手段 |
-| 07 | 同上 / void deactivateMethod(PaymentCustomerId customerId, PaymentMethodId id, IdempotencyKey key) | 新規オーソリに使えなくする、既成立与信・返金を壊さない |
-| 19 | 同上 / MockVerification issueVerification(PaymentCustomerId customerId, PaymentMethodId methodId, MockConfirmation confirmation, IdempotencyKey key) | デモ専用確認、所属・ACTIVE・固定fixture確認、短期opaque token発行 |
-| 20 | 同上 / MockVerification lookupVerification(VerificationId id) | 状態照会は発行済みID/期限/使用済み可否のみ、生token非返却 |
-| 08 | AuthorizationApplicationService / Authorization authorize(PaymentCustomerId customerId, PaymentMethodId methodId, MerchantAttemptId attemptId, Money charge, MockVerificationToken token, IdempotencyKey key) | 所属・金額・模擬確認・重複防止、結果/与信期限 |
-| 09 | 同上 / List<Authorization> search(MerchantAttemptId attemptId) | 一意なEC試行検索、応答喪失、最大1件 |
-| 10 | 同上 / Authorization lookup(AuthorizationId id) | PSP確定結果、期限、確認中の状態 |
-| 11 | 同上 / AuthorizationVoid voidAuthorization(AuthorizationId id, IdempotencyKey key) | 与信取消、一与信一取消、captureと排他 |
-| 12 | 同上 / AuthorizationVoid lookupVoid(AuthorizationId id) | 応答喪失時の取消状態照会 |
-| 13 | 同上 / Capture capture(AuthorizationId id, Money charge, IdempotencyKey key) | 与信済み期限内・固定全額のみ、一回、取消と排他 |
-| 14 | 同上 / List<Capture> searchCaptures(AuthorizationId id) | 元与信でexact検索、最大1件 |
-| 15 | 同上 / Capture lookupCapture(CaptureId id) | 売上確定結果 |
-| 16 | RefundApplicationService / Refund refund(CaptureId id, MerchantRefundReference refundReference, Money amount, IdempotencyKey key) | 全/一部返金、一意取引、累積上限保護 |
-| 17 | 同上 / List<Refund> search(MerchantRefundReference reference) | 金融返品操作のexact検索、最大1件 |
-| 18 | 同上 / Refund lookup(RefundId id) | 確定返金結果 |
+| 01 | PaymentCustomerApplicationService / PaymentCustomer register(MerchantCustomerReference merchantCustomerReference, IdempotencyKey idempotencyKey) | 商店内一意の不透明参照、PSP顧客ID作成 |
+| 02 | 同上 / List<PaymentCustomer> search(MerchantCustomerReference merchantCustomerReference) | 応答喪失時のexact検索、最大1件 |
+| 03 | 同上 / PaymentCustomer lookup(PaymentCustomerId paymentCustomerId) | 商店内顧客照会 |
+| 04 | 同上 / PaymentMethod registerMethod(PaymentCustomerId paymentCustomerId, MockInstrumentCode mockInstrumentCode, IdempotencyKey idempotencyKey) | 既知の模擬fixtureだけをトークン化、実カード入力なし |
+| 05 | 同上 / Page<PaymentMethod> searchMethods(PaymentCustomerId paymentCustomerId, Pageable pageable) | 当該顧客の登録済み手段、表示用ブランド/末尾の模擬値 |
+| 06 | 同上 / PaymentMethod lookupMethod(PaymentCustomerId paymentCustomerId, PaymentMethodId paymentMethodId) | 所属確認、単一手段 |
+| 07 | 同上 / void deactivateMethod(PaymentCustomerId paymentCustomerId, PaymentMethodId paymentMethodId, IdempotencyKey idempotencyKey) | 新規オーソリに使えなくする、既成立与信・返金を壊さない |
+| 19 | 同上 / MockVerification issueVerification(PaymentCustomerId paymentCustomerId, PaymentMethodId paymentMethodId, MockConfirmation mockConfirmation, IdempotencyKey idempotencyKey) | デモ専用確認、所属・ACTIVE・固定fixture確認、短期opaque token発行 |
+| 20 | 同上 / MockVerification lookupVerification(VerificationId mockVerificationId) | 状態照会は発行済みID/期限/使用済み可否のみ、生token非返却 |
+| 08 | AuthorizationApplicationService / Authorization authorize(PaymentCustomerId paymentCustomerId, PaymentMethodId paymentMethodId, MerchantAttemptId merchantAttemptId, Money authorizationAmount, MockVerificationToken mockVerificationToken, IdempotencyKey idempotencyKey) | 所属・金額・模擬確認・重複防止、結果/与信期限 |
+| 09 | 同上 / List<Authorization> search(MerchantAttemptId merchantAttemptId) | 一意なEC試行検索、応答喪失、最大1件 |
+| 10 | 同上 / Authorization lookup(AuthorizationId authorizationId) | PSP確定結果、期限、確認中の状態 |
+| 11 | 同上 / AuthorizationVoid voidAuthorization(AuthorizationId authorizationId, IdempotencyKey idempotencyKey) | 与信取消、一与信一取消、captureと排他 |
+| 12 | 同上 / AuthorizationVoid lookupVoid(AuthorizationId authorizationId) | 応答喪失時の取消状態照会 |
+| 13 | 同上 / Capture capture(AuthorizationId authorizationId, Money captureAmount, IdempotencyKey idempotencyKey) | 与信済み期限内・固定全額のみ、一回、取消と排他 |
+| 14 | 同上 / List<Capture> searchCaptures(AuthorizationId authorizationId) | 元与信でexact検索、最大1件 |
+| 15 | 同上 / Capture lookupCapture(CaptureId captureId) | 売上確定結果 |
+| 16 | RefundApplicationService / Refund refund(CaptureId captureId, MerchantRefundReference merchantRefundReference, Money refundAmount, IdempotencyKey idempotencyKey) | 全/一部返金、一意取引、累積上限保護 |
+| 17 | 同上 / List<Refund> search(MerchantRefundReference merchantRefundReference) | 金融返品操作のexact検索、最大1件 |
+| 18 | 同上 / Refund lookup(RefundId refundId) | 確定返金結果 |
 
 ## 2. 模擬支払手段・オーソリの契約
 
@@ -103,20 +103,22 @@ stateDiagram-v2
 
 ## 4. 物理ERD候補
 
+表名は物理複数形snake_caseに統一する。Domainクラスの単数形（PaymentCustomer、AuthorizationVoid等）、HTTPリソース・JSONフィールドは変更しない。
+
 ```mermaid
 erDiagram
-  PAYMENT_CUSTOMER ||--o{ PAYMENT_METHOD : owns
-  PAYMENT_METHOD ||--o{ MOCK_VERIFICATION : verifies
-  PAYMENT_METHOD ||--o{ AUTHORIZATION : authorizes
-  AUTHORIZATION ||--o| AUTHORIZATION_VOID : voids
-  AUTHORIZATION ||--o| CAPTURE : captures
-  CAPTURE ||--o{ REFUND : refunds
-  PAYMENT_CUSTOMER {
+  payment_customers ||--o{ payment_methods : owns
+  payment_methods ||--o{ mock_verifications : verifies
+  payment_methods ||--o{ authorizations : authorizes
+  authorizations ||--o| authorization_voids : voids
+  authorizations ||--o| captures : captures
+  captures ||--o{ refunds : refunds
+  payment_customers {
     uuid id PK
     varchar(128) merchant_id
     uuid merchant_reference
   }
-  PAYMENT_METHOD {
+  payment_methods {
     uuid id PK
     uuid customer_id FK
     varchar(32) mock_instrument_code
@@ -125,7 +127,7 @@ erDiagram
     varchar(4) last_four
     timestamptz created_at
   }
-  MOCK_VERIFICATION {
+  mock_verifications {
     uuid id PK
     varchar(64) token_digest UK
     varchar(32) key_version
@@ -133,7 +135,7 @@ erDiagram
     timestamptz expires_at
     timestamptz used_at
   }
-  AUTHORIZATION {
+  authorizations {
     uuid id PK
     uuid method_id FK
     varchar(128) merchant_id
@@ -147,16 +149,16 @@ erDiagram
     varchar(128) failure_code
     bigint version
   }
-  AUTHORIZATION_VOID {
-    uuid authorization_id PK
+  authorization_voids {
+    uuid authorization_id PK, FK
     varchar(32) state
     varchar(32) final_outcome
     timestamptz effective_at
     varchar(128) failure_code
   }
-  CAPTURE {
+  captures {
     uuid id PK
-    uuid authorization_id UK
+    uuid authorization_id UK, FK
     bigint amount
     varchar(3) currency
     varchar(32) state
@@ -164,7 +166,7 @@ erDiagram
     timestamptz effective_at
     varchar(128) failure_code
   }
-  REFUND {
+  refunds {
     uuid id PK
     uuid capture_id FK
     varchar(128) merchant_id
@@ -176,7 +178,7 @@ erDiagram
     timestamptz effective_at
     varchar(128) failure_code
   }
-  PSP_OPERATION {
+  psp_operations {
     varchar(128) merchant_id PK
     varchar(64) operation PK
     varchar(64) key_hash PK
@@ -186,12 +188,37 @@ erDiagram
   }
 ```
 
-- PAYMENT_CUSTOMER UNIQUE(merchant_id,merchant_reference)。親のmerchant範囲確認、外部memberId/PIIなし。PAYMENT_METHOD ACTIVE/INACTIVE、mock fixture限定、brand/last_fourは固定の模擬表示値。外部所有APIのlookup/search/immutable token ID。原番号、実CVC、実トークンなし。
-- MOCK_VERIFICATION token_digestは一方向、method所有者/merchantから束縛確認、期限/使用済み nullable。与信初回受理と使用済み更新を同一TX。必要に応じfixtureの発行時刻/テスト環境設定を保持。
-- AUTHORIZATION merchant_attempt_id はmerchant内一意（merchant_id非NULLを認証値から固定し複合UNIQUE、PAYMENT_CUSTOMER→METHOD経由の所属と一致をDB制約/ロックで保証）。正額JPY、期限なしは未確定/拒否、成功時のみ固定。capture.authorization_id/void.authorization_id 各一意・排他（Authorization行ロック）。pending結果は時刻+固定outcomeから評価し、変更TXで実効stateを確定。状態・失敗コードは許可値のみ。
-- CAPTUREのamount=元authorization額、一件のみ、merchantを親から照合。REFUNDのmerchant_refund_referenceはmerchant内一意（REFUNDにもmerchant_idを固定保持し元capture所属と一致）、正額JPY、PENDING/SUCCEEDEDの累積<=元capture額（元capture行ロック）、FAILEDは合計に含めない。INDEX(capture_id,state/effective_at)、返金の元参照不変。
-- #131共通方針：業務文字列上限はVARCHAR(n)とAPI・Domainで整合（brand/failure_code最大128、last_fourは4桁数字、currencyはJPY、状態・fixture・outcomeは許可値CHECK）。検証済merchant ID最大128、key_version最大32、operation最大64、result_ref最大128。token/key/input digestはSHA-256の小文字16進64文字として保持し、生tokenを永続化しない。DomainはJakarta Bean Validation＋初期化後DomainValidatorでローカル制約、状態遷移・元取引上限等は既存Domain不変条件として担保する。
-- PSP_OPERATIONのキー/入力digest/結果参照は追記で一意。元リソースは永続化し、同じキーで別金額/手段/元取引は拒否。結果照会の認可を再確認。業務失敗も永続記録、受付前失敗と状態不明を区別。currencyはJPY、金額範囲と加算overflowを検証。確定時刻はeffective_atと監査時刻を区別。ログは相関ID・状態/許可コード中心、生mock token・資格情報なし。
+- payment_customers UNIQUE(merchant_id,merchant_reference)。親のmerchant範囲確認、外部memberId/PIIなし。payment_methods ACTIVE/INACTIVE、mock fixture限定、brand/last_fourは固定の模擬表示値。外部所有APIのlookup/search/immutable token ID。原番号、実CVC、実トークンなし。
+- mock_verifications token_digestは一方向、method所有者/merchantから束縛確認、expires_atは必須、used_atは未使用時NULL（使用済み時刻）。与信初回受理と使用済み更新を同一TX。必要に応じfixtureの発行時刻/テスト環境設定を保持。
+- authorizations merchant_attempt_id はmerchant内一意（merchant_id非NULLを認証値から固定し複合UNIQUE、payment_customers→payment_methods経由の所属と一致をDB制約/ロックで保証）。正額JPY、期限なしは未確定/拒否、成功時のみ固定。captures.authorization_id/authorization_voids.authorization_id 各一意・排他（Authorization行ロック）。pending結果は時刻+固定outcomeから評価し、変更TXで実効stateを確定。状態・失敗コードは許可値のみ。
+- capturesのamount=元authorization額、一件のみ、merchantを親から照合。refundsのmerchant_refund_referenceはmerchant内一意（refundsにもmerchant_idを固定保持し元capture所属と一致）、正額JPY、PENDING/SUCCEEDEDの累積<=元capture額（元capture行ロック）、FAILEDは合計に含めない。INDEX(capture_id,state/effective_at)、返金の元参照不変。
+- psp_operationsのキー/入力digest/結果参照は追記で一意。元リソースは永続化し、同じキーで別金額/手段/元取引は拒否。結果照会の認可を再確認。業務失敗も永続記録、受付前失敗と状態不明を区別。currencyはJPY、金額範囲と加算overflowを検証。確定時刻はeffective_atと監査時刻を区別。ログは相関ID・状態/許可コード中心、生mock token・資格情報なし。
+
+### 4.1 API・Domain・DB制約の整合（#131/#144）
+
+既存OpenAPIの型・意味・範囲を正本とする。JavaのApplicationService引数名は明確化するが、Controllerは既存の `merchantReference`、`customerId`、`methodId`、`amount` 等のHTTP名をそのまま使う。
+
+| 対象 | Domain/API | DB |
+|---|---|---|
+| 各PSP取引ID、merchant顧客参照/試行/返金参照 | UUIDを持つ型付きID・参照値（@NotNull）。EC発行の値は不透明参照であり、PIIを含まない | UUID、PK/FK/一意性は図・上記に従う。外部EC IDをサービス間FKにしない |
+| merchant_id | 検証済SecurityContextから導出した商店識別子、非空・最大128。リクエストで任意指定させない | VARCHAR(128)、非空CHECK。親リソースとのmerchant一致は既存の制約・ロックで確認 |
+| mock_instrument_code / state / final_outcome | fixtureはMOCK_VISA/MOCK_MASTERCARD/MOCK_DECLINEのみ。支払手段状態はACTIVE/INACTIVE、与信stateはPENDING/AUTHORIZED/DECLINED/EXPIRED/VOID_PENDING/VOIDED/CAPTURE_PENDING/CAPTURED、取消/capture/refund stateはPENDING/SUCCEEDED/FAILED。final_outcomeは実効状態とは別の固定確定結果（実装する各操作で許可された結果のみ） | VARCHAR(32)＋各列の許可値CHECK。final_outcomeの保存表現は実装時に既存状態遷移・遅延確定要件を満たす許可値に固定 |
+| brand、lastFour | brandは1〜128 Unicodeコードポイント。lastFourはASCII数字4桁、先頭ゼロを保持するString。どちらも既知fixtureの固定表示値のみ | VARCHAR(128)・非空CHECK、VARCHAR(4)・4桁数字CHECK。実カード情報なし |
+| failureCode | nullable、値があるとき1〜128コードポイント・許可された失敗コードのみ | VARCHAR(128)、非NULL時の長さ/許可値CHECK |
+| amount / currency | MoneyはJPY正整数円、1〜9,007,199,254,740,991（JSON安全整数上限、@Min/@Max等）、整数型long。浮動小数・丸め・負額による返金表現なし | BIGINT・範囲CHECK、VARCHAR(3)・JPY固定CHECK。captureは与信全額、返金の累積上限と加算overflowは既存ロック/Domainで防止 |
+| confirmation | 模擬確認要求（UC19）の `confirmation` は `CONFIRM_FIXTURE` 固定値のみ。実CVC・実カード情報を受け付けない | confirmationの生値・列を保持しない |
+| verificationToken | UC19で発行する商店・顧客・手段に束縛された短期一回限りの不透明な模擬token。既存OpenAPIで1〜128 Unicodeコードポイント、発行時も上限を検証。与信入力では発行済みtokenの認証・所属・有効期限・未使用を検証し、`CONFIRM_FIXTURE` 固定値の制約を適用しない。状態照会では返さない | 生token列なし。token_digestはSHA-256の小文字16進64文字（VARCHAR(64)、固定長/形式CHECK、一意）、key_versionは非空・最大32（VARCHAR(32)）。鍵自体はDBに置かない |
+| Idempotency-Key、key_hash / input_hash | HTTP必須、16〜128文字（既存OpenAPI）。元キーを切捨て・別キーへ正規化せず、既合意の入力digestを使う | 生キーを保持せず、両hashは小文字16進64文字（VARCHAR(64)＋形式CHECK） |
+| operation / result_ref | 非空の内部操作名・確定結果参照、最大64/128。操作名は実装時に許可値集合を固定、結果参照は取引識別子を安全に表す。生token・資格情報・PIIなし | VARCHAR(64)/VARCHAR(128)＋非空CHECK、操作名は許可値CHECK。結果参照方式は変更しない |
+| 時刻・version | API date-time ↔ Instant（サーバーClock）、使用済みフラグや結果時刻は既存保存状態から導出、内部版はlong・0以上 | TIMESTAMPTZ、versionはBIGINT＋非負CHECK。サーバー生成・保存時刻はPGのマイクロ秒精度で確定し、復元で期限境界や実効結果が変わらないことを検証 |
+
+各列は原則NOT NULL。例外は `mock_verifications.used_at`（未使用時）、`authorizations.expires_at`（未確定/拒否時）、各取引の `failure_code`（失敗なしの場合）。効力予定時刻・確定結果は既存のPENDING遅延再現に必要なため、受理時に保存し、APIのcompletedAt/authorizedAtがPENDINGではNULLであることと区別する。生token・実カード証憑・任意の外部JSONは保持しないためTEXT/JSON/JSONB列は追加しない。
+
+OpenAPIとPostgreSQL UTF-8の文字数はUnicodeコードポイント単位。Java String.length()/標準@Size(CharSequence)はUTF-16コードユニット単位なので補助文字で不一致となる。自由な文字列の長さはNotNullとコードポイント数のBean Validation制約（独自Constraintまたは同等の明示検証）を共通化する。結合文字は別コードポイント、書記素クラスタやバイト数では数えない。OpenAPIが禁止していない空白だけの値をtrim/@NotBlankだけで新たに拒否しない。固定ASCII値・enum・digestは厳密な形式/許可値を検証。DB非対応NULや不正サロゲートは切捨てや代替変換せず安全な入力違反にする。Idempotency-KeyはHTTP実装で表現できる値を受け、長さ・ハッシュの意味が変わらないことを再送試験で確かめる。発行tokenは既存の不透明値・秘密を守り、長さ検証に失敗しても値をログへ出さない。
+
+Jakarta Bean Validation（@NotNull、@Min/@Max、@Pattern、@Valid等）と、Spring非依存の共通DomainValidator（ValidatorFactory/Validator再利用）でローカル制約を保証する。直接構築/Factory/復元のすべてで初期化後に明示実行。recordのcompact constructorで暗黙代入前のthisを検証せず、必要に応じ明示canonical constructorで代入後に実施する。更新後も不変条件を維持する。無効値はConstraintViolationException等で拒否し、失敗値/merchant/秘密/生tokenをエラー・ログに露出しない。Controller検証のみで済ませない。復元でnullを0や空文字に補正しない。
+
+既存の商店/顧客/手段の所属、確認tokenの消費・期限、与信/capture/void排他、金額同一・返金枠、冪等/照会、PENDINGの予定結果はDomainと既存TX/ロックで維持する。Bean Validationの項目制約で置換しない。期限を過ぎた保存レコード自体は復元可能とし、既存の実効状態評価で判定する。
 
 ## 5. 手段別API
 
@@ -216,5 +243,7 @@ erDiagram
 一与信の取消は単一の子resource（名詞としてのvoid、一件のAuthorizationVoid）。capture/refundは外部の独自取引IDを照会する独立リソース。検索はmerchantReference/attemptId/authorizationId/refundReferenceのexactで最大1件、支払手段一覧のみPage。未実行保証がない404を最終失敗と誤解しない。
 
 ## 6. 受入
+
+#144設計差分はPOレビュー後に採用。未実装の模擬PSP Domain/DBは #74/#98 の実装でこの制約を引き継ぐ。既適用migrationがあれば書換えず、既存データの妥当性確認・切捨てなしの追加migration、SQL/Mapper/testを更新する。Domain直接構築・復元・状態遷移、null/UUID/enum/hash形式、Unicode境界（0/1/128/129コードポイント・補助文字・結合文字）、ヘッダー15/16/128/129文字、表示末尾4桁・先頭ゼロ、金額0/1/M/M+1・加算overflow、実PGの長さ/CHECK/PK/FK/一意制約、期限境界/再送/並行capture・void/返金枠を確認する。Provider依存・Harness適合・独立/公式レビュー・CIを検証する。設計段階で実行済みにはしない。実カード番号・CVC・実課金・外部カード会社通信はテストにも含めない。
 
 #74：模擬手段登録/所属・無効化、正常/拒否/応答喪失/遅延成功・同一試行再送・別入力拒否、期限境界、capture/void競合、ゼロ金額拒否、実課金なし。#98：部分返金・全量・累積上限・PENDINGの枠・二重/過剰拒否・遅延成功/通信失敗と結果照会。実PG並行試験・再起動・M2M拒否・merchant隔離・ログsecret非露出。ECの復旧ジョブとの実結合は後続#77/#80/#100、他基盤の実装完了扱いにしない。

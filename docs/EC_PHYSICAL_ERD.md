@@ -1,5 +1,7 @@
 # ECバック 物理ERD（詳細）
 
+正本IDの物理型 `uuid`、小文字ハイフン付き36字のAPI/イベント表記、新規単独PKの原則UUIDv7（既存参照はそのまま）は[共通識別子契約 #155](ORDER_EVENT_ID_CONTRACT.md)を参照。業務キー・外部ID・相関ID等は既存契約を維持し、UUIDの大小はsequenceの代用にしない。
+
 [全体の業務・TX・制約](EC_DATA_MODEL.md) ／ [UC/API](EC_API_ERD_USECASES.md)
 
 各図はレビューしやすいよう業務群で分割している。別図に出る関連表はPKのみの参照用スタブ（本体は該当図を参照）。PK/FK/UKは列単位、複合キー・部分UNIQUE・NULL条件は図下およびEC_DATA_MODEL.mdを正本とする。物理表名はPO合意により複数形snake_case、Domainクラスは単数形。公開投影はPG論理レプリケーションの送受信で同一のスキーマ・テーブル名を使用し、#131で商品基盤の命名・列型と同時に確定する。型はPostgreSQL、UUID・日時、金額・数量はbigint、上限付き文字列はVARCHAR(n)。

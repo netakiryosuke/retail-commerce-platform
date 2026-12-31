@@ -1,0 +1,44 @@
+services:
+  db:
+    image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    environment:
+      POSTGRES_DB: inventory
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?}
+      INVENTORY_PASSWORD: ${INVENTORY_PASSWORD:?}
+    volumes:
+      - ./init.sql:/docker-entrypoint-initdb.d/01-inventory.sql:ro
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "inventory_app", "-d", "inventory"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  inventory:
+    image: eclipse-temurin:25-jre-noble@sha256:e1f573688f5faf6da5726c0edc3a52bfd8b160f512532ba3aa5a37a79d5c9ffb
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/inventory
+      SPRING_DATASOURCE_USERNAME: inventory_app
+      SPRING_DATASOURCE_PASSWORD: ${INVENTORY_PASSWORD:?}
+    volumes:
+      - ./target/inventory.jar:/app/inventory.jar:ro
+    command: ["java", "-jar", "/app/inventory.jar"]
+    ports:
+      - "127.0.0.1:${INVENTORY_PORT:-8083}:8080"
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -ec
+        - |
+          exec 3<>/dev/tcp/127.0.0.1/8080
+          printf 'GET /actuator/health HTTP/1.0\r\n\r\n' >&3
+          read -r proto status rest <&3
+          test "$$status" = 200
+      interval: 3s
+      timeout: 3s
+      retries: 30
+volumes:
+  data:

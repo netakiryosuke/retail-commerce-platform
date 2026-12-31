@@ -49,6 +49,15 @@ check_database
 echo '商品・SKU・原価の実DB制約を検証する'
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U product_master_app -d product_master \
   < src/test/resources/sql/product_master_constraints.sql
+# CIのLinux runnerから隔離Composeネットワークへ接続し、DBをホストへ公開せずJDBCを試験する。
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+  db_address=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker compose ps -q db)")
+  [[ "$db_address" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
+  PRODUCT_MASTER_JDBC_TEST_URL="jdbc:postgresql://$db_address:5432/product_master" \
+    PRODUCT_MASTER_JDBC_TEST_USER=product_master_app \
+    PRODUCT_MASTER_JDBC_TEST_PASSWORD="$PRODUCT_MASTER_PASSWORD" \
+    ./mvnw -B -ntp -Dtest=JdbcProductPersistenceIntegrationTest test
+fi
 docker compose restart product-master
 docker compose up -d --wait --wait-timeout 180
 url="http://$(docker compose port product-master 8080)"

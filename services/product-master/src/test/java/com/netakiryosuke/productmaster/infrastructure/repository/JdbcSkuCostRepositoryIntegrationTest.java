@@ -15,7 +15,6 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.assertj.core.api.Assertions;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -26,16 +25,6 @@ class JdbcSkuCostRepositoryIntegrationTest {
     private static final Instant FUTURE = Instant.parse("2027-02-01T00:00:00Z");
 
     private ProductPersistenceFixture fixture;
-    private Product committedProduct;
-
-    @AfterEach
-    @DisplayName("競合検証でコミットしたデータを除去する")
-    void tearDown() {
-        if (committedProduct != null) {
-            fixture.removeFixture(committedProduct);
-        }
-    }
-
     @Test
     @DisplayName("実DBで原価期間を接続し、重複を拒否する")
     void persistsNonOverlappingCostPeriods() {
@@ -70,7 +59,7 @@ class JdbcSkuCostRepositoryIntegrationTest {
     void serializesConcurrentCostWrites() throws Exception {
         // Given
         fixture = new ProductPersistenceFixture();
-        committedProduct = fixture.transactionTemplate.execute(transaction -> fixture.registerProduct());
+        Product committedProduct = fixture.transactionTemplate.execute(transaction -> fixture.registerProduct());
         UUID skuId = committedProduct.skus().getFirst().id();
         SkuCost first = cost(skuId, NOW, FUTURE);
         SkuCost second = cost(skuId, NOW.plusSeconds(60), FUTURE.plusSeconds(60));

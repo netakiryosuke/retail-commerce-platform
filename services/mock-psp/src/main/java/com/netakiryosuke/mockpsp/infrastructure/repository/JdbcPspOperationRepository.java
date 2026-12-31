@@ -4,13 +4,11 @@ import com.netakiryosuke.mockpsp.domain.entity.PspOperation;
 import com.netakiryosuke.mockpsp.domain.repository.PspOperationRepository;
 import com.netakiryosuke.mockpsp.domain.valueobject.OperationDigest;
 import com.netakiryosuke.mockpsp.domain.valueobject.PspOperationType;
-import jakarta.validation.ConstraintViolationException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -23,7 +21,7 @@ public class JdbcPspOperationRepository implements PspOperationRepository {
     }
 
     @Override
-    public Optional<PspOperation> find(String merchantId, PspOperationType operation, OperationDigest keyHash) {
+    public Optional<PspOperation> findByMerchantIdAndOperationAndKeyHash(String merchantId, PspOperationType operation, OperationDigest keyHash) {
         return jdbcTemplate.query("""
                 SELECT operation_row.merchant_id, operation_row.operation, operation_row.key_hash,
                        operation_row.input_hash, operation_row.result_ref, operation_row.created_at,
@@ -53,14 +51,18 @@ public class JdbcPspOperationRepository implements PspOperationRepository {
             if (!resultSet.getBoolean("valid_result")) {
                 throw new IllegalStateException("Stored PSP operation has no authorized result");
             }
+            OffsetDateTime createdAt = resultSet.getObject("created_at", OffsetDateTime.class);
+            if (createdAt == null) {
+                throw new IllegalArgumentException("Stored PSP operation lacks acceptance time");
+            }
             return new PspOperation(resultSet.getString("merchant_id"),
-                    PspOperationType.valueOf(resultSet.getString("operation")),
+                    PspStoredValues.enumValue(PspOperationType.class, resultSet.getString("operation")),
                     new OperationDigest(resultSet.getString("key_hash")),
                     new OperationDigest(resultSet.getString("input_hash")),
-                    UUID.fromString(resultSet.getString("result_ref")),
-                    resultSet.getObject("created_at", OffsetDateTime.class).toInstant());
-        } catch (IllegalArgumentException | ConstraintViolationException | NullPointerException exception) {
-            throw new IllegalStateException("Stored PSP operation is invalid");
+                    PspStoredValues.uuid(resultSet.getString("result_ref")),
+                    createdAt.toInstant());
+        } catch (IllegalArgumentException exception) {
+            throw new IllegalStateException("Stored PSP operation is invalid", exception);
         }
     }
 }

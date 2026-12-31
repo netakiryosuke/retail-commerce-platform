@@ -1,10 +1,13 @@
 package com.netakiryosuke.mockpsp.infrastructure.repository;
 
+import com.netakiryosuke.mockpsp.application.port.AuthorizationPersistencePort;
 import com.netakiryosuke.mockpsp.domain.entity.Authorization;
 import com.netakiryosuke.mockpsp.domain.entity.AuthorizationAcceptance;
 import com.netakiryosuke.mockpsp.domain.entity.AuthorizationVoid;
 import com.netakiryosuke.mockpsp.domain.entity.Capture;
 import com.netakiryosuke.mockpsp.domain.entity.MockVerification;
+import com.netakiryosuke.mockpsp.domain.entity.PaymentCustomer;
+import com.netakiryosuke.mockpsp.domain.entity.PaymentMethod;
 import com.netakiryosuke.mockpsp.domain.entity.PspOperation;
 import com.netakiryosuke.mockpsp.domain.repository.AuthorizationRepository;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationDecision;
@@ -14,13 +17,18 @@ import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationState;
 import com.netakiryosuke.mockpsp.domain.valueobject.CaptureId;
 import com.netakiryosuke.mockpsp.domain.valueobject.FailureCode;
 import com.netakiryosuke.mockpsp.domain.valueobject.MerchantAttemptId;
+import com.netakiryosuke.mockpsp.domain.valueobject.MerchantCustomerReference;
+import com.netakiryosuke.mockpsp.domain.valueobject.MockInstrumentCode;
 import com.netakiryosuke.mockpsp.domain.valueobject.Money;
 import com.netakiryosuke.mockpsp.domain.valueobject.OperationDecision;
+import com.netakiryosuke.mockpsp.domain.valueobject.OperationDigest;
 import com.netakiryosuke.mockpsp.domain.valueobject.OperationOutcome;
 import com.netakiryosuke.mockpsp.domain.valueobject.OperationState;
+import com.netakiryosuke.mockpsp.domain.valueobject.PaymentCustomerId;
 import com.netakiryosuke.mockpsp.domain.valueobject.PaymentMethodId;
+import com.netakiryosuke.mockpsp.domain.valueobject.PaymentMethodState;
 import com.netakiryosuke.mockpsp.domain.valueobject.PspOperationType;
-import jakarta.validation.ConstraintViolationException;
+import com.netakiryosuke.mockpsp.domain.valueobject.VerificationId;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -37,7 +45,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Repository
-public class JdbcAuthorizationRepository implements AuthorizationRepository {
+public class JdbcAuthorizationRepository implements AuthorizationRepository, AuthorizationPersistencePort {
     private final NamedParameterJdbcTemplate jdbcTemplate;
 
     public JdbcAuthorizationRepository(NamedParameterJdbcTemplate jdbcTemplate) {
@@ -45,7 +53,7 @@ public class JdbcAuthorizationRepository implements AuthorizationRepository {
     }
 
     @Override
-    public Optional<Authorization> findById(String merchantId, AuthorizationId authorizationId) {
+    public Optional<Authorization> findByMerchantIdAndId(String merchantId, AuthorizationId authorizationId) {
         return jdbcTemplate.query("""
                 SELECT authorization_row.id, authorization_row.method_id, authorization_row.merchant_id,
                        authorization_row.merchant_attempt_id, authorization_row.amount, authorization_row.currency,
@@ -81,22 +89,22 @@ public class JdbcAuthorizationRepository implements AuthorizationRepository {
     }
 
     @Override
-    public Optional<Authorization> findByMerchantAttemptId(String merchantId, MerchantAttemptId merchantAttemptId) {
+    public Optional<Authorization> findByMerchantIdAndMerchantAttemptId(String merchantId, MerchantAttemptId merchantAttemptId) {
         return jdbcTemplate.queryForList("""
                 SELECT id FROM mock_psp.authorizations
                 WHERE merchant_id = :merchantId AND merchant_attempt_id = :merchantAttemptId
                 """, Map.of("merchantId", merchantId, "merchantAttemptId", merchantAttemptId.value()), UUID.class)
-                .stream().findFirst().flatMap(id -> findById(merchantId, new AuthorizationId(id)));
+                .stream().findFirst().flatMap(id -> findByMerchantIdAndId(merchantId, new AuthorizationId(id)));
     }
 
     @Override
-    public Optional<Authorization> findByIdForUpdate(String merchantId, AuthorizationId authorizationId) {
+    public Optional<Authorization> findForUpdateByMerchantIdAndId(String merchantId, AuthorizationId authorizationId) {
         requireTransaction();
         List<UUID> locked = jdbcTemplate.queryForList("""
                 SELECT id FROM mock_psp.authorizations
                 WHERE merchant_id = :merchantId AND id = :authorizationId FOR UPDATE
                 """, Map.of("merchantId", merchantId, "authorizationId", authorizationId.value()), UUID.class);
-        return locked.isEmpty() ? Optional.empty() : findById(merchantId, authorizationId);
+        return locked.isEmpty() ? Optional.empty() : findByMerchantIdAndId(merchantId, authorizationId);
     }
 
     @Override
@@ -107,8 +115,16 @@ public class JdbcAuthorizationRepository implements AuthorizationRepository {
                 authorization.id().value(), acceptance.acceptedAt());
         MapSqlParameterSource parameters = authorizationParameters(authorization);
         timestamp(authorizationOperation.createdAt());
-        lockActivePaymentMethod(authorization);
-        consumeVerification(acceptance.consumedVerification(), acceptance.acceptedAt());
+        PaymentCustomer paymentCustomer = lockActivePaymentCustomer(authorization);
+        MockVerification verification = lockVerification(acceptance.consumedVerification(), authorization.paymentMethodId());
+        // 受付結果を呼出側の再構築値で信用せず、同じロック下にある正本から再導出する。
+        AuthorizationAcceptance expected = Authorization.accept(authorization.id(), paymentCustomer,
+                authorization.merchantId(), authorization.paymentMethodId(), authorization.merchantAttemptId(),
+                authorization.amount(), verification, authorization.decision(), acceptance.acceptedAt());
+        if (!expected.equals(acceptance)) {
+            throw new IllegalArgumentException("Authorization acceptance differs from stored domain state");
+        }
+        consumeVerification(expected.consumedVerification(), expected.acceptedAt());
         int inserted = jdbcTemplate.update("""
                 INSERT INTO mock_psp.authorizations
                     (id, method_id, merchant_id, merchant_attempt_id, amount, currency, state, final_outcome,
@@ -122,17 +138,56 @@ public class JdbcAuthorizationRepository implements AuthorizationRepository {
         insertOperation(authorizationOperation);
     }
 
-    private void lockActivePaymentMethod(Authorization authorization) {
-        List<UUID> locked = jdbcTemplate.queryForList("""
-                SELECT payment_method_row.id FROM mock_psp.payment_methods AS payment_method_row
+    private PaymentCustomer lockActivePaymentCustomer(Authorization authorization) {
+        return jdbcTemplate.query("""
+                SELECT payment_method_row.id AS method_id, payment_method_row.customer_id,
+                       payment_method_row.mock_instrument_code, payment_method_row.state,
+                       payment_method_row.brand, payment_method_row.last_four, payment_method_row.created_at,
+                       payment_customer_row.merchant_id, payment_customer_row.merchant_reference
+                FROM mock_psp.payment_methods AS payment_method_row
                 JOIN mock_psp.payment_customers AS payment_customer_row ON payment_customer_row.id = payment_method_row.customer_id
                 WHERE payment_method_row.id = :paymentMethodId AND payment_customer_row.merchant_id = :merchantId
                     AND payment_method_row.state = 'ACTIVE'
                 FOR UPDATE OF payment_method_row
                 """, Map.of("paymentMethodId", authorization.paymentMethodId().value(),
-                        "merchantId", authorization.merchantId()), UUID.class);
-        if (locked.isEmpty()) {
-            throw new IllegalStateException("Payment method not active or not owned by merchant");
+                        "merchantId", authorization.merchantId()), JdbcAuthorizationRepository::mapPaymentCustomer)
+                .stream().findFirst()
+                .orElseThrow(() -> new IllegalStateException("Payment method not active or not owned by merchant"));
+    }
+
+    private MockVerification lockVerification(MockVerification requested, PaymentMethodId paymentMethodId) {
+        return jdbcTemplate.query("""
+                SELECT id, token_digest, key_version, method_id, expires_at, used_at
+                FROM mock_psp.mock_verifications
+                WHERE id = :verificationId AND method_id = :paymentMethodId
+                FOR UPDATE
+                """, Map.of("verificationId", requested.id().value(), "paymentMethodId", paymentMethodId.value()),
+                JdbcAuthorizationRepository::mapVerification).stream().findFirst()
+                .orElseThrow(() -> new IllegalStateException("Verification is unavailable"));
+    }
+
+    private static PaymentCustomer mapPaymentCustomer(ResultSet resultSet, int rowNumber) throws SQLException {
+        try {
+            PaymentCustomerId paymentCustomerId = new PaymentCustomerId(resultSet.getObject("customer_id", UUID.class));
+            PaymentMethod paymentMethod = new PaymentMethod(new PaymentMethodId(resultSet.getObject("method_id", UUID.class)),
+                    paymentCustomerId, PspStoredValues.enumValue(MockInstrumentCode.class, resultSet.getString("mock_instrument_code")),
+                    PspStoredValues.enumValue(PaymentMethodState.class, resultSet.getString("state")),
+                    resultSet.getString("brand"), resultSet.getString("last_four"), instant(resultSet, "created_at"));
+            return new PaymentCustomer(paymentCustomerId, resultSet.getString("merchant_id"),
+                    new MerchantCustomerReference(resultSet.getObject("merchant_reference", UUID.class)), List.of(paymentMethod));
+        } catch (IllegalArgumentException exception) {
+            throw new IllegalStateException("Stored payment method is invalid", exception);
+        }
+    }
+
+    private static MockVerification mapVerification(ResultSet resultSet, int rowNumber) throws SQLException {
+        try {
+            return new MockVerification(new VerificationId(resultSet.getObject("id", UUID.class)),
+                    new OperationDigest(resultSet.getString("token_digest")), resultSet.getString("key_version"),
+                    new PaymentMethodId(resultSet.getObject("method_id", UUID.class)),
+                    instant(resultSet, "expires_at"), instant(resultSet, "used_at"));
+        } catch (IllegalArgumentException exception) {
+            throw new IllegalStateException("Stored verification is invalid", exception);
         }
     }
 
@@ -155,14 +210,25 @@ public class JdbcAuthorizationRepository implements AuthorizationRepository {
     }
 
     @Override
-    public void update(Authorization authorization, long expectedVersion, Instant observedAt,
-            Optional<PspOperation> newOperation) {
+    public void update(Authorization authorization, long expectedVersion, Instant observedAt) {
+        updateAuthorization(authorization, expectedVersion, observedAt, null);
+    }
+
+    @Override
+    public void update(Authorization authorization, long expectedVersion, Instant observedAt, PspOperation newOperation) {
+        updateAuthorization(authorization, expectedVersion, observedAt, Objects.requireNonNull(newOperation));
+    }
+
+    private void updateAuthorization(Authorization authorization, long expectedVersion, Instant observedAt,
+            PspOperation newOperation) {
         requireTransaction();
-        Authorization current = findByIdForUpdate(authorization.merchantId(), authorization.id())
+        Authorization current = findForUpdateByMerchantIdAndId(authorization.merchantId(), authorization.id())
                 .orElseThrow(() -> new IllegalStateException("Authorization not found"));
         validateUpdate(current, authorization, expectedVersion, observedAt, newOperation);
         MapSqlParameterSource parameters = authorizationParameters(authorization).addValue("expectedVersion", expectedVersion);
-        newOperation.ifPresent(operation -> timestamp(operation.createdAt()));
+        if (newOperation != null) {
+            timestamp(newOperation.createdAt());
+        }
         if (authorization.capture() != null) {
             timestamp(authorization.capture().acceptedAt());
             timestamp(authorization.capture().decision().effectiveAt());
@@ -179,28 +245,30 @@ public class JdbcAuthorizationRepository implements AuthorizationRepository {
         if (updated != 1) {
             throw new IllegalStateException("Authorization version conflict");
         }
-        newOperation.ifPresent(this::insertOperation);
+        if (newOperation != null) {
+            insertOperation(newOperation);
+        }
     }
 
     private static void validateUpdate(Authorization current, Authorization replacement, long expectedVersion,
-            Instant observedAt, Optional<PspOperation> newOperation) {
+            Instant observedAt, PspOperation newOperation) {
         if (current.version() != expectedVersion || replacement.version() <= expectedVersion) {
             throw new IllegalStateException("Authorization version conflict");
         }
         boolean newCapture = current.capture() == null && replacement.capture() != null;
         boolean newVoid = current.authorizationVoid() == null && replacement.authorizationVoid() != null;
-        if ((newCapture && newVoid) || newOperation.isPresent() != (newCapture || newVoid)) {
+        if ((newCapture && newVoid) || (newOperation != null) != (newCapture || newVoid)) {
             throw new IllegalStateException("Operation history and authorization change conflict");
         }
         Authorization expected;
         if (newCapture) {
             Capture capture = replacement.capture();
-            PspOperation operation = newOperation.orElseThrow();
+            PspOperation operation = Objects.requireNonNull(newOperation);
             requireOperation(operation, current.merchantId(), PspOperationType.CAPTURE,
                     capture.id().value(), observedAt);
             expected = current.beginCapture(capture.id(), capture.amount(), capture.decision(), observedAt);
         } else if (newVoid) {
-            PspOperation operation = newOperation.orElseThrow();
+            PspOperation operation = Objects.requireNonNull(newOperation);
             requireOperation(operation, current.merchantId(), PspOperationType.VOID,
                     current.id().value(), observedAt);
             expected = current.beginVoid(replacement.authorizationVoid().decision(), observedAt);
@@ -214,8 +282,9 @@ public class JdbcAuthorizationRepository implements AuthorizationRepository {
 
     private static void requireOperation(PspOperation operation, String merchantId,
             PspOperationType operationType, UUID resultId, Instant acceptedAt) {
-        if (!Objects.equals(operation.merchantId(), merchantId) || operation.operation() != operationType
-                || !operation.resultId().equals(resultId) || !Objects.equals(operation.createdAt(), acceptedAt)) {
+        PspOperation expected = new PspOperation(merchantId, operationType, operation.keyHash(),
+                operation.inputHash(), resultId, acceptedAt);
+        if (!expected.equals(operation)) {
             throw new IllegalArgumentException("PSP operation does not match its authorization");
         }
     }
@@ -314,23 +383,23 @@ public class JdbcAuthorizationRepository implements AuthorizationRepository {
             AuthorizationId authorizationId = new AuthorizationId(resultSet.getObject("id", UUID.class));
             Instant effectiveAt = instant(resultSet, "effective_at");
             Instant acceptedAt = instant(resultSet, "accepted_at");
-            if (acceptedAt == null || acceptedAt.isAfter(effectiveAt)) {
+            if (acceptedAt == null || effectiveAt == null || acceptedAt.isAfter(effectiveAt)) {
                 throw new IllegalArgumentException("Authorization lacks acceptance evidence");
             }
             AuthorizationDecision decision = new AuthorizationDecision(
-                    AuthorizationOutcome.valueOf(resultSet.getString("final_outcome")), effectiveAt,
+                    PspStoredValues.enumValue(AuthorizationOutcome.class, resultSet.getString("final_outcome")), effectiveAt,
                     instant(resultSet, "planned_expires_at"), failureCode(resultSet.getString("failure_code")));
-            AuthorizationState authorizationState = AuthorizationState.valueOf(resultSet.getString("state"));
+            AuthorizationState authorizationState = PspStoredValues.enumValue(AuthorizationState.class, resultSet.getString("state"));
             Instant expiresAt = instant(resultSet, "expires_at");
             return new Authorization(authorizationId,
                     new PaymentMethodId(resultSet.getObject("method_id", UUID.class)), resultSet.getString("merchant_id"),
                     new MerchantAttemptId(resultSet.getObject("merchant_attempt_id", UUID.class)),
-                    new Money(resultSet.getLong("amount"), Money.Currency.valueOf(resultSet.getString("currency"))),
+                    new Money(resultSet.getLong("amount"), PspStoredValues.enumValue(Money.Currency.class, resultSet.getString("currency"))),
                     authorizationState, decision, expiresAt, resultSet.getLong("version"),
                     mapVoid(resultSet, authorizationId, authorizationState, effectiveAt, expiresAt),
                     mapCapture(resultSet, authorizationId));
-        } catch (IllegalArgumentException | ConstraintViolationException | NullPointerException exception) {
-            throw new IllegalStateException("Stored authorization is invalid");
+        } catch (IllegalArgumentException exception) {
+            throw new IllegalStateException("Stored authorization is invalid", exception);
         }
     }
 
@@ -341,9 +410,9 @@ public class JdbcAuthorizationRepository implements AuthorizationRepository {
         }
         return new Capture(new CaptureId(captureId), authorizationId,
                 new Money(resultSet.getLong("capture_amount"),
-                        Money.Currency.valueOf(resultSet.getString("capture_currency"))),
-                OperationState.valueOf(resultSet.getString("capture_state")), instant(resultSet, "capture_accepted_at"),
-                new OperationDecision(OperationOutcome.valueOf(resultSet.getString("capture_outcome")),
+                        PspStoredValues.enumValue(Money.Currency.class, resultSet.getString("capture_currency"))),
+                PspStoredValues.enumValue(OperationState.class, resultSet.getString("capture_state")), instant(resultSet, "capture_accepted_at"),
+                new OperationDecision(PspStoredValues.enumValue(OperationOutcome.class, resultSet.getString("capture_outcome")),
                         instant(resultSet, "capture_effective_at"), failureCode(resultSet.getString("capture_failure_code"))));
     }
 
@@ -356,7 +425,7 @@ public class JdbcAuthorizationRepository implements AuthorizationRepository {
             }
             return null;
         }
-        OperationState voidState = OperationState.valueOf(resultSet.getString("void_state"));
+        OperationState voidState = PspStoredValues.enumValue(OperationState.class, resultSet.getString("void_state"));
         Instant effectiveAt = instant(resultSet, "void_effective_at");
         boolean noActionExpired = authorizationState == AuthorizationState.EXPIRED && voidState == OperationState.SUCCEEDED;
         if (acceptedAt == null || expiresAt == null || effectiveAt == null || acceptedAt.isBefore(authorizedAt)
@@ -366,7 +435,7 @@ public class JdbcAuthorizationRepository implements AuthorizationRepository {
             throw new IllegalArgumentException("Void lacks valid acceptance evidence");
         }
         return new AuthorizationVoid(authorizationId, voidState,
-                new OperationDecision(OperationOutcome.valueOf(resultSet.getString("void_outcome")),
+                new OperationDecision(PspStoredValues.enumValue(OperationOutcome.class, resultSet.getString("void_outcome")),
                         effectiveAt, failureCode(resultSet.getString("void_failure_code"))));
     }
 
@@ -390,7 +459,7 @@ public class JdbcAuthorizationRepository implements AuthorizationRepository {
     }
 
     private static FailureCode failureCode(String value) {
-        return value == null ? null : FailureCode.valueOf(value);
+        return value == null ? null : PspStoredValues.enumValue(FailureCode.class, value);
     }
 
     private void requireTransaction() {

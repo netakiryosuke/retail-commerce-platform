@@ -6,5 +6,5 @@ import com.netakiryosuke.mockpsp.domain.valueobject.PspOperationType;
 import java.util.Optional;
 
 public interface PspOperationRepository {
-    Optional<PspOperation> find(String merchantId, PspOperationType operation, OperationDigest keyHash);
+    Optional<PspOperation> findByMerchantIdAndOperationAndKeyHash(String merchantId, PspOperationType operation, OperationDigest keyHash);
 }

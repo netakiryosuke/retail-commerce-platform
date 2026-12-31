@@ -8,8 +8,10 @@ import com.netakiryosuke.mockpsp.domain.entity.PaymentMethod;
 import com.netakiryosuke.mockpsp.domain.entity.PspOperation;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationDecision;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationId;
+import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationOutcome;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationState;
 import com.netakiryosuke.mockpsp.domain.valueobject.CaptureId;
+import com.netakiryosuke.mockpsp.domain.valueobject.FailureCode;
 import com.netakiryosuke.mockpsp.domain.valueobject.MerchantAttemptId;
 import com.netakiryosuke.mockpsp.domain.valueobject.MerchantCustomerReference;
 import com.netakiryosuke.mockpsp.domain.valueobject.MockInstrumentCode;
@@ -28,7 +30,6 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -85,15 +86,15 @@ class JdbcAuthorizationRepositoryIntegrationTest {
                 PspOperation authorizationOperation = operation(fixture, PspOperationType.AUTHORIZE,
                         fixture.authorizationId().value(), NOW);
                 authorizationRepository.insert(acceptance, authorizationOperation);
-                Authorization restored = authorizationRepository.findByMerchantAttemptId(
+                Authorization restored = authorizationRepository.findByMerchantIdAndMerchantAttemptId(
                         fixture.merchantId(), fixture.merchantAttemptId()).orElseThrow();
-                PspOperation replay = operationRepository.find(fixture.merchantId(), PspOperationType.AUTHORIZE,
+                PspOperation replay = operationRepository.findByMerchantIdAndOperationAndKeyHash(fixture.merchantId(), PspOperationType.AUTHORIZE,
                         authorizationOperation.keyHash()).orElseThrow();
                 OffsetDateTime usedAt = jdbcTemplate.queryForObject("""
                         SELECT used_at FROM mock_psp.mock_verifications WHERE id = :verificationId
                         """, Map.of("verificationId", fixture.verification().id().value()), OffsetDateTime.class);
                 return new PendingRoundTrip(acceptance.authorization(), restored, replay, authorizationOperation,
-                        usedAt.toInstant(), authorizationRepository.findById("other-merchant", fixture.authorizationId()));
+                        usedAt.toInstant(), authorizationRepository.findByMerchantIdAndId("other-merchant", fixture.authorizationId()).isEmpty());
             } finally {
                 transaction.setRollbackOnly();
             }
@@ -106,7 +107,7 @@ class JdbcAuthorizationRepositoryIntegrationTest {
         Assertions.assertThat(result.replay().replay(result.accepted().merchantId(), PspOperationType.AUTHORIZE,
                 result.originalOperation().keyHash(), result.originalOperation().inputHash()))
                 .isEqualTo(result.accepted().id().value());
-        Assertions.assertThat(result.foreignAuthorization()).isEmpty();
+        Assertions.assertThat(result.foreignAuthorizationAbsent()).isTrue();
     }
 
     @Test
@@ -136,7 +137,7 @@ class JdbcAuthorizationRepositoryIntegrationTest {
                         new PspOperation(otherMerchant, PspOperationType.AUTHORIZE, digest("c"), digest("d"),
                                 foreign.authorization().id().value(), NOW)));
                 return new RejectedAcceptances(reuse, wrongMerchant,
-                        authorizationRepository.findById(fixture.merchantId(), second.authorization().id()));
+                        authorizationRepository.findByMerchantIdAndId(fixture.merchantId(), second.authorization().id()).isEmpty());
             } finally {
                 transaction.setRollbackOnly();
             }
@@ -144,7 +145,7 @@ class JdbcAuthorizationRepositoryIntegrationTest {
         // Then
         Assertions.assertThat(result.reuse()).isInstanceOf(IllegalStateException.class);
         Assertions.assertThat(result.wrongMerchant()).isInstanceOf(IllegalStateException.class);
-        Assertions.assertThat(result.secondAuthorization()).isEmpty();
+        Assertions.assertThat(result.secondAuthorizationAbsent()).isTrue();
     }
 
     @Test
@@ -160,16 +161,16 @@ class JdbcAuthorizationRepositoryIntegrationTest {
                 Fixture fixture = seed();
                 Authorization initial = insertAuthorized(fixture);
                 Authorization pending = initial.beginCapture(captureId, AMOUNT, succeededAt(completedAt), claimedAt);
-                authorizationRepository.update(pending, initial.version(), claimedAt, Optional.of(operation(fixture,
-                        PspOperationType.CAPTURE, captureId.value(), claimedAt)));
-                Authorization restored = authorizationRepository.findByIdForUpdate(fixture.merchantId(),
+                authorizationRepository.update(pending, initial.version(), claimedAt, operation(fixture,
+                        PspOperationType.CAPTURE, captureId.value(), claimedAt));
+                Authorization restored = authorizationRepository.findForUpdateByMerchantIdAndId(fixture.merchantId(),
                         fixture.authorizationId()).orElseThrow();
                 Authorization completed = restored.resolve(completedAt);
-                authorizationRepository.update(completed, restored.version(), completedAt, Optional.empty());
-                Authorization saved = authorizationRepository.findById(fixture.merchantId(),
+                authorizationRepository.update(completed, restored.version(), completedAt);
+                Authorization saved = authorizationRepository.findByMerchantIdAndId(fixture.merchantId(),
                         fixture.authorizationId()).orElseThrow();
                 Throwable staleUpdate = Assertions.catchThrowable(
-                        () -> authorizationRepository.update(pending, initial.version(), claimedAt, Optional.empty()));
+                        () -> authorizationRepository.update(pending, initial.version(), claimedAt));
                 return new CaptureRoundTrip(restored, saved, staleUpdate);
             } finally {
                 transaction.setRollbackOnly();
@@ -218,9 +219,9 @@ class JdbcAuthorizationRepositoryIntegrationTest {
                         initial.merchantAttemptId(), initial.amount(), AuthorizationState.EXPIRED, initial.decision(),
                         expiry, initial.version() + 2, null, null);
                 Throwable premature = Assertions.catchThrowable(() -> authorizationRepository.update(
-                        earlyExpiry, initial.version(), NOW, Optional.empty()));
+                        earlyExpiry, initial.version(), NOW));
                 Throwable skipped = Assertions.catchThrowable(() -> authorizationRepository.update(
-                        skippedVersion, initial.version(), expiry, Optional.empty()));
+                        skippedVersion, initial.version(), expiry));
                 return List.of(premature, skipped);
             } finally {
                 transaction.setRollbackOnly();
@@ -243,21 +244,22 @@ class JdbcAuthorizationRepositoryIntegrationTest {
                 Authorization initial = insertAuthorized(fixture);
                 Authorization pending = initial.beginVoid(succeededAt(completion), NOW);
                 PspOperation voidOperation = operation(fixture, PspOperationType.VOID, fixture.authorizationId().value(), NOW);
-                authorizationRepository.update(pending, initial.version(), NOW, Optional.of(voidOperation));
-                Authorization restored = authorizationRepository.findByIdForUpdate(fixture.merchantId(),
+                authorizationRepository.update(pending, initial.version(), NOW, voidOperation);
+                Authorization restored = authorizationRepository.findForUpdateByMerchantIdAndId(fixture.merchantId(),
                         fixture.authorizationId()).orElseThrow();
                 Authorization completed = restored.resolve(completion);
-                authorizationRepository.update(completed, restored.version(), completion, Optional.empty());
-                Authorization saved = authorizationRepository.findById(fixture.merchantId(),
+                authorizationRepository.update(completed, restored.version(), completion);
+                Authorization saved = authorizationRepository.findByMerchantIdAndId(fixture.merchantId(),
                         fixture.authorizationId()).orElseThrow();
-                jdbcTemplate.update("""
+                int corrupted = jdbcTemplate.update("""
                         UPDATE mock_psp.psp_operations SET merchant_id = :otherMerchant
                         WHERE merchant_id = :merchantId AND operation = 'VOID' AND result_ref = :resultReference
                         """, Map.of("merchantId", fixture.merchantId(), "otherMerchant", "unrelated-merchant",
                         "resultReference", fixture.authorizationId().value().toString()));
-                Throwable missingEvidence = Assertions.catchThrowable(() -> authorizationRepository.findById(
+                Assertions.assertThat(corrupted).isEqualTo(1);
+                Throwable missingEvidence = Assertions.catchThrowable(() -> authorizationRepository.findByMerchantIdAndId(
                         fixture.merchantId(), fixture.authorizationId()));
-                Throwable foreignReplay = Assertions.catchThrowable(() -> operationRepository.find(
+                Throwable foreignReplay = Assertions.catchThrowable(() -> operationRepository.findByMerchantIdAndOperationAndKeyHash(
                         "unrelated-merchant", PspOperationType.VOID, voidOperation.keyHash()));
                 return new VoidRoundTrip(saved, missingEvidence, foreignReplay);
             } finally {
@@ -271,6 +273,121 @@ class JdbcAuthorizationRepositoryIntegrationTest {
         Assertions.assertThat(result.foreignReplay()).isInstanceOf(IllegalStateException.class);
     }
 
+    @Test
+    @DisplayName("永続化された拒否fixtureを成功与信に偽装できず正しい拒否結果のみ受付できる")
+    void rejectsForgedSuccessForDeclineFixture() {
+        // Given
+        AuthorizationDecision success = AuthorizationDecision.authorized(NOW, VALIDITY);
+        AuthorizationDecision declined = new AuthorizationDecision(AuthorizationOutcome.DECLINED, NOW, null, FailureCode.DECLINED);
+        // When
+        DeclineFixtureResult result = transactions.execute(transaction -> {
+            try {
+                Fixture fixture = seed(MockInstrumentCode.MOCK_DECLINE);
+                Authorization forgedAuthorization = new Authorization(fixture.authorizationId(),
+                        fixture.verification().paymentMethodId(), fixture.merchantId(), fixture.merchantAttemptId(),
+                        AMOUNT, AuthorizationState.AUTHORIZED, success, success.plannedExpiresAt(), 0, null, null);
+                AuthorizationAcceptance forged = new AuthorizationAcceptance(forgedAuthorization,
+                        fixture.verification().consume(fixture.verification().paymentMethodId(), NOW), NOW);
+                PspOperation operation = operation(fixture, PspOperationType.AUTHORIZE, forgedAuthorization.id().value(), NOW);
+                Throwable rejected = Assertions.catchThrowable(() -> authorizationRepository.insert(forged, operation));
+                boolean beforeAbsent = authorizationRepository.findByMerchantIdAndId(fixture.merchantId(),
+                        fixture.authorizationId()).isEmpty();
+                OffsetDateTime consumedBefore = verificationUsedAt(fixture);
+                boolean replayBeforeAbsent = operationRepository.findByMerchantIdAndOperationAndKeyHash(
+                        fixture.merchantId(), PspOperationType.AUTHORIZE, operation.keyHash()).isEmpty();
+
+                AuthorizationAcceptance valid = Authorization.accept(fixture.authorizationId(), fixture.paymentCustomer(),
+                        fixture.merchantId(), fixture.verification().paymentMethodId(), fixture.merchantAttemptId(),
+                        AMOUNT, fixture.verification(), declined, NOW);
+                authorizationRepository.insert(valid, operation);
+                Authorization saved = authorizationRepository.findByMerchantIdAndId(fixture.merchantId(),
+                        fixture.authorizationId()).orElseThrow();
+                return new DeclineFixtureResult(rejected, beforeAbsent, consumedBefore, replayBeforeAbsent, saved, valid.authorization());
+            } finally {
+                transaction.setRollbackOnly();
+            }
+        });
+        // Then
+        Assertions.assertThat(result.rejected()).isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThat(result.beforeAbsent()).isTrue();
+        Assertions.assertThat(result.consumedBefore()).isNull();
+        Assertions.assertThat(result.replayBeforeAbsent()).isTrue();
+        Assertions.assertThat(result.saved()).isEqualTo(result.expected());
+        Assertions.assertThat(result.saved().state()).isEqualTo(AuthorizationState.DECLINED);
+    }
+
+    @Test
+    @DisplayName("確認証跡・操作結果参照・新規IDが正本と一致しない受付は副作用なく拒否する")
+    void rejectsInvalidInitialAcceptanceEvidence() {
+        // Given
+        AuthorizationId existingStyleId = new AuthorizationId(UUID.randomUUID());
+        // When
+        InvalidInitialResult result = transactions.execute(transaction -> {
+            try {
+                Fixture fixture = seed();
+                AuthorizationAcceptance accepted = accept(fixture, NOW);
+                Authorization authorization = accepted.authorization();
+                PspOperation operation = operation(fixture, PspOperationType.AUTHORIZE, authorization.id().value(), NOW);
+                MockVerification consumed = accepted.consumedVerification();
+                MockVerification fakeVerification = new MockVerification(consumed.id(), digest("c"),
+                        consumed.keyVersion(), consumed.paymentMethodId(), consumed.expiresAt(), consumed.usedAt());
+                AuthorizationAcceptance forged = new AuthorizationAcceptance(authorization, fakeVerification, NOW);
+                Throwable invalidVerification = Assertions.catchThrowable(() -> authorizationRepository.insert(forged, operation));
+                Throwable invalidOperation = Assertions.catchThrowable(() -> authorizationRepository.insert(accepted,
+                        operation(fixture, PspOperationType.AUTHORIZE, newUuidV7(), NOW)));
+                Authorization oldIdAuthorization = new Authorization(existingStyleId, authorization.paymentMethodId(),
+                        authorization.merchantId(), authorization.merchantAttemptId(), authorization.amount(),
+                        authorization.state(), authorization.decision(), authorization.expiresAt(), 0, null, null);
+                Throwable invalidNewId = Assertions.catchThrowable(() -> authorizationRepository.insert(
+                        new AuthorizationAcceptance(oldIdAuthorization, consumed, NOW),
+                        operation(fixture, PspOperationType.AUTHORIZE, existingStyleId.value(), NOW)));
+                OffsetDateTime consumedBefore = verificationUsedAt(fixture);
+                boolean beforeAbsent = authorizationRepository.findByMerchantIdAndId(fixture.merchantId(),
+                        fixture.authorizationId()).isEmpty();
+                boolean replayBeforeAbsent = operationRepository.findByMerchantIdAndOperationAndKeyHash(
+                        fixture.merchantId(), PspOperationType.AUTHORIZE, operation.keyHash()).isEmpty();
+                authorizationRepository.insert(accepted, operation);
+                Authorization saved = authorizationRepository.findByMerchantIdAndId(fixture.merchantId(),
+                        fixture.authorizationId()).orElseThrow();
+                return new InvalidInitialResult(List.of(invalidVerification, invalidOperation, invalidNewId), consumedBefore,
+                        beforeAbsent, replayBeforeAbsent, saved, authorization);
+            } finally {
+                transaction.setRollbackOnly();
+            }
+        });
+        // Then
+        Assertions.assertThat(result.failures()).allSatisfy(failure -> Assertions.assertThat(failure)
+                .isInstanceOf(IllegalArgumentException.class));
+        Assertions.assertThat(result.consumedBefore()).isNull();
+        Assertions.assertThat(result.beforeAbsent()).isTrue();
+        Assertions.assertThat(result.replayBeforeAbsent()).isTrue();
+        Assertions.assertThat(result.saved()).isEqualTo(result.expected());
+    }
+
+    private OffsetDateTime verificationUsedAt(Fixture fixture) {
+        return jdbcTemplate.queryForObject("""
+                SELECT used_at FROM mock_psp.mock_verifications WHERE id = :verificationId
+                """, Map.of("verificationId", fixture.verification().id().value()), OffsetDateTime.class);
+    }
+
+    private record DeclineFixtureResult(
+        Throwable rejected,
+        boolean beforeAbsent,
+        OffsetDateTime consumedBefore,
+        boolean replayBeforeAbsent,
+        Authorization saved,
+        Authorization expected
+    ) {}
+
+    private record InvalidInitialResult(
+        List<Throwable> failures,
+        OffsetDateTime consumedBefore,
+        boolean beforeAbsent,
+        boolean replayBeforeAbsent,
+        Authorization saved,
+        Authorization expected
+    ) {}
+
     private Authorization runCaptureVoidRace(Fixture fixture, CaptureId captureId) throws Exception {
         CountDownLatch claimed = new CountDownLatch(1);
         CountDownLatch allowCommit = new CountDownLatch(1);
@@ -280,11 +397,11 @@ class JdbcAuthorizationRepositoryIntegrationTest {
         try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
             Future<?> winner = executor.submit(() -> transactions.executeWithoutResult(transaction -> {
                 winnerPid.set(currentPid());
-                Authorization current = authorizationRepository.findByIdForUpdate(fixture.merchantId(),
+                Authorization current = authorizationRepository.findForUpdateByMerchantIdAndId(fixture.merchantId(),
                         fixture.authorizationId()).orElseThrow();
                 Authorization pending = current.beginCapture(captureId, AMOUNT, succeededAt(NOW.plusSeconds(30)), NOW);
                 authorizationRepository.update(pending, current.version(), NOW,
-                        Optional.of(operation(fixture, PspOperationType.CAPTURE, captureId.value(), NOW)));
+                        operation(fixture, PspOperationType.CAPTURE, captureId.value(), NOW));
                 claimed.countDown();
                 await(allowCommit);
             }));
@@ -293,7 +410,7 @@ class JdbcAuthorizationRepositoryIntegrationTest {
                 Future<?> contender = executor.submit(() -> transactions.executeWithoutResult(transaction -> {
                     contenderPid.set(currentPid());
                     contenderStarted.countDown();
-                    Authorization current = authorizationRepository.findByIdForUpdate(fixture.merchantId(),
+                    Authorization current = authorizationRepository.findForUpdateByMerchantIdAndId(fixture.merchantId(),
                             fixture.authorizationId()).orElseThrow();
                     Assertions.assertThatThrownBy(() -> current.beginVoid(succeededAt(NOW.plusSeconds(1)),
                             NOW.plusSeconds(1))).isInstanceOf(IllegalStateException.class);
@@ -304,7 +421,7 @@ class JdbcAuthorizationRepositoryIntegrationTest {
                 allowCommit.countDown();
                 winner.get(15, TimeUnit.SECONDS);
                 contender.get(15, TimeUnit.SECONDS);
-                return authorizationRepository.findById(fixture.merchantId(), fixture.authorizationId()).orElseThrow();
+                return authorizationRepository.findByMerchantIdAndId(fixture.merchantId(), fixture.authorizationId()).orElseThrow();
             } finally {
                 allowCommit.countDown();
             }
@@ -319,13 +436,13 @@ class JdbcAuthorizationRepositoryIntegrationTest {
         PspOperation replay,
         PspOperation originalOperation,
         Instant usedAt,
-        Optional<Authorization> foreignAuthorization
+        boolean foreignAuthorizationAbsent
     ) {}
 
     private record RejectedAcceptances(
         Throwable reuse,
         Throwable wrongMerchant,
-        Optional<Authorization> secondAuthorization
+        boolean secondAuthorizationAbsent
     ) {}
 
     private record CaptureRoundTrip(
@@ -341,32 +458,40 @@ class JdbcAuthorizationRepositoryIntegrationTest {
     ) {}
 
     private Fixture seed() {
+        return seed(MockInstrumentCode.MOCK_VISA);
+    }
+
+    private Fixture seed(MockInstrumentCode instrumentCode) {
         String merchantId = "demo-merchant-" + UUID.randomUUID();
         PaymentCustomerId paymentCustomerId = new PaymentCustomerId(newUuidV7());
         PaymentMethodId paymentMethodId = new PaymentMethodId(newUuidV7());
         MerchantCustomerReference merchantReference = new MerchantCustomerReference(UUID.randomUUID());
-        PaymentMethod paymentMethod = PaymentMethod.register(paymentMethodId, paymentCustomerId, MockInstrumentCode.MOCK_VISA, NOW);
+        PaymentMethod paymentMethod = PaymentMethod.register(paymentMethodId, paymentCustomerId, instrumentCode, NOW);
         PaymentCustomer paymentCustomer = new PaymentCustomer(paymentCustomerId, merchantId, merchantReference, List.of(paymentMethod));
         MockVerification verification = MockVerification.issue(new VerificationId(newUuidV7()),
                 new OperationDigest(UUID.randomUUID().toString().replace("-", "").repeat(2)), "fixture-key",
                 paymentMethodId, NOW);
-        jdbcTemplate.update("""
+        int customers = jdbcTemplate.update("""
                 INSERT INTO mock_psp.payment_customers (id, merchant_id, merchant_reference)
                 VALUES (:paymentCustomerId, :merchantId, :merchantReference)
                 """, Map.of("paymentCustomerId", paymentCustomerId.value(), "merchantId", merchantId,
                         "merchantReference", merchantReference.value()));
-        jdbcTemplate.update("""
+        Assertions.assertThat(customers).isEqualTo(1);
+        int methods = jdbcTemplate.update("""
                 INSERT INTO mock_psp.payment_methods
                     (id, customer_id, mock_instrument_code, state, brand, last_four, created_at)
-                VALUES (:paymentMethodId, :paymentCustomerId, 'MOCK_VISA', 'ACTIVE', 'MOCK VISA', '0001', :createdAt)
+                VALUES (:paymentMethodId, :paymentCustomerId, :instrumentCode, 'ACTIVE', :brand, :lastFour, :createdAt)
                 """, Map.of("paymentMethodId", paymentMethodId.value(), "paymentCustomerId", paymentCustomerId.value(),
+                        "instrumentCode", instrumentCode.name(), "brand", paymentMethod.brand(), "lastFour", paymentMethod.lastFour(),
                         "createdAt", OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC)));
-        jdbcTemplate.update("""
+        Assertions.assertThat(methods).isEqualTo(1);
+        int verifications = jdbcTemplate.update("""
                 INSERT INTO mock_psp.mock_verifications (id, token_digest, key_version, method_id, expires_at)
                 VALUES (:verificationId, :tokenDigest, :keyVersion, :paymentMethodId, :expiresAt)
                 """, Map.of("verificationId", verification.id().value(), "tokenDigest", verification.tokenDigest().value(),
                         "keyVersion", verification.keyVersion(), "paymentMethodId", paymentMethodId.value(),
                         "expiresAt", OffsetDateTime.ofInstant(verification.expiresAt(), ZoneOffset.UTC)));
+        Assertions.assertThat(verifications).isEqualTo(1);
         return new Fixture(paymentCustomer, verification, new AuthorizationId(newUuidV7()),
                 new MerchantAttemptId(UUID.randomUUID()));
     }
@@ -433,22 +558,25 @@ class JdbcAuthorizationRepositoryIntegrationTest {
     }
 
     private void removeFixture(Fixture fixture) {
-        transactions.executeWithoutResult(transaction -> {
-            jdbcTemplate.update("DELETE FROM mock_psp.psp_operations WHERE merchant_id = :merchantId",
-                    Map.of("merchantId", fixture.merchantId()));
-            jdbcTemplate.update("DELETE FROM mock_psp.captures WHERE authorization_id = :authorizationId",
-                    Map.of("authorizationId", fixture.authorizationId().value()));
-            jdbcTemplate.update("DELETE FROM mock_psp.authorization_voids WHERE authorization_id = :authorizationId",
-                    Map.of("authorizationId", fixture.authorizationId().value()));
-            jdbcTemplate.update("DELETE FROM mock_psp.authorizations WHERE id = :authorizationId",
-                    Map.of("authorizationId", fixture.authorizationId().value()));
-            jdbcTemplate.update("DELETE FROM mock_psp.mock_verifications WHERE id = :verificationId",
-                    Map.of("verificationId", fixture.verification().id().value()));
-            jdbcTemplate.update("DELETE FROM mock_psp.payment_methods WHERE id = :paymentMethodId",
-                    Map.of("paymentMethodId", fixture.verification().paymentMethodId().value()));
-            jdbcTemplate.update("DELETE FROM mock_psp.payment_customers WHERE id = :paymentCustomerId",
-                    Map.of("paymentCustomerId", fixture.paymentCustomer().id().value()));
-        });
+        List<Integer> deleted = transactions.execute(transaction -> List.of(
+                jdbcTemplate.update("DELETE FROM mock_psp.psp_operations WHERE merchant_id = :merchantId",
+                        Map.of("merchantId", fixture.merchantId())),
+                jdbcTemplate.update("DELETE FROM mock_psp.captures WHERE authorization_id = :authorizationId",
+                        Map.of("authorizationId", fixture.authorizationId().value())),
+                jdbcTemplate.update("DELETE FROM mock_psp.authorization_voids WHERE authorization_id = :authorizationId",
+                        Map.of("authorizationId", fixture.authorizationId().value())),
+                jdbcTemplate.update("DELETE FROM mock_psp.authorizations WHERE id = :authorizationId",
+                        Map.of("authorizationId", fixture.authorizationId().value())),
+                jdbcTemplate.update("DELETE FROM mock_psp.mock_verifications WHERE id = :verificationId",
+                        Map.of("verificationId", fixture.verification().id().value())),
+                jdbcTemplate.update("DELETE FROM mock_psp.payment_methods WHERE id = :paymentMethodId",
+                        Map.of("paymentMethodId", fixture.verification().paymentMethodId().value())),
+                jdbcTemplate.update("DELETE FROM mock_psp.payment_customers WHERE id = :paymentCustomerId",
+                        Map.of("paymentCustomerId", fixture.paymentCustomer().id().value()))));
+        Assertions.assertThat(deleted.get(0)).isBetween(1, 2);
+        Assertions.assertThat(deleted.get(1)).isBetween(0, 1);
+        Assertions.assertThat(deleted.get(2)).isBetween(0, 1);
+        Assertions.assertThat(deleted.subList(3, 7)).containsExactly(1, 1, 1, 1);
     }
 
     private record Fixture(

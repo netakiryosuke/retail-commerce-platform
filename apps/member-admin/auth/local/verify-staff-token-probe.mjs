@@ -1,17 +1,55 @@
 import assert from "node:assert/strict";
 import process from "node:process";
-import { createRemoteJWKSet, jwtVerify } from "jose";
+import { get } from "node:https";
+import { createRemoteJWKSet, customFetch, jwtVerify } from "jose";
 import { StaffKeycloakTokens } from "../../src/lib/auth/keycloak/staff-tokens.ts";
+
+function pinnedJwksFetch(expected, ca) {
+  return async (url, options) => {
+    assert.equal(url.toString(), expected.href);
+    assert.equal(options.method, "GET");
+    return await new Promise((resolve, reject) => {
+      const request = get(expected, {
+        ca,
+        rejectUnauthorized: true,
+        headers: Object.fromEntries(options.headers),
+        signal: options.signal,
+      }, (response) => {
+        if (response.statusCode !== 200) {
+          response.destroy();
+          reject(new Error("JWKS response rejected"));
+          return;
+        }
+        const chunks = [];
+        let size = 0;
+        response.on("data", (chunk) => {
+          size += chunk.length;
+          if (size > 1_000_000) {
+            response.destroy(new Error("JWKS response too large"));
+            return;
+          }
+          chunks.push(chunk);
+        });
+        response.on("error", reject);
+        response.on("end", () => resolve(new Response(Buffer.concat(chunks), { status: 200 })));
+      });
+      request.on("error", reject);
+    });
+  };
+}
 
 async function run() {
   let input = "";
   for await (const chunk of process.stdin) input += chunk;
-  const { issuer, tokens, nonce, mode, roles, client, audience, refreshed } = JSON.parse(input);
+  const { issuer, ca, tokens, nonce, mode, roles, client, audience, refreshed } = JSON.parse(input);
   const parsed = new URL(issuer);
   assert.equal(parsed.hostname, "127.0.0.1");
-  assert.equal(parsed.protocol, "http:");
+  assert.equal(parsed.protocol, "https:");
+  assert.ok(parsed.port && !parsed.username && !parsed.password && !parsed.search && !parsed.hash);
   assert.equal(parsed.pathname, "/realms/staff");
-  const keys = createRemoteJWKSet(new URL(issuer + "/protocol/openid-connect/certs"));
+  assert.equal(typeof ca, "string");
+  const jwks = new URL(issuer + "/protocol/openid-connect/certs");
+  const keys = createRemoteJWKSet(jwks, { [customFetch]: pinnedJwksFetch(jwks, ca) });
   const id = (await jwtVerify(tokens.id_token, keys, {
     issuer, audience: client, algorithms: ["RS256"],
   })).payload;

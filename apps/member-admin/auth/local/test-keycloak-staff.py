@@ -24,7 +24,7 @@ import threading
 import time
 from enum import Enum
 from html.parser import HTMLParser
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 from urllib.request import (build_opener, HTTPRedirectHandler, HTTPSHandler,
                             HTTPCookieProcessor, ProxyHandler, Request)
@@ -55,9 +55,37 @@ def encoded(value):
     return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
 
 
+def keycloak_https_origin(issuer):
+    parsed = urlsplit(issuer)
+    require(origin(issuer) == ("https", "127.0.0.1", parsed.port)
+            and parsed.port is not None and parsed.port > 0
+            and parsed.path == "/realms/staff" and not parsed.query and not parsed.fragment)
+    return origin(issuer)
+
+
+def certificate_files(work, environment, name, common_name, subject_alt_name):
+    cert, key = work / (name + ".crt"), work / (name + ".key")
+    subprocess.run([system_program("openssl"), "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                    "-subj", "/CN=" + common_name, "-addext", "subjectAltName=" + subject_alt_name,
+                    "-addext", "basicConstraints=critical,CA:FALSE", "-addext", "extendedKeyUsage=serverAuth",
+                    "-keyout", str(key), "-out", str(cert)], cwd=work, env=environment,
+                   check=True, capture_output=True, timeout=30)
+    require(cert.is_file() and key.is_file() and not (key.stat().st_mode & 0o077))
+    return cert, key
+
+
+def pinned_tls_context(*certificates):
+    require(bool(certificates))
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    for cert in certificates:
+        tls.load_verify_locations(cafile=str(cert))
+    require(tls.check_hostname and tls.verify_mode == ssl.CERT_REQUIRED)
+    return tls
+
+
 class LocalRedirect(HTTPRedirectHandler):
     def __init__(self, issuer):
-        self.allowed = (origin(issuer), origin(CALLBACK))
+        self.allowed = (keycloak_https_origin(issuer), origin(CALLBACK))
 
     def redirect_request(self, request, fp, code, msg, headers, newurl):
         require(origin(newurl) in self.allowed)
@@ -257,15 +285,17 @@ def configure_totp_status(actions):
 
 
 class Probe:
-    def __init__(self, issuer, tls, environment, node, work):
+    def __init__(self, issuer, browser_tls, issuer_tls, keycloak_cert, environment, node, work):
+        keycloak_https_origin(issuer)
         self.environment = environment
         self.node = node
         self.work = work
         self.issuer = issuer
         self.root = issuer.rsplit("/realms/", 1)[0]
         self.token_url = issuer + "/protocol/openid-connect/token"
-        self.tls = tls
-        self.direct = build_opener(ProxyHandler({}), NoRedirect())
+        self.tls = browser_tls
+        self.keycloak_cert = keycloak_cert
+        self.direct = build_opener(ProxyHandler({}), HTTPSHandler(context=issuer_tls), NoRedirect())
         self.headers = {}
 
     def admin(self, username, password):
@@ -423,7 +453,8 @@ class Probe:
         completed = subprocess.run(
             [str(self.node), "--conditions=react-server", str(APP / "auth/local/verify-staff-token-probe.mjs")],
             cwd=self.work, env=self.environment, text=True, capture_output=True, timeout=30, input=json.dumps({
-                "issuer": self.issuer, "tokens": tokens, "nonce": nonce, "mode": mode,
+                "issuer": self.issuer, "ca": self.keycloak_cert.read_text(encoding="ascii"),
+                "tokens": tokens, "nonce": nonce, "mode": mode,
                 "roles": roles, "client": client, "audience": audience, "refreshed": refreshed,
             }),
         )
@@ -806,13 +837,11 @@ def main():
             require(not data.exists() or not any(data.iterdir()))
             (data / "import").mkdir(parents=True, exist_ok=True)
             shutil.copyfile(APP / "auth/local/staff-realm.json", data / "import/staff-realm.json")
-            cert, key = work / "localhost.crt", work / "localhost.key"
-            subprocess.run([system_program("openssl"), "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
-                            "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost",
-                            "-keyout", str(key), "-out", str(cert)], cwd=work, env=environment,
-                           check=True, capture_output=True, timeout=30)
-            tls = ssl.create_default_context(cafile=str(cert))
-            require(tls.check_hostname and tls.verify_mode == ssl.CERT_REQUIRED)
+            cert, key = certificate_files(work, environment, "callback", "localhost", "DNS:localhost")
+            keycloak_cert, keycloak_key = certificate_files(
+                work, environment, "keycloak", "127.0.0.1", "IP:127.0.0.1")
+            issuer_tls = pinned_tls_context(keycloak_cert)
+            browser_tls = pinned_tls_context(keycloak_cert, cert)
             callback = CallbackServer(("127.0.0.1", 3444), Callback)
             require(callback.server_address == ("127.0.0.1", 3444))
             server_tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -828,21 +857,24 @@ def main():
                                          check=True, capture_output=True, text=True, timeout=30)
                 require("26.8.4" in version.stdout + version.stderr)
                 port = free_port()
-                issuer = f"http://127.0.0.1:{port}/realms/staff"
+                issuer = f"https://127.0.0.1:{port}/realms/staff"
                 username, password = "probe-" + secrets.token_hex(8), secrets.token_urlsafe(32)
                 keycloak_environment = {**environment, "KC_BOOTSTRAP_ADMIN_USERNAME": username,
                                         "KC_BOOTSTRAP_ADMIN_PASSWORD": password, "KC_DB": "dev-file"}
                 process = subprocess.Popen([executable, "start-dev", "--import-realm", "--http-host=127.0.0.1",
-                                            f"--http-port={port}", f"--hostname=http://127.0.0.1:{port}",
+                                            "--http-enabled=false", f"--https-port={port}",
+                                            f"--hostname=https://127.0.0.1:{port}",
+                                            f"--https-certificate-file={keycloak_cert}",
+                                            f"--https-certificate-key-file={keycloak_key}",
                                             "--health-enabled=false", "--metrics-enabled=false"],
                                            cwd=own_keycloak, env=keycloak_environment, stdout=subprocess.DEVNULL,
                                            stderr=subprocess.DEVNULL, start_new_session=True)
                 identity, _ = leader_status(process.pid)
-                probe = Probe(issuer, tls, environment, node, work)
+                probe = Probe(issuer, browser_tls, issuer_tls, keycloak_cert, environment, node, work)
                 deadline = time.monotonic() + 180
                 while time.monotonic() < deadline:
                     require(process_running(identity))
-                    stage = "Keycloak listener proof before readiness"
+                    stage = "Keycloak TLS listener proof before readiness"
                     try:
                         proof = verify_loopback_listeners(identity[1], port, environment, work, allow_pending=True)
                     except ListenerNotReady:
@@ -854,6 +886,13 @@ def main():
                         if status == 200:
                             require(json.loads(body)["issuer"] == issuer)
                             break
+                    except URLError as error:
+                        if isinstance(error.reason, ssl.SSLError):
+                            stage = "Keycloak TLS certificate verification"
+                            raise RuntimeError("TLS verification failed") from None
+                    except ssl.SSLError:
+                        stage = "Keycloak TLS certificate verification"
+                        raise RuntimeError("TLS verification failed") from None
                     except OSError:
                         pass
                     time.sleep(2)
@@ -862,7 +901,7 @@ def main():
                 stage = "Keycloak listener proof"
                 require(process_running(identity))
                 proof = verify_loopback_listeners(identity[1], port, environment, work)
-                print("Keycloak 26.8.4: fresh staff issuer and owned loopback listeners confirmed via", proof, flush=True)
+                print("Keycloak 26.8.4: fresh HTTPS staff issuer and owned loopback listeners confirmed via", proof, flush=True)
                 stage = "synthetic credentials"
                 probe.admin(username, password)
                 stage = "OTP required-action provider"

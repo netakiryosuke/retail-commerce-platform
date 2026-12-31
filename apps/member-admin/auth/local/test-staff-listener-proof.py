@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import runpy
 import signal
+import ssl
 import shutil
 import subprocess
 import tempfile
@@ -297,6 +298,48 @@ class EnrollmentDiagnosticTest(unittest.TestCase):
     @staticmethod
     def page(html, status=200):
         return status, "http://127.0.0.1/realms/staff/login-actions/test", html.encode("ascii")
+
+    def test_only_https_loopback_issuer_with_exact_staff_path(self):
+        origin = PROBE["keycloak_https_origin"]
+        self.assertEqual(origin("https://127.0.0.1:8443/realms/staff"), ("https", "127.0.0.1", 8443))
+        for url in ("http://127.0.0.1:8443/realms/staff", "https://127.0.0.1/realms/staff",
+                    "https://localhost:8443/realms/staff", "https://127.0.0.2:8443/realms/staff",
+                    "https://127.0.0.1:8443/realms/master", "https://127.0.0.1:8443/realms/staff?secret=x"):
+            with self.subTest(url=url):
+                with self.assertRaises(RuntimeError):
+                    origin(url)
+
+    def test_fresh_issuer_certificate_command_requests_ip_san_and_private_key(self):
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            def generate(command, **kwargs):
+                Path(command[command.index("-out") + 1]).write_text("test-certificate")
+                key = Path(command[command.index("-keyout") + 1])
+                key.write_text("test-key")
+                key.chmod(0o600)
+            with patch.dict(PROBE["certificate_files"].__globals__, {"system_program": Mock(return_value="/usr/bin/openssl")}), patch.object(
+                    subprocess, "run", side_effect=generate) as execute:
+                cert, key = PROBE["certificate_files"](work, {}, "keycloak", "127.0.0.1", "IP:127.0.0.1")
+            command = execute.call_args.args[0]
+            self.assertIn("subjectAltName=IP:127.0.0.1", command)
+            self.assertIn("extendedKeyUsage=serverAuth", command)
+            self.assertEqual(cert.name, "keycloak.crt")
+            self.assertEqual(key.name, "keycloak.key")
+            self.assertTrue(execute.call_args.kwargs["capture_output"])
+
+    def test_tls_trust_only_loads_explicit_certificates_and_verifies_names(self):
+        context = Mock(check_hostname=True, verify_mode=ssl.CERT_REQUIRED)
+        with patch.object(ssl, "SSLContext", return_value=context) as factory:
+            self.assertIs(PROBE["pinned_tls_context"](Path("issuer.crt"), Path("callback.crt")), context)
+        factory.assert_called_once_with(ssl.PROTOCOL_TLS_CLIENT)
+        self.assertEqual(context.load_verify_locations.call_count, 2)
+        context.load_verify_locations.assert_any_call(cafile="issuer.crt")
+        context.load_verify_locations.assert_any_call(cafile="callback.crt")
+        context.load_default_certs.assert_not_called()
+        context.check_hostname = False
+        with patch.object(ssl, "SSLContext", return_value=context):
+            with self.assertRaises(RuntimeError):
+                PROBE["pinned_tls_context"](Path("issuer.crt"))
 
     def test_unrelated_form_without_action_does_not_hide_login_form(self):
         forms = PROBE["Forms"]('<form id="unrelated"></form><form id="kc-form-login" action="/test"></form>').forms

@@ -1,4 +1,17 @@
 {
   "nonWaivableRules": [],
-  "exceptions": []
+  "exceptions": [
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": ".github/workflows/storefront.yml",
+      "target": ".github/workflows/storefront.yml",
+      "fingerprint": "5aac8f08f3bab507e2b05e28ec05997cd93fe249baaab4e628f74b27dabb02a4",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T05:48:58Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/149#issuecomment-8245680967",
+      "reason": "#149 基幹売上管理BFFをWeb CIの検査対象に追加。既存アプリ・検査ステップを維持し、actionlintとbase/headの有無による対象選択を検証。"
+    }
+  ]
 }

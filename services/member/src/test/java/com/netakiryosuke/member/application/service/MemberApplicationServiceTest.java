@@ -1,13 +1,8 @@
 package com.netakiryosuke.member.application.service;
 
 import com.netakiryosuke.member.domain.entity.Member;
-import com.netakiryosuke.member.domain.entity.MemberIdentityLink;
-import com.netakiryosuke.member.domain.repository.MemberIdentityLinkRepository;
-import com.netakiryosuke.member.domain.repository.MemberRepository;
 import com.netakiryosuke.member.domain.valueobject.Consent;
-import com.netakiryosuke.member.security.AuthenticatedIdentity;
-import com.netakiryosuke.member.security.AuthenticatedIdentityProvider;
-import com.netakiryosuke.member.security.IdentityUnavailableException;
+import com.netakiryosuke.member.domain.valueobject.VerifiedEmail;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -17,66 +12,25 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 class MemberApplicationServiceTest {
-    private static final String ISSUER = "https://id.example.test/realms/customer";
-    private static final String SUBJECT = "fixture-customer";
     private final UUID memberId = UUID.randomUUID();
-    private final Member member = new Member.Provisional(memberId, UUID.randomUUID(), 0,
-            new Consent("2026-12", Instant.EPOCH));
-    private final AuthenticatedIdentityProvider identityProvider = Mockito.mock(AuthenticatedIdentityProvider.class);
-    private final MemberIdentityLinkRepository identityRepository = Mockito.mock(MemberIdentityLinkRepository.class);
-    private final MemberRepository memberRepository = Mockito.mock(MemberRepository.class);
-    private final MemberApplicationService service =
-            new MemberApplicationService(identityProvider, identityRepository, memberRepository);
+    private final CustomerMemberLookup customerMemberLookup = Mockito.mock(CustomerMemberLookup.class);
+    private final MemberApplicationService service = new MemberApplicationService(customerMemberLookup);
 
     @Test
-    @DisplayName("検証済issuerとsubjectから本人会員の照会だけを許可する")
-    void lookupOwnMember() {
+    @DisplayName("本人会員照会と確認済みメール照会は同じリクエスト内の本人照会に委譲する")
+    void lookupUsesScopedCustomerMemberLookup() {
         // Given
-        Mockito.when(identityProvider.current()).thenReturn(customer());
-        Mockito.when(identityRepository.findByIssuerAndSubject(ISSUER, SUBJECT))
-                .thenReturn(Optional.of(new MemberIdentityLink(ISSUER, SUBJECT, memberId)));
-        Mockito.when(memberRepository.findById(memberId)).thenReturn(Optional.of(member));
+        Member member = new Member.Provisional(memberId, UUID.randomUUID(), 0, new Consent("2026-12", Instant.EPOCH));
+        VerifiedEmail email = new VerifiedEmail("fixture@example.test");
+        Mockito.when(customerMemberLookup.lookup(memberId)).thenReturn(member);
+        Mockito.when(customerMemberLookup.lookupVerifiedEmail(memberId)).thenReturn(email);
         // When
         Member result = service.lookup(memberId);
+        Optional<VerifiedEmail> verifiedEmail = service.lookupVerifiedEmail(memberId);
         // Then
         Assertions.assertThat(result).isEqualTo(member);
-    }
-
-    @Test
-    @DisplayName("他人のmemberIdを指定しても本人以外のRepository参照を行わない")
-    void rejectDifferentMember() {
-        // Given
-        Mockito.when(identityProvider.current()).thenReturn(customer());
-        Mockito.when(identityRepository.findByIssuerAndSubject(ISSUER, SUBJECT))
-                .thenReturn(Optional.of(new MemberIdentityLink(ISSUER, SUBJECT, memberId)));
-        // When / Then
-        Assertions.assertThatThrownBy(() -> service.lookup(UUID.randomUUID())).isInstanceOf(MemberNotFoundException.class);
-        Mockito.verifyNoInteractions(memberRepository);
-    }
-
-    @Test
-    @DisplayName("認証済でも会員対応行がなければ未登録として404にする")
-    void authenticatedWithoutMembership() {
-        // Given
-        Mockito.when(identityProvider.current()).thenReturn(customer());
-        Mockito.when(identityRepository.findByIssuerAndSubject(ISSUER, SUBJECT)).thenReturn(Optional.empty());
-        // When / Then
-        Assertions.assertThatThrownBy(() -> service.lookup(memberId)).isInstanceOf(MemberNotFoundException.class);
-        Mockito.verifyNoInteractions(memberRepository);
-    }
-
-    @Test
-    @DisplayName("認証基盤の現在状態が不明ならDBに触れない")
-    void currentIdentityUnavailable() {
-        // Given
-        Mockito.when(identityProvider.current()).thenThrow(new IdentityUnavailableException());
-        // When / Then
-        Assertions.assertThatThrownBy(() -> service.lookup(memberId)).isInstanceOf(IdentityUnavailableException.class);
-        Mockito.verifyNoInteractions(identityRepository, memberRepository);
-    }
-
-    private AuthenticatedIdentityProvider.VerifiedCustomer customer() {
-        return new AuthenticatedIdentityProvider.VerifiedCustomer(
-                new AuthenticatedIdentity(ISSUER, SUBJECT), "fixture@example.test");
+        Assertions.assertThat(verifiedEmail).contains(email);
+        Mockito.verify(customerMemberLookup).lookup(memberId);
+        Mockito.verify(customerMemberLookup).lookupVerifiedEmail(memberId);
     }
 }

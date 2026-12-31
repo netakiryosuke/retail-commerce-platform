@@ -41,6 +41,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.PlatformTransactionManager;
 import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -61,6 +62,8 @@ class MemberControllerTest {
 
     @MockitoBean
     private DataSource dataSource;
+    @MockitoBean
+    private PlatformTransactionManager transactionManager;
     @MockitoBean
     private MemberRepository memberRepository;
     @MockitoBean
@@ -105,7 +108,24 @@ class MemberControllerTest {
         Assertions.assertThat(responseBody.path("memberId").asString()).isEqualTo(MEMBER_ID.toString());
         Assertions.assertThat(responseBody.path("verifiedEmail").asString()).isEqualTo("fixture@example.test");
         Assertions.assertThat(response.body()).doesNotContain(SUBJECT, token);
-        Assertions.assertThat(USERINFO_CALLS.get()).isGreaterThan(0);
+        Assertions.assertThat(USERINFO_CALLS.get()).isEqualTo(1);
+        Mockito.verify(identityRepository).findByIssuerAndSubject(ISSUER, SUBJECT);
+        Mockito.verify(memberRepository).findById(MEMBER_ID);
+    }
+
+    @Test
+    @DisplayName("次のHTTPリクエストでは以前の現在資格確認を再利用しない")
+    void separateRequestsReverifyCurrentIdentity() throws Exception {
+        // Given
+        String token = accessToken("member-api", "storefront", "openid email member.read");
+        Assertions.assertThat(request(MEMBER_ID, token).statusCode()).isEqualTo(200);
+        USERINFO_STATUS.set(401);
+        // When
+        HttpResponse<String> response = request(MEMBER_ID, token);
+        // Then
+        Assertions.assertThat(response.statusCode()).isEqualTo(403);
+        Assertions.assertThat(USERINFO_CALLS.get()).isEqualTo(2);
+        Mockito.verify(memberRepository).findById(MEMBER_ID);
     }
 
     @Test

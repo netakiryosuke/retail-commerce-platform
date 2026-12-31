@@ -13,11 +13,20 @@ import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 
 public record Inventory(
-        @NotNull @Valid SkuId skuId,
-        @PositiveOrZero @Max(InventoryLimits.MAX_QUANTITY) long onHand,
-        @PositiveOrZero @Max(InventoryLimits.MAX_QUANTITY) long effectiveReserved,
-        @PositiveOrZero @Max(InventoryLimits.MAX_QUANTITY) long version,
-        @NotNull Instant updatedAt
+        @NotNull
+        @Valid
+        SkuId skuId,
+        @PositiveOrZero
+        @Max(InventoryLimits.MAX_QUANTITY)
+        long onHand,
+        @PositiveOrZero
+        @Max(InventoryLimits.MAX_QUANTITY)
+        long effectiveReserved,
+        @PositiveOrZero
+        @Max(InventoryLimits.MAX_QUANTITY)
+        long version,
+        @NotNull
+        Instant updatedAt
 ) {
     public Inventory(SkuId skuId, long onHand, long effectiveReserved, long version, Instant updatedAt) {
         this.skuId = skuId;
@@ -26,6 +35,9 @@ public record Inventory(
         this.version = version;
         this.updatedAt = updatedAt;
         DomainValidator.validate(this);
+        if (updatedAt.getNano() % 1_000 != 0) {
+            throw new IllegalArgumentException("Invalid inventory time precision");
+        }
         if (effectiveReserved > onHand) {
             throw new IllegalArgumentException("Reserved quantity exceeds stock");
         }

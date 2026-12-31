@@ -14,14 +14,28 @@ import jakarta.validation.constraints.PositiveOrZero;
 import java.time.Instant;
 
 public record InventoryAdjustment(
-        @NotNull @Valid AdjustmentId id,
-        @NotNull @Valid SkuId skuId,
-        @Min(-InventoryLimits.MAX_QUANTITY) @Max(InventoryLimits.MAX_QUANTITY) long delta,
-        @PositiveOrZero @Max(InventoryLimits.MAX_QUANTITY) long resultingOnHand,
-        @NotNull InventoryAdjustmentKind kind,
-        @NotNull @CodePointLength(max = 128) String reasonCode,
-        @NotNull @CodePointLength(max = 128) String actorRef,
-        @NotNull Instant occurredAt
+        @NotNull
+        @Valid
+        AdjustmentId id,
+        @NotNull
+        @Valid
+        SkuId skuId,
+        @Min(-InventoryLimits.MAX_QUANTITY)
+        @Max(InventoryLimits.MAX_QUANTITY)
+        long delta,
+        @PositiveOrZero
+        @Max(InventoryLimits.MAX_QUANTITY)
+        long resultingOnHand,
+        @NotNull
+        InventoryAdjustmentKind kind,
+        @NotNull
+        @CodePointLength(max = 128)
+        String reasonCode,
+        @NotNull
+        @CodePointLength(max = 128)
+        String actorRef,
+        @NotNull
+        Instant occurredAt
 ) {
     public InventoryAdjustment(AdjustmentId id, SkuId skuId, long delta, long resultingOnHand,
             InventoryAdjustmentKind kind, String reasonCode, String actorRef, Instant occurredAt) {
@@ -34,6 +48,9 @@ public record InventoryAdjustment(
         this.actorRef = actorRef;
         this.occurredAt = occurredAt;
         DomainValidator.validate(this);
+        if (occurredAt.getNano() % 1_000 != 0) {
+            throw new IllegalArgumentException("Invalid inventory time precision");
+        }
         kind.validateDelta(delta);
         long previousOnHand = Math.subtractExact(resultingOnHand, delta);
         if (previousOnHand < 0 || previousOnHand > InventoryLimits.MAX_QUANTITY) {

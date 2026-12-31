@@ -206,7 +206,8 @@ erDiagram
 | brand、lastFour | brandは1〜128 Unicodeコードポイント。lastFourはASCII数字4桁、先頭ゼロを保持するString。どちらも既知fixtureの固定表示値のみ | VARCHAR(128)・非空CHECK、VARCHAR(4)・4桁数字CHECK。実カード情報なし |
 | failureCode | nullable、値があるとき1〜128コードポイント・許可された失敗コードのみ | VARCHAR(128)、非NULL時の長さ/許可値CHECK |
 | amount / currency | MoneyはJPY正整数円、1〜9,007,199,254,740,991（JSON安全整数上限、@Min/@Max等）、整数型long。浮動小数・丸め・負額による返金表現なし | BIGINT・範囲CHECK、VARCHAR(3)・JPY固定CHECK。captureは与信全額、返金の累積上限と加算overflowは既存ロック/Domainで防止 |
-| verificationToken | 模擬tokenだけ、既存OpenAPIで1〜128文字。CONFIRM_FIXTUREのみ受け付ける。発行時も上限を検証。状態照会で返さない | 生token・confirmation列なし。token_digestはSHA-256の小文字16進64文字（VARCHAR(64)、固定長/形式CHECK、一意）、key_versionは非空・最大32（VARCHAR(32)）。鍵自体はDBに置かない |
+| confirmation | 模擬確認要求（UC19）の `confirmation` は `CONFIRM_FIXTURE` 固定値のみ。実CVC・実カード情報を受け付けない | confirmationの生値・列を保持しない |
+| verificationToken | UC19で発行する商店・顧客・手段に束縛された短期一回限りの不透明な模擬token。既存OpenAPIで1〜128 Unicodeコードポイント、発行時も上限を検証。与信入力では発行済みtokenの認証・所属・有効期限・未使用を検証し、`CONFIRM_FIXTURE` 固定値の制約を適用しない。状態照会では返さない | 生token列なし。token_digestはSHA-256の小文字16進64文字（VARCHAR(64)、固定長/形式CHECK、一意）、key_versionは非空・最大32（VARCHAR(32)）。鍵自体はDBに置かない |
 | Idempotency-Key、key_hash / input_hash | HTTP必須、16〜128文字（既存OpenAPI）。元キーを切捨て・別キーへ正規化せず、既合意の入力digestを使う | 生キーを保持せず、両hashは小文字16進64文字（VARCHAR(64)＋形式CHECK） |
 | operation / result_ref | 非空の内部操作名・確定結果参照、最大64/128。操作名は実装時に許可値集合を固定、結果参照は取引識別子を安全に表す。生token・資格情報・PIIなし | VARCHAR(64)/VARCHAR(128)＋非空CHECK、操作名は許可値CHECK。結果参照方式は変更しない |
 | 時刻・version | API date-time ↔ Instant（サーバーClock）、使用済みフラグや結果時刻は既存保存状態から導出、内部版はlong・0以上 | TIMESTAMPTZ、versionはBIGINT＋非負CHECK。サーバー生成・保存時刻はPGのマイクロ秒精度で確定し、復元で期限境界や実効結果が変わらないことを検証 |

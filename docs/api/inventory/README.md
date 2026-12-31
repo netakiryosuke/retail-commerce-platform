@@ -23,3 +23,5 @@
 | [返品入庫結果照会](lookup-inventory-return.md) | GET | `/inventory-returns/{returnId}` |
 
 共通型・Unicode・Domain/DB制約は[詳細設計 §3.1](../../INVENTORY_API_ERD_USECASES.md) 参照。調整履歴検索の要素も同じ InventoryAdjustment、明細の数量は1〜9,007,199,254,740,991。HTTP・JSONフィールドは変更しない。
+
+エラー応答は [共通Problem Details契約](../PROBLEM_DETAILS.md)（`application/problem+json`、401時の `WWW-Authenticate`）に従う。

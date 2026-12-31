@@ -14,3 +14,5 @@
 | [連携失敗照会](lookup-integration-failure.md) | GET | `/integration-failures/{failureId}` |
 | [連携イベント手動再投入](create-integration-replay.md) | POST | `/integration-replays` |
 | [再投入処理照会](lookup-integration-replay.md) | GET | `/integration-replays/{replayId}` |
+
+エラー応答は [共通Problem Details契約](../PROBLEM_DETAILS.md)（`application/problem+json`、401時の `WWW-Authenticate`）に従う。

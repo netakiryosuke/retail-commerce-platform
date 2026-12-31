@@ -83,8 +83,15 @@ EC M2M。応答喪失時の出荷結果照会。
 
 ### エラー例
 
+Content-Type: `application/problem+json`（[共通エラー契約](../PROBLEM_DETAILS.md)）
+
 ```json
 {
+  "type": "about:blank",
+  "title": "Forbidden",
+  "status": 403,
+  "detail": "The requested operation is not permitted.",
+  "instance": "urn:uuid:18bdaab1-e51a-4e4a-b1d0-95a3004a7b7e",
   "code": "FORBIDDEN",
   "correlationId": "example-001"
 }

@@ -243,7 +243,7 @@ erDiagram
   }
 ```
 
-- 各リソースのUUID主キーと一意業務コード、冪等記録の複合主キー、heartbeatのstream主キーは非NULL、コード不変・廃止後再利用なし。SKU JANは任意、存在時は8/13桁数値とチェックディジット、部分UNIQUE（NULL複数可）。商品内バリエーション組（正規化した色/サイズ、NULLを同値として扱う）一意、初期SKU最低1、包含SKUは既存OpenAPI契約の1〜100件（廃止SKUも含む）。商品/SKU status ACTIVE/RETIRED、RETIREDの新規販売不可。稼働商品には最低1有効SKU、親廃止時は全SKUを同じTXで廃止する候補。品名/ブランド/分類必須（未分類はマスタの明示値）。ブランド・分類廃止時には現役参照をロック下で検索して409。分類親NULL=root、自己/循環をトランザクションで拒否（階層変更直列化）。
+- 各リソースのUUID主キーと一意業務コード、冪等記録の複合主キー、heartbeatのstream主キーは非NULL、コード不変・廃止後再利用なし。SKU JANは任意、存在時は8/13桁数値とチェックディジット、部分UNIQUE（NULL複数可）。商品内バリエーション組（入力どおりの色/サイズを完全一致で比較し、NULL同士を同値として扱う）一意、初期SKU最低1、包含SKUは既存OpenAPI契約の1〜100件（廃止SKUも含む）。商品/SKU status ACTIVE/RETIRED、RETIREDの新規販売不可。稼働商品には最低1有効SKU、親廃止時は全SKUを同じTXで廃止する候補。品名/ブランド/分類必須（未分類はマスタの明示値）。ブランド・分類廃止時には現役参照をロック下で検索して409。分類親NULL=root、自己/循環をトランザクションで拒否（階層変更直列化）。
 - 標準価格整数円、0〜9007199254740991、JPY・INCLUSIVE/EXCLUSIVE、EC採用初期値に過ぎない。ポイント契約上可否は両方非NULL・デフォルトは明示して登録、SKU.versionを公開版として使う。変更版を注文時snapshotに固定（ECがさらに絞れるが緩和不可）。親ProductのversionはSKU変更時も増加、SKU個別versionも増加。
 - `tax_rates`: classification FK、sales_form enum DELIVERY/TAKEOUT/DINE_IN（デモはDELIVERYのみ実装）、rate_bps整数0〜10000、JST業務日[start,end)、end NULL可、期間重複禁止。旧適用版の率・開始を変更しない。新しい将来版の登録で直前OPEN期間を同一TXで閉じて合間/重複を防ぐ（他の未来版と重複なら409）。適用済み終了日の遡及変更禁止。税率選択の欠損はEC側販売停止、経過措置の取引時判定は#16。  
 - `sku_costs`: sku FK、税抜JPY整数円0〜9007199254740991、UTC instant [from,to)、唯一の適用版。旧使用済み版の単価/開始を変更データとして認めない。将来改定は同じTXで直前OPENを閉じ新規版を登録、過去版は履歴。基幹はSKU+出荷確定時刻の版を固定。原価と税率の非重複制約は親ロック＋DB一意/チェック、必要ならPG exclusion制約を採用し実DB並行試験（拡張必須依存は理由を明記し独立レビュー）。
@@ -257,7 +257,7 @@ erDiagram
 | 各業務code | VARCHAR(64)、必須1〜64文字、UNIQUE・不変。外部コード/JANと別 |
 | products.name / その他マスタname | VARCHAR(200) / VARCHAR(100)、必須1〜上限文字 |
 | skus.jan | VARCHAR(13) NULL可、非NULL時はASCII数字8桁または13桁＋チェックディジット。先頭0を保持 |
-| skus.color / size | VARCHAR(64) NULL可、非NULL時は1〜64文字。既存バリエーション正規化と組の一意性は維持 |
+| skus.color / size | VARCHAR(64) NULL可、非NULL時は1〜64文字。入力値をそのまま保持し、商品内の組の一意性を完全一致（NULL同士は同値）で維持 |
 | 公開各表のstatus / standard_price_type / sales_form | VARCHAR(16)＋CHECK（各既存enumの許可値のみ、必須） |
 | 金額・率・版 | 金額bigint＋CHECK 0〜9007199254740991、税率integer＋CHECK 0〜10000、version bigint＋CHECK 0以上。金額を浮動小数や文字列にしない |
 | ID・日付・時刻 | IDはuuid、税率の適用日はdate、原価の適用時刻・更新/監査/期限はtimestamptz。期間終了と分類の親IDは既存契約どおりNULL可 |
@@ -265,7 +265,7 @@ erDiagram
 | idempotency_records | actor_scope_hash/key_hash/request_digest VARCHAR(64)＋小文字16進64桁CHECK（SHA-256の内部表現）。operation VARCHAR(64) は内部操作識別値、status VARCHAR(32) は定義済み内部状態のみ。生キー（HTTPでは16〜128文字）・生payloadは保存しない |
 | replication_heartbeats | stream VARCHAR(64) は定義済みストリーム識別値、watermark bigint、published_at timestamptz |
 
-既存OpenAPI 3.1の文字列長とPostgreSQL UTF-8のVARCHAR/char_lengthはUnicodeコードポイント数で合わせる。JavaのString.length()や一般的な@SizeのUTF-16コード単位数をそのまま当てない（補助文字を2文字として誤って拒否しない）。対象値には再利用可能なコードポイント長のBean Validation制約を使い、1〜上限のCHECK、NULL可否、必須の非空制約（既存の業務上非空白が必要な値は@NotBlank）、JANのASCII桁規則はそれぞれ独立して検証する。NUL・不正なUnicode（孤立サロゲート等）はDB投入前に拒否し、絵文字や結合文字は書記素数ではなくコードポイント数で数える。既存の正規化規則以外のtrim、大小文字変換、正規化、切り捨ては行わない。サーバー生成の内部識別値も上限内に収まる方式を実装時に確認し、未知値を切り捨てない。API path/JSON、HTTPステータス、既存の公開属性は変更しない。
+既存OpenAPI 3.1の文字列長とPostgreSQL UTF-8のVARCHAR/char_lengthはUnicodeコードポイント数で合わせる。JavaのString.length()や一般的な@SizeのUTF-16コード単位数をそのまま当てない（補助文字を2文字として誤って拒否しない）。対象値には再利用可能なコードポイント長のBean Validation制約を使い、1〜上限のCHECK、NULL可否、必須の非空制約（既存の業務上非空白が必要な値は@NotBlank）、JANのASCII桁規則はそれぞれ独立して検証する。NUL・不正なUnicode（孤立サロゲート等）はDB投入前に拒否し、絵文字や結合文字は書記素数ではなくコードポイント数で数える。既存の正規化規則以外のtrim、大小文字変換、正規化、切り捨ては行わない。色/サイズは[PO承認 #50](https://github.com/netakiryosuke/retail-commerce-platform/issues/50#issuecomment-8248746239)（[確定内容](https://github.com/netakiryosuke/retail-commerce-platform/issues/50#issuecomment-8248758299)）に従い、個別API・Domainの構築/復元/更新・DB保存・将来の標準CSVで有効な入力値を無変換で保持し、暗黙のtrim、NFC等のUnicode正規化、大小文字・全半角変換を行わない。商品内の色/サイズ組は各値の文字列完全一致（各成分のNULL同士は同値）で重複とする。DBの `(product_id, color, size)` の一意制約も同じ比較意味にする（例：決定的な `C` 照合順序と `UNIQUE NULLS NOT DISTINCT`）。長さ・必須・不正Unicode等の検証は既存どおり。サーバー生成の内部識別値も上限内に収まる方式を実装時に確認し、未知値を切り捨てない。API path/JSON、HTTPステータス、既存の公開属性は変更しない。
 
 ### 4.2 Domainの構築・復元・更新
 
@@ -280,8 +280,8 @@ publisherとEC subscriberは別DBで、両者の完全修飾名を `product_mast
 ## 6. 受入・依存
 
 - #142の設計は先にPOレビュー。#50/#51/#53業務実装前にこの契約を確定し、既存業務表が未実装なら当該Issueへ制約を継承する。既存DBに適用する場合は既存値/参照と名前を検査し、切り捨てや適用済みmigration書換えをせず前方migration（publisher/subscriberの段階変更）で対応する。
-- 直接生成/復元/更新、Unicode補助文字・結合文字の上限と上限+1、NULL可否/空、JAN先頭0/桁/チェックディジット、価格/原価/税率/版の境界、DomainとDBの拒否一致、期間/参照/一意制約の並行検査を実施する。実PGで公開7表のschema/table/列型/PK/replica identity、初期コピーと更新・廃止、原価・監査・冪等の非公開、EC runtime書込拒否を検証する。
-- #129のCSV設計候補は既存業務コード/名称/色サイズ長・JAN・金額上限・コードポイント長を共有する。バイト数によるファイル上限とは分離し、独自の長さや正規化/Domain生成経路を設けない。CSV候補の制御文字拒否規則と包含SKU件数（廃止分を含む）の解釈は同じ個別API/Domain制約になるよう#129のPOレビューで確認し、CSV独自の業務制約を追加しない。CSV候補は別IssueでPOレビューし、既存個別APIへの変更や取込専用列・表の追加は本Issueに含めない。
+- 直接生成/復元/更新、Unicode補助文字・結合文字の上限と上限+1、NULL可否/空、色/サイズの完全一致重複・NULL同値と暗黙変換なし（空白の有無・NFCの差・大小文字・全半角を区別）、JAN先頭0/桁/チェックディジット、価格/原価/税率/版の境界、DomainとDBの拒否一致、期間/参照/一意制約の並行検査を実施する。実PGで公開7表のschema/table/列型/PK/replica identity、初期コピーと更新・廃止、原価・監査・冪等の非公開、EC runtime書込拒否を検証する。
+- #129のCSV設計候補は既存業務コード/名称/色サイズ長・JAN・金額上限・コードポイント長を共有する。バイト数によるファイル上限とは分離し、独自の長さや正規化/Domain生成経路を設けない。色/サイズに暗黙変換を加えず、入力文字列の完全一致とNULLの比較は個別API・Domain・DBに揃える。任意項目の空セル→NULLはCSV構文上の値解釈であり、文字列の無断補正ではない。CSV候補の制御文字拒否規則と包含SKU件数（廃止分を含む）の解釈は同じ個別API/Domain制約になるよう#129のPOレビューで確認し、CSV独自の業務制約を追加しない。CSV候補は別IssueでPOレビューし、既存個別APIへの変更や取込専用列・表の追加は本Issueに含めない。
 
 - #50 Product/SKU/Brand/ProductCategory/原価版の集約・Domain不変条件/DB/実並行検査。
 - #51 税分類/税率、改定境界・NULL/報告、重複拒否、過去版固定。

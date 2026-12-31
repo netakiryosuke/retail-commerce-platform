@@ -109,7 +109,8 @@ export function commentRequest(event, { repo, ref, attempt }) {
     Number.isSafeInteger(issue.id) && issue.id > 0 && Number.isSafeInteger(issue.number) && issue.number > 0 &&
     issue.repository_url === 'https://api.github.com/repos/' + repo &&
     issue.url === issue.repository_url + '/issues/' + issue.number &&
-    Number.isSafeInteger(comment.id) && comment.id > 0 && comment.issue_url === issue.url,
+    Number.isSafeInteger(comment.id) && comment.id > 0 && comment.issue_url === issue.url && typeof comment.created_at === 'string' &&
+    comment.created_at === comment.updated_at && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(comment.created_at),
     'Invalid issue target');
   check(typeof comment.body === 'string' && comment.body.length <= 65536 &&
     comment.body.startsWith(marker), 'Invalid request marker or size');
@@ -122,7 +123,7 @@ export function commentRequest(event, { repo, ref, attempt }) {
   inputs.body += '\n\nRelated issue: ' + issueLink + '\nRequest: ' + issueLink + '#issuecomment-' + comment.id +
     '\n<!-- app-open-pr issue=' + issue.id + ' comment=' + comment.id + ' sha256=' + digest + ' -->';
   validate(inputs);
-  return { inputs, issue: { id: issue.id, number: issue.number, commentId: comment.id, commentBody: comment.body, digest } };
+  return { inputs, issue: { id: issue.id, number: issue.number, commentId: comment.id, commentBody: comment.body, createdAt: comment.created_at, digest } };
 }
 
 async function checkHead(root, inputs, api) {
@@ -139,11 +140,12 @@ async function checkIssue(root, issue, api) {
     target.url === target.repository_url + '/issues/' + issue.number, 'Issue changed');
   const comment = await api(root + '/issues/comments/' + issue.commentId);
   check(comment?.id === issue.commentId && comment.issue_url === target.url &&
-    comment.body === issue.commentBody && isOwner(comment.user) && comment.author_association === 'OWNER',
+    comment.body === issue.commentBody && isOwner(comment.user) && comment.author_association === 'OWNER' &&
+    comment.created_at === issue.createdAt && comment.updated_at === issue.createdAt,
     'Request comment changed');
 }
 
-async function openPR(inputs, payload, repo, api, issue, report = () => {}) {
+async function openPR(inputs, payload, repo, api, issue, report = () => {}, readAPI = api) {
   const root = '/repos/' + repo;
   await checkHead(root, inputs, api);
   async function findPRs() {
@@ -181,7 +183,7 @@ async function openPR(inputs, payload, repo, api, issue, report = () => {}) {
       Number.isSafeInteger(pr.number) && pr.number > 0, message);
     return pr.number;
   }
-  await checkIssue(root, issue, api);
+  await checkIssue(root, issue, readAPI);
   await checkHead(root, inputs, api);
   let pr = existing[0];
   if (!pr) {
@@ -201,7 +203,7 @@ async function openPR(inputs, payload, repo, api, issue, report = () => {}) {
   report(current);
   checkPR(current, unexpectedPR);
   await checkHead(root, inputs, api);
-  await checkIssue(root, issue, api);
+  await checkIssue(root, issue, readAPI);
   return 'https://github.com/' + repo + '/pull/' + number;
 }
 
@@ -268,7 +270,7 @@ async function postLine(inputs, payload, repo, api) {
   return result.html_url;
 }
 
-export async function run(inputs, repo, api, issue, report) {
+export async function run(inputs, repo, api, issue, report, readAPI) {
   const payload = validate(inputs);
   if (!payload) {
     const { total_count, repositories } = await api('/installation/repositories');
@@ -303,12 +305,12 @@ export async function run(inputs, repo, api, issue, report) {
       comment.html_url === url + '#issuecomment-' + comment.id, 'Invalid comment response');
     return comment.html_url;
   }
-  return openPR(inputs, payload, repo, api, issue, report);
+  return openPR(inputs, payload, repo, api, issue, report, readAPI);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { GITHUB_EVENT_PATH, GITHUB_REPOSITORY, GITHUB_EVENT_NAME, GITHUB_REF,
-    GITHUB_RUN_ATTEMPT, GITHUB_OUTPUT, APP_TOKEN, READ_TOKEN } = process.env;
+    GITHUB_RUN_ATTEMPT, GITHUB_RUN_ID, GITHUB_OUTPUT, APP_TOKEN, READ_TOKEN } = process.env;
   let phase = 'validate';
   let status;
   function apiWithToken(token) {
@@ -348,18 +350,20 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       }
       if (GITHUB_OUTPUT) {
         // 同じhead/baseへの起票を手動とコメントの両方で直列化する。
-        const lock = inputs.operation === 'open-pr' ? 'pr-' + inputs.head.toLowerCase() : 'non-pr';
+        check(positive(GITHUB_RUN_ID), 'Invalid run ID');
+        const lock = inputs.operation === 'open-pr' ? 'pr-' + inputs.head.toLowerCase() : 'run-' + GITHUB_RUN_ID;
         appendFileSync(GITHUB_OUTPUT, 'lock=' + lock + '\n');
       }
     } else {
       check(process.argv[2] === 'execute' && APP_TOKEN, 'Missing command or token');
+      check(!issue || READ_TOKEN, 'Missing read token');
       console.log(await run(inputs, GITHUB_REPOSITORY, apiWithToken(APP_TOKEN), issue, pr => {
         if (Number.isSafeInteger(pr?.number) && pr.number > 0) {
           const actual = /^[0-9a-f]{40}$/.test(pr.head?.sha) ? pr.head.sha : 'unknown';
           console.log('PR candidate: https://github.com/' + GITHUB_REPOSITORY + '/pull/' + pr.number +
             ' expected=' + inputs.reviewed_sha + ' actual=' + actual);
         }
-      }));
+      }, issue ? apiWithToken(READ_TOKEN) : undefined));
     }
   } catch (error) {
     status = error?.httpStatus ?? status;

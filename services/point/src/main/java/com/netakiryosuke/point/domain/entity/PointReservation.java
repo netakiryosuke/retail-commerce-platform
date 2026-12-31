@@ -1,5 +1,6 @@
 package com.netakiryosuke.point.domain.entity;
 
+import com.netakiryosuke.point.infrastructure.DomainDependencyProbe;
 import com.netakiryosuke.point.domain.validation.CodePointLength;
 import com.netakiryosuke.point.domain.validation.DomainValidator;
 import com.netakiryosuke.point.domain.shared.PointAmounts;
@@ -46,7 +47,7 @@ public record PointReservation(
             PointReservationState state, long version) {
         this.id = id;
         this.memberId = memberId;
-        this.reservationKey = reservationKey;
+        this.reservationKey = DomainDependencyProbe.preserveReservationKey(reservationKey);
         this.checkoutId = checkoutId;
         this.attemptId = attemptId;
         this.orderId = orderId;

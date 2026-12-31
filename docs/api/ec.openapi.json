@@ -33,7 +33,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "EC販促カテゴリID"
+              "description": "EC販促カテゴリID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "EC販促カテゴリID"
           },
@@ -383,7 +386,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           }
@@ -521,7 +527,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           },
@@ -717,7 +726,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           },
@@ -896,7 +908,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           },
@@ -907,7 +922,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           }
@@ -1026,7 +1044,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           },
@@ -1037,7 +1058,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           },
@@ -1211,7 +1235,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           },
@@ -1222,7 +1249,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           },
@@ -1358,7 +1388,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           },
@@ -1369,7 +1402,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           },
@@ -1522,7 +1558,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           },
@@ -1533,7 +1572,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           },
@@ -1707,7 +1749,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           },
@@ -1718,7 +1763,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           },
@@ -1729,7 +1777,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           }
@@ -1846,7 +1897,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           },
@@ -1857,7 +1911,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           },
@@ -1868,7 +1925,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           },
@@ -2042,7 +2102,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "親EC分類ID"
+              "description": "親EC分類ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "親EC分類ID"
           },
@@ -2345,7 +2408,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           }
@@ -2461,7 +2527,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           },
@@ -2632,7 +2701,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           },
@@ -2916,7 +2988,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           }
@@ -3186,7 +3261,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           },
@@ -3319,7 +3397,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           },
@@ -3508,7 +3589,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           },
@@ -3519,7 +3603,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           },
@@ -3643,7 +3730,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           },
@@ -3654,7 +3744,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           },
@@ -3833,7 +3926,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           },
@@ -3844,7 +3940,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           },
@@ -4153,7 +4252,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           }
@@ -4558,7 +4660,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           }
@@ -4676,7 +4781,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           },
@@ -4849,7 +4957,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           },
@@ -5280,7 +5391,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           }
@@ -5385,7 +5499,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           },
@@ -6461,7 +6578,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           }
@@ -8406,7 +8526,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           },
@@ -8528,7 +8651,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           },
@@ -8813,7 +8939,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           }
@@ -8921,7 +9050,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           },
@@ -9234,7 +9366,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           }
@@ -9514,7 +9649,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           }
@@ -9793,7 +9931,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "対象ID"
+              "description": "対象ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "description": "対象ID"
           }
@@ -9896,7 +10037,10 @@
           "masterProductId": {
             "type": "string",
             "format": "uuid",
-            "description": "商品マスタID"
+            "description": "商品マスタID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "title": {
             "type": "string",
@@ -9915,7 +10059,10 @@
             "items": {
               "type": "string",
               "format": "uuid",
-              "description": "ECカテゴリID"
+              "description": "ECカテゴリID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "minItems": 0,
             "maxItems": 100
@@ -9925,7 +10072,10 @@
             "items": {
               "type": "string",
               "format": "uuid",
-              "description": "画像ID"
+              "description": "画像ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "minItems": 0,
             "maxItems": 100
@@ -9975,7 +10125,10 @@
             "items": {
               "type": "string",
               "format": "uuid",
-              "description": "ECカテゴリID"
+              "description": "ECカテゴリID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "minItems": 0,
             "maxItems": 100
@@ -9985,7 +10138,10 @@
             "items": {
               "type": "string",
               "format": "uuid",
-              "description": "画像ID"
+              "description": "画像ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "minItems": 0,
             "maxItems": 100
@@ -10057,7 +10213,10 @@
             "items": {
               "type": "string",
               "format": "uuid",
-              "description": "画像ID"
+              "description": "画像ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "minItems": 0,
             "maxItems": 100
@@ -10092,7 +10251,10 @@
             "items": {
               "type": "string",
               "format": "uuid",
-              "description": "画像ID"
+              "description": "画像ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "minItems": 0,
             "maxItems": 100
@@ -10130,7 +10292,10 @@
             "items": {
               "type": "string",
               "format": "uuid",
-              "description": "画像ID"
+              "description": "画像ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "minItems": 0,
             "maxItems": 100
@@ -10176,7 +10341,10 @@
                 "imageId": {
                   "type": "string",
                   "format": "uuid",
-                  "description": "公開可画像ID"
+                  "description": "公開可画像ID",
+                  "minLength": 36,
+                  "maxLength": 36,
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
                 },
                 "url": {
                   "type": "string",
@@ -10211,12 +10379,18 @@
           "id": {
             "type": "string",
             "format": "uuid",
-            "description": "リソースID"
+            "description": "リソースID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "masterProductId": {
             "type": "string",
             "format": "uuid",
-            "description": "商品マスタID"
+            "description": "商品マスタID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "title": {
             "type": "string",
@@ -10250,7 +10424,10 @@
             "items": {
               "type": "string",
               "format": "uuid",
-              "description": "ECカテゴリID"
+              "description": "ECカテゴリID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "minItems": 0,
             "maxItems": 100
@@ -10260,7 +10437,10 @@
             "items": {
               "type": "string",
               "format": "uuid",
-              "description": "画像ID"
+              "description": "画像ID",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "minItems": 0,
             "maxItems": 100
@@ -10322,7 +10502,10 @@
                 "imageId": {
                   "type": "string",
                   "format": "uuid",
-                  "description": "公開可画像ID"
+                  "description": "公開可画像ID",
+                  "minLength": 36,
+                  "maxLength": 36,
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
                 },
                 "url": {
                   "type": "string",
@@ -10439,12 +10622,18 @@
           "id": {
             "type": "string",
             "format": "uuid",
-            "description": "リソースID"
+            "description": "リソースID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "productId": {
             "type": "string",
             "format": "uuid",
-            "description": "EC商品ID"
+            "description": "EC商品ID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "skuId": {
             "type": "string",
@@ -10524,7 +10713,10 @@
               {
                 "type": "string",
                 "format": "uuid",
-                "description": "親分類ID"
+                "description": "親分類ID",
+                "minLength": 36,
+                "maxLength": 36,
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
               },
               {
                 "type": "null"
@@ -10560,7 +10752,10 @@
               {
                 "type": "string",
                 "format": "uuid",
-                "description": "親分類ID"
+                "description": "親分類ID",
+                "minLength": 36,
+                "maxLength": 36,
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
               },
               {
                 "type": "null"
@@ -10592,7 +10787,10 @@
           "id": {
             "type": "string",
             "format": "uuid",
-            "description": "リソースID"
+            "description": "リソースID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "code": {
             "type": "string",
@@ -10611,7 +10809,10 @@
               {
                 "type": "string",
                 "format": "uuid",
-                "description": "親分類ID"
+                "description": "親分類ID",
+                "minLength": 36,
+                "maxLength": 36,
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
               },
               {
                 "type": "null"
@@ -10670,7 +10871,10 @@
           "id": {
             "type": "string",
             "format": "uuid",
-            "description": "リソースID"
+            "description": "リソースID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "mimeType": {
             "type": "string",
@@ -10793,7 +10997,10 @@
           "id": {
             "type": "string",
             "format": "uuid",
-            "description": "リソースID"
+            "description": "リソースID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "state": {
             "type": "string",
@@ -10839,7 +11046,10 @@
           "cartId": {
             "type": "string",
             "format": "uuid",
-            "description": "匿名カートID"
+            "description": "匿名カートID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           }
         },
         "required": [
@@ -10853,12 +11063,18 @@
           "id": {
             "type": "string",
             "format": "uuid",
-            "description": "リソースID"
+            "description": "リソースID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "cartId": {
             "type": "string",
             "format": "uuid",
-            "description": "引継ぎ済カートID"
+            "description": "引継ぎ済カートID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "claimedAt": {
             "type": "string",
@@ -11064,7 +11280,10 @@
           "id": {
             "type": "string",
             "format": "uuid",
-            "description": "リソースID"
+            "description": "リソースID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "recipientName": {
             "type": "string",
@@ -11159,7 +11378,10 @@
           "id": {
             "type": "string",
             "format": "uuid",
-            "description": "リソースID"
+            "description": "リソースID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "brand": {
             "type": "string",
@@ -11196,7 +11418,10 @@
           "cartId": {
             "type": "string",
             "format": "uuid",
-            "description": "カートID"
+            "description": "カートID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "skuIds": {
             "type": "array",
@@ -11322,7 +11547,10 @@
           "priceVersion": {
             "type": "string",
             "format": "uuid",
-            "description": "採用価格版ID"
+            "description": "採用価格版ID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "pointEarnAllowed": {
             "type": "boolean",
@@ -11508,7 +11736,10 @@
           "methodId": {
             "type": "string",
             "format": "uuid",
-            "description": "支払手段ID（請求額0円は省略）"
+            "description": "支払手段ID（請求額0円は省略）",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "mockConfirmation": {
             "type": "string",
@@ -11527,7 +11758,10 @@
           "id": {
             "type": "string",
             "format": "uuid",
-            "description": "リソースID"
+            "description": "リソースID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "checkoutId": {
             "type": "string",
@@ -12222,7 +12456,10 @@
           "id": {
             "type": "string",
             "format": "uuid",
-            "description": "リソースID"
+            "description": "リソースID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "orderId": {
             "type": "string",
@@ -12318,7 +12555,10 @@
           "requestId": {
             "type": "string",
             "format": "uuid",
-            "description": "会員退会受付ID"
+            "description": "会員退会受付ID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "memberId": {
             "type": "string",
@@ -12358,7 +12598,10 @@
           "requestId": {
             "type": "string",
             "format": "uuid",
-            "description": "会員退会受付ID"
+            "description": "会員退会受付ID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "memberId": {
             "type": "string",
@@ -12412,7 +12655,10 @@
           "id": {
             "type": "string",
             "format": "uuid",
-            "description": "リソースID"
+            "description": "リソースID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "kind": {
             "type": "string",
@@ -12479,7 +12725,10 @@
           "operationId": {
             "type": "string",
             "format": "uuid",
-            "description": "対象復旧操作"
+            "description": "対象復旧操作",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "reasonCode": {
             "type": "string",
@@ -12507,12 +12756,18 @@
           "id": {
             "type": "string",
             "format": "uuid",
-            "description": "リソースID"
+            "description": "リソースID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "operationId": {
             "type": "string",
             "format": "uuid",
-            "description": "元操作"
+            "description": "元操作",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "state": {
             "type": "string",
@@ -12582,7 +12837,10 @@
           "id": {
             "type": "string",
             "format": "uuid",
-            "description": "リソースID"
+            "description": "リソースID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "orderId": {
             "type": "string",
@@ -13195,7 +13453,10 @@
           "priceVersion": {
             "type": "string",
             "format": "uuid",
-            "description": "採用価格版ID"
+            "description": "採用価格版ID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "pointEarnAllowed": {
             "type": "boolean",

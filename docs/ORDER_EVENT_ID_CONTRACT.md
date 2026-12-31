@@ -8,7 +8,7 @@
 - 新規に自社で採番する単独PKは原則UUIDv7。既存v4等の正本参照UUIDはそのまま（再発行・v7限定の入力制約なし）。参照元は正本基盤が発行したIDを保持し再採番しない。複合PK、既存の文字列業務キー、外部IDは一律UUIDへ置換しない。UUIDの大小やv7の時刻を注文sequence・認可に使わない。
 - 正本UUID：eventId、memberId、orderId、checkoutId、pointReservationId、shipmentId、returnId、元出荷ID originalShipmentId、出荷明細ID lineId / originalLineId、商品マスタ skuId/commonCategoryId。ECの注文明細IDと出荷明細IDは別物。商品行は商品マスタの実SKU/共通分類UUID（未分類はマスタに登録された明示分類のUUID）を固定、送料行では既存のSKU/分類項目なし。Point/Coreの受信・参照列は同じ型、サービス間の物理FKは設けない。
 - `cancellationId` は既存EC設計に独立取消エンティティ/正本PKがないため、現契約の不透明な取消業務操作識別子（1〜200字）を維持する。#106のEC Producerは既存取消操作の一意の識別子を永続化済み業務結果から取り、同一取消の再送・Outbox復旧で変えない。発行元と一意性・冪等性を#106実装前に確認し、既存設計の範囲を越える正本UUID化は別設計とする。本差分から新取消表/採番経路は追加しない。
-- Keycloak issuer/sub、取組先/外部PSPの識別子、会員コード・注文番号・業務コード/JAN、businessKey/correlationId、failureId/actorRef/Idempotency-Key、earnRuleVersion等のコード/参照は既存型・長さ・照合を維持。外部チャネルの正本マッピングは別設計。基幹のSalesGroup.keyはDAY/MONTH/TAX_RATEの既存文字列を維持、SKU/CATEGORYの場合に限り標準UUID（従来の最大100字内）。
+- Keycloak issuer/sub、取組先/外部PSPの識別子、会員コード・注文番号・業務コード/JAN、businessKey/correlationId、failureId/actorRef/Idempotency-Key、earnRuleVersion等のコード/参照は既存型・長さ・照合を維持。会員の画面表示・スタッフ検索の `memberCode`（既存OpenAPIは `format:uuid`）は正本 `memberId` とは別の業務コードであり、本差分では既存format・照合を維持し、正本36字patternの追加対象外とする。退会の `Idempotency-Key` は例外的に会員設計で `requestId`（退会正本PK）を兼ねるため、同じ標準UUIDの表記制約を適用する。通常の操作キーは既存不透明契約のまま。EC/商品マスタの既存 `format:uuid` を持つ正本ID・参照のpath/query/schemaは同じ長さ・patternで揃える。外部チャネルの正本マッピングは別設計。基幹のSalesGroup.keyはDAY/MONTH/TAX_RATEの既存文字列を維持、SKU/CATEGORYの場合に限り標準UUID（従来の最大100字内）。
 - Consumerは信頼済み送信元/topic、schemaと型・表記、Kafka keyとorderIdの一致を先に検証し、次に正本照合・既存不変条件を検証する。未知・不正な正本IDの架空生成、trim・大小文字変換・切り捨て・ハッシュによる代替IDは禁止。形式NGは既存隔離/DLT経路、正しい形式の未知対象は業務上の既存保留・隔離経路。不正eventIdのDLTはHTTP上null、元payload/offsetなど監査情報は不変。UUID型で比較する前のwire検証により表記揺れを同一ID再送として受理しない。
 
 ## 2. 既存v1例と正本共通fixture

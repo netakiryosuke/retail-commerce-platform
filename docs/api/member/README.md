@@ -2,7 +2,7 @@
 
 #115 POレビュー反映候補。[OpenAPI 3.1](../member.openapi.json) ／ [詳細設計](../../MEMBER_API_ERD_USECASES.md)
 
-正本IDの `uuid` は[共通契約 #155](../../ORDER_EVENT_ID_CONTRACT.md)の小文字・ハイフン付き36字。既存外部ID・業務キー・相関ID・コードはそれぞれの既存文字列契約を維持する。
+正本IDの `uuid` は[共通契約 #155](../../ORDER_EVENT_ID_CONTRACT.md)の小文字・ハイフン付き36字。既存外部ID・業務キー・相関ID・コードはそれぞれの既存文字列契約を維持する。`memberCode` は既存の表示用業務コード（既存 `format:uuid` のまま）として正本 `memberId` と区別する。退会の `Idempotency-Key` は正本 `requestId` を兼ねるため同じ標準36字UUID制約を適用する。
 
 | API | Method | Endpoint |
 | --- | --- | --- |

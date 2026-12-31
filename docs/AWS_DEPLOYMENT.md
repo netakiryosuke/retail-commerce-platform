@@ -205,11 +205,10 @@ LightsailのままMSKへつなぐために公開brokerは作成しない。短�
 
 ```text
 infra/
-  local/                 # ローカル既存方針
-  terraform/
-    environments/dev/    # Lightsail、必要な限定入口/設定
-    environments/prod/   # VPC、ECS、RDS、MSK、ALB等（applyしない）
-    modules/             # 実際に共有可能な共通module、環境固有module
+  local/        # ローカル既存方針
+  dev/main.tf   # Lightsail、必要な限定入口/設定
+  prod/main.tf  # VPC、ECS、RDS、MSK、ALB等（applyしない）
+  modules/      # 実際に共有可能な共通module、環境固有module
 ```
 
 - 独立root/backend/state/role/account、provider version/lockfile、変数schema、digest、設定・migration・realm定義、合成seed、Kafka topicとDB role/replicationの初期化順序を固定。共有stateや「既存個人資源を取り込む」構成は禁止。stateを暗号化・lock・アクセス制限、作成権限と削除保護を環境単位で設計する。秘密管理とstateの初期ブートストラップは別承認対象。

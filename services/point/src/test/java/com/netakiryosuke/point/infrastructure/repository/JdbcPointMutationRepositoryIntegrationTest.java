@@ -4,10 +4,10 @@ import com.netakiryosuke.point.domain.entity.PointAccount;
 import com.netakiryosuke.point.domain.entity.PointMutation;
 import com.netakiryosuke.point.domain.entity.PointMutationRecord;
 import com.netakiryosuke.point.domain.valueobject.PointOperationKind;
+import com.netakiryosuke.point.support.PointPersistenceFixture;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
@@ -91,9 +91,8 @@ class JdbcPointMutationRepositoryIntegrationTest {
         Assertions.assertThat(fixture.accountRepository.findById(memberId)).isEmpty();
         Assertions.assertThat(historyCount(fixture, memberId)).isZero();
         Assertions.assertThat(operationCount(fixture, memberId)).isZero();
-        Long periods = fixture.jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM point.point_validity_periods WHERE member_id = :memberId",
-                Map.of("memberId", memberId), Long.class);
+        Long periods = fixture.jdbcClient.sql(
+                "SELECT COUNT(*) FROM point.point_validity_periods WHERE member_id = :memberId").param("memberId", memberId).query(Long.class).single();
         Assertions.assertThat(periods).isZero();
     }
 
@@ -146,10 +145,10 @@ class JdbcPointMutationRepositoryIntegrationTest {
 
         // When・Then
         fixture.transactionTemplate.executeWithoutResult(status -> {
-            int changed = fixture.jdbcTemplate.update("""
+            int changed = fixture.jdbcClient.sql("""
                     UPDATE point.point_accounts SET balance = 11, available_principal = 11
                     WHERE member_id = :memberId
-                    """, Map.of("memberId", memberId));
+                    """).param("memberId", memberId).update();
             Assertions.assertThat(changed).isEqualTo(1);
             Assertions.assertThatThrownBy(() -> fixture.accountRepository.findById(memberId))
                     .isInstanceOf(IllegalStateException.class);
@@ -170,9 +169,9 @@ class JdbcPointMutationRepositoryIntegrationTest {
 
         // When・Then
         fixture.transactionTemplate.executeWithoutResult(status -> {
-            int changed = fixture.jdbcTemplate.update("""
+            int changed = fixture.jdbcClient.sql("""
                     UPDATE point.point_transactions SET sequence = 2 WHERE id = :transactionId
-                    """, Map.of("transactionId", record.transactionIds().getFirst()));
+                    """).param("transactionId", record.transactionIds().getFirst()).update();
             Assertions.assertThat(changed).isEqualTo(1);
             Assertions.assertThatThrownBy(() -> fixture.accountRepository.findByIdForUpdate(memberId))
                     .isInstanceOf(IllegalStateException.class);
@@ -198,7 +197,7 @@ class JdbcPointMutationRepositoryIntegrationTest {
             Assertions.assertThatThrownBy(() -> fixture.accountRepository.findByIdForUpdate(memberId))
                     .isInstanceOf(IllegalTransactionStateException.class);
         });
-        Assertions.assertThatThrownBy(() -> new JdbcPointMutationRepository(fixture.jdbcTemplate, other.accountRepository))
+        Assertions.assertThatThrownBy(() -> new JdbcPointMutationRepository(fixture.dataSource, other.accountRepository))
                 .isInstanceOf(IllegalArgumentException.class);
         Assertions.assertThat(fixture.accountRepository.findById(memberId)).isEmpty();
         Assertions.assertThat(operationCount(fixture, memberId)).isZero();
@@ -276,12 +275,10 @@ class JdbcPointMutationRepositoryIntegrationTest {
     }
 
     private static Long historyCount(PointPersistenceFixture fixture, UUID memberId) {
-        return fixture.jdbcTemplate.queryForObject("SELECT COUNT(*) FROM point.point_transactions WHERE member_id = :memberId",
-                Map.of("memberId", memberId), Long.class);
+        return fixture.jdbcClient.sql("SELECT COUNT(*) FROM point.point_transactions WHERE member_id = :memberId").param("memberId", memberId).query(Long.class).single();
     }
 
     private static Long operationCount(PointPersistenceFixture fixture, UUID memberId) {
-        return fixture.jdbcTemplate.queryForObject("SELECT COUNT(*) FROM point.point_operations WHERE member_id = :memberId",
-                Map.of("memberId", memberId), Long.class);
+        return fixture.jdbcClient.sql("SELECT COUNT(*) FROM point.point_operations WHERE member_id = :memberId").param("memberId", memberId).query(Long.class).single();
     }
 }

@@ -1,4 +1,4 @@
-package com.netakiryosuke.point.infrastructure.repository;
+package com.netakiryosuke.point.support;
 
 import java.sql.SQLException;
 import java.util.List;

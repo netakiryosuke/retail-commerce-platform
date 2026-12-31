@@ -13,13 +13,13 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
-import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.jdbc.core.ResultSetExtractor;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.ConnectionHolder;
 import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -30,11 +30,13 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Repository
 public class JdbcPointAccountRepository implements PointAccountRepository {
-    private final NamedParameterJdbcTemplate jdbcTemplate;
+    private final JdbcClient jdbcClient;
+    private final DataSource dataSource;
     private final TransactionTemplate mandatoryWriteTransaction;
 
-    public JdbcPointAccountRepository(NamedParameterJdbcTemplate jdbcTemplate) {
-        this.jdbcTemplate = jdbcTemplate;
+    public JdbcPointAccountRepository(DataSource dataSource) {
+        this.dataSource = Objects.requireNonNull(dataSource);
+        this.jdbcClient = JdbcClient.create(dataSource);
         DataSourceTransactionManager transactionManager = new DataSourceTransactionManager(dataSource());
         transactionManager.setValidateExistingTransaction(true);
         mandatoryWriteTransaction = new TransactionTemplate(transactionManager);
@@ -44,7 +46,7 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
 
     @Override
     public Optional<PointAccount> findById(UUID memberId) {
-        return jdbcTemplate.query("""
+        return jdbcClient.sql("""
                 WITH ledger_rows AS (
                     SELECT member_id, operation_key, sequence, kind, balance_delta, reserved_delta,
                            available_principal_delta, realized_debt_delta, resulting_balance, resulting_reserved,
@@ -125,21 +127,21 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
                 CROSS JOIN invalid_operations
                 WHERE point_accounts.member_id = :memberId
                 ORDER BY point_validity_periods.epoch
-                """, Map.of("memberId", memberId), JdbcPointAccountRepository::mapAccount);
+                """).param("memberId", memberId).query((ResultSetExtractor<Optional<PointAccount>>) JdbcPointAccountRepository::mapAccount);
     }
 
     @Override
     public Optional<PointAccount> findByIdForUpdate(UUID memberId) {
         return inWriteTransaction(() -> {
-            List<UUID> locked = jdbcTemplate.queryForList("""
+            List<UUID> locked = jdbcClient.sql("""
                     SELECT member_id FROM point.point_accounts WHERE member_id = :memberId FOR UPDATE
-                    """, Map.of("memberId", memberId), UUID.class);
+                    """).param("memberId", memberId).query(UUID.class).list();
             return locked.isEmpty() ? Optional.empty() : findById(memberId);
         });
     }
 
     DataSource dataSource() {
-        return Objects.requireNonNull(jdbcTemplate.getJdbcTemplate().getDataSource());
+        return dataSource;
     }
 
     <T> T inWriteTransaction(Supplier<T> operation) {

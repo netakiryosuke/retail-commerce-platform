@@ -31,4 +31,6 @@ DB はホストに公開しません。専用 DB `point`、非 superuser のロ�
 
 V2は既存ERDの口座・期限世代・操作・履歴を対象とします。予約を含まない、呼出側で認証・注文順序・元配賦の検証が済んだ付与/取消のPointMutationのみ、同一READ COMMITTED TXで口座ロック/版、操作一意性、履歴、期限を保存します。DB復元は最初のEARNからopenedAtを再構成し、履歴差分の合計・操作内sequence/差分形・世代開始/終了・版件数など、判定可能な整合を検証し、不可能な履歴は拒否します。別操作間の因果順序はこのERDから証明できないため、完全な再構成・順序保証は行わず後続の設計解決を待ちます。予約、原資変動、冪等の結果照会、Consumer、会員資格検証、手動調整、閉鎖処理、HTTP公開は後続です。0pt初回成立の操作記録のための架空口座は作らず、操作FKの設計差分は別レビューで確定します。
 
+後続のApplicationServiceが業務単位の外側の`@Transactional`（READ COMMITTED）を所有します。RepositoryのMANDATORY参加は同じDataSourceの既存書込TXを要求し、途中例外を呼出側が捕捉してもrollback-onlyとする安全策であり、Repositoryが独立した業務TXを開始するものではありません。
+
 GitHub Actionsのsmokeは専有Composeのランダムなマーカーを毎物理接続で確認したうえで、実DBの付与/取消、期限復元、ロールバック、版/重複拒否、不整合復元拒否を試験します。個人/本番DBでは実行しません。

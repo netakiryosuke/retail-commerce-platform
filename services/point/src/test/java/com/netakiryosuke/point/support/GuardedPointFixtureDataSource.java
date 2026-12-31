@@ -1,4 +1,4 @@
-package com.netakiryosuke.point.infrastructure.repository;
+package com.netakiryosuke.point.support;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -83,7 +83,7 @@ final class GuardedPointFixtureDataSource extends DelegatingDataSource {
             }
             verified = matches;
         } catch (SQLException | RuntimeException ignored) {
-            // JDBC errors may contain fixture credentials or connection details.
+            // JDBC例外には試験用認証情報や接続先が含まれる可能性があるため、外部に伝播させない。
             verified = false;
         } finally {
             if (!verified && connection != null) {

@@ -25,3 +25,10 @@ DB はホストに公開しません。専用 DB `point`、非 superuser のロ�
   -Dharness.repository="$(git rev-parse --show-toplevel)" \
   -Dharness.base="$(git rev-parse origin/main)" -Dharness.head="$(git rev-parse HEAD)"
 ```
+
+
+## 口座・有効期限・履歴の内部永続化（#86）
+
+V2は既存ERDの口座・期限世代・操作・履歴を対象とします。予約を含まない、呼出側で認証・注文順序・元配賦の検証が済んだ付与/取消のPointMutationのみ、同一READ COMMITTED TXで口座ロック/版、操作一意性、履歴、期限を保存します。DB復元は最初のEARNからopenedAtを再構成し、全履歴差分の合計と口座を照合します。操作内sequenceは保持しますが、同時刻の別操作間の因果順序の証明は行いません。予約、原資変動、冪等の結果照会、Consumer、会員資格検証、手動調整、閉鎖処理、HTTP公開は後続です。0pt初回成立の操作記録のための架空口座は作らず、操作FKの設計差分は別レビューで確定します。
+
+GitHub Actionsのsmokeは専有Composeのランダムなマーカーを毎物理接続で確認したうえで、実DBの付与/取消、期限復元、ロールバック、版/重複拒否、不整合復元拒否を試験します。個人/本番DBでは実行しません。

@@ -3,6 +3,8 @@ name: Workflow CI
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [main]
 
 permissions:
   contents: read
@@ -27,3 +29,105 @@ jobs:
 
       - name: Test App requests with a mock API
         run: node --test .github/app.test.mjs .github/roadmap.test.mjs
+
+  check-diff:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # PR自身のPOM/Wrapper/disabledRulesで差分検査の実行条件を変えない。
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.event.before }}
+          path: ci-harness-base
+          persist-credentials: false
+      - name: Install Temurin 25.0.5.1+2
+        run: |
+          jdk=$(mktemp -d)
+          curl -fsSL --retry 2 'https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz' -o "$jdk/jdk.tar.gz"
+          echo "760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0  $jdk/jdk.tar.gz" | sha256sum -c
+          tar xzf "$jdk/jdk.tar.gz" -C "$jdk" --strip-components=1
+          echo "JAVA_HOME=$jdk" >> "$GITHUB_ENV"
+          echo "$jdk/bin" >> "$GITHUB_PATH"
+      - name: Check repository-wide dependency, build and CI changes
+        working-directory: ci-harness-base/services/member
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$BASE_SHA"
+          report=$(mktemp)
+          ./mvnw -B -ntp io.github.netakiryosuke:spring-api-harness-maven-plugin:0.6.0:check-diff \
+            -Dharness.repository="$GITHUB_WORKSPACE" -Dharness.base="$BASE_SHA" -Dharness.head="$HEAD_SHA" \
+            -Dharness.diffReport="$report"
+          # 成功終了しても全4規約が実行されていない場合は成功扱いにしない。
+          jq -e --arg base "$BASE_SHA" --arg head "$HEAD_SHA" '
+            .version == "2.1.0" and (.runs | length == 4) and
+            ([.runs[].tool.driver.rules[].id] | sort ==
+              ["maven.build-change", "maven.check-scope-change", "maven.direct-dependency-change", "maven.quality-gate-change"]) and
+            all(.runs[];
+              .properties.base == $base and .properties.head == $head and .properties.approvalModule == "." and
+              (.properties.status == "PASS" or .properties.status == "WAIVED") and
+              (.invocations | length == 1) and .invocations[0].executionSuccessful == true)
+          ' "$report" > /dev/null
+      - name: Validate pull request size and rename boundaries
+        if: ${{ github.event_name == 'pull_request' && !cancelled() }}
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          merge_base=$(git merge-base --all "$BASE_SHA" "$HEAD_SHA")
+          [[ "$merge_base" =~ ^[a-f0-9]{40}$ ]]
+          changed=$(git diff --name-only --no-renames -z "$merge_base" "$HEAD_SHA" | tr -cd '\000' | wc -c)
+          if (( changed > 300 )); then
+            echo "::error::Split this PR: repository limit is 300 changed paths for reliable native path filtering."
+            exit 1
+          fi
+
+          # A rename can hide its old path from native filters. Reject moves across CI boundaries.
+          ci_scope() {
+            local path=$1 service
+            case "$path" in
+              apps/*) printf '%s\n' apps ;;
+              services/*/*)
+                service=${path#services/}
+                service=${service%%/*}
+                case "$path" in
+                  services/*/src/main/openapi/*) printf 'services/%s/openapi\n' "$service" ;;
+                  *) printf 'services/%s\n' "$service" ;;
+                esac
+                ;;
+              *) printf '%s\n' shared ;;
+            esac
+          }
+          renames=$(mktemp)
+          git diff --name-status -z --find-renames=1% -l0 "$merge_base" "$HEAD_SHA" > "$renames"
+          while IFS= read -r -d '' status; do
+            IFS= read -r -d '' old_path
+            if [[ "$status" == R* ]]; then
+              IFS= read -r -d '' new_path
+              if [[ "$(ci_scope "$old_path")" != "$(ci_scope "$new_path")" ]]; then
+                echo "::error::Cross-category rename: split the removal and addition into separately reviewed PRs."
+                exit 1
+              fi
+            fi
+          done < "$renames"
+          rm -f "$renames"
+
+  gate:
+    if: ${{ always() }}
+    needs: [check, check-diff]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require all workflow and repository diff checks
+        env:
+          CHECK_RESULT: ${{ needs.check.result }}
+          CHECK_DIFF_RESULT: ${{ needs.check-diff.result }}
+        run: |
+          test "$CHECK_RESULT" = success
+          test "$CHECK_DIFF_RESULT" = success

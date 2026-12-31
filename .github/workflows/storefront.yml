@@ -2,6 +2,12 @@ name: Web CI
 on:
   pull_request:
     branches: [main]
+    paths:
+      - '**'
+      - '!services/**'
+      - 'services/**/src/main/openapi/**'
+  push:
+    branches: [main]
 permissions:
   contents: read
 
@@ -18,11 +24,21 @@ jobs:
           persist-credentials: false
       - id: select
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
+          known=(storefront member-admin admin core-admin)
           targets=(storefront member-admin)
-          git cat-file -e "$BASE_SHA^{commit}"
-          for name in admin core-admin; do
+          folders=$(git ls-tree -d --name-only "$BASE_SHA:apps" && git ls-tree -d --name-only HEAD:apps)
+          while IFS= read -r name; do
+            for known_target in "${known[@]}"; do
+              if [[ "$name" == "$known_target" ]]; then
+                continue 2
+              fi
+            done
+            echo "::error::Unknown apps directory; update the CI matrix."
+            exit 1
+          done <<< "$folders"
+          for name in "${known[@]:2}"; do
             if [[ -d apps/$name ]] || git cat-file -e "$BASE_SHA:apps/$name" 2>/dev/null; then
               targets+=("$name")
             fi
@@ -56,3 +72,17 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+  gate:
+    if: ${{ always() }}
+    needs: [discover, verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require all Web checks
+        env:
+          DISCOVER_RESULT: ${{ needs.discover.result }}
+          VERIFY_RESULT: ${{ needs.verify.result }}
+        run: |
+          test "$DISCOVER_RESULT" = success
+          test "$VERIFY_RESULT" = success

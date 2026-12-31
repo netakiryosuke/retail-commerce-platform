@@ -80,6 +80,9 @@ jobs:
           echo "MAVEN_ARGS=-Dharness.spectralPackage=$RUNNER_TEMP/spectral/node_modules/@stoplight/spectral-cli/package.json" >> "$GITHUB_ENV"
       - name: Verify Java, Maven build, SQL and API contracts
         run: ./mvnw -B -ntp clean verify
+      - name: Validate isolated EC Outbox integration
+        if: matrix.service == 'ec'
+        run: bash outbox-validation.sh
       - run: ./smoke.sh
 
   gate:

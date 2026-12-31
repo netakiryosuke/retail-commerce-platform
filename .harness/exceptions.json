@@ -1416,6 +1416,30 @@
       "approvedAt": "2026-12-31T18:20:14Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/211#issuecomment-8262085279",
       "reason": "#74 初Domain実装に伴い#163の一時除外を削除しlayered.domain-dependencyを復元。#211承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.direct-dependency-change",
+      "file": "services/point/pom.xml",
+      "target": "org.springframework.boot:spring-boot-starter-validation:jar: (追加前) → (managed)",
+      "fingerprint": "be05aa8b478ee0bdd291067d6d1e52af46f07fd00258ef56001d546c09d5e3eb",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T18:20:14Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/211#issuecomment-8262085279",
+      "reason": "#86 Domain Bean ValidationをBoot管理の実装で追加。#211承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.check-scope-change",
+      "file": "services/point/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/configuration/disabledRules",
+      "fingerprint": "5efb9b691d746d625fdcb08b5f1554ba4c656a974b37b42c2a2b2760806026a5",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T18:20:14Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/211#issuecomment-8262085279",
+      "reason": "#86 初Domain実装に伴い#163の一時除外を削除しlayered.domain-dependencyを復元。#211承認済み実測指紋のみ。"
     }
   ]
 }

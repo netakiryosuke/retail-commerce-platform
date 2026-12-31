@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
+import { URL } from "node:url";
 import process from "node:process";
 import { get } from "node:https";
 import { createRemoteJWKSet, customFetch, jwtVerify } from "jose";
@@ -31,7 +33,7 @@ function pinnedJwksFetch(expected, ca) {
           chunks.push(chunk);
         });
         response.on("error", reject);
-        response.on("end", () => resolve(new Response(Buffer.concat(chunks), { status: 200 })));
+        response.on("end", () => resolve(new globalThis.Response(Buffer.concat(chunks), { status: 200 })));
       });
       request.on("error", reject);
     });

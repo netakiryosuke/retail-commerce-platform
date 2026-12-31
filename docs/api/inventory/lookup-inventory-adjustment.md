@@ -48,11 +48,11 @@
 |---|---|---|---|
 | `id` | 文字列 | 必須、uuid | 調整ID |
 | `skuId` | 文字列 | 必須、uuid | 対象SKU ID |
-| `delta` | 整数 | 必須 | 増減数 |
+| `delta` | 整数 | 必須、-9007199254740991〜9007199254740991、0以外 | 増減数 |
 | `kind` | 文字列 | 必須、`RECEIPT` / `CORRECTION` | 調整種別 |
-| `reasonCode` | 文字列 | 必須 | 運用理由コード |
-| `resultingOnHand` | 整数 | 必須、最小0 | 調整後実在庫 |
-| `actorRef` | 文字列 | 必須 | 操作者内部参照 |
+| `reasonCode` | 文字列 | 必須、1〜128 Unicodeコードポイント | 運用理由コード |
+| `resultingOnHand` | 整数 | 必須、0〜9007199254740991 | 調整後実在庫 |
+| `actorRef` | 文字列 | 必須、1〜128 Unicodeコードポイント | 操作者内部参照 |
 | `occurredAt` | 文字列 | 必須、date-time | 確定時刻 |
 
 ### レスポンスステータス

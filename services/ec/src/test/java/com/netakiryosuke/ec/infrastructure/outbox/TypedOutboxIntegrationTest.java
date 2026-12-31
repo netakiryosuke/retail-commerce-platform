@@ -1,6 +1,9 @@
 package com.netakiryosuke.ec.infrastructure.outbox;
 
 import java.time.Duration;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import com.netakiryosuke.ec.application.outbox.OrderEvent;
 import com.netakiryosuke.ec.application.outbox.OrderEventOutbox;
 import java.time.Instant;
@@ -32,7 +35,6 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -59,24 +61,41 @@ class TypedOutboxIntegrationTest {
     private OutboxDeliveryStore outboxDeliveryStore;
     private JdbcClient jdbcClient;
     private PlatformTransactionManager transactionManager;
+    private DataSource fixtureDataSource;
+    private String fixtureToken;
 
     @BeforeAll
-    void initializeFixture() {
+    void initializeFixture() throws SQLException {
         String fixtureUrl = System.getenv("EC_OUTBOX_FIXTURE_DB_URL");
         String fixturePassword = System.getenv("EC_OUTBOX_FIXTURE_DB_PASSWORD");
-        String fixtureToken = System.getenv("EC_OUTBOX_FIXTURE_DB_TOKEN");
+        fixtureToken = System.getenv("EC_OUTBOX_FIXTURE_DB_TOKEN");
+        String serverAddress = System.getenv("EC_OUTBOX_FIXTURE_DB_SERVER_ADDRESS");
+        int serverPort = Integer.parseInt(System.getenv("EC_OUTBOX_FIXTURE_DB_SERVER_PORT"));
+        String dataDirectory = System.getenv("EC_OUTBOX_FIXTURE_DB_DATA_DIR");
         OutboxFixtureDatabase.requireFixtureUrl(fixtureUrl);
         String wrongToken = "000000000000000000000000000000000000000000000000";
         Assertions.assertThat(fixtureToken).isNotEqualTo(wrongToken);
         Assertions.assertThatThrownBy(() -> OutboxFixtureDatabase.initialize(
-                fixtureUrl, fixturePassword, wrongToken)).isInstanceOf(IllegalArgumentException.class);
-        JdbcClient fixtureProbe = JdbcClient.create(
-                new DriverManagerDataSource(fixtureUrl, "ec_outbox_fixture", fixturePassword));
+                fixtureUrl, fixturePassword, wrongToken, serverAddress, serverPort, dataDirectory))
+                .isInstanceOf(SQLException.class);
+        Assertions.assertThatThrownBy(() -> OutboxFixtureDatabase.initialize(
+                fixtureUrl, fixturePassword, fixtureToken, "0.0.0.0", serverPort, dataDirectory))
+                .isInstanceOf(SQLException.class);
+        int wrongPort = serverPort == 65535 ? serverPort - 1 : serverPort + 1;
+        Assertions.assertThatThrownBy(() -> OutboxFixtureDatabase.initialize(
+                fixtureUrl, fixturePassword, fixtureToken, serverAddress, wrongPort, dataDirectory))
+                .isInstanceOf(SQLException.class);
+        Assertions.assertThatThrownBy(() -> OutboxFixtureDatabase.initialize(
+                fixtureUrl, fixturePassword, fixtureToken, serverAddress, serverPort, "/not-this-fixture"))
+                .isInstanceOf(SQLException.class);
+        JdbcClient fixtureProbe = JdbcClient.create(OutboxFixtureDatabase.guarded(
+                fixtureUrl, fixturePassword, fixtureToken, serverAddress, serverPort, dataDirectory));
         Assertions.assertThat(fixtureProbe.sql(
                 "SELECT TO_REGCLASS('public.flyway_schema_history') IS NULL").query(Boolean.class).single()).isTrue();
-        DataSource dataSource = OutboxFixtureDatabase.initialize(fixtureUrl, fixturePassword, fixtureToken);
+        fixtureDataSource = OutboxFixtureDatabase.initialize(
+                fixtureUrl, fixturePassword, fixtureToken, serverAddress, serverPort, dataDirectory);
         context = new AnnotationConfigApplicationContext();
-        context.registerBean(DataSource.class, () -> dataSource);
+        context.registerBean(DataSource.class, () -> fixtureDataSource);
         context.register(FixtureConfiguration.class);
         context.refresh();
         orderEventOutbox = context.getBean(OrderEventOutbox.class);
@@ -127,12 +146,38 @@ class TypedOutboxIntegrationTest {
 
     @BeforeEach
     void prepare() {
-        Assertions.assertThat(jdbcClient.sql("SELECT CURRENT_DATABASE()").query(String.class).single())
-                .isEqualTo("ec_outbox_test");
         jdbcClient.sql("DELETE FROM ec.outbox_events WHERE order_id IN (:orderId, :otherOrderId)")
                 .param("orderId", ORDER_ID).param("otherOrderId", OTHER_ORDER_ID).update();
         jdbcClient.sql("DELETE FROM ec.ec_orders WHERE id IN (:orderId, :otherOrderId)")
                 .param("orderId", ORDER_ID).param("otherOrderId", OTHER_ORDER_ID).update();
+    }
+
+    @Test
+    @DisplayName("既存接続でfixture markerが変更された場合も次の物理接続を拒絶する")
+    void markerRecheckedOnEveryConnection() throws SQLException {
+        // Given
+        String wrongToken = "000000000000000000000000000000000000000000000000";
+        Throwable failure;
+        // When
+        try (Connection connection = fixtureDataSource.getConnection();
+                PreparedStatement update = connection.prepareStatement(
+                        "UPDATE fixture_control.fixture_markers SET marker = ?")) {
+            update.setString(1, wrongToken);
+            update.executeUpdate();
+            try {
+                failure = Assertions.catchThrowable(() -> {
+                    try (Connection unexpected = fixtureDataSource.getConnection()) {
+                        unexpected.isValid(1);
+                    }
+                });
+            } finally {
+                update.setString(1, fixtureToken);
+                update.executeUpdate();
+            }
+        }
+        // Then
+        Assertions.assertThat(failure).isInstanceOf(SQLException.class);
+        Assertions.assertThat(jdbcClient.sql("SELECT 1").query(Integer.class).single()).isEqualTo(1);
     }
 
     @Test

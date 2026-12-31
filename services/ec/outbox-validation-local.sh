@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set +x
 set -euo pipefail
+set -m
 umask 077
 
 if [[ "$#" != 2 || "$EUID" == 0 ]]; then
@@ -39,20 +40,110 @@ if home.lstat().st_uid != os.getuid():
 PY
 fixture="$(mktemp -d "$HOME/.retail-outbox-fixture-XXXXXXXX")"
 pg_pid=''
+pg_stamp=''
 kafka_pid=''
+kafka_stamp=''
+# Bash monitor modeでlaunchごとに専用process groupを作る。PID再利用・親違いならsignalしない。
+group_identity() {
+    python3 - "$1" "$$" "${2:-}" "${3:-}" <<'PY'
+import os
+import pathlib
+import signal
+import sys
+
+pid, parent = int(sys.argv[1]), int(sys.argv[2])
+expected, action = sys.argv[3:]
+try:
+    fields = pathlib.Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+    ppid, group, start = int(fields[1]), int(fields[2]), fields[19]
+    if ppid != parent or group != pid or (expected and expected != start):
+        raise SystemExit(1)
+    if action == "PG_TERM":
+        os.kill(pid, signal.SIGTERM)
+    elif action:
+        os.killpg(pid, {"TERM": signal.SIGTERM, "KILL": signal.SIGKILL}[action])
+    else:
+        print(start)
+except (OSError, ValueError, IndexError):
+    raise SystemExit(1) from None
+PY
+}
+group_gone() {
+    python3 - "$1" "$2" <<'PY'
+import os
+import pathlib
+import sys
+pid, expected = int(sys.argv[1]), sys.argv[2]
+try:
+    fields = pathlib.Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+    if fields[19] == expected and fields[0] != "Z":
+        raise SystemExit(1)
+except FileNotFoundError:
+    pass
+except (OSError, IndexError):
+    raise SystemExit(2) from None
+try:
+    os.killpg(pid, 0)
+except ProcessLookupError:
+    raise SystemExit(0) from None
+except (OSError, ValueError):
+    raise SystemExit(2) from None
+raise SystemExit(1)
+PY
+}
+stop_group() {
+    local pid="$1" stamp="$2" kind="$3"
+    if [[ -z "$pid" ]]; then return 0; fi
+    [[ -n "$stamp" ]] || return 1
+    if ! group_gone "$pid" "$stamp"; then
+        if [[ "$kind" == pg ]]; then
+            # postmasterの子は別groupを作り得るため、親にだけ通常終了を要求する。
+            group_identity "$pid" "$stamp" PG_TERM || return 1
+        else
+            group_identity "$pid" "$stamp" TERM || return 1
+        fi
+        for attempt in {1..10}; do
+            if group_gone "$pid" "$stamp"; then break; fi
+            sleep 1
+        done
+    fi
+    if ! group_gone "$pid" "$stamp"; then
+        # PostgreSQLの強制終了では全子processの終了を保証できないためデータを保持する。
+        [[ "$kind" != pg ]] || return 1
+        # leaderの同一性を再確認できないときは残存groupを推測でKILLしない。
+        group_identity "$pid" "$stamp" KILL || return 1
+        for attempt in {1..5}; do
+            if group_gone "$pid" "$stamp"; then break; fi
+            sleep 1
+        done
+    fi
+    group_gone "$pid" "$stamp" || return 1
+    # groupと元leaderの終了を確認済みなのでwaitは終了済み子のstatus取得だけ。
+    if [[ "$kind" == pg ]]; then
+        wait "$pid" || return 1
+    else
+        wait "$pid" || true
+    fi
+    return 0
+}
 cleanup() {
     local result=$?
-    if [[ -n "$kafka_pid" ]] && jobs -pr | grep -Fxq "$kafka_pid"; then
-        kill -TERM "$kafka_pid" || true
-        wait "$kafka_pid" || true
+    trap - EXIT
+    if stop_group "$kafka_pid" "$kafka_stamp" kafka; then
+        rm -rf -- "$fixture/kafka-data"
+    else
+        printf 'Kafka group not confirmed stopped; keeping fixture data\n' >&2
+        result=1
     fi
-    if [[ -n "$pg_pid" ]] && jobs -pr | grep -Fxq "$pg_pid"; then
-        kill -TERM "$pg_pid" || true
-        wait "$pg_pid" || true
+    if stop_group "$pg_pid" "$pg_stamp" pg; then
+        rm -rf -- "$fixture/pgdata"
+    else
+        printf 'PostgreSQL group not confirmed stopped; keeping fixture data\n' >&2
+        result=1
     fi
     rm -f -- "$fixture/pg-password"
-    rm -rf -- "$fixture/pgdata" "$fixture/kafka-data"
     printf 'fixture logs: %s (exit=%s)\n' "$fixture" "$result"
+    exit "$result"
 }
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -80,13 +171,14 @@ rm -f -- "$fixture/pg-password"
 "${pg_env[@]}" "$RETAIL_PG_BIN/postgres" -D "$fixture/pgdata" \
     -h 127.0.0.1 -p "$pg_port" -k '' > "$fixture/postgres.log" 2>&1 &
 pg_pid=$!
+pg_stamp="$(group_identity "$pg_pid")"
 require_pg_process() {
-    jobs -pr | grep -Fxq "$pg_pid"
+    group_identity "$pg_pid" "$pg_stamp" >/dev/null
     [[ "$(head -n 1 "$fixture/pgdata/postmaster.pid")" == "$pg_pid" ]]
 }
 pg_ready=false
 for attempt in {1..60}; do
-    jobs -pr | grep -Fxq "$pg_pid" || { printf 'own PostgreSQL stopped\n' >&2; exit 1; }
+    group_identity "$pg_pid" "$pg_stamp" >/dev/null || { printf 'own PostgreSQL stopped\n' >&2; exit 1; }
     if "${pg_env[@]}" "$RETAIL_PG_BIN/pg_isready" -h 127.0.0.1 -p "$pg_port" \
             -U ec_outbox_fixture -d postgres >/dev/null 2>&1; then
         pg_ready=true
@@ -164,9 +256,10 @@ cluster_id="$("${kafka_env[@]}" "$RETAIL_KAFKA_HOME/bin/kafka-storage.sh" random
 "${kafka_env[@]}" "$RETAIL_KAFKA_HOME/bin/kafka-server-start.sh" "$fixture/kafka.properties" \
     > "$fixture/kafka.log" 2>&1 &
 kafka_pid=$!
+kafka_stamp="$(group_identity "$kafka_pid")"
 kafka_ready=false
 for attempt in {1..12}; do
-    jobs -pr | grep -Fxq "$kafka_pid" || { printf 'own Kafka stopped\n' >&2; exit 1; }
+    group_identity "$kafka_pid" "$kafka_stamp" >/dev/null || { printf 'own Kafka stopped\n' >&2; exit 1; }
     if kafka_identity=$("${kafka_env[@]}" timeout 10 "$RETAIL_KAFKA_HOME/bin/kafka-cluster.sh" \
             cluster-id --bootstrap-server "127.0.0.1:$kafka_port" 2>/dev/null); then
         printf '%s\n' "$kafka_identity" | grep -Fxq "Cluster ID: $cluster_id" \
@@ -179,21 +272,27 @@ done
 [[ "$kafka_ready" == true ]] || { printf 'Kafka readiness timed out\n' >&2; exit 1; }
 
 # CLIの接続は別なので、直前照合に加えて隔離環境の専有を前提にする。
-jobs -pr | grep -Fxq "$kafka_pid"
+group_identity "$kafka_pid" "$kafka_stamp" >/dev/null
 kafka_identity=$("${kafka_env[@]}" timeout 10 "$RETAIL_KAFKA_HOME/bin/kafka-cluster.sh" \
     cluster-id --bootstrap-server "127.0.0.1:$kafka_port" 2>/dev/null)
 printf '%s\n' "$kafka_identity" | grep -Fxq "Cluster ID: $cluster_id"
-jobs -pr | grep -Fxq "$kafka_pid"
+group_identity "$kafka_pid" "$kafka_stamp" >/dev/null
 "${kafka_env[@]}" "$RETAIL_KAFKA_HOME/bin/kafka-topics.sh" --bootstrap-server "127.0.0.1:$kafka_port" \
     --create --topic retail.ec.order-events.v1 --partitions 3 --replication-factor 1
 
 require_pg_process
-jobs -pr | grep -Fxq "$kafka_pid"
-EC_OUTBOX_DB_TEST=true \
-EC_OUTBOX_FIXTURE_DB_URL="jdbc:postgresql://127.0.0.1:$pg_port/ec_outbox_test" \
-EC_OUTBOX_FIXTURE_DB_PASSWORD="$fixture_password" \
-EC_OUTBOX_FIXTURE_DB_TOKEN="$fixture_marker" \
-EC_OUTBOX_KAFKA_TEST_BOOTSTRAP="127.0.0.1:$kafka_port" \
-EC_OUTBOX_KAFKA_CLUSTER_ID="$cluster_id" \
-bash "$maven_helper" "$maven_cache" -o -B -ntp \
+group_identity "$kafka_pid" "$kafka_stamp" >/dev/null
+mkdir -m 700 "$fixture/maven-home"
+env -i "PATH=$PATH" "JAVA_HOME=$JAVA_HOME" "MAVEN_HOME=$MAVEN_HOME" \
+    "HOME=$fixture/maven-home" LANG=C.UTF-8 \
+    EC_OUTBOX_DB_TEST=true \
+    "EC_OUTBOX_FIXTURE_DB_URL=jdbc:postgresql://127.0.0.1:$pg_port/ec_outbox_test" \
+    "EC_OUTBOX_FIXTURE_DB_PASSWORD=$fixture_password" \
+    "EC_OUTBOX_FIXTURE_DB_TOKEN=$fixture_marker" \
+    EC_OUTBOX_FIXTURE_DB_SERVER_ADDRESS=127.0.0.1 \
+    "EC_OUTBOX_FIXTURE_DB_SERVER_PORT=$pg_port" \
+    "EC_OUTBOX_FIXTURE_DB_DATA_DIR=$fixture/pgdata" \
+    "EC_OUTBOX_KAFKA_TEST_BOOTSTRAP=127.0.0.1:$kafka_port" \
+    "EC_OUTBOX_KAFKA_CLUSTER_ID=$cluster_id" \
+    bash "$maven_helper" "$maven_cache" -o -B -ntp \
     -Dtest=TypedOutboxIntegrationTest,OutboxFixtureDatabaseTest test 2>&1 | tee "$fixture/integration.log"

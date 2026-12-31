@@ -29,7 +29,7 @@ LD_LIBRARY_PATH="$RETAIL_PG_LIB" "$RETAIL_PG_BIN/postgres" --version
 
 ## Maven と環境の HTTPS proxy
 
-別の書込可能なMavenキャッシュを指定して、対象サービスのディレクトリで既存の検証を実行する。Gitの完全なcheckout、base/head SHAがない場合はcheck-diffを成功扱いにしない。
+信頼済みcheckoutで、他の利用者が書込めない所有者専用のMavenキャッシュ（ルート/repositoryは0700）を指定し、対象サービスのディレクトリで既存の検証を実行する。共有・他者所有・symlink・hardlink・特殊ファイルのある依存キャッシュ、およびMaven cache/settingsの上書き指定は拒否する。Gitの完全なcheckout、base/head SHAがない場合はcheck-diffを成功扱いにしない。
 
 ```bash
 repo_root="$(git rev-parse --show-toplevel)"
@@ -54,7 +54,7 @@ bash "$repo_root/infra/local/validation/maven-local.sh" "$HOME/retail-maven-cach
 
 展開ツールの使用例。プロジェクトの各テストが期待する契約・DB名・marker等は該当テストの手順に従う。下記例は本番や共有DBに接続せず、Composeによる検証を実施したとは扱わない。
 
-同じBashで実行する。3つの未使用loopbackポート候補を取得し、listen前の競合がある場合は起動失敗として中止する。既存プロセスを停止してポートを空けない。
+同じBashで、自分だけが管理する隔離ローカル実行環境に限り実行する。共有デモ・実データ・他者のserviceが動く環境では使用しない。3つの未使用loopbackポート候補を取得し、listen前の競合がある場合は起動失敗として中止する。既存プロセスを停止してポートを空けない。PostgreSQLは生成した認証情報を用いる同一psql接続内の条件式が一致した場合だけDBを作成する。KafkaのCLIは別接続を使うため、専用環境の所有と直前のcluster ID再確認を両方必須とする。
 
 ```bash
 set -euo pipefail
@@ -110,15 +110,20 @@ done
 # Read-only identity check via TCP and generated credential before any database mutation.
 jobs -pr | grep -Fxq "$pg_pid"
 [[ "$(head -n 1 "$fixture/pgdata/postmaster.pid")" == "$pg_pid" ]]
-pg_identity=$(LD_LIBRARY_PATH="$RETAIL_PG_LIB" PGPASSWORD="$fixture_password" \
-  "$RETAIL_PG_BIN/psql" -h 127.0.0.1 -p "$pg_port" -U ec_outbox_fixture -d postgres \
-  -v ON_ERROR_STOP=1 -Atc "SELECT current_setting('data_directory'), current_user, host(inet_server_addr()), current_setting('port')")
-[[ "$pg_identity" == "$fixture/pgdata|ec_outbox_fixture|127.0.0.1|$pg_port" ]] \
-  || { echo 'PostgreSQL fixture identity mismatch' >&2; exit 1; }
-jobs -pr | grep -Fxq "$pg_pid"
 LD_LIBRARY_PATH="$RETAIL_PG_LIB" PGPASSWORD="$fixture_password" "$RETAIL_PG_BIN/psql" \
-  -h 127.0.0.1 -p "$pg_port" -U ec_outbox_fixture -d postgres -v ON_ERROR_STOP=1 \
-  -c 'CREATE DATABASE ec_outbox_test'
+  -h 127.0.0.1 -p "$pg_port" -U ec_outbox_fixture -d postgres \
+  -v ON_ERROR_STOP=1 -v expected_dir="$fixture/pgdata" -v expected_port="$pg_port" <<'SQL'
+SELECT current_setting('data_directory') = :'expected_dir'
+   AND current_user = 'ec_outbox_fixture'
+   AND host(inet_server_addr()) = '127.0.0.1'
+   AND current_setting('port') = :'expected_port' AS fixture_ok \gset
+\if :fixture_ok
+CREATE DATABASE ec_outbox_test;
+\else
+\echo PostgreSQL fixture identity mismatch
+SELECT 1 / 0;
+\endif
+SQL
 
 cat > "$fixture/kafka.properties" <<EOF
 process.roles=broker,controller
@@ -158,6 +163,10 @@ for attempt in {1..12}; do
   sleep 1
 done
 [[ "$kafka_ready" == true ]] || { echo 'Kafka readiness timed out' >&2; exit 1; }
+jobs -pr | grep -Fxq "$kafka_pid"
+kafka_identity=$(timeout 10 "$RETAIL_KAFKA_HOME/bin/kafka-cluster.sh" cluster-id \
+  --bootstrap-server "127.0.0.1:$kafka_port" 2>/dev/null)
+printf '%s\n' "$kafka_identity" | grep -Fxq "Cluster ID: $cluster_id"
 jobs -pr | grep -Fxq "$kafka_pid"
 "$RETAIL_KAFKA_HOME/bin/kafka-topics.sh" --bootstrap-server "127.0.0.1:$kafka_port" \
   --create --topic retail.ec.order-events.v1 --partitions 3 --replication-factor 1

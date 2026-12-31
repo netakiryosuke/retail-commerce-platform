@@ -12,8 +12,11 @@ class MasterTest {
     @Test
     @DisplayName("ブランド・共通分類・税分類の必須属性とコードポイント境界、親の自己参照を検証する")
     void validatesMasterAttributes() {
+        // Given
         UUID id = UUID.randomUUID();
         Instant now = Instant.parse("2027-01-01T00:00:00Z");
+
+        // When・Then
         Brand brand = new Brand(id, "B", "🛍".repeat(100), MasterStatus.ACTIVE, 0, now);
         Assertions.assertThat(brand.name()).isEqualTo("🛍".repeat(100));
         Assertions.assertThatThrownBy(() -> brand.update("🛍".repeat(101), now))
@@ -33,8 +36,11 @@ class MasterTest {
     @Test
     @DisplayName("ブランド・分類の必須IDと版の境界を生成時に検証する")
     void validatesIdsAndVersions() {
+        // Given
         UUID id = UUID.randomUUID();
         Instant now = Instant.parse("2027-01-01T00:00:00Z");
+
+        // When・Then
         Assertions.assertThat(new Brand(id, "B", "ブランド", MasterStatus.ACTIVE, 0, now).version()).isZero();
         Assertions.assertThat(new ProductCategory(id, "C", "分類", null, MasterStatus.ACTIVE, 1, now).version())
                 .isEqualTo(1);

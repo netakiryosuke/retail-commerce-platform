@@ -15,8 +15,11 @@ class SkuCostTest {
     @Test
     @DisplayName("原価版の期間は開始を含み終了を含まず、隣接期間を重複とみなさない")
     void validatesEffectivePeriods() {
+        // Given
         SkuCost current = cost(600, NOW, null);
         SkuCost successor = cost(800, SUCCESSOR_FROM, null);
+
+        // When・Then
         Assertions.assertThat(current.overlaps(successor)).isTrue();
         SkuCost closed = current.closeForSuccessor(SUCCESSOR_FROM, NOW);
         Assertions.assertThat(closed.id()).isEqualTo(current.id());
@@ -31,12 +34,15 @@ class SkuCostTest {
     @Test
     @DisplayName("開始済み版の更新・遡及終了を拒否し、未来版のみ更新できる")
     void preventsRetroactiveChanges() {
+        // Given
         SkuCost current = cost(600, NOW, null);
+        SkuCost successor = cost(800, SUCCESSOR_FROM, null);
+
+        // When・Then
         Assertions.assertThatThrownBy(() -> current.updateFuture(700, SUCCESSOR_FROM, null, NOW))
                 .isInstanceOf(IllegalStateException.class);
         Assertions.assertThatThrownBy(() -> current.closeForSuccessor(NOW, NOW))
                 .isInstanceOf(IllegalStateException.class);
-        SkuCost successor = cost(800, SUCCESSOR_FROM, null);
         Assertions.assertThat(successor.updateFuture(900, SUCCESSOR_FROM, null, NOW).unitCostYen()).isEqualTo(900);
         Assertions.assertThatThrownBy(() -> successor.updateFuture(900, NOW, null, NOW))
                 .isInstanceOf(IllegalStateException.class);
@@ -45,18 +51,26 @@ class SkuCostTest {
     @Test
     @DisplayName("原価金額の境界を確認し、文字列表現に機微な値を含めない")
     void validatesCostAndProtectsStringRepresentation() {
+        // Given
+        long maximum = 9007199254740991L;
+        long confidentialCost = 7654321;
+
+        // When・Then
         Assertions.assertThat(cost(0, NOW, null).unitCostYen()).isZero();
-        Assertions.assertThat(cost(9007199254740991L, NOW, null).unitCostYen()).isEqualTo(9007199254740991L);
+        Assertions.assertThat(cost(maximum, NOW, null).unitCostYen()).isEqualTo(maximum);
         Assertions.assertThatThrownBy(() -> cost(-1, NOW, null)).isInstanceOf(ConstraintViolationException.class);
-        Assertions.assertThatThrownBy(() -> cost(9007199254740992L, NOW, null))
+        Assertions.assertThatThrownBy(() -> cost(maximum + 1, NOW, null))
                 .isInstanceOf(ConstraintViolationException.class);
-        Assertions.assertThat(cost(7654321, NOW, null).toString()).doesNotContain("7654321");
+        Assertions.assertThat(cost(confidentialCost, NOW, null).toString()).doesNotContain("7654321");
     }
 
     @Test
     @DisplayName("原価版の必須IDと版の境界を生成時に検証する")
     void validatesIdsAndVersions() {
+        // Given
         UUID costId = UUID.randomUUID();
+
+        // When・Then
         Assertions.assertThat(cost(600, NOW, null).version()).isZero();
         Assertions.assertThat(new SkuCost(costId, SKU_ID, 600, NOW, null, 1, NOW).version()).isEqualTo(1);
         Assertions.assertThatThrownBy(() -> new SkuCost(costId, SKU_ID, 600, NOW, null, -1, NOW))

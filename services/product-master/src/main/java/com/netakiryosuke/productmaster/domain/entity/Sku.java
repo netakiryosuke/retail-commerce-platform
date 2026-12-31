@@ -10,6 +10,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.PositiveOrZero;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 
 public record Sku(
@@ -63,7 +64,7 @@ public record Sku(
             throw new IllegalStateException("Retired SKU cannot be updated");
         }
         if (!id.equals(candidate.id()) || !productId.equals(candidate.productId())
-                || !code.equals(candidate.code())) {
+                || !Objects.equals(code, candidate.code())) {
             throw new IllegalArgumentException("SKU identity cannot change");
         }
         return new Sku(id, productId, code, candidate.jan(), candidate.color(), candidate.size(),

@@ -26,9 +26,19 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
+          known=(storefront member-admin admin core-admin)
           targets=(storefront member-admin)
-          git cat-file -e "$BASE_SHA^{commit}"
-          for name in admin core-admin; do
+          folders=$(git ls-tree -d --name-only "$BASE_SHA:apps" && git ls-tree -d --name-only HEAD:apps)
+          while IFS= read -r name; do
+            for known_target in "${known[@]}"; do
+              if [[ "$name" == "$known_target" ]]; then
+                continue 2
+              fi
+            done
+            echo "::error::Unknown apps directory; update the CI matrix."
+            exit 1
+          done <<< "$folders"
+          for name in "${known[@]:2}"; do
             if [[ -d apps/$name ]] || git cat-file -e "$BASE_SHA:apps/$name" 2>/dev/null; then
               targets+=("$name")
             fi

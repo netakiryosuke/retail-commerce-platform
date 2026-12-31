@@ -73,7 +73,7 @@ jobs:
               (.properties.status == "PASS" or .properties.status == "WAIVED") and
               (.invocations | length == 1) and .invocations[0].executionSuccessful == true)
           ' "$report" > /dev/null
-      - name: Reject oversized pull request diffs before trusting native path filters
+      - name: Validate pull request size and rename boundaries
         if: ${{ github.event_name == 'pull_request' && !cancelled() }}
         shell: bash
         env:
@@ -87,6 +87,36 @@ jobs:
             echo "::error::Split this PR: repository limit is 300 changed paths for reliable native path filtering."
             exit 1
           fi
+
+          # A rename can hide its old path from native filters. Reject moves across CI boundaries.
+          ci_scope() {
+            local path=$1 service
+            case "$path" in
+              apps/*) printf '%s\n' apps ;;
+              services/*/*)
+                service=${path#services/}
+                service=${service%%/*}
+                case "$path" in
+                  services/*/src/main/openapi/*) printf 'services/%s/openapi\n' "$service" ;;
+                  *) printf 'services/%s\n' "$service" ;;
+                esac
+                ;;
+              *) printf '%s\n' shared ;;
+            esac
+          }
+          renames=$(mktemp)
+          git diff --name-status -z --find-renames=1% -l0 "$merge_base" "$HEAD_SHA" > "$renames"
+          while IFS= read -r -d '' status; do
+            IFS= read -r -d '' old_path
+            if [[ "$status" == R* ]]; then
+              IFS= read -r -d '' new_path
+              if [[ "$(ci_scope "$old_path")" != "$(ci_scope "$new_path")" ]]; then
+                echo "::error::Cross-category rename: split the removal and addition into separately reviewed PRs."
+                exit 1
+              fi
+            fi
+          done < "$renames"
+          rm -f "$renames"
 
   gate:
     if: ${{ always() }}

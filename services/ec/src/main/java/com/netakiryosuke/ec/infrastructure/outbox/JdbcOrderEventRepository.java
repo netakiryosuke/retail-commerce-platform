@@ -1,7 +1,7 @@
 package com.netakiryosuke.ec.infrastructure.outbox;
 
 import com.netakiryosuke.ec.domain.event.OrderEvent;
-import com.netakiryosuke.ec.domain.repository.OrderEventOutbox;
+import com.netakiryosuke.ec.domain.repository.OrderEventRepository;
 import java.sql.Types;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -11,12 +11,12 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-public class JdbcOrderEventOutbox implements OrderEventOutbox {
+public class JdbcOrderEventRepository implements OrderEventRepository {
     private final DataSource dataSource;
     private final JdbcClient jdbcClient;
     private final OrderEventJsonEncoder encoder = new OrderEventJsonEncoder();
 
-    public JdbcOrderEventOutbox(DataSource dataSource) {
+    public JdbcOrderEventRepository(DataSource dataSource) {
         this.dataSource = dataSource;
         this.jdbcClient = JdbcClient.create(dataSource);
     }

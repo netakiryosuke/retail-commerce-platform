@@ -5,7 +5,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import com.netakiryosuke.ec.domain.event.OrderEvent;
-import com.netakiryosuke.ec.domain.repository.OrderEventOutbox;
+import com.netakiryosuke.ec.domain.repository.OrderEventRepository;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -30,6 +30,10 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.StringDeserializer;
+import org.apache.kafka.common.serialization.StringSerializer;
+import org.apache.kafka.clients.producer.ProducerConfig;
+import org.springframework.kafka.core.DefaultKafkaProducerFactory;
+import org.springframework.kafka.core.KafkaTemplate;
 import java.util.UUID;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -63,7 +67,7 @@ class TypedOutboxIntegrationTest {
     private static final UUID OTHER_ORDER_ID = UUID.fromString("018f0000-0000-7000-8000-000000000021");
     private static final UUID OTHER_EVENT_ID = UUID.fromString("018f0000-0000-7000-8000-000000000031");
     private AnnotationConfigApplicationContext context;
-    private OrderEventOutbox orderEventOutbox;
+    private OrderEventRepository orderEventRepository;
     private OutboxDeliveryStore outboxDeliveryStore;
     private JdbcClient jdbcClient;
     private PlatformTransactionManager transactionManager;
@@ -104,7 +108,7 @@ class TypedOutboxIntegrationTest {
         context.registerBean(DataSource.class, () -> fixtureDataSource);
         context.register(FixtureConfiguration.class);
         context.refresh();
-        orderEventOutbox = context.getBean(OrderEventOutbox.class);
+        orderEventRepository = context.getBean(OrderEventRepository.class);
         outboxDeliveryStore = context.getBean(OutboxDeliveryStore.class);
         jdbcClient = context.getBean(JdbcClient.class);
         transactionManager = context.getBean(PlatformTransactionManager.class);
@@ -140,8 +144,8 @@ class TypedOutboxIntegrationTest {
         }
 
         @Bean
-        OrderEventOutbox orderEventOutbox(DataSource dataSource) {
-            return new JdbcOrderEventOutbox(dataSource);
+        OrderEventRepository orderEventRepository(DataSource dataSource) {
+            return new JdbcOrderEventRepository(dataSource);
         }
 
         @Bean
@@ -410,16 +414,26 @@ class TypedOutboxIntegrationTest {
             subscribeAtEnd(firstConsumer, topic);
             subscribeAtEnd(secondConsumer, topic);
             // 最初のACKをDBに反映できず、期限切れ後に同じイベントを再送する。
-            try (FixtureKafkaTransport firstTransport = new FixtureKafkaTransport(bootstrapServers)) {
-                Assertions.assertThat(new OrderEventKafkaPublisher(firstTransport).publish(claimed)).isTrue();
+            DefaultKafkaProducerFactory<String, String> firstProducerFactory = producerFactory(bootstrapServers);
+            KafkaTemplate<String, String> firstKafkaTemplate = new KafkaTemplate<>(firstProducerFactory);
+            firstKafkaTemplate.setProducerListener(null);
+            try {
+                Assertions.assertThat(new OrderEventKafkaPublisher(firstKafkaTemplate).publish(claimed)).isTrue();
+            } finally {
+                closeProducer(firstKafkaTemplate, firstProducerFactory);
             }
             jdbcClient.sql("""
                     UPDATE ec.outbox_events SET lease_until = CURRENT_TIMESTAMP - INTERVAL '1 second'
                     WHERE event_id = :eventId
                     """).param("eventId", FIRST_EVENT_ID).update();
-            try (FixtureKafkaTransport restartedTransport = new FixtureKafkaTransport(bootstrapServers)) {
+            DefaultKafkaProducerFactory<String, String> restartedProducerFactory = producerFactory(bootstrapServers);
+            KafkaTemplate<String, String> restartedKafkaTemplate = new KafkaTemplate<>(restartedProducerFactory);
+            restartedKafkaTemplate.setProducerListener(null);
+            try {
                 new OutboxDeliveryJob(outboxDeliveryStore,
-                        new OrderEventKafkaPublisher(restartedTransport)).deliverNext();
+                        new OrderEventKafkaPublisher(restartedKafkaTemplate)).deliverNext();
+            } finally {
+                closeProducer(restartedKafkaTemplate, restartedProducerFactory);
             }
             staleAcknowledgement = outboxDeliveryStore.acknowledge(claimed);
             assertReceivedTwice(firstConsumer, claimed);
@@ -428,6 +442,30 @@ class TypedOutboxIntegrationTest {
         // Then
         Assertions.assertThat(staleAcknowledgement).isFalse();
         Assertions.assertThat(outboxDeliveryStore.backlog().unsentCount()).isZero();
+    }
+
+    private static DefaultKafkaProducerFactory<String, String> producerFactory(String bootstrapServers) {
+        DefaultKafkaProducerFactory<String, String> producerFactory = new DefaultKafkaProducerFactory<>(Map.of(
+                ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers,
+                ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class,
+                ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class,
+                ProducerConfig.ACKS_CONFIG, "all",
+                ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true,
+                ProducerConfig.MAX_BLOCK_MS_CONFIG, 10000,
+                ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG, 10000,
+                ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, 30000,
+                ProducerConfig.MAX_IN_FLIGHT_REQUESTS_PER_CONNECTION, 5));
+        producerFactory.setPhysicalCloseTimeout(10);
+        return producerFactory;
+    }
+
+    private static void closeProducer(KafkaTemplate<String, String> kafkaTemplate,
+            DefaultKafkaProducerFactory<String, String> producerFactory) {
+        try {
+            kafkaTemplate.destroy();
+        } finally {
+            producerFactory.destroy();
+        }
     }
 
     private static void requireFixtureKafka(String bootstrapServers, String clusterId) throws Exception {
@@ -503,12 +541,12 @@ class TypedOutboxIntegrationTest {
     }
 
     private OrderEvent appendAccepted(UUID eventId, UUID orderId, UUID memberId, String correlationId) {
-        return orderEventOutbox.save(new OrderEvent(eventId, orderId, memberId, 1, OCCURRED_AT,
+        return orderEventRepository.save(new OrderEvent(eventId, orderId, memberId, 1, OCCURRED_AT,
                 correlationId, new OrderEvent.Accepted(CHECKOUT_ID, null, 0)));
     }
 
     private void appendCancelled() {
-        orderEventOutbox.save(new OrderEvent(SECOND_EVENT_ID, ORDER_ID, MEMBER_ID, 2, OCCURRED_AT,
+        orderEventRepository.save(new OrderEvent(SECOND_EVENT_ID, ORDER_ID, MEMBER_ID, 2, OCCURRED_AT,
                 "correlation", new OrderEvent.Cancelled("fixture-cancellation", null, 0)));
     }
 
@@ -519,7 +557,7 @@ class TypedOutboxIntegrationTest {
                 "試験商品", RETURN_ID, "試験分類");
         OrderEvent.ShipmentLine line = new OrderEvent.ShipmentLine(LINE_ID, OrderEvent.LineType.PRODUCT,
                 product, 1, amounts, 1000, 0, 1);
-        orderEventOutbox.save(new OrderEvent(shippedEventId, orderId, MEMBER_ID, 2, OCCURRED_AT,
+        orderEventRepository.save(new OrderEvent(shippedEventId, orderId, MEMBER_ID, 2, OCCURRED_AT,
                 "correlation", new OrderEvent.Shipped(SHIPMENT_ID, null, amounts, 1, "fixture-v1", List.of(line))));
     }
 
@@ -527,7 +565,7 @@ class TypedOutboxIntegrationTest {
         OrderEvent.Amounts amounts = new OrderEvent.Amounts(100, 0, 100, 10, 90);
         OrderEvent.RefundLine line = new OrderEvent.RefundLine(LINE_ID, OrderEvent.LineType.PRODUCT,
                 1, 1, amounts, 1000, 0, 1);
-        orderEventOutbox.save(new OrderEvent(THIRD_EVENT_ID, orderId, MEMBER_ID, sequence, OCCURRED_AT,
+        orderEventRepository.save(new OrderEvent(THIRD_EVENT_ID, orderId, MEMBER_ID, sequence, OCCURRED_AT,
                 "correlation", new OrderEvent.Refunded(RETURN_ID, shipmentId, amounts, 0, 1, List.of(line))));
     }
 }

@@ -32,22 +32,22 @@ DB はホストに公開しません。専用 DB `ec` とロール `ec_app` を�
 
 `domain.event.OrderEvent` は確定済み業務事実を表すDomainイベントであり、共有v1の許可項目・局所制約と相関不変条件を型付きで保持する。注文集約そのものではない。注文・会員・出荷等の正本UUID参照、新規v7 eventId、UTC時刻、安全整数、合計・送料・ポイント・文字境界を照合する。新規EC発行の業務キーは成立・取消ではorderId、出荷ではshipmentId、金融返品ではreturnIdから生成する。既存wireの不透明キー契約・fixtureは変更しない。取消のcancellationId・correlationId・eventIdは永続化済みの正本操作から受け取り、配信回復では生成しない。名称はマスタの確定値、相関IDや操作識別子は非PIIの元システム値とする。配送先/顧客名/原価/PAN/CVC等の任意JSONフィールドを受け付けない。
 
-Domainの `domain.repository.OrderEventOutbox` のJDBC実装はEC書込TXを必須とし、実注文行を排他・会員照合して後続順序と元出荷参照を検証する。`save(OrderEvent): OrderEvent` は insert-onlyで既存イベントを更新しない。新規保存と同じ確定eventId・業務キー・sequence・JSONの完全重複の場合だけ同じ意味のイベントを返し、内容不一致は失敗する。配信コードは短いREQUIRES_NEW TXで処理権を発行、固定topic/注文IDキーでACKを待ち、現在の処理権でのみ送信済みに更新する。異常時は同じ保存済みJSONを再送し、先行未送信を追い越さない。Kafkaクライアントとの接続はACK確認を必須とするポートで分離している。
+Domainの `domain.repository.OrderEventRepository` のJDBC実装はEC書込TXを必須とし、実注文行を排他・会員照合して後続順序と元出荷参照を検証する。`save(OrderEvent): OrderEvent` は insert-onlyで既存イベントを更新しない。新規保存と同じ確定eventId・業務キー・sequence・JSONの完全重複の場合だけ同じ意味のイベントを返し、内容不一致は失敗する。配信コードは短いREQUIRES_NEW TXで処理権を発行、固定topic/注文IDキーでACKを待ち、現在の処理権でのみ送信済みに更新する。異常時は同じ保存済みJSONを再送し、先行未送信を追い越さない。インフラ層ではSpring KafkaOperationsを直接用い、固定の40秒ACK待機上限・offset確認を適用する。結果不明/割込み/失敗を成功としない。
 
-**この候補では実運用のBean・定期処理・Kafkaクライアント依存・本番migrationを登録していない。** #76の実注文表 `ec.ec_orders(id UUID PK)` が作られてから、その表と同時か後の番号のFlyway migrationに `ec.outbox_events(order_id UUID NOT NULL REFERENCES ec.ec_orders(id))` を追加する。隔離検証枝 `wip/dot-106-ec-outbox` の候補SQLの列・CHECK・UNIQUE・索引を再利用し、FKと正本の実テーブルを同時に検証する。既存のV1を書き換えず、確定migrationをPOMの既存Harness検査対象へ登録し、smokeで適用履歴とスキーマを確認する。この物理整備は#76の注文成立TXで必要だが、現在の#106設計・配信部品を#76に依存させない。
+**この候補では実運用のKafkaTemplate/配信Bean・定期処理・本番migrationを登録していない。** #76の実注文表 `ec.ec_orders(id UUID PK)` が作られてから、その表と同時か後の番号のFlyway migrationに `ec.outbox_events(order_id UUID NOT NULL REFERENCES ec.ec_orders(id))` を追加する。隔離検証枝 `wip/dot-106-ec-outbox` の候補SQLの列・CHECK・UNIQUE・索引を再利用し、FKと正本の実テーブルを同時に検証する。既存のV1を書き換えず、確定migrationをPOMの既存Harness検査対象へ登録し、smokeで適用履歴とスキーマを確認する。この物理整備は#76の注文成立TXで必要だが、現在の#106設計・配信部品を#76に依存させない。
 
 #76以降の業務PRで、元注文ロック・会員/操作/金額/版/元明細の正本照合・認可・監査、安定したcancel操作IDとイベント採番を実装し、注文成立/取消/出荷/金融返品の元業務確定と必ず同一TXで `save` すること。回復ジョブは注文側の確定済み結果を再使用し、旧注文状態や返品配賦の検証なしにこのポート単独で業務確定を行わない。禁止データを自由文字列へ混入させないことも呼出元の正本参照と検査で保証する。
 
-具体的なKafkaクライアントの実運用Beanは、既存隔離検証枝のProducer設定（acks=all・idempotence・期限設定）を元に、`org.apache.kafka:kafka-clients` の本番依存追加をHarness差分検査して必要なPO承認を得てから実装・登録する。DB claim/ack/retryのSpring TXプロキシを明示設定し、実際の非公開Kafka接続・認可と実DB/Kafka試験を通すまではワーカーを有効化しない。#106単体の候補をもって業務発行・外部キーの受入を完了とはしない。
+Spring KafkaはBoot管理の `org.springframework.kafka:spring-kafka` を候補とし、スターターによる自動配線を追加しない。Kafka clientは同ライブラリのcompile依存から取得する。新規POM差分の実測指紋は別途承認が必要。実運用Beanは既存隔離検証のProducer設定（acks=all・idempotence・max.block.ms=10秒・delivery.timeout.ms=30秒）を元に、専用KafkaTemplateでデフォルトの生レコードを出し得るLoggingProducerListenerを無効化し、Spring Kafka/Kafka clientのDEBUG/TRACE等の生レコード出力を許可しない設定と試験を先に行う。DB claim/ack/retryのSpring TXプロキシを明示設定し、実際の非公開Kafka接続・認可と実DB/Kafka試験を通すまではワーカーを有効化しない。#106単体の候補をもって業務発行・外部キーの受入を完了とはしない。
 
 ### 型付き実装の隔離検証（#106候補）
 
-本差分のテストは実際の `OrderEventOutbox`、`JdbcOrderEventOutbox`、`OutboxDeliveryStore`、`OrderEventKafkaPublisher`、`OutboxDeliveryJob` を専用のSpring TXプロキシで使用する。test resourceにだけ最小の `ec_orders(id,member_id)` と外部キー付きOutboxを準備する。#76の業務表・業務TX、実認可/監査、元集約・返金配賦の実照合を代替しない。
+本差分のテストは実際の `OrderEventRepository`、`JdbcOrderEventRepository`、`OutboxDeliveryStore`、`OrderEventKafkaPublisher`、`OutboxDeliveryJob` を専用のSpring TXプロキシで使用する。test resourceにだけ最小の `ec_orders(id,member_id)` と外部キー付きOutboxを準備する。#76の業務表・業務TX、実認可/監査、元集約・返金配賦の実照合を代替しない。
 
 1. Java 25 + Maven wrapperで `./mvnw -B -ntp clean verify` と既存 `./smoke.sh` を実行。共有v1正例6件に対し実エンコーダでwireの全項目を比較し、新規v7・既存v4参照、Unicode 200 codepoints、点数/金額境界を検査する。本番Flywayのmigration対象はV1のまま。
-2. 完全履歴のCI環境で、既存check-diffコマンドを候補の実HEADとmainのmerge-baseで実行する。追加提案はDomain検証用のBoot管理Validation starter、テストスコープKafkaクライアント、独立fixture SQL検査execution、#68の一時除外削除。fingerprintを取得し、必要なPO承認まで台帳・本番依存を変更しない。
+2. 完全履歴のCI環境で、既存check-diffコマンドを候補の実HEADとmainのmerge-baseで実行する。追加提案はDomain検証用のBoot管理Validation starter、Boot管理Spring Kafka（テスト専用Kafka clientの直接依存を置換）、独立fixture SQL検査execution、#68の一時除外削除。fingerprintを取得し、必要なPO承認まで台帳・本番依存を変更しない。
 3. `bash outbox-validation.sh` を同じJDK25/Docker実行環境で実行し、専用loopback PostgreSQLとKafkaコンテナに対して実際の型付き書込/並行処理/ACK喪失・再送/独立group offsetを確認する。環境変数だけで通常のアプリに入り込まない。テスト用のDB識別子とKafka cluster IDを照合してから移行・送信する。専用DBのwrong marker時はmigration履歴が作られないことを確認する。
-4. 本番Kafka transportの依存追加・設定は、この検証のテストadapter `FixtureKafkaTransport` からACK待機上限、idempotence、acks=allを引き継ぐ。本番Kafka client依存を追加する際は別の正確なPOM差分/fingerprintを承認後に登録する。実用Beanは#76の正本スキーマと必要認可・業務TXが整うまで有効にしない。#106の検証は候補のCIで明示実行し、既存CI定義の変更は別承認とする。
+4. 実結合試験は専用の実KafkaTemplate/DefaultKafkaProducerFactoryを使用し、ACK待機上限・offset・idempotence・acks=allを検証する。デフォルトのLoggingProducerListenerを無効化し、専用producerを必ず解放する。Spring Kafkaの本番スコープ依存追加は別の正確なPOM差分/fingerprintの承認対象。実用Beanは#76の正本スキーマと必要認可・業務TXが整うまで有効にしない。#106の検証は候補のCIで明示実行し、既存CI定義の変更は別承認とする。
 
 ### Dockerなしの使い捨てfixture（Dot Cloud、#205）
 

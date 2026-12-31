@@ -16,7 +16,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
-// 業務集約の確定済み事実を表す。元業務のロック・確定と正本取引照合は呼出元が担う。
 public record OrderEvent(
         @NotNull
         UUID eventId,

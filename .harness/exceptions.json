@@ -1452,6 +1452,42 @@
       "approvedAt": "2026-12-31T19:11:46Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/218#issuecomment-8263168169",
       "reason": "#50 商品マスタV2 migration SQLをHarness検査対象に追加。#218承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.direct-dependency-change",
+      "file": "services/core/pom.xml",
+      "target": "org.springframework.boot:spring-boot-starter-validation:jar: (追加前) → (managed)",
+      "fingerprint": "0175f6826dd0022a7b189ddbc119485d6e03ed1a3f45095ea9252d1f18cefd9e",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T18:20:14Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/211#issuecomment-8262085279",
+      "reason": "#111 Domain Bean ValidationをBoot管理の実装で追加。#211承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.check-scope-change",
+      "file": "services/core/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/configuration/disabledRules",
+      "fingerprint": "186f3dcaf88051bd310b231ef95f8a56a79b6838944855e047e47c2a4127360a",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T18:20:14Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/211#issuecomment-8262085279",
+      "reason": "#111 初Domain実装に伴い#163の一時除外を削除しlayered.domain-dependencyを復元。#211承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.check-scope-change",
+      "file": "services/point/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/executions/migrations/configuration/files",
+      "fingerprint": "4a46fbe5a118275f6f36b16dd0a21e4a66e5b4cbad1fc014ec6478e2b7b64ded",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T20:42:57Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/242#issuecomment-8264979799",
+      "reason": "#86 ポイント台帳V2 migration SQLをHarness検査対象に追加。#242承認済み実測指紋のみ。"
     }
   ]
 }

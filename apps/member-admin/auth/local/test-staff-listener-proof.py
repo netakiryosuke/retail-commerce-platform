@@ -303,6 +303,22 @@ class EnrollmentDiagnosticTest(unittest.TestCase):
         self.assertIsNone(forms["unrelated"][0])
         self.assertEqual(forms["kc-form-login"][0], "/test")
 
+    def test_enrollment_http_diagnostic_is_allowlisted_and_redacted(self):
+        diagnostic = PROBE["enrollment_response_diagnostic"]
+        html = ('<div id="kc-error-message"><p class="instruction">'
+                'Cannot login, credential setup required.</p>'
+                '<p id="traceId" class="instruction">SECRET-ID</p></div>')
+        page = (400, "https://example.test/?secret=SECRET-URL", html.encode())
+        self.assertEqual(diagnostic(page), "HTTP-400 html-credential-setup-required")
+        self.assertEqual(diagnostic((499, page[1], b"SECRET-CONTENT")), "HTTP-4xx html-unclassified")
+        self.assertEqual(diagnostic((999, page[1], b"SECRET-CONTENT")), "HTTP-unknown html-unclassified")
+        self.assertEqual(diagnostic(self.page(
+            '<div id="kc-error-message"><p class="instruction">'
+            'Authentication requirements not fulfilled</p></div>', 400)),
+            "HTTP-400 html-acr-not-fulfilled")
+        self.assertEqual(diagnostic(self.page("Authentication requirements not fulfilled", 400)),
+                         "HTTP-400 html-unclassified")
+
     def test_enrollment_missing_form_or_seed_reports_only_fixed_phase(self):
         login = self.page('<form id="kc-form-login" action="/test"></form>')
         totp = self.page('<form id="kc-totp-settings-form" action="/test"></form>')
@@ -312,7 +328,8 @@ class EnrollmentDiagnosticTest(unittest.TestCase):
             (login, self.page("<form id='other'></form>"), "enrollment-totp-form"),
             (login, self.page("<form id='kc-totp-settings-form'></form>"), "enrollment-totp-action"),
             (login, totp, "enrollment-totp-seed"),
-            (login, self.page("synthetic-untrusted-content", 500), "enrollment-totp-response"),
+            (login, self.page("synthetic-untrusted-content", 500),
+             "enrollment-totp-response HTTP-500 html-unclassified"),
         ):
             with self.subTest(label=label):
                 probe = Mock()

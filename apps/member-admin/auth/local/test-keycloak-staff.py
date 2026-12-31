@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import http.cookiejar
 import http.server
+from http import HTTPStatus
 import ipaddress
 import json
 import os
@@ -155,10 +156,76 @@ class EnrollmentReason(Enum):
     EXCHANGE = "enrollment-exchange"
 
 
+class EnrollmentErrorDocument(HTMLParser):
+    # Exact English error summaries from Keycloak 26.8.4's base login theme.
+    CATEGORIES = {
+        "Cannot login, credential setup required.": "credential-setup-required",
+        "Authentication requirements not fulfilled": "acr-not-fulfilled",
+        "Invalid username or password.": "invalid-credentials",
+        "Account is disabled, contact your administrator.": "account-disabled",
+        "Login timeout. Please sign in again.": "login-timeout",
+        "Your login attempt timed out. Login will start from the beginning.": "login-timeout",
+        "An error occurred, please login again through your application.": "invalid-code",
+        "Invalid Request": "invalid-request",
+        "Invalid redirect uri": "invalid-redirect",
+    }
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.in_error = False
+        self.in_summary = False
+        self.summary = []
+        self.category = "unclassified"
+
+    def handle_starttag(self, tag, attrs):
+        data = dict(attrs)
+        if tag == "div" and data.get("id") == "kc-error-message":
+            self.in_error = True
+        elif self.in_error and tag == "p" and "instruction" in data.get("class", "").split():
+            self.in_summary = True
+            self.summary = []
+
+    def handle_data(self, data):
+        if self.in_summary:
+            self.summary.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "p" and self.in_summary:
+            category = self.CATEGORIES.get(" ".join("".join(self.summary).split()))
+            if category:
+                self.category = category
+            self.in_summary = False
+            self.summary = []
+        elif tag == "div" and self.in_error:
+            self.in_error = False
+            self.in_summary = False
+            self.summary = []
+
+
+def enrollment_response_diagnostic(page):
+    # Return only a standard HTTP status or a fixed status class and an allowlisted category.
+    status = page[0]
+    if type(status) is not int or not 100 <= status <= 599:
+        label = "HTTP-unknown"
+    else:
+        try:
+            label = "HTTP-" + str(HTTPStatus(status).value)
+        except ValueError:
+            label = "HTTP-" + str(status // 100) + "xx"
+    document = EnrollmentErrorDocument()
+    try:
+        document.feed(page[2].decode("utf-8", errors="replace"))
+        document.close()
+    except Exception:
+        return label + " html-unclassified"
+    return label + " html-" + document.category
+
+
 class EnrollmentError(RuntimeError):
-    def __init__(self, reason):
+    def __init__(self, reason, diagnostic=None):
         self.reason = reason
-        super().__init__(reason.value)
+        self.diagnostic = diagnostic
+        super().__init__(reason.value + (" " + diagnostic if diagnostic is not None else ""))
 
 
 class Probe:
@@ -289,7 +356,10 @@ class Probe:
             self.exchange(page, client, secret, verifier, state)
             return seed
         except Exception:
-            raise EnrollmentError(reason) from None
+            diagnostic = None
+            if reason in (EnrollmentReason.LOGIN_RESPONSE, EnrollmentReason.TOTP_RESPONSE):
+                diagnostic = enrollment_response_diagnostic(page)
+            raise EnrollmentError(reason, diagnostic) from None
 
     def login(self, username, password, seed, client, secret):
         browser, verifier, state, nonce, page = self.start(client)
@@ -822,7 +892,12 @@ def main():
                     callback.shutdown()
                     callback.server_close()
     except Exception as error:
-        reason = error.reason.value if isinstance(error, (ListenerProofError, EnrollmentError)) else type(error).__name__
+        if isinstance(error, EnrollmentError):
+            reason = str(error)
+        elif isinstance(error, ListenerProofError):
+            reason = error.reason.value
+        else:
+            reason = type(error).__name__
         print("Staff probe failed at stage:", stage, "-", reason, flush=True)
         raise SystemExit(1) from None
 

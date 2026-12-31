@@ -1,7 +1,5 @@
-package com.netakiryosuke.inventory.controller;
+package com.netakiryosuke.inventory.presentation;
 
-import org.springframework.core.Ordered;
-import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -11,8 +9,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 @RestControllerAdvice
-@Order(Ordered.LOWEST_PRECEDENCE)
-class FrameworkErrorAdvice {
+class GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
     ResponseEntity<ProblemDetail> handle(Exception exception) {
         if (exception instanceof ErrorResponse framework) {

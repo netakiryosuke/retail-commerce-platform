@@ -1,4 +1,4 @@
-package com.netakiryosuke.inventory.controller;
+package com.netakiryosuke.inventory.presentation;
 
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
@@ -9,12 +9,12 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.ErrorResponseException;
 
-class FrameworkErrorAdviceTest {
+class GlobalExceptionHandlerTest {
     @Test
     @DisplayName("未処理例外は生メッセージを含めず安全な500に変換する")
     void unexpectedExceptionIsRedacted() {
         // Given
-        FrameworkErrorAdvice advice = new FrameworkErrorAdvice();
+        GlobalExceptionHandler advice = new GlobalExceptionHandler();
         RuntimeException failure = new IllegalStateException("fixture-secret");
         // When
         ResponseEntity<ProblemDetail> response = advice.handle(failure);
@@ -29,7 +29,7 @@ class FrameworkErrorAdviceTest {
     @DisplayName("401は固定Bearer challengeのみを返し、任意のエラー詳細・ヘッダーを反射しない")
     void unauthorizedChallengeIsFixed() {
         // Given
-        FrameworkErrorAdvice advice = new FrameworkErrorAdvice();
+        GlobalExceptionHandler advice = new GlobalExceptionHandler();
         ErrorResponseException failure = new ErrorResponseException(HttpStatus.UNAUTHORIZED,
                 ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, "fixture-secret"), null);
         failure.getHeaders().set(HttpHeaders.WWW_AUTHENTICATE, "Bearer error_description=\"fixture-secret\"");

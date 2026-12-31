@@ -1,5 +1,8 @@
-package com.netakiryosuke.inventory.controller;
+package com.netakiryosuke.inventory.presentation;
 
+import jakarta.servlet.DispatcherType;
+import jakarta.servlet.Filter;
+import jakarta.servlet.http.HttpServletResponse;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -11,6 +14,10 @@ import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import tools.jackson.databind.JsonNode;
@@ -18,6 +25,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"spring.flyway.enabled=false", "server.address=127.0.0.1"})
+@Import(FrameworkErrorHttpTest.ServletErrorFixture.class)
 class FrameworkErrorHttpTest {
     private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
     private static final String SENSITIVE = "fixture-sensitive-value";
@@ -85,6 +93,31 @@ class FrameworkErrorHttpTest {
         // Then
         assertProblem(response, 500, "Internal Server Error", "INTERNAL_SERVER_ERROR", "The request could not be completed.");
         Assertions.assertThat(response.body()).doesNotContain(SENSITIVE, "/error", "trace");
+    }
+
+    @Test
+    @DisplayName("MVC外のFilterが送出したServletエラーは実ERROR dispatchで安全な503になる")
+    void servletFilterErrorDispatchReturnsSafeProblem() throws Exception {
+        // Given
+        String path = "/fixture-servlet-error?secret=" + SENSITIVE;
+        // When
+        HttpResponse<String> response = get(path, "text/html");
+        // Then
+        assertProblem(response, 503, "Service Unavailable", "SERVICE_UNAVAILABLE", "A required service is temporarily unavailable.");
+        Assertions.assertThat(response.body()).doesNotContain(SENSITIVE, "/fixture-servlet-error");
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class ServletErrorFixture {
+        @Bean
+        FilterRegistrationBean<Filter> servletErrorFilter() {
+            FilterRegistrationBean<Filter> registration = new FilterRegistrationBean<>();
+            registration.setFilter((request, response, chain) ->
+                    ((HttpServletResponse) response).sendError(503, SENSITIVE));
+            registration.addUrlPatterns("/fixture-servlet-error");
+            registration.setDispatcherTypes(DispatcherType.REQUEST);
+            return registration;
+        }
     }
 
     private HttpResponse<String> get(String path, String accept) throws Exception {

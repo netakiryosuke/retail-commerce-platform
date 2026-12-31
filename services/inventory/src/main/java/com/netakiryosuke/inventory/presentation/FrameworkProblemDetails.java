@@ -1,4 +1,4 @@
-package com.netakiryosuke.inventory.controller;
+package com.netakiryosuke.inventory.presentation;
 
 import java.net.URI;
 import java.time.LocalDateTime;

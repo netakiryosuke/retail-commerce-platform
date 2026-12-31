@@ -1,4 +1,4 @@
-package com.netakiryosuke.inventory.controller;
+package com.netakiryosuke.inventory.presentation;
 
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.HttpServletRequest;
@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-class FrameworkErrorController implements ErrorController {
+class ServletErrorController implements ErrorController {
     // 既存のServlet error dispatchを置き換える。元URLや例外情報は応答に使用しない。
     @RequestMapping("/error")
     ResponseEntity<ProblemDetail> error(HttpServletRequest request) {

@@ -1,4 +1,4 @@
-package com.netakiryosuke.inventory.controller;
+package com.netakiryosuke.inventory.presentation;
 
 import jakarta.servlet.RequestDispatcher;
 import org.assertj.core.api.Assertions;
@@ -9,12 +9,12 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
 
-class FrameworkErrorControllerTest {
+class ServletErrorControllerTest {
     @Test
     @DisplayName("Servletエラーのstatusを保ち生の例外・URLはProblem Detailsに渡さない")
     void errorDispatchPreservesStatusWithoutInput() {
         // Given
-        FrameworkErrorController controller = new FrameworkErrorController();
+        ServletErrorController controller = new ServletErrorController();
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setAttribute(RequestDispatcher.ERROR_STATUS_CODE, 503);
         request.setAttribute(RequestDispatcher.ERROR_MESSAGE, "fixture-secret");
@@ -35,7 +35,7 @@ class FrameworkErrorControllerTest {
     @DisplayName("不正または成功statusのエラーdispatchを500として拒否する")
     void invalidStatusFailsClosed() {
         // Given
-        FrameworkErrorController controller = new FrameworkErrorController();
+        ServletErrorController controller = new ServletErrorController();
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setAttribute(RequestDispatcher.ERROR_STATUS_CODE, 200);
         // When

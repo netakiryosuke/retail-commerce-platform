@@ -1,6 +1,7 @@
 package com.netakiryosuke.member.security;
 
 import java.net.URI;
+import java.util.Objects;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties(prefix = "member.security.customer")
@@ -13,13 +14,14 @@ public record CustomerIssuerProperties(String issuer) {
         try {
             uri = URI.create(issuer);
         } catch (IllegalArgumentException exception) {
+            // 不正な設定値に資格情報が含まれる可能性があるためcauseを引き継がない。
             throw new IllegalArgumentException("顧客issuerの設定が不正です");
         }
-        boolean loopback = "localhost".equals(uri.getHost()) || "127.0.0.1".equals(uri.getHost());
-        if (!("https".equals(uri.getScheme()) || (loopback && "http".equals(uri.getScheme())))
+        boolean loopback = Objects.equals(uri.getHost(), "localhost") || Objects.equals(uri.getHost(), "127.0.0.1");
+        if (!(Objects.equals(uri.getScheme(), "https") || (loopback && Objects.equals(uri.getScheme(), "http")))
                 || uri.getHost() == null || uri.getUserInfo() != null || uri.getQuery() != null
-                || uri.getFragment() != null || !"/realms/customer".equals(uri.getRawPath())
-                || !uri.toASCIIString().equals(issuer)) {
+                || uri.getFragment() != null || !Objects.equals(uri.getRawPath(), "/realms/customer")
+                || !Objects.equals(uri.toASCIIString(), issuer)) {
             throw new IllegalArgumentException("顧客issuerの設定が不正です");
         }
     }

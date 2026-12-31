@@ -9,6 +9,7 @@ import com.netakiryosuke.member.domain.valueobject.Consent;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.math.BigInteger;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -27,6 +28,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -37,6 +39,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -49,6 +52,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -119,7 +123,7 @@ class MemberControllerTest {
         Assertions.assertThat(response.statusCode()).isEqualTo(200);
         Assertions.assertThat(response.headers().firstValue("ETag")).contains("\"0\"");
         Assertions.assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");
-        var responseBody = JSON_MAPPER.readTree(response.body());
+        JsonNode responseBody = JSON_MAPPER.readTree(response.body());
         Assertions.assertThat(responseBody.path("memberId").asString()).isEqualTo(MEMBER_ID.toString());
         Assertions.assertThat(responseBody.path("verifiedEmail").asString()).isEqualTo("fixture@example.test");
         Assertions.assertThat(response.body()).doesNotContain(SUBJECT, token);
@@ -152,12 +156,12 @@ class MemberControllerTest {
         String noRead = accessToken("member-api", "storefront", "openid email");
         String signed = accessToken("member-api", "storefront", "openid email member.read");
         String tampered = signed.substring(0, signed.lastIndexOf('.') + 1) + "AA";
-        // When / Then
-        Assertions.assertThat(request(MEMBER_ID, null).statusCode()).isEqualTo(401);
-        Assertions.assertThat(request(MEMBER_ID, wrongAudience).statusCode()).isEqualTo(401);
-        Assertions.assertThat(request(MEMBER_ID, wrongClient).statusCode()).isEqualTo(401);
-        Assertions.assertThat(request(MEMBER_ID, noRead).statusCode()).isEqualTo(403);
-        Assertions.assertThat(request(MEMBER_ID, tampered).statusCode()).isEqualTo(401);
+        // When
+        List<Integer> statuses = List.of(request(MEMBER_ID, null).statusCode(),
+                request(MEMBER_ID, wrongAudience).statusCode(), request(MEMBER_ID, wrongClient).statusCode(),
+                request(MEMBER_ID, noRead).statusCode(), request(MEMBER_ID, tampered).statusCode());
+        // Then
+        Assertions.assertThat(statuses).containsExactly(401, 401, 401, 403, 401);
         Assertions.assertThat(USERINFO_CALLS.get()).isZero();
         Mockito.verifyNoInteractions(identityRepository, memberRepository);
     }
@@ -208,15 +212,16 @@ class MemberControllerTest {
     @DisplayName("Webフィルターを経由しないApplicationService直接呼出もメソッド認可が拒否する")
     void methodSecurityRejectsReadWithoutScope() {
         // Given
-        var context = SecurityContextHolder.createEmptyContext();
+        SecurityContext context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
                 "fixture", "synthetic", List.of(new SimpleGrantedAuthority("SCOPE_other"))));
         SecurityContextHolder.setContext(context);
         try {
             Assertions.assertThat(AopUtils.isAopProxy(memberApplicationService)).isTrue();
-            // When / Then
-            Assertions.assertThatThrownBy(() -> memberApplicationService.lookup(MEMBER_ID))
-                    .isInstanceOf(AccessDeniedException.class);
+            // When
+            Throwable failure = Assertions.catchThrowable(() -> memberApplicationService.lookup(MEMBER_ID));
+            // Then
+            Assertions.assertThat(failure).isInstanceOf(AccessDeniedException.class);
             Assertions.assertThat(USERINFO_CALLS.get()).isZero();
             Mockito.verifyNoInteractions(identityRepository, memberRepository);
         } finally {
@@ -246,7 +251,28 @@ class MemberControllerTest {
         Mockito.verifyNoInteractions(identityRepository, memberRepository);
     }
 
+    @Test
+    @DisplayName("UUID正規形式以外の入力を422で拒否し認証基盤・DBへ渡さない")
+    void rejectsNonCanonicalMemberId() throws Exception {
+        // Given
+        String token = accessToken("member-api", "storefront", "openid email member.read");
+        // When
+        HttpResponse<String> response = request("1-1-1-1-1", token);
+        // Then
+        Assertions.assertThat(response.statusCode()).isEqualTo(422);
+        JsonNode body = JSON_MAPPER.readTree(response.body());
+        Assertions.assertThat(body.size()).isEqualTo(2);
+        Assertions.assertThat(body.path("code").asString()).isEqualTo("INVALID_INPUT");
+        Assertions.assertThat(body.path("correlationId").asString()).isNotBlank();
+        Assertions.assertThat(USERINFO_CALLS.get()).isZero();
+        Mockito.verifyNoInteractions(identityRepository, memberRepository);
+    }
+
     private HttpResponse<String> request(UUID memberId, String token) throws Exception {
+        return request(memberId.toString(), token);
+    }
+
+    private HttpResponse<String> request(String memberId, String token) throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder(
                 URI.create("http://127.0.0.1:" + port + "/members/" + memberId));
         if (token != null) {
@@ -293,7 +319,7 @@ class MemberControllerTest {
             server.createContext("/realms/customer/protocol/openid-connect/userinfo", exchange -> {
                 USERINFO_CALLS.incrementAndGet();
                 int status = USERINFO_STATUS.get();
-                if (!("Bearer " + TOKEN.get()).equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
+                if (!Objects.equals("Bearer " + TOKEN.get(), exchange.getRequestHeaders().getFirst("Authorization"))) {
                     status = 401;
                 }
                 if (status == 302) {
@@ -328,7 +354,7 @@ class MemberControllerTest {
     private static void respond(HttpExchange exchange, int status, byte[] body) throws IOException {
         exchange.getResponseHeaders().add("Content-Type", "application/json");
         exchange.sendResponseHeaders(status, body.length);
-        try (var output = exchange.getResponseBody()) {
+        try (OutputStream output = exchange.getResponseBody()) {
             output.write(body);
         }
     }

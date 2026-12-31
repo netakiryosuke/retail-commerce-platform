@@ -7,6 +7,7 @@ import java.util.List;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jwt.Jwt;
 
 class CustomerJwtValidatorTest {
@@ -20,7 +21,7 @@ class CustomerJwtValidatorTest {
         // Given
         Jwt jwt = token(ISSUER, "member-api", "storefront", "Bearer", NOW.minusSeconds(30), NOW.plusSeconds(60));
         // When
-        var result = validator.validate(jwt);
+        OAuth2TokenValidatorResult result = validator.validate(jwt);
         // Then
         Assertions.assertThat(result.hasErrors()).isFalse();
     }
@@ -35,7 +36,7 @@ class CustomerJwtValidatorTest {
                 token(ISSUER, "member-api", "member-admin", "Bearer", NOW.minusSeconds(30), NOW.plusSeconds(60)),
                 token(ISSUER, "member-api", "storefront", "ID", NOW.minusSeconds(30), NOW.plusSeconds(60)));
         // When
-        var results = invalid.stream().map(validator::validate).toList();
+        List<OAuth2TokenValidatorResult> results = invalid.stream().map(validator::validate).toList();
         // Then
         Assertions.assertThat(results).allSatisfy(result -> Assertions.assertThat(result.hasErrors()).isTrue());
     }
@@ -48,7 +49,7 @@ class CustomerJwtValidatorTest {
                 token(ISSUER, "member-api", "storefront", "Bearer", NOW.minusSeconds(30), NOW.minusSeconds(1)),
                 token(ISSUER, "member-api", "storefront", "Bearer", NOW.plusSeconds(10), NOW.plusSeconds(60)));
         // When
-        var results = invalid.stream().map(validator::validate).toList();
+        List<OAuth2TokenValidatorResult> results = invalid.stream().map(validator::validate).toList();
         // Then
         Assertions.assertThat(results).allSatisfy(result -> Assertions.assertThat(result.hasErrors()).isTrue());
     }
@@ -70,7 +71,7 @@ class CustomerJwtValidatorTest {
                 copyWithClaim(valid, "scope", "email member.read"),
                 copyWithClaim(valid, "nbf", NOW.plusSeconds(10)));
         // When
-        var results = invalid.stream().map(validator::validate).toList();
+        List<OAuth2TokenValidatorResult> results = invalid.stream().map(validator::validate).toList();
         // Then
         Assertions.assertThat(results).allSatisfy(result -> Assertions.assertThat(result.hasErrors()).isTrue());
     }

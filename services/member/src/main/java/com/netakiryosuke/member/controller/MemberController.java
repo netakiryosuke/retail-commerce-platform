@@ -8,6 +8,7 @@ import com.netakiryosuke.member.domain.valueobject.VerifiedEmail;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
@@ -20,23 +21,19 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/members")
 @ConditionalOnProperty(prefix = "member.security.customer", name = "issuer")
 public class MemberController {
+    private static final Pattern CANONICAL_UUID = Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
     private final MemberApplicationService memberApplicationService;
 
     public MemberController(MemberApplicationService memberApplicationService) {
         this.memberApplicationService = memberApplicationService;
     }
 
-    @GetMapping("/{memberId}")
-    public ResponseEntity<MemberResponse> lookup(@PathVariable String memberId) {
-        UUID canonicalId;
-        try {
-            canonicalId = UUID.fromString(memberId);
-        } catch (IllegalArgumentException exception) {
+    @GetMapping("/{memberid}")
+    public ResponseEntity<MemberResponse> get(@PathVariable("memberid") String memberId) {
+        if (!CANONICAL_UUID.matcher(memberId).matches()) {
             throw new InvalidMemberIdException();
         }
-        if (!canonicalId.toString().equals(memberId)) {
-            throw new InvalidMemberIdException();
-        }
+        UUID canonicalId = UUID.fromString(memberId);
         Member member = memberApplicationService.lookup(canonicalId);
         String verifiedEmail = memberApplicationService.lookupVerifiedEmail(canonicalId).map(VerifiedEmail::value).orElse(null);
         MemberResponse response = switch (member) {

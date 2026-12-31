@@ -5,7 +5,6 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -21,7 +20,7 @@ import org.springframework.security.web.SecurityFilterChain;
 class MemberSecurityConfiguration {
     @Bean
     SecurityFilterChain memberSecurityFilterChain(HttpSecurity http,
-            @Qualifier("customerJwtDecoder") ObjectProvider<JwtDecoder> jwtDecoders)
+            @CustomerJwt ObjectProvider<JwtDecoder> jwtDecoders)
             throws Exception {
         http.csrf(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
@@ -36,7 +35,7 @@ class MemberSecurityConfiguration {
                                 reject(request, response, 403, "FORBIDDEN")))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/members/{memberId}").hasAuthority("SCOPE_member.read")
+                        .requestMatchers(HttpMethod.GET, "/members/{memberid}").hasAuthority("SCOPE_member.read")
                         .anyRequest().denyAll());
         JwtDecoder decoder = jwtDecoders.getIfAvailable();
         if (decoder != null) {

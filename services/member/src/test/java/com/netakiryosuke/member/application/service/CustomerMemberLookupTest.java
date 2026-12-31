@@ -60,8 +60,10 @@ class CustomerMemberLookupTest {
         Mockito.when(identityProvider.current()).thenReturn(customer());
         Mockito.when(identityRepository.findByIssuerAndSubject(ISSUER, SUBJECT))
                 .thenReturn(Optional.of(new MemberIdentityLink(ISSUER, SUBJECT, memberId)));
-        // When / Then
-        Assertions.assertThatThrownBy(() -> lookup.lookup(UUID.randomUUID())).isInstanceOf(MemberNotFoundException.class);
+        // When
+        Throwable failure = Assertions.catchThrowable(() -> lookup.lookup(UUID.randomUUID()));
+        // Then
+        Assertions.assertThat(failure).isInstanceOf(MemberNotFoundException.class);
         Mockito.verifyNoInteractions(memberRepository);
     }
 
@@ -71,8 +73,10 @@ class CustomerMemberLookupTest {
         // Given
         Mockito.when(identityProvider.current()).thenReturn(customer());
         Mockito.when(identityRepository.findByIssuerAndSubject(ISSUER, SUBJECT)).thenReturn(Optional.empty());
-        // When / Then
-        Assertions.assertThatThrownBy(() -> lookup.lookup(memberId)).isInstanceOf(MemberNotFoundException.class);
+        // When
+        Throwable failure = Assertions.catchThrowable(() -> lookup.lookup(memberId));
+        // Then
+        Assertions.assertThat(failure).isInstanceOf(MemberNotFoundException.class);
         Mockito.verifyNoInteractions(memberRepository);
     }
 
@@ -81,8 +85,10 @@ class CustomerMemberLookupTest {
     void currentIdentityUnavailable() {
         // Given
         Mockito.when(identityProvider.current()).thenThrow(new IdentityUnavailableException());
-        // When / Then
-        Assertions.assertThatThrownBy(() -> lookup.lookup(memberId)).isInstanceOf(IdentityUnavailableException.class);
+        // When
+        Throwable failure = Assertions.catchThrowable(() -> lookup.lookup(memberId));
+        // Then
+        Assertions.assertThat(failure).isInstanceOf(IdentityUnavailableException.class);
         Mockito.verifyNoInteractions(identityRepository, memberRepository);
     }
 
@@ -95,9 +101,10 @@ class CustomerMemberLookupTest {
                 .thenReturn(Optional.of(new MemberIdentityLink(ISSUER, SUBJECT, memberId)));
         Mockito.when(memberRepository.findById(memberId)).thenReturn(Optional.of(member));
         lookup.lookup(memberId);
-        // When / Then
-        Assertions.assertThatThrownBy(() -> lookup.lookupVerifiedEmail(UUID.randomUUID()))
-                .isInstanceOf(MemberNotFoundException.class);
+        // When
+        Throwable failure = Assertions.catchThrowable(() -> lookup.lookupVerifiedEmail(UUID.randomUUID()));
+        // Then
+        Assertions.assertThat(failure).isInstanceOf(MemberNotFoundException.class);
         Mockito.verify(identityProvider).current();
         Mockito.verify(memberRepository).findById(memberId);
     }

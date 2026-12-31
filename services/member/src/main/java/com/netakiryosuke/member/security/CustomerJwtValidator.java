@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.security.oauth2.core.OAuth2Error;
@@ -43,8 +44,8 @@ final class CustomerJwtValidator implements OAuth2TokenValidator<Jwt> {
         Instant expiresAt = jwt.getExpiresAt();
         List<String> audience = jwt.getAudience();
         Object subject = jwt.getClaims().get("sub");
-        if (!"RS256".equals(jwt.getHeaders().get("alg")) || !"Bearer".equals(jwt.getClaims().get("typ"))
-                || !"storefront".equals(jwt.getClaims().get("azp")) || audience == null
+        if (!Objects.equals(jwt.getHeaders().get("alg"), "RS256") || !Objects.equals(jwt.getClaims().get("typ"), "Bearer")
+                || !Objects.equals(jwt.getClaims().get("azp"), "storefront") || audience == null
                 || !audience.contains("member-api") || !validIdentity(subject, 255)
                 || !validIdentity(jwt.getClaims().get("sid"), 1024)
                 || issuedAt == null || expiresAt == null || !issuedAt.isBefore(expiresAt)

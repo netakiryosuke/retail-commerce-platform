@@ -20,8 +20,11 @@ class VerifiedEmailTest {
     @Test
     @DisplayName("不正なメール形式は拒否する")
     void invalidEmail() {
-        // When / Then
-        Assertions.assertThatThrownBy(() -> new VerifiedEmail("not-an-email"))
-                .isInstanceOf(IllegalArgumentException.class);
+        // Given
+        String address = "not-an-email";
+        // When
+        Throwable failure = Assertions.catchThrowable(() -> new VerifiedEmail(address));
+        // Then
+        Assertions.assertThat(failure).isInstanceOf(IllegalArgumentException.class);
     }
 }

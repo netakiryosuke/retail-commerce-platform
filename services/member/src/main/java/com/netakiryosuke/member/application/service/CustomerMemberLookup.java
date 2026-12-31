@@ -7,18 +7,13 @@ import com.netakiryosuke.member.domain.valueobject.VerifiedEmail;
 import com.netakiryosuke.member.security.AuthenticatedIdentity;
 import com.netakiryosuke.member.security.AuthenticatedIdentityProvider;
 import com.netakiryosuke.member.security.IdentityUnavailableException;
+import java.util.Objects;
 import java.util.UUID;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.web.context.annotation.RequestScope;
 
-@Component
-@RequestScope
-@ConditionalOnProperty(prefix = "member.security.customer", name = "issuer")
-class CustomerMemberLookup {
+public class CustomerMemberLookup {
     private final AuthenticatedIdentityProvider authenticatedIdentityProvider;
     private final MemberIdentityLinkRepository memberIdentityLinkRepository;
     private final MemberRepository memberRepository;
@@ -26,7 +21,7 @@ class CustomerMemberLookup {
     private Member resolvedMember;
     private VerifiedEmail resolvedEmail;
 
-    CustomerMemberLookup(AuthenticatedIdentityProvider authenticatedIdentityProvider,
+    public CustomerMemberLookup(AuthenticatedIdentityProvider authenticatedIdentityProvider,
             MemberIdentityLinkRepository memberIdentityLinkRepository, MemberRepository memberRepository,
             PlatformTransactionManager transactionManager) {
         this.authenticatedIdentityProvider = authenticatedIdentityProvider;
@@ -39,7 +34,7 @@ class CustomerMemberLookup {
 
     public Member lookup(UUID memberId) {
         if (resolvedMember != null) {
-            if (!resolvedMember.id().equals(memberId)) {
+            if (!Objects.equals(resolvedMember.id(), memberId)) {
                 throw new MemberNotFoundException();
             }
             return resolvedMember;
@@ -63,7 +58,7 @@ class CustomerMemberLookup {
 
     private Member lookupOwnedMember(AuthenticatedIdentity identity, UUID memberId) {
         UUID ownMemberId = memberIdentityLinkRepository.findByIssuerAndSubject(identity.issuer(), identity.subject())
-                .filter(link -> link.memberId().equals(memberId))
+                .filter(link -> Objects.equals(link.memberId(), memberId))
                 .orElseThrow(MemberNotFoundException::new)
                 .memberId();
         return memberRepository.findById(ownMemberId).orElseThrow(IdentityUnavailableException::new);

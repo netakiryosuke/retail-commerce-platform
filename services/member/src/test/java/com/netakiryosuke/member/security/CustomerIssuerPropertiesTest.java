@@ -1,5 +1,7 @@
 package com.netakiryosuke.member.security;
 
+import java.util.Arrays;
+import java.util.List;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -24,10 +26,11 @@ class CustomerIssuerPropertiesTest {
         String[] invalidIssuers = {"https://id.example.test/realms/staff",
                 "http://id.example.test/realms/customer", "https://id.example.test/realms/customer?issuer=other",
                 "https://user@id.example.test/realms/customer"};
-        // When / Then
-        for (String invalidIssuer : invalidIssuers) {
-            Assertions.assertThatThrownBy(() -> new CustomerIssuerProperties(invalidIssuer))
-                    .isInstanceOf(IllegalArgumentException.class);
-        }
+        // When
+        List<Throwable> failures = Arrays.stream(invalidIssuers)
+                .map(issuer -> Assertions.catchThrowable(() -> new CustomerIssuerProperties(issuer))).toList();
+        // Then
+        Assertions.assertThat(failures).allSatisfy(failure ->
+                Assertions.assertThat(failure).isInstanceOf(IllegalArgumentException.class));
     }
 }

@@ -1,4 +1,4 @@
-package com.netakiryosuke.ec.infrastructure.configuration;
+package com.netakiryosuke.ec.configuration;
 
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotBlank;

@@ -1,4 +1,4 @@
-package com.netakiryosuke.ec.infrastructure.configuration;
+package com.netakiryosuke.ec.configuration;
 
 import java.time.Duration;
 import org.assertj.core.api.Assertions;

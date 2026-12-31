@@ -5,6 +5,7 @@ import com.netakiryosuke.member.domain.entity.MemberIdentityLink;
 import com.netakiryosuke.member.domain.repository.MemberIdentityLinkRepository;
 import com.netakiryosuke.member.domain.repository.MemberRepository;
 import com.netakiryosuke.member.domain.valueobject.Consent;
+import com.netakiryosuke.member.domain.valueobject.VerifiedEmail;
 import com.netakiryosuke.member.security.AuthenticatedIdentity;
 import com.netakiryosuke.member.security.AuthenticatedIdentityProvider;
 import com.netakiryosuke.member.security.IdentityUnavailableException;
@@ -103,6 +104,6 @@ class CustomerMemberLookupTest {
 
     private AuthenticatedIdentityProvider.VerifiedCustomer customer() {
         return new AuthenticatedIdentityProvider.VerifiedCustomer(
-                new AuthenticatedIdentity(ISSUER, SUBJECT), "fixture@example.test");
+                new AuthenticatedIdentity(ISSUER, SUBJECT), new VerifiedEmail("fixture@example.test"));
     }
 }

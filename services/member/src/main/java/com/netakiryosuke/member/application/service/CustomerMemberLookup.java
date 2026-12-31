@@ -47,18 +47,12 @@ class CustomerMemberLookup {
 
         // 一つのHTTP応答は同じ現在資格確認・DBスナップショットを使用する。
         AuthenticatedIdentityProvider.VerifiedCustomer customer = authenticatedIdentityProvider.current();
-        VerifiedEmail verifiedEmail;
-        try {
-            verifiedEmail = new VerifiedEmail(customer.verifiedEmail());
-        } catch (IllegalArgumentException exception) {
-            throw new IdentityUnavailableException();
-        }
         Member member = readTransaction.execute(status -> lookupOwnedMember(customer.identity(), memberId));
         if (member == null) {
             throw new IdentityUnavailableException();
         }
         resolvedMember = member;
-        resolvedEmail = verifiedEmail;
+        resolvedEmail = customer.verifiedEmail();
         return member;
     }
 

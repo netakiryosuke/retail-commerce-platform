@@ -34,8 +34,10 @@ class CustomerJwtValidatorTest {
                 token(ISSUER, "member-admin-api", "storefront", "Bearer", NOW.minusSeconds(30), NOW.plusSeconds(60)),
                 token(ISSUER, "member-api", "member-admin", "Bearer", NOW.minusSeconds(30), NOW.plusSeconds(60)),
                 token(ISSUER, "member-api", "storefront", "ID", NOW.minusSeconds(30), NOW.plusSeconds(60)));
-        // When / Then
-        Assertions.assertThat(invalid).allSatisfy(jwt -> Assertions.assertThat(validator.validate(jwt).hasErrors()).isTrue());
+        // When
+        var results = invalid.stream().map(validator::validate).toList();
+        // Then
+        Assertions.assertThat(results).allSatisfy(result -> Assertions.assertThat(result.hasErrors()).isTrue());
     }
 
     @Test
@@ -45,8 +47,38 @@ class CustomerJwtValidatorTest {
         List<Jwt> invalid = List.of(
                 token(ISSUER, "member-api", "storefront", "Bearer", NOW.minusSeconds(30), NOW.minusSeconds(1)),
                 token(ISSUER, "member-api", "storefront", "Bearer", NOW.plusSeconds(10), NOW.plusSeconds(60)));
-        // When / Then
-        Assertions.assertThat(invalid).allSatisfy(jwt -> Assertions.assertThat(validator.validate(jwt).hasErrors()).isTrue());
+        // When
+        var results = invalid.stream().map(validator::validate).toList();
+        // Then
+        Assertions.assertThat(results).allSatisfy(result -> Assertions.assertThat(result.hasErrors()).isTrue());
+    }
+
+    @Test
+    @DisplayName("sid欠落・空白・長さ超過、openid/email欠落、未来nbfを拒否する")
+    void missingIdentityOrScopes() {
+        // Given
+        Jwt valid = token(ISSUER, "member-api", "storefront", "Bearer", NOW.minusSeconds(30), NOW.plusSeconds(60));
+        List<Jwt> invalid = List.of(
+                Jwt.withTokenValue("synthetic").headers(headers -> headers.putAll(valid.getHeaders()))
+                        .claims(claims -> {
+                            claims.putAll(valid.getClaims());
+                            claims.remove("sid");
+                        }).build(),
+                copyWithClaim(valid, "sid", " "),
+                copyWithClaim(valid, "sid", "x".repeat(1025)),
+                copyWithClaim(valid, "scope", "openid member.read"),
+                copyWithClaim(valid, "scope", "email member.read"),
+                copyWithClaim(valid, "nbf", NOW.plusSeconds(10)));
+        // When
+        var results = invalid.stream().map(validator::validate).toList();
+        // Then
+        Assertions.assertThat(results).allSatisfy(result -> Assertions.assertThat(result.hasErrors()).isTrue());
+    }
+
+    private Jwt copyWithClaim(Jwt original, String name, Object value) {
+        return Jwt.withTokenValue("synthetic").headers(headers -> headers.putAll(original.getHeaders()))
+                .claims(claims -> claims.putAll(original.getClaims()))
+                .claim(name, value).build();
     }
 
     private Jwt token(String issuer, String audience, String client, String type, Instant issuedAt, Instant expiresAt) {
@@ -59,6 +91,7 @@ class CustomerJwtValidatorTest {
                 .expiresAt(expiresAt)
                 .claim("azp", client)
                 .claim("typ", type)
+                .claim("sid", "fixture-session")
                 .claim("scope", "openid email member.read")
                 .build();
     }

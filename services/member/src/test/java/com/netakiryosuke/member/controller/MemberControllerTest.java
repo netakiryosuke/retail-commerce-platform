@@ -1,5 +1,6 @@
 package com.netakiryosuke.member.controller;
 
+import com.netakiryosuke.member.application.service.MemberApplicationService;
 import com.netakiryosuke.member.domain.entity.Member;
 import com.netakiryosuke.member.domain.entity.MemberIdentityLink;
 import com.netakiryosuke.member.domain.repository.MemberIdentityLinkRepository;
@@ -31,6 +32,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
 import org.assertj.core.api.Assertions;
+import org.springframework.aop.support.AopUtils;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -54,6 +61,9 @@ class MemberControllerTest {
     private static final AtomicInteger USERINFO_CALLS = new AtomicInteger();
     private static final AtomicReference<Boolean> VERIFIED = new AtomicReference<>(true);
     private static final AtomicReference<String> CURRENT_SUBJECT = new AtomicReference<>();
+    private static final AtomicReference<String> CURRENT_EMAIL = new AtomicReference<>();
+    private static final AtomicReference<Boolean> MALFORMED = new AtomicReference<>(false);
+    private static final AtomicInteger REDIRECT_HITS = new AtomicInteger();
     private static final HttpServer IDP = startIdp();
     private static final String ISSUER = "http://127.0.0.1:" + IDP.getAddress().getPort() + "/realms/customer";
     private static final UUID MEMBER_ID = UUID.fromString("018f0000-0000-7000-8000-000000000001");
@@ -70,6 +80,8 @@ class MemberControllerTest {
     private MemberIdentityLinkRepository identityRepository;
     @LocalServerPort
     private int port;
+    @Autowired
+    private MemberApplicationService memberApplicationService;
 
     @DynamicPropertySource
     static void configure(DynamicPropertyRegistry registry) {
@@ -87,6 +99,9 @@ class MemberControllerTest {
         USERINFO_CALLS.set(0);
         VERIFIED.set(true);
         CURRENT_SUBJECT.set(SUBJECT);
+        CURRENT_EMAIL.set("fixture@example.test");
+        MALFORMED.set(false);
+        REDIRECT_HITS.set(0);
         Mockito.when(identityRepository.findByIssuerAndSubject(ISSUER, SUBJECT))
                 .thenReturn(Optional.of(new MemberIdentityLink(ISSUER, SUBJECT, MEMBER_ID)));
         Mockito.when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(
@@ -189,6 +204,48 @@ class MemberControllerTest {
         Mockito.verifyNoInteractions(identityRepository, memberRepository);
     }
 
+    @Test
+    @DisplayName("Webフィルターを経由しないApplicationService直接呼出もメソッド認可が拒否する")
+    void methodSecurityRejectsReadWithoutScope() {
+        // Given
+        var context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
+                "fixture", "synthetic", List.of(new SimpleGrantedAuthority("SCOPE_other"))));
+        SecurityContextHolder.setContext(context);
+        try {
+            Assertions.assertThat(AopUtils.isAopProxy(memberApplicationService)).isTrue();
+            // When / Then
+            Assertions.assertThatThrownBy(() -> memberApplicationService.lookup(MEMBER_ID))
+                    .isInstanceOf(AccessDeniedException.class);
+            Assertions.assertThat(USERINFO_CALLS.get()).isZero();
+            Mockito.verifyNoInteractions(identityRepository, memberRepository);
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
+    @DisplayName("不正メール・不正JSON・リダイレクト応答は依存障害となり転送先にtokenを送らない")
+    void rejectsMalformedOrRedirectedUserInfo() throws Exception {
+        // Given
+        String token = accessToken("member-api", "storefront", "openid email member.read");
+        CURRENT_EMAIL.set("not-an-email");
+        // When
+        HttpResponse<String> invalidEmail = request(MEMBER_ID, token);
+        CURRENT_EMAIL.set("fixture@example.test");
+        MALFORMED.set(true);
+        HttpResponse<String> malformed = request(MEMBER_ID, token);
+        MALFORMED.set(false);
+        USERINFO_STATUS.set(302);
+        HttpResponse<String> redirect = request(MEMBER_ID, token);
+        // Then
+        Assertions.assertThat(invalidEmail.statusCode()).isEqualTo(503);
+        Assertions.assertThat(malformed.statusCode()).isEqualTo(503);
+        Assertions.assertThat(redirect.statusCode()).isEqualTo(503);
+        Assertions.assertThat(REDIRECT_HITS.get()).isZero();
+        Mockito.verifyNoInteractions(identityRepository, memberRepository);
+    }
+
     private HttpResponse<String> request(UUID memberId, String token) throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder(
                 URI.create("http://127.0.0.1:" + port + "/members/" + memberId));
@@ -205,7 +262,7 @@ class MemberControllerTest {
         String header = encoded(JSON_MAPPER.writeValueAsBytes(Map.of("alg", "RS256", "typ", "JWT", "kid", "fixture")));
         String claims = encoded(JSON_MAPPER.writeValueAsBytes(Map.of(
                 "iss", ISSUER, "sub", SUBJECT, "aud", List.of(audience), "azp", client, "typ", "Bearer",
-                "scope", scope, "iat", now.minusSeconds(1).getEpochSecond(), "exp", now.plusSeconds(120).getEpochSecond())));
+                "scope", scope, "sid", "fixture-session", "iat", now.minusSeconds(1).getEpochSecond(), "exp", now.plusSeconds(120).getEpochSecond())));
         String signed = header + "." + claims;
         Signature signature = Signature.getInstance("SHA256withRSA");
         signature.initSign(KEY_PAIR.getPrivate());
@@ -239,8 +296,18 @@ class MemberControllerTest {
                 if (!("Bearer " + TOKEN.get()).equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
                     status = 401;
                 }
-                respond(exchange, status, JSON_MAPPER.writeValueAsBytes(Map.of(
-                        "sub", CURRENT_SUBJECT.get(), "email_verified", VERIFIED.get(), "email", "fixture@example.test")));
+                if (status == 302) {
+                    exchange.getResponseHeaders().add("Location",
+                            "http://127.0.0.1:" + server.getAddress().getPort() + "/redirect-target");
+                }
+                byte[] response = MALFORMED.get() ? "{".getBytes(StandardCharsets.UTF_8)
+                        : JSON_MAPPER.writeValueAsBytes(Map.of("sub", CURRENT_SUBJECT.get(),
+                                "email_verified", VERIFIED.get(), "email", CURRENT_EMAIL.get()));
+                respond(exchange, status, response);
+            });
+            server.createContext("/redirect-target", exchange -> {
+                REDIRECT_HITS.incrementAndGet();
+                respond(exchange, 200, new byte[0]);
             });
             server.start();
             return server;

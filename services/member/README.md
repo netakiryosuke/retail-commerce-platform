@@ -64,7 +64,7 @@ curl -fsS http://127.0.0.1:8080/actuator/health
 
 ## #31 本人会員照会の実装候補
 
-最初の追加範囲は顧客本人の `GET /members/{memberId}`（UC04/13）。署名済みの顧客access tokenをSpring Resource Serverで検証し、既存#30と同じcustomer Realm・RS256・`member-api` audience・`storefront` client・`Bearer` type・時刻条件、`openid email` scopeを要求する。WebルートとApplicationServiceのMethod Securityの両方で設計の `member.read` scopeを要求する。スタッフ/M2Mの経路はまだ許可しない。
+最初の追加範囲は顧客本人の `GET /members/{memberId}`（UC04/13）。署名済みの顧客access tokenをSpring Resource Serverで検証し、既存#30と同じcustomer Realm・RS256・`member-api` audience・`storefront` client・`Bearer` type・時刻条件・有効なsid、`openid email` scopeを要求する。WebルートとApplicationServiceのMethod Securityの両方で設計の `member.read` scopeを要求する。スタッフ/M2Mの経路はまだ許可しない。既存#190のAuth.js側はopenid/emailを要求するため、実Keycloakでmember.readが承認済み#115の要件どおり発行されることを確認する必要がある。権限不足は認可を緩和せず403とする。必要なKeycloak/BFF scope設定は別の承認済み変更で整合する。
 
 - `member.security.customer.issuer` は信頼済み設定のcustomer Realm URL。設定なしの単体基盤ではhealthだけを許可し、本人APIを登録しない。外部HTTP issuer、別Realm、任意のqueryや資格情報を拒否する。開発時のloopback HTTP以外はHTTPS。JWKSとUserInfo URLをその固定設定から導出し、token中のURLや未検証issuerからHTTP送信先を作らない。外部リダイレクトを追跡しない。
 - Keycloakの現在のUserInfoを検証済みaccess tokenで照会し、subject一致と現在の確認済メールを要求する（Keycloak実装はセッション・ユーザー有効状態を確認する）。古いJWTのメールclaimだけで認可しない。現在無効/確認未済は403、依存照会不能・応答不整合は503。UserInfoの生レスポンス・生tokenは返さない。実Keycloakとの構成/claim/失効の統合確認が必要。

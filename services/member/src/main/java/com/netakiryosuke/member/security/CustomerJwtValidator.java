@@ -45,7 +45,8 @@ final class CustomerJwtValidator implements OAuth2TokenValidator<Jwt> {
         Object subject = jwt.getClaims().get("sub");
         if (!"RS256".equals(jwt.getHeaders().get("alg")) || !"Bearer".equals(jwt.getClaims().get("typ"))
                 || !"storefront".equals(jwt.getClaims().get("azp")) || audience == null
-                || !audience.contains("member-api") || !validSubject(subject)
+                || !audience.contains("member-api") || !validIdentity(subject, 255)
+                || !validIdentity(jwt.getClaims().get("sid"), 1024)
                 || issuedAt == null || expiresAt == null || !issuedAt.isBefore(expiresAt)
                 || !issuedAt.isAfter(Instant.EPOCH) || issuedAt.isAfter(clock.instant().plusSeconds(5))
                 || !expiresAt.isAfter(clock.instant())) {
@@ -60,8 +61,9 @@ final class CustomerJwtValidator implements OAuth2TokenValidator<Jwt> {
                 ? OAuth2TokenValidatorResult.success() : invalid();
     }
 
-    private static boolean validSubject(Object subject) {
-        return subject instanceof String value && !value.isBlank() && value.codePointCount(0, value.length()) <= 255
+    private static boolean validIdentity(Object identity, int maxCodePoints) {
+        return identity instanceof String value && !value.isBlank()
+                && value.codePointCount(0, value.length()) <= maxCodePoints
                 && value.codePoints().noneMatch(codePoint -> codePoint == 0
                 || (codePoint >= 0xD800 && codePoint <= 0xDFFF));
     }

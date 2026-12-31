@@ -1,5 +1,7 @@
 package com.netakiryosuke.member.security;
 
+import com.netakiryosuke.member.domain.valueobject.VerifiedEmail;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -65,6 +67,11 @@ final class KeycloakCustomerIdentityProvider implements AuthenticatedIdentityPro
         if (!response.path("email").isString() || response.path("email").asString().isBlank()) {
             throw new IdentityUnavailableException();
         }
-        return new VerifiedCustomer(new AuthenticatedIdentity(issuer, subject), response.path("email").asString());
+        try {
+            return new VerifiedCustomer(new AuthenticatedIdentity(issuer, subject),
+                    new VerifiedEmail(response.path("email").asString()));
+        } catch (IllegalArgumentException exception) {
+            throw new IdentityUnavailableException();
+        }
     }
 }

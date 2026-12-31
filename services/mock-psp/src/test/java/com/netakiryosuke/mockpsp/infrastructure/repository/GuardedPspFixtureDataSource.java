@@ -61,8 +61,10 @@ final class GuardedPspFixtureDataSource extends DelegatingDataSource {
     @Override
     public Connection getConnection() throws SQLException {
         Connection connection = null;
+        boolean verified = false;
         try {
             connection = super.getConnection();
+            boolean matches;
             try (PreparedStatement statement = connection.prepareStatement("""
                     SELECT current_database() = 'mock_psp' AND current_user = 'mock_psp_app'
                         AND current_schema() = 'mock_psp' AND current_setting('application_name') = ?
@@ -75,21 +77,25 @@ final class GuardedPspFixtureDataSource extends DelegatingDataSource {
                 statement.setString(2, serverAddress);
                 statement.setString(3, marker);
                 try (ResultSet result = statement.executeQuery()) {
-                    if (!result.next() || !result.getBoolean(1)) {
-                        throw new SQLException("PSP fixture identity mismatch");
-                    }
+                    matches = result.next() && result.getBoolean(1);
                 }
             }
-            return connection;
-        } catch (SQLException exception) {
-            if (connection != null) {
+            verified = matches;
+        } catch (SQLException ignored) {
+            // JDBC errors may contain fixture credentials or connection details.
+            verified = false;
+        } finally {
+            if (!verified && connection != null) {
                 try {
                     connection.close();
                 } catch (SQLException ignored) {
                 }
             }
+        }
+        if (!verified) {
             throw new SQLException("Isolated PSP fixture could not be verified");
         }
+        return connection;
     }
 
     @Override

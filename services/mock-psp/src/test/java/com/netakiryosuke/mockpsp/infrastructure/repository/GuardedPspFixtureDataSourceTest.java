@@ -1,5 +1,7 @@
 package com.netakiryosuke.mockpsp.infrastructure.repository;
 
+import java.sql.Connection;
+import java.sql.SQLException;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -40,11 +42,14 @@ class GuardedPspFixtureDataSourceTest {
                 System.getenv("MOCK_PSP_JDBC_TEST_PASSWORD"), wrongMarker);
         // When
         Throwable failure = Assertions.catchThrowable(() -> {
-            try (var connection = wrong.getConnection()) {
+            try (Connection connection = wrong.getConnection()) {
                 Assertions.fail("Mismatched fixture connection was accepted");
             }
         });
         // Then
-        Assertions.assertThat(failure).isInstanceOf(java.sql.SQLException.class);
+        Assertions.assertThat(failure).isInstanceOf(SQLException.class)
+                .hasMessage("Isolated PSP fixture could not be verified")
+                .hasNoCause();
+        Assertions.assertThat(failure.getSuppressed()).isEmpty();
     }
 }

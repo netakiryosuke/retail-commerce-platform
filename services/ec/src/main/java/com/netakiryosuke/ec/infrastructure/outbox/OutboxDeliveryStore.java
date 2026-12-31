@@ -20,11 +20,11 @@ class OutboxDeliveryStore {
         return jdbcClient.sql("""
                 WITH candidate AS (
                     SELECT current_event.event_id
-                    FROM ec.outbox_events current_event
+                    FROM ec.outbox_events AS current_event
                     WHERE ((current_event.state = 'PENDING' AND current_event.next_attempt_at <= CLOCK_TIMESTAMP())
                         OR (current_event.state = 'CLAIMED' AND current_event.lease_until <= CLOCK_TIMESTAMP()))
                       AND NOT EXISTS (
-                          SELECT 1 FROM ec.outbox_events preceding_event
+                          SELECT 1 FROM ec.outbox_events AS preceding_event
                           WHERE preceding_event.order_id = current_event.order_id
                             AND preceding_event.order_sequence < current_event.order_sequence
                             AND preceding_event.state <> 'SENT'

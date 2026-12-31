@@ -93,7 +93,7 @@ public class JdbcOrderEventOutbox implements OrderEventOutbox {
                     FROM ec.outbox_events WHERE order_id = :orderId
                 )
                 AND (:eventType <> 'ReturnRefunded' OR EXISTS (
-                    SELECT 1 FROM ec.outbox_events shipment_event
+                    SELECT 1 FROM ec.outbox_events AS shipment_event
                     WHERE shipment_event.order_id = :orderId
                       AND shipment_event.event_type = 'OrderShipped'
                       AND shipment_event.payload -> 'payload' ->> 'shipmentId' = :originalShipmentId

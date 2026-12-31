@@ -67,17 +67,17 @@ final class ProductPersistenceFixture {
         UUID categoryId = UUID.randomUUID();
         UUID taxClassificationId = UUID.randomUUID();
         UUID productId = UUID.randomUUID();
-        brandRepository.insert(new Brand(brandId, "B-" + brandId, "ブランド", MasterStatus.ACTIVE, 0, NOW));
-        categoryRepository.insert(new ProductCategory(categoryId, "C-" + categoryId, "分類", null,
+        brandRepository.save(new Brand(brandId, "B-" + brandId, "ブランド", MasterStatus.ACTIVE, 0, NOW));
+        categoryRepository.save(new ProductCategory(categoryId, "C-" + categoryId, "分類", null,
                 MasterStatus.ACTIVE, 0, NOW));
-        taxClassificationRepository.insert(new TaxClassification(taxClassificationId, "T-" + taxClassificationId,
+        taxClassificationRepository.save(new TaxClassification(taxClassificationId, "T-" + taxClassificationId,
                 "税分類", MasterStatus.ACTIVE, 0, NOW));
         Sku sku = new Sku(UUID.randomUUID(), productId, "S-" + productId, null, "赤", null,
                 taxClassificationId, new StandardPrice(1000, StandardPriceType.INCLUSIVE),
                 true, true, MasterStatus.ACTIVE, 0, NOW);
         Product product = new Product(productId, "P-" + productId, "商品", brandId, categoryId,
                 MasterStatus.ACTIVE, 0, NOW, List.of(sku));
-        productRepository.insert(product);
+        productRepository.save(product);
         return product;
     }
 
@@ -151,7 +151,7 @@ final class ProductPersistenceFixture {
                 verified = true;
                 return connection;
             } catch (SQLException exception) {
-                throw new SQLException("Disposable PostgreSQL fixture identity not verified");
+                throw new SQLException("Disposable PostgreSQL fixture identity not verified", exception);
             } finally {
                 if (!verified) {
                     connection.close();

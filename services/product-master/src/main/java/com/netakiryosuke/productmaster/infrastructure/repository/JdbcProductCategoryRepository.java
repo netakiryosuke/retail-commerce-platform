@@ -6,6 +6,7 @@ import com.netakiryosuke.productmaster.domain.valueobject.MasterStatus;
 import jakarta.validation.ConstraintViolationException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
@@ -46,7 +47,7 @@ public class JdbcProductCategoryRepository implements ProductCategoryRepository 
     }
 
     @Override
-    public List<ProductCategory> findAllForHierarchyUpdate() {
+    public List<ProductCategory> findAllByOrderByIdAscForUpdate() {
         requireReadCommittedTransaction();
         jdbcTemplate.getJdbcTemplate().execute("LOCK TABLE product_master.product_categories IN SHARE ROW EXCLUSIVE MODE");
         return jdbcTemplate.query("""
@@ -57,16 +58,27 @@ public class JdbcProductCategoryRepository implements ProductCategoryRepository 
     }
 
     @Override
-    public void insert(ProductCategory productCategory) {
+    public ProductCategory save(ProductCategory productCategory) {
+        if (productCategory.version() == 0) {
+            insert(productCategory);
+        } else {
+            update(productCategory, productCategory.version() - 1);
+        }
+        return productCategory;
+    }
+
+    private void insert(ProductCategory productCategory) {
         requireTransaction();
-        jdbcTemplate.update("""
+        int insertedRows = jdbcTemplate.update("""
                 INSERT INTO product_master.product_categories (id, code, name, parent_id, status, version, updated_at)
                 VALUES (:productCategoryId, :code, :name, :parentId, :status, :version, :updatedAt)
                 """, parameters(productCategory));
+        if (insertedRows != 1) {
+            throw new IllegalStateException("Unexpected inserted row count");
+        }
     }
 
-    @Override
-    public void update(ProductCategory productCategory, long expectedVersion) {
+    private void update(ProductCategory productCategory, long expectedVersion) {
         requireTransaction();
         if (productCategory.version() != Math.incrementExact(expectedVersion)) {
             throw new IllegalStateException("Master version conflict");
@@ -93,13 +105,17 @@ public class JdbcProductCategoryRepository implements ProductCategoryRepository 
     }
 
     private static ProductCategory map(ResultSet resultSet, int rowNumber) throws SQLException {
+        UUID id = resultSet.getObject("id", UUID.class);
+        String code = resultSet.getString("code");
+        String name = resultSet.getString("name");
+        UUID parentId = resultSet.getObject("parent_id", UUID.class);
+        String status = resultSet.getString("status");
+        long version = resultSet.getLong("version");
+        Instant updatedAt = resultSet.getObject("updated_at", OffsetDateTime.class).toInstant();
         try {
-            return new ProductCategory(resultSet.getObject("id", UUID.class), resultSet.getString("code"),
-                    resultSet.getString("name"), resultSet.getObject("parent_id", UUID.class),
-                    MasterStatus.valueOf(resultSet.getString("status")),
-                    resultSet.getLong("version"), resultSet.getObject("updated_at", OffsetDateTime.class).toInstant());
+            return new ProductCategory(id, code, name, parentId, StoredMasterValues.status(status), version, updatedAt);
         } catch (IllegalArgumentException | ConstraintViolationException exception) {
-            throw new IllegalStateException("Stored master state is invalid");
+            throw new IllegalStateException("Stored master state is invalid", exception);
         }
     }
 

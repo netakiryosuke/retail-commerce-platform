@@ -6,6 +6,7 @@ import com.netakiryosuke.productmaster.domain.valueobject.MasterStatus;
 import jakarta.validation.ConstraintViolationException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.Map;
 import java.util.Optional;
@@ -44,16 +45,27 @@ public class JdbcBrandRepository implements BrandRepository {
     }
 
     @Override
-    public void insert(Brand brand) {
+    public Brand save(Brand brand) {
+        if (brand.version() == 0) {
+            insert(brand);
+        } else {
+            update(brand, brand.version() - 1);
+        }
+        return brand;
+    }
+
+    private void insert(Brand brand) {
         requireTransaction();
-        jdbcTemplate.update("""
+        int insertedRows = jdbcTemplate.update("""
                 INSERT INTO product_master.brands (id, code, name, status, version, updated_at)
                 VALUES (:brandId, :code, :name, :status, :version, :updatedAt)
                 """, parameters(brand));
+        if (insertedRows != 1) {
+            throw new IllegalStateException("Unexpected inserted row count");
+        }
     }
 
-    @Override
-    public void update(Brand brand, long expectedVersion) {
+    private void update(Brand brand, long expectedVersion) {
         requireTransaction();
         if (brand.version() != Math.incrementExact(expectedVersion)) {
             throw new IllegalStateException("Master version conflict");
@@ -79,12 +91,16 @@ public class JdbcBrandRepository implements BrandRepository {
     }
 
     private static Brand map(ResultSet resultSet, int rowNumber) throws SQLException {
+        UUID id = resultSet.getObject("id", UUID.class);
+        String code = resultSet.getString("code");
+        String name = resultSet.getString("name");
+        String status = resultSet.getString("status");
+        long version = resultSet.getLong("version");
+        Instant updatedAt = resultSet.getObject("updated_at", OffsetDateTime.class).toInstant();
         try {
-            return new Brand(resultSet.getObject("id", UUID.class), resultSet.getString("code"),
-                    resultSet.getString("name"), MasterStatus.valueOf(resultSet.getString("status")),
-                    resultSet.getLong("version"), resultSet.getObject("updated_at", OffsetDateTime.class).toInstant());
+            return new Brand(id, code, name, StoredMasterValues.status(status), version, updatedAt);
         } catch (IllegalArgumentException | ConstraintViolationException exception) {
-            throw new IllegalStateException("Stored master state is invalid");
+            throw new IllegalStateException("Stored master state is invalid", exception);
         }
     }
 

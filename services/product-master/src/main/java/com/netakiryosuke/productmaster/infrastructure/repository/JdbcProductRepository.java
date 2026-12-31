@@ -5,7 +5,6 @@ import com.netakiryosuke.productmaster.domain.entity.Sku;
 import com.netakiryosuke.productmaster.domain.repository.ProductRepository;
 import com.netakiryosuke.productmaster.domain.valueobject.MasterStatus;
 import com.netakiryosuke.productmaster.domain.valueobject.StandardPrice;
-import com.netakiryosuke.productmaster.domain.valueobject.StandardPriceType;
 import jakarta.validation.ConstraintViolationException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -58,43 +57,54 @@ public class JdbcProductRepository implements ProductRepository {
     }
 
     @Override
-    public boolean hasActiveProductForBrand(UUID brandId) {
+    public boolean existsByBrandIdAndStatus(UUID brandId, MasterStatus status) {
         return Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
-                SELECT EXISTS (SELECT 1 FROM product_master.products WHERE brand_id = :brandId AND status = 'ACTIVE')
-                """, Map.of("brandId", brandId), Boolean.class));
+                SELECT EXISTS (SELECT 1 FROM product_master.products WHERE brand_id = :brandId AND status = :status)
+                """, Map.of("brandId", brandId, "status", status.name()), Boolean.class));
     }
 
     @Override
-    public boolean hasActiveProductForCategory(UUID categoryId) {
+    public boolean existsByCategoryIdAndStatus(UUID categoryId, MasterStatus status) {
         return Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
-                SELECT EXISTS (SELECT 1 FROM product_master.products WHERE category_id = :categoryId AND status = 'ACTIVE')
-                """, Map.of("categoryId", categoryId), Boolean.class));
+                SELECT EXISTS (SELECT 1 FROM product_master.products WHERE category_id = :categoryId AND status = :status)
+                """, Map.of("categoryId", categoryId, "status", status.name()), Boolean.class));
     }
 
     @Override
-    public boolean hasActiveSkuForTaxClassification(UUID taxClassificationId) {
+    public boolean existsBySkusTaxClassificationIdAndSkusStatus(UUID taxClassificationId, MasterStatus status) {
         return Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM product_master.skus WHERE tax_classification_id = :taxClassificationId
-                               AND status = 'ACTIVE')
-                """, Map.of("taxClassificationId", taxClassificationId), Boolean.class));
+                               AND status = :status)
+                """, Map.of("taxClassificationId", taxClassificationId, "status", status.name()), Boolean.class));
     }
 
     @Override
-    public void insert(Product product) {
+    public Product save(Product product) {
+        if (product.version() == 0) {
+            insert(product);
+        } else {
+            update(product, product.version() - 1);
+        }
+        return product;
+    }
+
+    private void insert(Product product) {
         requireTransaction();
         requireTimestampPrecision(product);
-        jdbcTemplate.update("""
+        int insertedRows = jdbcTemplate.update("""
                 INSERT INTO product_master.products
                     (id, code, name, brand_id, category_id, status, version, updated_at)
                 VALUES (:productId, :code, :name, :brandId, :categoryId, :status, :version, :updatedAt)
                 """, productParameters(product));
+        if (insertedRows != 1) {
+            throw new IllegalStateException("Unexpected inserted row count");
+        }
         for (Sku sku : product.skus()) {
             insertSku(sku);
         }
     }
 
-    @Override
-    public void update(Product product, long expectedVersion) {
+    private void update(Product product, long expectedVersion) {
         requireTransaction();
         requireTimestampPrecision(product);
         Product current = findByIdForUpdate(product.id())
@@ -137,13 +147,16 @@ public class JdbcProductRepository implements ProductRepository {
     }
 
     private void insertSku(Sku sku) {
-        jdbcTemplate.update("""
+        int insertedRows = jdbcTemplate.update("""
                 INSERT INTO product_master.skus
                     (id, product_id, code, jan, color, size, tax_classification_id, standard_price_yen,
                      standard_price_type, point_earn_allowed, point_redeem_allowed, status, version, updated_at)
                 VALUES (:skuId, :productId, :code, :jan, :color, :size, :taxClassificationId, :standardPriceYen,
                         :standardPriceType, :pointEarnAllowed, :pointRedeemAllowed, :status, :version, :updatedAt)
                 """, skuParameters(sku));
+        if (insertedRows != 1) {
+            throw new IllegalStateException("Unexpected inserted row count");
+        }
     }
 
     private static void validateSkuUpdate(Sku existing, Sku sku) {
@@ -202,39 +215,49 @@ public class JdbcProductRepository implements ProductRepository {
         if (!resultSet.next()) {
             return Optional.empty();
         }
+        UUID productId = resultSet.getObject("product_id", UUID.class);
+        String code = resultSet.getString("product_code");
+        String name = resultSet.getString("product_name");
+        UUID brandId = resultSet.getObject("brand_id", UUID.class);
+        UUID categoryId = resultSet.getObject("category_id", UUID.class);
+        String status = resultSet.getString("product_status");
+        long version = resultSet.getLong("product_version");
+        Instant updatedAt = resultSet.getObject("product_updated_at", OffsetDateTime.class).toInstant();
+        List<Sku> skus = new ArrayList<>();
+        do {
+            UUID skuId = resultSet.getObject("sku_id", UUID.class);
+            if (skuId != null) {
+                skus.add(mapSku(resultSet, productId, skuId));
+            }
+        } while (resultSet.next());
         try {
-            UUID productId = resultSet.getObject("product_id", UUID.class);
-            String code = resultSet.getString("product_code");
-            String name = resultSet.getString("product_name");
-            UUID brandId = resultSet.getObject("brand_id", UUID.class);
-            UUID categoryId = resultSet.getObject("category_id", UUID.class);
-            MasterStatus status = MasterStatus.valueOf(resultSet.getString("product_status"));
-            long version = resultSet.getLong("product_version");
-            Instant updatedAt = resultSet.getObject("product_updated_at", OffsetDateTime.class).toInstant();
-            List<Sku> skus = new ArrayList<>();
-            do {
-                UUID skuId = resultSet.getObject("sku_id", UUID.class);
-                if (skuId != null) {
-                    skus.add(mapSku(resultSet, productId, skuId));
-                }
-            } while (resultSet.next());
             return Optional.of(new Product(productId, code, name, brandId, categoryId,
-                    status, version, updatedAt, skus));
+                    StoredMasterValues.status(status), version, updatedAt, skus));
         } catch (IllegalArgumentException | ConstraintViolationException exception) {
-            throw new IllegalStateException("Stored product aggregate is invalid");
+            throw new IllegalStateException("Stored product aggregate is invalid", exception);
         }
     }
 
     private static Sku mapSku(ResultSet resultSet, UUID productId, UUID skuId) throws SQLException {
-        return new Sku(skuId, productId, resultSet.getString("sku_code"), resultSet.getString("jan"),
-                resultSet.getString("color"), resultSet.getString("size"),
-                resultSet.getObject("tax_classification_id", UUID.class),
-                new StandardPrice(resultSet.getLong("standard_price_yen"),
-                        StandardPriceType.valueOf(resultSet.getString("standard_price_type"))),
-                resultSet.getObject("point_earn_allowed", Boolean.class),
-                resultSet.getObject("point_redeem_allowed", Boolean.class),
-                MasterStatus.valueOf(resultSet.getString("sku_status")), resultSet.getLong("sku_version"),
-                resultSet.getObject("sku_updated_at", OffsetDateTime.class).toInstant());
+        String code = resultSet.getString("sku_code");
+        String jan = resultSet.getString("jan");
+        String color = resultSet.getString("color");
+        String size = resultSet.getString("size");
+        UUID taxClassificationId = resultSet.getObject("tax_classification_id", UUID.class);
+        long standardPriceYen = resultSet.getLong("standard_price_yen");
+        String standardPriceType = resultSet.getString("standard_price_type");
+        Boolean pointEarnAllowed = resultSet.getObject("point_earn_allowed", Boolean.class);
+        Boolean pointRedeemAllowed = resultSet.getObject("point_redeem_allowed", Boolean.class);
+        String status = resultSet.getString("sku_status");
+        long version = resultSet.getLong("sku_version");
+        Instant updatedAt = resultSet.getObject("sku_updated_at", OffsetDateTime.class).toInstant();
+        try {
+            return new Sku(skuId, productId, code, jan, color, size, taxClassificationId,
+                    new StandardPrice(standardPriceYen, StoredMasterValues.priceType(standardPriceType)),
+                    pointEarnAllowed, pointRedeemAllowed, StoredMasterValues.status(status), version, updatedAt);
+        } catch (IllegalArgumentException | ConstraintViolationException exception) {
+            throw new IllegalStateException("Stored SKU state is invalid", exception);
+        }
     }
 
     private static void requireTimestampPrecision(Product product) {

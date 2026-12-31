@@ -11,6 +11,7 @@ import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.dao.DataIntegrityViolationException;
 
 @EnabledIfEnvironmentVariable(named = "PRODUCT_MASTER_JDBC_TEST_URL", matches = "jdbc:postgresql:.*")
 class JdbcProductPersistenceIntegrationTest {
@@ -32,18 +33,26 @@ class JdbcProductPersistenceIntegrationTest {
                 Assertions.assertThat(fixture.brandRepository.findById(initial.brandId())).isPresent();
                 Assertions.assertThat(fixture.categoryRepository.findById(initial.categoryId())).isPresent();
                 Assertions.assertThat(fixture.taxClassificationRepository.findById(firstSku.taxClassificationId())).isPresent();
+                Assertions.assertThat(fixture.productRepository.existsByBrandIdAndStatus(initial.brandId(), MasterStatus.ACTIVE)).isTrue();
+                Assertions.assertThat(fixture.productRepository.existsByCategoryIdAndStatus(initial.categoryId(), MasterStatus.ACTIVE)).isTrue();
+                Assertions.assertThat(fixture.productRepository.existsBySkusTaxClassificationIdAndSkusStatus(
+                        firstSku.taxClassificationId(), MasterStatus.ACTIVE)).isTrue();
+                Assertions.assertThat(fixture.productRepository.existsByBrandIdAndStatus(initial.brandId(), MasterStatus.RETIRED)).isFalse();
+                Assertions.assertThat(fixture.productRepository.existsByCategoryIdAndStatus(initial.categoryId(), MasterStatus.RETIRED)).isFalse();
+                Assertions.assertThat(fixture.productRepository.existsBySkusTaxClassificationIdAndSkusStatus(
+                        firstSku.taxClassificationId(), MasterStatus.RETIRED)).isFalse();
 
                 Sku secondSku = new Sku(UUID.randomUUID(), initial.id(), "SKU-" + UUID.randomUUID(),
                         null, "赤 ", null, firstSku.taxClassificationId(), firstSku.standardPrice(),
                         false, true, MasterStatus.ACTIVE, 0, NOW);
                 Product updated = restored.addSku(secondSku, NOW);
-                fixture.productRepository.update(updated, restored.version());
+                fixture.productRepository.save(updated);
 
                 Product result = fixture.productRepository.findById(initial.id()).orElseThrow();
                 Assertions.assertThat(result.version()).isEqualTo(1);
                 Assertions.assertThat(result.skus()).containsExactlyInAnyOrder(firstSku, secondSku);
                 Assertions.assertThat(result.lookupSku(secondSku.id()).color()).isEqualTo("赤 ");
-                Assertions.assertThatThrownBy(() -> fixture.productRepository.update(updated, 0))
+                Assertions.assertThatThrownBy(() -> fixture.productRepository.save(updated))
                         .isInstanceOf(IllegalStateException.class);
             } finally {
                 transaction.setRollbackOnly();
@@ -63,7 +72,7 @@ class JdbcProductPersistenceIntegrationTest {
             try {
                 Product initial = fixture.registerProduct();
                 Product updated = initial.update(maximumName, initial.brandId(), initial.categoryId(), exactTimestamp);
-                fixture.productRepository.update(updated, initial.version());
+                fixture.productRepository.save(updated);
                 Product restored = fixture.productRepository.findById(updated.id()).orElseThrow();
 
                 Assertions.assertThat(restored.name()).isEqualTo(maximumName);
@@ -73,9 +82,35 @@ class JdbcProductPersistenceIntegrationTest {
 
                 Product subMicrosecond = restored.update("更新", initial.brandId(), initial.categoryId(),
                         exactTimestamp.plusNanos(1));
-                Assertions.assertThatThrownBy(() -> fixture.productRepository.update(subMicrosecond, restored.version()))
+                Assertions.assertThatThrownBy(() -> fixture.productRepository.save(subMicrosecond))
                         .isInstanceOf(IllegalArgumentException.class);
                 Assertions.assertThat(fixture.productRepository.findById(updated.id())).contains(restored);
+            } finally {
+                transaction.setRollbackOnly();
+            }
+        });
+    }
+    @Test
+    @DisplayName("版0は新規保存のみ、版1以上は既存版更新のみとしてupsertしない")
+    void saveDoesNotUpsert() {
+        // Given
+        ProductPersistenceFixture fixture = new ProductPersistenceFixture();
+
+        // When・Then
+        fixture.transactionTemplate.executeWithoutResult(transaction -> {
+            try {
+                Product initial = fixture.registerProduct();
+                UUID missingProductId = UUID.randomUUID();
+                Sku originalSku = initial.skus().getFirst();
+                Sku missingSku = new Sku(UUID.randomUUID(), missingProductId, "S-" + missingProductId, null, "青", null,
+                        originalSku.taxClassificationId(), originalSku.standardPrice(), true, true, MasterStatus.ACTIVE, 0, NOW);
+                Product missing = new Product(missingProductId, "P-" + missingProductId, "不存在商品",
+                        initial.brandId(), initial.categoryId(), MasterStatus.ACTIVE, 1, NOW, List.of(missingSku));
+                Assertions.assertThatThrownBy(() -> fixture.productRepository.save(missing))
+                        .isInstanceOf(IllegalStateException.class);
+                Assertions.assertThat(fixture.productRepository.findById(missingProductId)).isEmpty();
+                Assertions.assertThatThrownBy(() -> fixture.productRepository.save(initial))
+                        .isInstanceOf(DataIntegrityViolationException.class);
             } finally {
                 transaction.setRollbackOnly();
             }

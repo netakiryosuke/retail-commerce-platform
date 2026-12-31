@@ -47,17 +47,17 @@ class JdbcSkuCostRepositoryIntegrationTest {
             try {
                 Sku sku = fixture.registerProduct().skus().getFirst();
                 SkuCost current = cost(sku.id(), NOW, null);
-                fixture.costRepository.insert(current);
-                fixture.costRepository.update(current.closeForSuccessor(FUTURE, NOW), current.version());
+                fixture.costRepository.save(current);
+                fixture.costRepository.save(current.closeForSuccessor(FUTURE, NOW));
                 SkuCost next = cost(sku.id(), FUTURE, null);
-                fixture.costRepository.insert(next);
+                fixture.costRepository.save(next);
                 List<SkuCost> persisted = fixture.costRepository.findBySkuIdForUpdate(sku.id());
                 Assertions.assertThat(persisted).hasSize(2);
                 Assertions.assertThat(persisted.getFirst().effectiveTo()).isEqualTo(FUTURE);
                 Assertions.assertThat(fixture.costRepository.findById(next.id())).contains(next);
 
                 SkuCost overlapping = cost(sku.id(), NOW.plusSeconds(60), FUTURE.plusSeconds(60));
-                Assertions.assertThatThrownBy(() -> fixture.costRepository.insert(overlapping))
+                Assertions.assertThatThrownBy(() -> fixture.costRepository.save(overlapping))
                         .isInstanceOf(IllegalStateException.class);
             } finally {
                 transaction.setRollbackOnly();
@@ -97,11 +97,11 @@ class JdbcSkuCostRepositoryIntegrationTest {
             try {
                 Sku sku = fixture.registerProduct().skus().getFirst();
                 SkuCost exact = cost(sku.id(), exactFrom, exactTo);
-                fixture.costRepository.insert(exact);
+                fixture.costRepository.save(exact);
                 Assertions.assertThat(fixture.costRepository.findById(exact.id())).contains(exact);
 
                 SkuCost subMicrosecond = cost(sku.id(), exactTo.plusNanos(1), null);
-                Assertions.assertThatThrownBy(() -> fixture.costRepository.insert(subMicrosecond))
+                Assertions.assertThatThrownBy(() -> fixture.costRepository.save(subMicrosecond))
                         .isInstanceOf(IllegalArgumentException.class);
                 Assertions.assertThat(fixture.costRepository.findById(subMicrosecond.id())).isEmpty();
             } finally {
@@ -120,7 +120,7 @@ class JdbcSkuCostRepositoryIntegrationTest {
         try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
             Future<?> winner = executor.submit(() -> fixture.transactionTemplate.executeWithoutResult(transaction -> {
                 winnerPid.set(currentBackendPid());
-                fixture.costRepository.insert(first);
+                fixture.costRepository.save(first);
                 inserted.countDown();
                 await(allowCommit);
             }));
@@ -129,7 +129,7 @@ class JdbcSkuCostRepositoryIntegrationTest {
                 Future<?> contender = executor.submit(() -> fixture.transactionTemplate.executeWithoutResult(transaction -> {
                     contenderPid.set(currentBackendPid());
                     contenderStarted.countDown();
-                    Assertions.assertThatThrownBy(() -> fixture.costRepository.insert(second))
+                    Assertions.assertThatThrownBy(() -> fixture.costRepository.save(second))
                             .isInstanceOf(IllegalStateException.class);
                     transaction.setRollbackOnly();
                 }));

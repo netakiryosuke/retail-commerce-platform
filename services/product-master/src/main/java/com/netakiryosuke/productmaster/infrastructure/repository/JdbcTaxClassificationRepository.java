@@ -6,6 +6,7 @@ import com.netakiryosuke.productmaster.domain.valueobject.MasterStatus;
 import jakarta.validation.ConstraintViolationException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.Map;
 import java.util.Optional;
@@ -44,16 +45,27 @@ public class JdbcTaxClassificationRepository implements TaxClassificationReposit
     }
 
     @Override
-    public void insert(TaxClassification taxClassification) {
+    public TaxClassification save(TaxClassification taxClassification) {
+        if (taxClassification.version() == 0) {
+            insert(taxClassification);
+        } else {
+            update(taxClassification, taxClassification.version() - 1);
+        }
+        return taxClassification;
+    }
+
+    private void insert(TaxClassification taxClassification) {
         requireTransaction();
-        jdbcTemplate.update("""
+        int insertedRows = jdbcTemplate.update("""
                 INSERT INTO product_master.tax_classifications (id, code, name, status, version, updated_at)
                 VALUES (:taxClassificationId, :code, :name, :status, :version, :updatedAt)
                 """, parameters(taxClassification));
+        if (insertedRows != 1) {
+            throw new IllegalStateException("Unexpected inserted row count");
+        }
     }
 
-    @Override
-    public void update(TaxClassification taxClassification, long expectedVersion) {
+    private void update(TaxClassification taxClassification, long expectedVersion) {
         requireTransaction();
         if (taxClassification.version() != Math.incrementExact(expectedVersion)) {
             throw new IllegalStateException("Master version conflict");
@@ -79,12 +91,16 @@ public class JdbcTaxClassificationRepository implements TaxClassificationReposit
     }
 
     private static TaxClassification map(ResultSet resultSet, int rowNumber) throws SQLException {
+        UUID id = resultSet.getObject("id", UUID.class);
+        String code = resultSet.getString("code");
+        String name = resultSet.getString("name");
+        String status = resultSet.getString("status");
+        long version = resultSet.getLong("version");
+        Instant updatedAt = resultSet.getObject("updated_at", OffsetDateTime.class).toInstant();
         try {
-            return new TaxClassification(resultSet.getObject("id", UUID.class), resultSet.getString("code"),
-                    resultSet.getString("name"), MasterStatus.valueOf(resultSet.getString("status")),
-                    resultSet.getLong("version"), resultSet.getObject("updated_at", OffsetDateTime.class).toInstant());
+            return new TaxClassification(id, code, name, StoredMasterValues.status(status), version, updatedAt);
         } catch (IllegalArgumentException | ConstraintViolationException exception) {
-            throw new IllegalStateException("Stored master state is invalid");
+            throw new IllegalStateException("Stored master state is invalid", exception);
         }
     }
 

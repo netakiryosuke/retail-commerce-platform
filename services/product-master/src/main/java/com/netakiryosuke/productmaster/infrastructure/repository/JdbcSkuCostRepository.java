@@ -54,20 +54,31 @@ public class JdbcSkuCostRepository implements SkuCostRepository {
     }
 
     @Override
-    public void insert(SkuCost skuCost) {
+    public SkuCost save(SkuCost skuCost) {
+        if (skuCost.version() == 0) {
+            insert(skuCost);
+        } else {
+            update(skuCost, skuCost.version() - 1);
+        }
+        return skuCost;
+    }
+
+    private void insert(SkuCost skuCost) {
         List<SkuCost> existingCosts = findBySkuIdForUpdate(skuCost.skuId());
         if (skuCost.version() != 0 || existingCosts.stream().anyMatch(skuCost::overlaps)) {
             throw new IllegalStateException("Cost version or period conflict");
         }
-        jdbcTemplate.update("""
+        int insertedRows = jdbcTemplate.update("""
                 INSERT INTO product_master.sku_costs
                     (id, sku_id, unit_cost_yen, effective_from, effective_to, version, updated_at)
                 VALUES (:skuCostId, :skuId, :unitCostYen, :effectiveFrom, :effectiveTo, :version, :updatedAt)
                 """, costParameters(skuCost));
+        if (insertedRows != 1) {
+            throw new IllegalStateException("Unexpected inserted row count");
+        }
     }
 
-    @Override
-    public void update(SkuCost skuCost, long expectedVersion) {
+    private void update(SkuCost skuCost, long expectedVersion) {
         List<SkuCost> existingCosts = findBySkuIdForUpdate(skuCost.skuId());
         SkuCost existing = existingCosts.stream().filter(cost -> cost.id().equals(skuCost.id())).findFirst()
                 .orElseThrow(() -> new IllegalStateException("Cost version not found"));
@@ -110,15 +121,18 @@ public class JdbcSkuCostRepository implements SkuCostRepository {
     }
 
     private static SkuCost mapCost(ResultSet resultSet, int rowNumber) throws SQLException {
+        UUID skuCostId = resultSet.getObject("id", UUID.class);
+        UUID skuId = resultSet.getObject("sku_id", UUID.class);
+        long unitCostYen = resultSet.getLong("unit_cost_yen");
+        Instant effectiveFrom = resultSet.getObject("effective_from", OffsetDateTime.class).toInstant();
+        OffsetDateTime storedEffectiveTo = resultSet.getObject("effective_to", OffsetDateTime.class);
+        Instant effectiveTo = storedEffectiveTo == null ? null : storedEffectiveTo.toInstant();
+        long version = resultSet.getLong("version");
+        Instant updatedAt = resultSet.getObject("updated_at", OffsetDateTime.class).toInstant();
         try {
-            OffsetDateTime effectiveTo = resultSet.getObject("effective_to", OffsetDateTime.class);
-            Instant updatedAt = resultSet.getObject("updated_at", OffsetDateTime.class).toInstant();
-            return new SkuCost(resultSet.getObject("id", UUID.class), resultSet.getObject("sku_id", UUID.class),
-                    resultSet.getLong("unit_cost_yen"),
-                    resultSet.getObject("effective_from", OffsetDateTime.class).toInstant(),
-                    effectiveTo == null ? null : effectiveTo.toInstant(), resultSet.getLong("version"), updatedAt);
+            return new SkuCost(skuCostId, skuId, unitCostYen, effectiveFrom, effectiveTo, version, updatedAt);
         } catch (IllegalArgumentException | ConstraintViolationException exception) {
-            throw new IllegalStateException("Stored cost version is invalid");
+            throw new IllegalStateException("Stored cost version is invalid", exception);
         }
     }
 }

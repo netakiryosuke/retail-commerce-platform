@@ -20,7 +20,7 @@ class JdbcProductCategoryRepositoryIntegrationTest {
 
         // When・Then
         Assertions.assertThatThrownBy(() -> repeatableRead.execute(status ->
-                fixture.categoryRepository.findAllForHierarchyUpdate()))
+                fixture.categoryRepository.findAllByOrderByIdAscForUpdate()))
                 .isInstanceOf(IllegalStateException.class);
     }
 }

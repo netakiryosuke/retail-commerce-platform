@@ -120,49 +120,92 @@ def serve(server, stack):
 class SMTP(socketserver.StreamRequestHandler):
     def handle(self):
         self.connection.settimeout(20)
-        self.wfile.write(b"220 local fixture\r\n")
-        while line := self.rfile.readline(100000):
-            command = line.split(b" ", 1)[0].strip().upper()
-            if command in (b"EHLO", b"HELO"):
-                response = b"250 localhost\r\n"
-            elif command == b"DATA":
-                self.wfile.write(b"354 message\r\n")
-                chunks = []
-                total = 0
-                while item := self.rfile.readline(100000):
+        self.wfile.write(b"220 localhost synthetic SMTP sink\r\n")
+        greeted = sender_seen = recipient_seen = False
+        while line := self.rfile.readline(4096):
+            if len(line) >= 4096 or not line.endswith(b"\r\n"):
+                self.wfile.write(b"500 invalid line\r\n")
+                return
+            command = line[:-2].upper()
+            if command.startswith((b"EHLO ", b"HELO ")):
+                greeted, sender_seen, recipient_seen = True, False, False
+                reply = b"250-localhost\r\n250 SIZE 262144\r\n"
+            elif greeted and not sender_seen and re.fullmatch(
+                    rb"MAIL FROM:<FIXTURE@EXAMPLE.INVALID>(?: SIZE=[0-9]+)?", command):
+                sender_seen = True
+                reply = b"250 OK\r\n"
+            elif sender_seen and not recipient_seen and command == (
+                    b"RCPT TO:<" + self.server.recipient.upper().encode("ascii") + b">"):
+                recipient_seen = True
+                reply = b"250 OK\r\n"
+            elif command == b"DATA" and sender_seen and recipient_seen:
+                self.wfile.write(b"354 end with dot on a line\r\n")
+                message = bytearray()
+                while True:
+                    item = self.rfile.readline(256 * 1024 + 1)
+                    if not item or not item.endswith(b"\r\n"):
+                        return  # never publish an incomplete message
                     if item == b".\r\n":
                         break
-                    total += len(item)
-                    if total > 256 * 1024 or len(self.server.messages) >= 20:
+                    data = item[1:] if item.startswith(b"..") else item
+                    if len(message) + len(data) > 256 * 1024:
                         self.wfile.write(b"552 fixture limit exceeded\r\n")
                         return
-                    chunks.append(item[1:] if item.startswith(b"..") else item)
-                self.server.messages.append(b"".join(chunks))
-                response = b"250 accepted\r\n"
+                    message.extend(data)
+                with self.server.capture_lock:
+                    if len(self.server.messages) >= 20:
+                        self.wfile.write(b"552 capture limit exceeded\r\n")
+                        return
+                    self.server.messages.append(bytes(message))
+                sender_seen = recipient_seen = False
+                reply = b"250 stored locally\r\n"
+            elif command == b"RSET" and greeted:
+                sender_seen = recipient_seen = False
+                reply = b"250 OK\r\n"
+            elif command == b"NOOP" and greeted:
+                reply = b"250 OK\r\n"
             elif command == b"QUIT":
                 self.wfile.write(b"221 bye\r\n")
                 return
             else:
-                response = b"250 OK\r\n"
-            self.wfile.write(response)
+                reply = b"503 unsupported command or invalid sequence\r\n"
+            self.wfile.write(reply)
 
 
 class FixtureSMTPServer(socketserver.ThreadingTCPServer):
     daemon_threads = True
 
+    def handle_error(self, *_):
+        # Never emit a handler traceback or request details containing mail.
+        pass
 
-def verify_loopback_listener(process, expected_port):
-    # Inspect only the launched process's sockets; fail if unobservable.
+    def last_message(self):
+        with self.capture_lock:
+            return self.messages[-1] if self.messages else None
+
+
+def loopback_listener_ready(process, expected_port):
+    # A child launched with start_new_session owns this process group/session.
+    # Inspect sockets only of its current-user members, never unrelated services.
     require(process.poll() is None, "fixture process stopped")
-    fd = Path("/proc") / str(process.pid) / "fd"
     sockets = set()
-    for link in fd.iterdir():
-        try:
-            target = os.readlink(link)
-        except FileNotFoundError:
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
             continue
-        if target.startswith("socket:["):
-            sockets.add(target[8:-1])
+        pid = int(entry.name)
+        try:
+            if os.getpgid(pid) != process.pid or os.getsid(pid) != process.pid:
+                continue
+            require(entry.stat().st_uid == os.getuid(), "fixture process ownership changed")
+            for link in (entry / "fd").iterdir():
+                try:
+                    target = os.readlink(link)
+                except FileNotFoundError:
+                    continue
+                if target.startswith("socket:["):
+                    sockets.add(target[8:-1])
+        except (FileNotFoundError, ProcessLookupError):
+            continue
     matches = []
     for filename in ("tcp", "tcp6"):
         table = Path("/proc") / str(process.pid) / "net" / filename
@@ -173,7 +216,8 @@ def verify_loopback_listener(process, expected_port):
                 require(address in ("0100007F", "0000000000000000FFFF00000100007F"),
                         "fixture process has a non-loopback listener")
                 matches.append(int(port_hex, 16))
-    require(matches == [expected_port], "cannot identify exclusive fixture listener")
+    require(not matches or matches == [expected_port], "unexpected fixture listener")
+    return matches == [expected_port]
 
 
 def certificate(root, name, env):
@@ -228,7 +272,7 @@ def proxy(next_port, tls, stack):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(tls[1], tls[2])
     server.socket = context.wrap_socket(server.socket, server_side=True)
-    serve(server, stack)
+    stack.callback(server.server_close)
     return server
 
 
@@ -245,6 +289,10 @@ class Database:
              "--auth-local=reject", "--auth-host=scram-sha-256", "--pwfile", password_file,
              "--locale=C", "-E", "UTF8"], env)
         password_file.unlink()
+        control = run(["pg_controldata", self.data], {**self.env, "LC_ALL": "C"})
+        match = re.search(r"^Database system identifier:\s*([0-9]+)$", control, re.MULTILINE)
+        require(match is not None, "fixture system identifier unavailable")
+        self.system_id = match.group(1)
         stack.callback(self.stop)
         self.start()
     def start(self):
@@ -253,12 +301,42 @@ class Database:
     def stop(self):
         if (self.data / "postmaster.pid").exists():
             run(["pg_ctl", "-D", self.data, "-w", "-m", "fast", "stop"], self.env)
+    def guard(self, db):
+        # Values are generated fixture paths/IDs; psql's quoted variable syntax
+        # avoids interpreting them as SQL. Guard precedes mutations on this same
+        # connection, including immediately after the known bootstrap reconnect.
+        require(db in ("postgres", "storefront_auth", "kc"), "unexpected fixture database")
+        return """SELECT current_setting('data_directory') = :'expected_dir'
+ AND current_user = 'fixture_admin'
+ AND host(inet_server_addr()) = '127.0.0.1'
+ AND current_setting('port') = :'expected_port'
+ AND (SELECT system_identifier::text FROM pg_control_system()) = :'expected_system'
+ AND current_database() = '""" + db + """' AS fixture_ok \\gset
+\\if :fixture_ok
+\\else
+SELECT 1 / 0;
+\\endif
+"""
+    def checked_psql(self, db, script, extra=(), cwd=None):
+        return run(["psql", "-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-d", db,
+                    "-v", "expected_dir=" + str(self.data),
+                    "-v", "expected_port=" + str(self.port),
+                    "-v", "expected_system=" + self.system_id, *extra],
+                   self.env, cwd=cwd, input_text=self.guard(db) + script + "\n")
     def sql(self, sql, db="postgres"):
-        return run(["psql", "-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-d", db],
-                   self.env, input_text=sql)
+        return self.checked_psql(db, sql)
     def file(self, file, db="postgres", extra=()):
-        run(["psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-d", db,
-             *extra, "-f", file], self.env)
+        # Read the committed script unchanged; add connection guards to the
+        # transient stdin wrapper, preserving relative migration include paths.
+        script = file.read_text()
+        reconnect = "\\connect storefront_auth"
+        if file.name == "init-local.sql":
+            require(script.count(reconnect) == 1, "unexpected fixture reconnect")
+            script = script.replace(reconnect + "\n", reconnect + "\n" + self.guard("storefront_auth"))
+        else:
+            require(not re.search(r"^\s*\\(?:connect|c)\s", script, re.MULTILINE),
+                    "unexpected operation reconnect")
+        self.checked_psql(db, script, extra=extra, cwd=file.parent)
     def url(self, user, password, db):
         return f"postgresql://{user}:{password}@{HOST}:{self.port}/{db}"
 
@@ -300,6 +378,7 @@ def main(args):
         pg.file(storefront / "db/init-local.sql", extra=("-v", "app_password=" + app_pw))
         app_url = pg.url("storefront_auth_app", app_pw, "storefront_auth")
         admin_url = pg.url("fixture_admin", pg.password, "storefront_auth")
+        pg.sql("SELECT 1", "storefront_auth")
         run(["npm", "run", "test:postgres"], {**env,
             "STOREFRONT_AUTH_TEST_DATABASE_URL": app_url,
             "STOREFRONT_AUTH_TEST_ADMIN_DATABASE_URL": admin_url}, storefront)
@@ -316,7 +395,8 @@ def main(args):
 
         smtp = FixtureSMTPServer((HOST, 0), SMTP)
         smtp.messages = []
-        serve(smtp, stack)
+        smtp.capture_lock = threading.Lock()
+        stack.callback(smtp.server_close)
         next_port, kc_port = port(), port()
         trusted, untrusted = proxy(next_port, good, stack), proxy(next_port, bad, stack)
         origin = "https://localhost:" + str(trusted.server_port)
@@ -327,6 +407,8 @@ def main(args):
         user_pw, admin_pw = secrets.token_hex(24), secrets.token_hex(24)
         username = "qa-" + secrets.token_hex(8)
         address = username + "@example.invalid"
+        smtp.recipient = address
+        serve(smtp, stack)
         user_id = str(uuid.uuid4())
         kc = root / "keycloak"
         # Never copy a pre-existing Keycloak data directory or custom providers.
@@ -358,6 +440,7 @@ def main(args):
         imports = kc / "data/import"
         imports.mkdir(parents=True, exist_ok=True)
         (imports / "customer-realm.json").write_text(json.dumps(realm))
+        key_pg.sql("SELECT 1", "kc")
         tls_failure = threading.Event()
         keycloak_process = child([kc / "bin/kc.sh", "start-dev", "--import-realm"], {
             **env, "KC_HTTP_HOST": HOST, "KC_HTTP_PORT": str(kc_port),
@@ -367,14 +450,21 @@ def main(args):
             "KC_DB_USERNAME": "kc", "KC_DB_PASSWORD": key_pw,
             "KC_BOOTSTRAP_ADMIN_USERNAME": "fixture-admin", "KC_BOOTSTRAP_ADMIN_PASSWORD": admin_pw,
             "KC_TRUSTSTORE_PATHS": str(good[0])}, stack, tls_failure=tls_failure)
-        wait_for(lambda: request(key_origin, "/realms/customer/.well-known/openid-configuration")[0] == 200,
+        wait_for(lambda: loopback_listener_ready(keycloak_process, kc_port), "Keycloak listener unavailable")
+        wait_for(lambda: loopback_listener_ready(keycloak_process, kc_port) and
+                 request(key_origin, "/realms/customer/.well-known/openid-configuration")[0] == 200,
                  "Keycloak startup failed")
-        verify_loopback_listener(keycloak_process, kc_port)
         app_env = {**env, "AUTH_URL": origin, "AUTH_SECRET": cookie_key,
                    "STOREFRONT_KEYCLOAK_ISSUER": issuer, "STOREFRONT_KEYCLOAK_CLIENT_SECRET": client_key,
                    "STOREFRONT_AUTH_DATABASE_URL": app_url, "STOREFRONT_AUTH_TOKEN_KEY": vault_key}
-        child(["npm", "start", "--", "--port", str(next_port)], app_env, stack, storefront)
-        wait_for(lambda: request(origin, "/api/auth/csrf", ca=good[0])[0] == 200, "storefront startup failed")
+        pg.sql("SELECT 1", "storefront_auth")
+        next_process = child(["node", storefront / "node_modules/next/dist/bin/next", "start",
+                              "--hostname", HOST, "--port", str(next_port)], app_env, stack, storefront)
+        wait_for(lambda: loopback_listener_ready(next_process, next_port), "storefront listener unavailable")
+        serve(trusted, stack)
+        serve(untrusted, stack)
+        wait_for(lambda: loopback_listener_ready(next_process, next_port) and
+                 request(origin, "/api/auth/csrf", ca=good[0])[0] == 200, "storefront startup failed")
         # Browser tests below use real TLS, not ignore_https_errors.
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(executable_path=str(args.chromium), env=env, headless=True,
@@ -522,9 +612,9 @@ if (i.cookie) {
                         "Content-Type": "application/json"})
 
     login()
-    wait_for(lambda: smtp.messages, "verification mail not received", 40)
+    wait_for(smtp.last_message, "verification mail not received", 40)
     require(cookie() is None, "unverified user obtained session")
-    msg = email.message_from_bytes(smtp.messages[-1], policy=email.policy.default)
+    msg = email.message_from_bytes(smtp.last_message(), policy=email.policy.default)
     candidates = []
     from html import unescape
     for part in msg.walk():

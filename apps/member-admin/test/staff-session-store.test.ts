@@ -19,7 +19,10 @@ type Statement = { sql: string; values: readonly unknown[] };
 class RecordingDatabase implements StaffSessionDatabase {
   statements: Statement[] = [];
   transactions = 0;
-  constructor(private readonly result: (sql: string, values: readonly unknown[]) => readonly unknown[]) {}
+  private readonly result: (sql: string, values: readonly unknown[]) => readonly unknown[];
+  constructor(result: (sql: string, values: readonly unknown[]) => readonly unknown[]) {
+    this.result = result;
+  }
   async query<Row>(sql: string, values: readonly unknown[]): Promise<readonly Row[]> {
     this.statements.push({ sql, values });
     return this.result(sql, values) as Row[];

@@ -307,10 +307,8 @@ class TypedOutboxIntegrationTest {
                 transactionTemplate.executeWithoutResult(status -> appendCancelled()));
         Throwable wrongMember = Assertions.catchThrowable(() -> transactionTemplate.executeWithoutResult(status ->
                 appendAccepted(FIRST_EVENT_ID, ORDER_ID, OTHER_ORDER_ID, "correlation")));
-        transactionTemplate.executeWithoutResult(status -> {
-            appendAccepted();
-            appendAccepted();
-        });
+        List<OrderEvent> savedAndReplayed = transactionTemplate.execute(status ->
+                List.of(appendAccepted(), appendAccepted()));
         Throwable changedPayload = Assertions.catchThrowable(() -> transactionTemplate.executeWithoutResult(status ->
                 appendAccepted(FIRST_EVENT_ID, ORDER_ID, MEMBER_ID, "different-correlation")));
         Throwable changedEventId = Assertions.catchThrowable(() -> transactionTemplate.executeWithoutResult(status ->
@@ -320,6 +318,9 @@ class TypedOutboxIntegrationTest {
         Assertions.assertThat(wrongMember).isInstanceOf(IllegalStateException.class);
         Assertions.assertThat(changedPayload).isInstanceOf(IllegalStateException.class);
         Assertions.assertThat(changedEventId).isInstanceOf(IllegalStateException.class);
+        Assertions.assertThat(savedAndReplayed).hasSize(2);
+        Assertions.assertThat(savedAndReplayed.getFirst().eventId()).isEqualTo(FIRST_EVENT_ID);
+        Assertions.assertThat(savedAndReplayed.getLast()).isEqualTo(savedAndReplayed.getFirst());
         Assertions.assertThat(outboxDeliveryStore.backlog().unsentCount()).isEqualTo(1);
         Assertions.assertThat(jdbcClient.sql("SELECT business_key FROM ec.outbox_events WHERE event_id = :eventId")
                 .param("eventId", FIRST_EVENT_ID).query(String.class).single())
@@ -352,6 +353,7 @@ class TypedOutboxIntegrationTest {
         // Then
         Assertions.assertThat(lockedFailure).isInstanceOf(ExecutionException.class)
                 .hasCauseInstanceOf(IllegalStateException.class);
+        Assertions.assertThat(lockedFailure.getCause()).hasMessage("Outboxの永続化に失敗しました").hasNoCause();
         Assertions.assertThat(outboxDeliveryStore.backlog().unsentCount()).isEqualTo(1);
     }
 
@@ -492,21 +494,21 @@ class TypedOutboxIntegrationTest {
                 .param("orderId", orderId).query(Long.class).single();
     }
 
-    private void appendAccepted() {
-        appendAccepted(FIRST_EVENT_ID, ORDER_ID);
+    private OrderEvent appendAccepted() {
+        return appendAccepted(FIRST_EVENT_ID, ORDER_ID);
     }
 
-    private void appendAccepted(UUID eventId, UUID orderId) {
-        appendAccepted(eventId, orderId, MEMBER_ID, "correlation");
+    private OrderEvent appendAccepted(UUID eventId, UUID orderId) {
+        return appendAccepted(eventId, orderId, MEMBER_ID, "correlation");
     }
 
-    private void appendAccepted(UUID eventId, UUID orderId, UUID memberId, String correlationId) {
-        orderEventOutbox.append(new OrderEvent(eventId, orderId, memberId, 1, OCCURRED_AT,
+    private OrderEvent appendAccepted(UUID eventId, UUID orderId, UUID memberId, String correlationId) {
+        return orderEventOutbox.save(new OrderEvent(eventId, orderId, memberId, 1, OCCURRED_AT,
                 correlationId, new OrderEvent.Accepted(CHECKOUT_ID, null, 0)));
     }
 
     private void appendCancelled() {
-        orderEventOutbox.append(new OrderEvent(SECOND_EVENT_ID, ORDER_ID, MEMBER_ID, 2, OCCURRED_AT,
+        orderEventOutbox.save(new OrderEvent(SECOND_EVENT_ID, ORDER_ID, MEMBER_ID, 2, OCCURRED_AT,
                 "correlation", new OrderEvent.Cancelled("fixture-cancellation", null, 0)));
     }
 
@@ -517,7 +519,7 @@ class TypedOutboxIntegrationTest {
                 "試験商品", RETURN_ID, "試験分類");
         OrderEvent.ShipmentLine line = new OrderEvent.ShipmentLine(LINE_ID, OrderEvent.LineType.PRODUCT,
                 product, 1, amounts, 1000, 0, 1);
-        orderEventOutbox.append(new OrderEvent(shippedEventId, orderId, MEMBER_ID, 2, OCCURRED_AT,
+        orderEventOutbox.save(new OrderEvent(shippedEventId, orderId, MEMBER_ID, 2, OCCURRED_AT,
                 "correlation", new OrderEvent.Shipped(SHIPMENT_ID, null, amounts, 1, "fixture-v1", List.of(line))));
     }
 
@@ -525,7 +527,7 @@ class TypedOutboxIntegrationTest {
         OrderEvent.Amounts amounts = new OrderEvent.Amounts(100, 0, 100, 10, 90);
         OrderEvent.RefundLine line = new OrderEvent.RefundLine(LINE_ID, OrderEvent.LineType.PRODUCT,
                 1, 1, amounts, 1000, 0, 1);
-        orderEventOutbox.append(new OrderEvent(THIRD_EVENT_ID, orderId, MEMBER_ID, sequence, OCCURRED_AT,
+        orderEventOutbox.save(new OrderEvent(THIRD_EVENT_ID, orderId, MEMBER_ID, sequence, OCCURRED_AT,
                 "correlation", new OrderEvent.Refunded(RETURN_ID, shipmentId, amounts, 0, 1, List.of(line))));
     }
 }

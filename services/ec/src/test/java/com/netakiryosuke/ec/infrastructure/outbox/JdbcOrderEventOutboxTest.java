@@ -22,7 +22,7 @@ class JdbcOrderEventOutboxTest {
         OrderEvent event = new OrderEvent(eventId, orderId, memberId, 1, Instant.EPOCH,
                 "correlation", new OrderEvent.Accepted(orderId, null, 0));
         // When
-        Throwable failure = Assertions.catchThrowable(() -> orderEventOutbox.append(event));
+        Throwable failure = Assertions.catchThrowable(() -> orderEventOutbox.save(event));
         // Then
         Assertions.assertThat(failure).isInstanceOf(IllegalStateException.class);
         Mockito.verifyNoInteractions(dataSource);

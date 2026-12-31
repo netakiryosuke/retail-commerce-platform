@@ -23,18 +23,26 @@ public class JdbcOrderEventOutbox implements OrderEventOutbox {
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public void append(OrderEvent event) {
+    public OrderEvent save(OrderEvent event) {
         if (!TransactionSynchronizationManager.isActualTransactionActive()
                 || !TransactionSynchronizationManager.hasResource(dataSource)
                 || TransactionSynchronizationManager.isCurrentTransactionReadOnly()) {
             throw new IllegalStateException("ECの業務書込TXが必要です");
         }
         String payload = encoder.encode(event);
+        if (!persistLocked(event, payload)) {
+            throw new IllegalStateException("Outboxの永続化に失敗しました");
+        }
+        return event;
+    }
+
+    private boolean persistLocked(OrderEvent event, String payload) {
         try {
             appendLocked(event, payload);
+            return true;
         } catch (DataAccessException exception) {
-            // DBエラーの詳細にイベントの生値を含めず、呼出元TXで失敗として扱う。
-            throw new IllegalStateException("Outboxの永続化に失敗しました");
+            // DB由来の例外に生イベントやSQLの値が入るため、結果だけを安全なTX失敗境界へ渡す。
+            return false;
         }
     }
 

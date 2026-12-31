@@ -1982,6 +1982,18 @@
       "reason": "#106 Outbox KafkaOperations利用のためBoot管理のSpring Kafka依存を追加。#229追加承認済み実測指紋のみ。"
     },
     {
+      "module": ".",
+      "ruleId": "maven.check-scope-change",
+      "file": "services/product-master/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/executions/migrations/configuration/files",
+      "fingerprint": "b3e6a1853d75284962699a0ae015d4f9c473115743c217e0c2543937967eb4d9",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T21:14:02Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/244#issuecomment-8265581578",
+      "reason": "#50/#243 商品マスタV3 migration SQLを既存Harness検査対象に追加。#244承認済み実測指紋のみ。"
+    },
+    {
       "module": "services/member",
       "ruleId": "java.exception-cause",
       "file": "src/main/java/com/netakiryosuke/member/security/CustomerIssuerProperties.java",

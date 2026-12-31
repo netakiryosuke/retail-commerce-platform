@@ -2,6 +2,10 @@ name: Web CI
 on:
   pull_request:
     branches: [main]
+    paths:
+      - '**'
+      - '!services/**'
+      - 'services/**/src/main/openapi/**'
   push:
     branches: [main]
 permissions:
@@ -12,7 +16,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      targets: ${{ steps.select.outputs.web }}
+      targets: ${{ steps.select.outputs.targets }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -21,12 +25,18 @@ jobs:
       - id: select
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: node .github/actions/ci-targets.mjs
+        run: |
+          targets=(storefront member-admin)
+          git cat-file -e "$BASE_SHA^{commit}"
+          for name in admin core-admin; do
+            if [[ -d apps/$name ]] || git cat-file -e "$BASE_SHA:apps/$name" 2>/dev/null; then
+              targets+=("$name")
+            fi
+          done
+          printf 'targets=%s\n' "$(jq -cn --args '$ARGS.positional' "${targets[@]}")" >> "$GITHUB_OUTPUT"
 
   verify:
     needs: discover
-    if: needs.discover.outputs.targets != '[]'
     strategy:
       fail-fast: false
       matrix:
@@ -59,17 +69,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Require target discovery and all applicable checks
+      - name: Require all Web checks
         env:
           DISCOVER_RESULT: ${{ needs.discover.result }}
           VERIFY_RESULT: ${{ needs.verify.result }}
-          TARGETS: ${{ needs.discover.outputs.targets }}
         run: |
           test "$DISCOVER_RESULT" = success
-          if [[ "$TARGETS" == '[]' ]]; then
-            test "$VERIFY_RESULT" = skipped
-            echo '変更対象の通常検査なし。'
-          else
-            test -n "$TARGETS"
-            test "$VERIFY_RESULT" = success
-          fi
+          test "$VERIFY_RESULT" = success

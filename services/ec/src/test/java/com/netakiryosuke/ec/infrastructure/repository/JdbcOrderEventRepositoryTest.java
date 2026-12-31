@@ -1,6 +1,7 @@
-package com.netakiryosuke.ec.infrastructure.outbox;
+package com.netakiryosuke.ec.infrastructure.repository;
 
 import com.netakiryosuke.ec.domain.event.OrderEvent;
+import com.netakiryosuke.ec.infrastructure.serialization.OrderEventJsonEncoder;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;

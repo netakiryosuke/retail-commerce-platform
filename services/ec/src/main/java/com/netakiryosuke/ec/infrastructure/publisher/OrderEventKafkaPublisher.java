@@ -1,25 +1,28 @@
-package com.netakiryosuke.ec.infrastructure.outbox;
+package com.netakiryosuke.ec.infrastructure.publisher;
 
+import com.netakiryosuke.ec.infrastructure.configuration.OutboxPublisherProperties;
+import com.netakiryosuke.ec.infrastructure.dao.OutboxDeliveryDao.ClaimedOutboxEvent;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.springframework.kafka.core.KafkaOperations;
 import org.springframework.kafka.support.SendResult;
 
-class OrderEventKafkaPublisher {
-    private static final String TOPIC = "retail.ec.order-events.v1";
-    private static final long ACK_TIMEOUT_SECONDS = 40;
+public class OrderEventKafkaPublisher {
     private final KafkaOperations<String, String> kafkaOperations;
+    private final OutboxPublisherProperties properties;
 
-    OrderEventKafkaPublisher(KafkaOperations<String, String> kafkaOperations) {
+    public OrderEventKafkaPublisher(KafkaOperations<String, String> kafkaOperations,
+            OutboxPublisherProperties properties) {
         this.kafkaOperations = kafkaOperations;
+        this.properties = properties;
     }
 
-    boolean publish(ClaimedOutboxEvent event) {
+    public boolean publish(ClaimedOutboxEvent event) {
         try {
             SendResult<String, String> result = kafkaOperations
-                    .send(TOPIC, event.orderId().toString(), event.payload())
-                    .get(ACK_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                    .send(properties.topic(), event.orderId().toString(), event.payload())
+                    .get(properties.ackTimeout().toNanos(), TimeUnit.NANOSECONDS);
             return result != null && result.getRecordMetadata() != null && result.getRecordMetadata().hasOffset();
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();

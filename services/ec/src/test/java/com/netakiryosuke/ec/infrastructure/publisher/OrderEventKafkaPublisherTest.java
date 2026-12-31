@@ -1,5 +1,8 @@
-package com.netakiryosuke.ec.infrastructure.outbox;
+package com.netakiryosuke.ec.infrastructure.publisher;
 
+import com.netakiryosuke.ec.infrastructure.configuration.OutboxPublisherProperties;
+import com.netakiryosuke.ec.infrastructure.dao.OutboxDeliveryDao.ClaimedOutboxEvent;
+import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -15,14 +18,16 @@ import org.springframework.kafka.core.KafkaOperations;
 import org.springframework.kafka.support.SendResult;
 
 class OrderEventKafkaPublisherTest {
-    private static final String TOPIC = "retail.ec.order-events.v1";
+    private static final String TOPIC = "retail.ec.fixture-orders.v1";
+    private static final Duration ACK_TIMEOUT = Duration.ofMillis(1250);
     private final KafkaOperations<String, String> kafkaOperations = Mockito.mock();
-    private final OrderEventKafkaPublisher publisher = new OrderEventKafkaPublisher(kafkaOperations);
+    private final OrderEventKafkaPublisher publisher = new OrderEventKafkaPublisher(kafkaOperations,
+            new OutboxPublisherProperties(TOPIC, ACK_TIMEOUT));
     private final ClaimedOutboxEvent event = new ClaimedOutboxEvent(UUID.randomUUID(),
             UUID.randomUUID(), UUID.randomUUID(), 1, "{\"fixture\":true}");
 
     @Test
-    @DisplayName("固定topicと正本注文IDキー・元のJSONでACKされた結果だけ成功とする")
+    @DisplayName("設定topicと正本注文IDキー・元のJSONでACKされた結果だけ成功とする")
     void publishOriginalRecord() {
         // Given
         ProducerRecord<String, String> record = new ProducerRecord<>(TOPIC, event.orderId().toString(), event.payload());
@@ -69,19 +74,19 @@ class OrderEventKafkaPublisherTest {
     }
 
     @Test
-    @DisplayName("40秒のACK待機上限でタイムアウトした場合は成功としない")
+    @DisplayName("設定されたACK待機上限でタイムアウトした場合は成功としない")
     void acknowledgementTimeout() throws Exception {
         // Given
         CompletableFuture<SendResult<String, String>> future = Mockito.mock();
         Mockito.when(kafkaOperations.send(TOPIC, event.orderId().toString(), event.payload())).thenReturn(future);
-        Mockito.when(future.get(40, TimeUnit.SECONDS)).thenThrow(new TimeoutException());
+        Mockito.when(future.get(ACK_TIMEOUT.toNanos(), TimeUnit.NANOSECONDS)).thenThrow(new TimeoutException());
 
         // When
         boolean acknowledged = publisher.publish(event);
 
         // Then
         Assertions.assertThat(acknowledged).isFalse();
-        Mockito.verify(future).get(40, TimeUnit.SECONDS);
+        Mockito.verify(future).get(ACK_TIMEOUT.toNanos(), TimeUnit.NANOSECONDS);
     }
 
     @Test
@@ -90,7 +95,7 @@ class OrderEventKafkaPublisherTest {
         // Given
         CompletableFuture<SendResult<String, String>> future = Mockito.mock();
         Mockito.when(kafkaOperations.send(TOPIC, event.orderId().toString(), event.payload())).thenReturn(future);
-        Mockito.when(future.get(40, TimeUnit.SECONDS)).thenThrow(new InterruptedException());
+        Mockito.when(future.get(ACK_TIMEOUT.toNanos(), TimeUnit.NANOSECONDS)).thenThrow(new InterruptedException());
 
         // When
         boolean acknowledged;

@@ -1,4 +1,4 @@
-package com.netakiryosuke.ec.infrastructure.outbox;
+package com.netakiryosuke.ec.infrastructure.serialization;
 
 import com.netakiryosuke.ec.domain.event.OrderEvent;
 import java.nio.file.Files;

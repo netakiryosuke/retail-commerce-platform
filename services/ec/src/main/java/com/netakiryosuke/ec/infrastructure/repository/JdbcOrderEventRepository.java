@@ -1,7 +1,8 @@
-package com.netakiryosuke.ec.infrastructure.outbox;
+package com.netakiryosuke.ec.infrastructure.repository;
 
 import com.netakiryosuke.ec.domain.event.OrderEvent;
 import com.netakiryosuke.ec.domain.repository.OrderEventRepository;
+import com.netakiryosuke.ec.infrastructure.serialization.OrderEventJsonEncoder;
 import java.sql.Types;
 import java.util.UUID;
 import org.springframework.dao.DataAccessException;

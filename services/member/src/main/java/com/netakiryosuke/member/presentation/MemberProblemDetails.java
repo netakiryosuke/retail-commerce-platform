@@ -1,4 +1,4 @@
-package com.netakiryosuke.member.http;
+package com.netakiryosuke.member.presentation;
 
 import java.net.URI;
 import java.util.UUID;

@@ -1,4 +1,4 @@
-package com.netakiryosuke.member.controller;
+package com.netakiryosuke.member.presentation;
 
 import com.netakiryosuke.member.application.service.MemberApplicationService;
 import com.netakiryosuke.member.domain.entity.Member;

@@ -1,6 +1,6 @@
 package com.netakiryosuke.member.security;
 
-import com.netakiryosuke.member.http.MemberProblemDetails;
+import com.netakiryosuke.member.presentation.MemberProblemDetails;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;

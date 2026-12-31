@@ -1,4 +1,4 @@
-package com.netakiryosuke.member.controller;
+package com.netakiryosuke.member.presentation;
 
 import java.util.Set;
 import org.assertj.core.api.Assertions;

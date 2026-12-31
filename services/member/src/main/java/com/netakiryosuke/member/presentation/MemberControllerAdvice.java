@@ -1,7 +1,6 @@
-package com.netakiryosuke.member.controller;
+package com.netakiryosuke.member.presentation;
 
 import com.netakiryosuke.member.application.service.MemberNotFoundException;
-import com.netakiryosuke.member.http.MemberProblemDetails;
 import com.netakiryosuke.member.security.IdentityUnavailableException;
 import java.time.ZonedDateTime;
 import java.util.LinkedHashSet;

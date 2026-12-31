@@ -1,5 +1,6 @@
-package com.netakiryosuke.member.application.service;
+package com.netakiryosuke.member.configuration;
 
+import com.netakiryosuke.member.application.service.CustomerMemberLookup;
 import com.netakiryosuke.member.domain.repository.MemberIdentityLinkRepository;
 import com.netakiryosuke.member.domain.repository.MemberRepository;
 import com.netakiryosuke.member.security.AuthenticatedIdentityProvider;

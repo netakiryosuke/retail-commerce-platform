@@ -13,7 +13,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
-class CustomerMemberLookup {
+public class CustomerMemberLookup {
     private final AuthenticatedIdentityProvider authenticatedIdentityProvider;
     private final MemberIdentityLinkRepository memberIdentityLinkRepository;
     private final MemberRepository memberRepository;
@@ -21,7 +21,7 @@ class CustomerMemberLookup {
     private Member resolvedMember;
     private VerifiedEmail resolvedEmail;
 
-    CustomerMemberLookup(AuthenticatedIdentityProvider authenticatedIdentityProvider,
+    public CustomerMemberLookup(AuthenticatedIdentityProvider authenticatedIdentityProvider,
             MemberIdentityLinkRepository memberIdentityLinkRepository, MemberRepository memberRepository,
             PlatformTransactionManager transactionManager) {
         this.authenticatedIdentityProvider = authenticatedIdentityProvider;

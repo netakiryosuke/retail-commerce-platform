@@ -14,11 +14,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-class SkuCostApplicationService {
+public class SkuCostApplicationService {
     private static final int MAX_BATCH_SIZE = 100;
     private final SkuCostRepository skuCostRepository;
 
-    SkuCostApplicationService(SkuCostRepository skuCostRepository) {
+    public SkuCostApplicationService(SkuCostRepository skuCostRepository) {
         this.skuCostRepository = skuCostRepository;
     }
 

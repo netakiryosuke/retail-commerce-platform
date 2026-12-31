@@ -56,11 +56,20 @@ docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U mock_psp_app -d mock_psp
 if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
   db_address=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker compose ps -q db)")
   [[ "$db_address" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
+  fixture_marker=$(openssl rand -hex 32)
+  docker compose exec -T db psql -X -q -v ON_ERROR_STOP=1 -U mock_psp_app -d mock_psp \
+    -v "fixture_marker=$fixture_marker" <<'SQL'
+CREATE TABLE mock_psp.psp_ci_fixture_guard (
+    marker VARCHAR(64) PRIMARY KEY
+);
+INSERT INTO mock_psp.psp_ci_fixture_guard (marker) VALUES (:'fixture_marker');
+SQL
   MOCK_PSP_JDBC_TEST_ISOLATED=true \
+    MOCK_PSP_JDBC_TEST_MARKER="$fixture_marker" \
     MOCK_PSP_JDBC_TEST_URL="jdbc:postgresql://$db_address:5432/mock_psp" \
     MOCK_PSP_JDBC_TEST_USER=mock_psp_app \
     MOCK_PSP_JDBC_TEST_PASSWORD="$MOCK_PSP_PASSWORD" \
-    ./mvnw -B -ntp -Dtest=JdbcAuthorizationRepositoryIntegrationTest test
+    ./mvnw -B -ntp -Dtest=JdbcAuthorizationRepositoryIntegrationTest,GuardedPspFixtureDataSourceTest test
 fi
 
 echo '実DB停止時に情報を漏らさず503を返し、DBのみ再開後に同じアプリで回復する'

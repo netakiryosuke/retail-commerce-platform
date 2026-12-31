@@ -5,6 +5,7 @@ import com.netakiryosuke.mockpsp.domain.entity.AuthorizationAcceptance;
 import com.netakiryosuke.mockpsp.domain.entity.PspOperation;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationId;
 import com.netakiryosuke.mockpsp.domain.valueobject.MerchantAttemptId;
+import java.time.Instant;
 import java.util.Optional;
 
 public interface AuthorizationRepository {
@@ -16,5 +17,5 @@ public interface AuthorizationRepository {
 
     void insert(AuthorizationAcceptance acceptance, PspOperation authorizationOperation);
 
-    void update(Authorization authorization, long expectedVersion, Optional<PspOperation> newOperation);
+    void update(Authorization authorization, long expectedVersion, Instant observedAt, Optional<PspOperation> newOperation);
 }

@@ -35,6 +35,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -42,7 +43,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -59,17 +59,14 @@ class JdbcAuthorizationRepositoryIntegrationTest {
     @BeforeEach
     void setUp() {
         Assertions.assertThat(System.getenv("MOCK_PSP_JDBC_TEST_ISOLATED")).isEqualTo("true");
-        DriverManagerDataSource dataSource = new DriverManagerDataSource(
+        GuardedPspFixtureDataSource dataSource = GuardedPspFixtureDataSource.create(
                 System.getenv("MOCK_PSP_JDBC_TEST_URL"),
                 System.getenv("MOCK_PSP_JDBC_TEST_USER"),
-                System.getenv("MOCK_PSP_JDBC_TEST_PASSWORD"));
+                System.getenv("MOCK_PSP_JDBC_TEST_PASSWORD"),
+                System.getenv("MOCK_PSP_JDBC_TEST_MARKER"));
         jdbcTemplate = new NamedParameterJdbcTemplate(dataSource);
-        String currentDatabase = jdbcTemplate.getJdbcTemplate().queryForObject("SELECT current_database()", String.class);
-        String currentUser = jdbcTemplate.getJdbcTemplate().queryForObject("SELECT current_user", String.class);
-        Assertions.assertThat(currentDatabase).isEqualTo("mock_psp");
-        Assertions.assertThat(currentUser).isEqualTo("mock_psp_app");
         operationRepository = new JdbcPspOperationRepository(jdbcTemplate);
-        authorizationRepository = new JdbcAuthorizationRepository(jdbcTemplate, operationRepository);
+        authorizationRepository = new JdbcAuthorizationRepository(jdbcTemplate);
         transactions = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
         transactions.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         transactions.setTimeout(20);
@@ -163,16 +160,16 @@ class JdbcAuthorizationRepositoryIntegrationTest {
                 Fixture fixture = seed();
                 Authorization initial = insertAuthorized(fixture);
                 Authorization pending = initial.beginCapture(captureId, AMOUNT, succeededAt(completedAt), claimedAt);
-                authorizationRepository.update(pending, initial.version(), Optional.of(operation(fixture,
+                authorizationRepository.update(pending, initial.version(), claimedAt, Optional.of(operation(fixture,
                         PspOperationType.CAPTURE, captureId.value(), claimedAt)));
                 Authorization restored = authorizationRepository.findByIdForUpdate(fixture.merchantId(),
                         fixture.authorizationId()).orElseThrow();
                 Authorization completed = restored.resolve(completedAt);
-                authorizationRepository.update(completed, restored.version(), Optional.empty());
+                authorizationRepository.update(completed, restored.version(), completedAt, Optional.empty());
                 Authorization saved = authorizationRepository.findById(fixture.merchantId(),
                         fixture.authorizationId()).orElseThrow();
                 Throwable staleUpdate = Assertions.catchThrowable(
-                        () -> authorizationRepository.update(pending, initial.version(), Optional.empty()));
+                        () -> authorizationRepository.update(pending, initial.version(), claimedAt, Optional.empty()));
                 return new CaptureRoundTrip(restored, saved, staleUpdate);
             } finally {
                 transaction.setRollbackOnly();
@@ -204,16 +201,89 @@ class JdbcAuthorizationRepositoryIntegrationTest {
         Assertions.assertThat(result.authorizationVoid()).isNull();
     }
 
+    @Test
+    @DisplayName("期限前にEXPIREDへ置換したり版を飛ばした状態を保存できない")
+    void rejectsArbitraryReplacement() {
+        // Given
+        Instant expiry = NOW.plus(VALIDITY);
+        // When
+        List<Throwable> failures = transactions.execute(transaction -> {
+            try {
+                Fixture fixture = seed();
+                Authorization initial = insertAuthorized(fixture);
+                Authorization earlyExpiry = new Authorization(initial.id(), initial.paymentMethodId(), initial.merchantId(),
+                        initial.merchantAttemptId(), initial.amount(), AuthorizationState.EXPIRED, initial.decision(),
+                        expiry, initial.version() + 1, null, null);
+                Authorization skippedVersion = new Authorization(initial.id(), initial.paymentMethodId(), initial.merchantId(),
+                        initial.merchantAttemptId(), initial.amount(), AuthorizationState.EXPIRED, initial.decision(),
+                        expiry, initial.version() + 2, null, null);
+                Throwable premature = Assertions.catchThrowable(() -> authorizationRepository.update(
+                        earlyExpiry, initial.version(), NOW, Optional.empty()));
+                Throwable skipped = Assertions.catchThrowable(() -> authorizationRepository.update(
+                        skippedVersion, initial.version(), expiry, Optional.empty()));
+                return List.of(premature, skipped);
+            } finally {
+                transaction.setRollbackOnly();
+            }
+        });
+        // Then
+        Assertions.assertThat(failures).allSatisfy(failure -> Assertions.assertThat(failure)
+                .isInstanceOf(IllegalStateException.class));
+    }
+
+    @Test
+    @DisplayName("voidの遅延確定を復元でき、同一商店の受付証跡がない履歴は拒否する")
+    void validatesPersistedVoidClaimEvidence() {
+        // Given
+        Instant completion = NOW.plus(VALIDITY).plusSeconds(10);
+        // When
+        VoidRoundTrip result = transactions.execute(transaction -> {
+            try {
+                Fixture fixture = seed();
+                Authorization initial = insertAuthorized(fixture);
+                Authorization pending = initial.beginVoid(succeededAt(completion), NOW);
+                PspOperation voidOperation = operation(fixture, PspOperationType.VOID, fixture.authorizationId().value(), NOW);
+                authorizationRepository.update(pending, initial.version(), NOW, Optional.of(voidOperation));
+                Authorization restored = authorizationRepository.findByIdForUpdate(fixture.merchantId(),
+                        fixture.authorizationId()).orElseThrow();
+                Authorization completed = restored.resolve(completion);
+                authorizationRepository.update(completed, restored.version(), completion, Optional.empty());
+                Authorization saved = authorizationRepository.findById(fixture.merchantId(),
+                        fixture.authorizationId()).orElseThrow();
+                jdbcTemplate.update("""
+                        UPDATE mock_psp.psp_operations SET merchant_id = :otherMerchant
+                        WHERE merchant_id = :merchantId AND operation = 'VOID' AND result_ref = :resultReference
+                        """, Map.of("merchantId", fixture.merchantId(), "otherMerchant", "unrelated-merchant",
+                        "resultReference", fixture.authorizationId().value().toString()));
+                Throwable missingEvidence = Assertions.catchThrowable(() -> authorizationRepository.findById(
+                        fixture.merchantId(), fixture.authorizationId()));
+                Throwable foreignReplay = Assertions.catchThrowable(() -> operationRepository.find(
+                        "unrelated-merchant", PspOperationType.VOID, voidOperation.keyHash()));
+                return new VoidRoundTrip(saved, missingEvidence, foreignReplay);
+            } finally {
+                transaction.setRollbackOnly();
+            }
+        });
+        // Then
+        Assertions.assertThat(result.saved().state()).isEqualTo(AuthorizationState.VOIDED);
+        Assertions.assertThat(result.saved().authorizationVoid().completedAt()).isEqualTo(completion);
+        Assertions.assertThat(result.missingEvidence()).isInstanceOf(IllegalStateException.class);
+        Assertions.assertThat(result.foreignReplay()).isInstanceOf(IllegalStateException.class);
+    }
+
     private Authorization runCaptureVoidRace(Fixture fixture, CaptureId captureId) throws Exception {
         CountDownLatch claimed = new CountDownLatch(1);
         CountDownLatch allowCommit = new CountDownLatch(1);
         CountDownLatch contenderStarted = new CountDownLatch(1);
+        AtomicInteger winnerPid = new AtomicInteger();
+        AtomicInteger contenderPid = new AtomicInteger();
         try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
             Future<?> winner = executor.submit(() -> transactions.executeWithoutResult(transaction -> {
+                winnerPid.set(currentPid());
                 Authorization current = authorizationRepository.findByIdForUpdate(fixture.merchantId(),
                         fixture.authorizationId()).orElseThrow();
                 Authorization pending = current.beginCapture(captureId, AMOUNT, succeededAt(NOW.plusSeconds(30)), NOW);
-                authorizationRepository.update(pending, current.version(),
+                authorizationRepository.update(pending, current.version(), NOW,
                         Optional.of(operation(fixture, PspOperationType.CAPTURE, captureId.value(), NOW)));
                 claimed.countDown();
                 await(allowCommit);
@@ -221,6 +291,7 @@ class JdbcAuthorizationRepositoryIntegrationTest {
             try {
                 await(claimed);
                 Future<?> contender = executor.submit(() -> transactions.executeWithoutResult(transaction -> {
+                    contenderPid.set(currentPid());
                     contenderStarted.countDown();
                     Authorization current = authorizationRepository.findByIdForUpdate(fixture.merchantId(),
                             fixture.authorizationId()).orElseThrow();
@@ -229,7 +300,7 @@ class JdbcAuthorizationRepositoryIntegrationTest {
                     transaction.setRollbackOnly();
                 }));
                 await(contenderStarted);
-                awaitBlockedTransaction();
+                awaitBlockedTransaction(winnerPid.get(), contenderPid.get());
                 allowCommit.countDown();
                 winner.get(15, TimeUnit.SECONDS);
                 contender.get(15, TimeUnit.SECONDS);
@@ -261,6 +332,12 @@ class JdbcAuthorizationRepositoryIntegrationTest {
         Authorization restored,
         Authorization saved,
         Throwable staleUpdate
+    ) {}
+
+    private record VoidRoundTrip(
+        Authorization saved,
+        Throwable missingEvidence,
+        Throwable foreignReplay
     ) {}
 
     private Fixture seed() {
@@ -332,14 +409,21 @@ class JdbcAuthorizationRepositoryIntegrationTest {
         }
     }
 
-    private void awaitBlockedTransaction() throws InterruptedException {
+    private int currentPid() {
+        Integer pid = jdbcTemplate.getJdbcTemplate().queryForObject("SELECT pg_backend_pid()", Integer.class);
+        if (pid == null || pid <= 0) {
+            throw new IllegalStateException("Fixture backend PID missing");
+        }
+        return pid;
+    }
+
+    private void awaitBlockedTransaction(int winnerPid, int contenderPid) throws InterruptedException {
+        Assertions.assertThat(winnerPid).isPositive();
+        Assertions.assertThat(contenderPid).isPositive().isNotEqualTo(winnerPid);
         for (int attempt = 0; attempt < 100; attempt++) {
-            Boolean blocked = jdbcTemplate.getJdbcTemplate().queryForObject("""
-                    SELECT EXISTS (
-                        SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
-                        AND usename = current_user AND cardinality(pg_blocking_pids(pid)) > 0
-                    )
-                    """, Boolean.class);
+            Boolean blocked = jdbcTemplate.queryForObject("""
+                    SELECT :winnerPid = ANY(pg_blocking_pids(:contenderPid))
+                    """, Map.of("winnerPid", winnerPid, "contenderPid", contenderPid), Boolean.class);
             if (Boolean.TRUE.equals(blocked)) {
                 return;
             }

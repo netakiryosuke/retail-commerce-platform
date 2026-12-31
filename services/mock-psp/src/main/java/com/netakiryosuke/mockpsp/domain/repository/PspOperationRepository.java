@@ -7,6 +7,4 @@ import java.util.Optional;
 
 public interface PspOperationRepository {
     Optional<PspOperation> find(String merchantId, PspOperationType operation, OperationDigest keyHash);
-
-    void insert(PspOperation operation);
 }

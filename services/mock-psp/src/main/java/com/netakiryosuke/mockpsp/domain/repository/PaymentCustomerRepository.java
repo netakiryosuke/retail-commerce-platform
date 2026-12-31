@@ -1,9 +1,9 @@
 package com.netakiryosuke.mockpsp.domain.repository;
 
 import com.netakiryosuke.mockpsp.domain.entity.PaymentCustomer;
-import com.netakiryosuke.mockpsp.domain.valueobject.PaymentMethodId;
+import com.netakiryosuke.mockpsp.domain.valueobject.PaymentCustomerId;
 import java.util.Optional;
 
 public interface PaymentCustomerRepository {
-    Optional<PaymentCustomer> findActiveForUpdateByMerchantIdAndPaymentMethodId(String merchantId, PaymentMethodId paymentMethodId);
+    Optional<PaymentCustomer> findForUpdateByMerchantIdAndId(String merchantId, PaymentCustomerId paymentCustomerId);
 }

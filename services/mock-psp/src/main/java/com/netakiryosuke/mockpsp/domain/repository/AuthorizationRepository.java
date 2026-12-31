@@ -13,9 +13,7 @@ public interface AuthorizationRepository {
     Optional<Authorization> findForUpdateByMerchantIdAndId(String merchantId, AuthorizationId authorizationId);
 
     /**
-     * ApplicationServiceの単一TXで受付またはロック済み正本から検証したDomain遷移を保存する。
-     * 既存与信の更新前に業務遷移・期待版・操作証跡を照合し、同じTXで関連履歴も保存すること。
-     * Repositoryの保存だけでは業務操作を成立させない。
+     * 操作証跡と受付時刻を別表に保持するため、関連する確認消費・操作記録と同じTXで保存する。
      */
     Authorization save(Authorization authorization);
 }

@@ -31,15 +31,14 @@ public class JdbcPaymentCustomerRepository implements PaymentCustomerRepository 
     }
 
     @Override
-    public Optional<PaymentCustomer> findActiveForUpdateByMerchantIdAndPaymentMethodId(String merchantId, PaymentMethodId paymentMethodId) {
+    public Optional<PaymentCustomer> findForUpdateByMerchantIdAndId(String merchantId, PaymentCustomerId paymentCustomerId) {
         PspJdbcTransaction.require(dataSource, jdbcClient);
         Optional<PaymentCustomerRow> parent = jdbcClient.sql("""
                 SELECT payment_customer_row.id, payment_customer_row.merchant_id, payment_customer_row.merchant_reference
                 FROM mock_psp.payment_customers AS payment_customer_row
-                INNER JOIN mock_psp.payment_methods AS selected_method ON selected_method.customer_id = payment_customer_row.id
-                WHERE selected_method.id = :paymentMethodId AND payment_customer_row.merchant_id = :merchantId
-                FOR UPDATE OF payment_customer_row
-                """).params(Map.of("paymentMethodId", paymentMethodId.value(), "merchantId", merchantId))
+                WHERE payment_customer_row.id = :paymentCustomerId AND payment_customer_row.merchant_id = :merchantId
+                FOR UPDATE
+                """).params(Map.of("paymentCustomerId", paymentCustomerId.value(), "merchantId", merchantId))
                 .query(JdbcPaymentCustomerRepository::mapCustomerRow).optional();
         if (parent.isEmpty()) {
             return Optional.empty();
@@ -53,11 +52,6 @@ public class JdbcPaymentCustomerRepository implements PaymentCustomerRepository 
                 FOR UPDATE
                 """).param("paymentCustomerId", customerRow.paymentCustomerId().value())
                 .query(JdbcPaymentCustomerRepository::mapPaymentMethod).list();
-        boolean selectedActive = paymentMethods.stream().anyMatch(paymentMethod ->
-                paymentMethod.id().equals(paymentMethodId) && paymentMethod.state() == PaymentMethodState.ACTIVE);
-        if (!selectedActive) {
-            return Optional.empty();
-        }
         return Optional.of(new PaymentCustomer(customerRow.paymentCustomerId(), customerRow.merchantId(),
                 customerRow.merchantCustomerReference(), paymentMethods));
     }

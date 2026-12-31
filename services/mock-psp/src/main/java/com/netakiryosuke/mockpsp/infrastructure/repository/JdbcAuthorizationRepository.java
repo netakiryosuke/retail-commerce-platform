@@ -114,7 +114,7 @@ public class JdbcAuthorizationRepository implements AuthorizationRepository {
         long versionAdvance = replacement.version() - current.version();
         boolean newCapture = current.capture() == null && replacement.capture() != null;
         boolean newVoid = current.authorizationVoid() == null && replacement.authorizationVoid() != null;
-        // Domainのresolveは1版、resolveに続くcapture/void開始は最大2版進む。業務遷移の可否はApplicationServiceが検証する。
+        // Domainのresolveは1版、resolveに続くcapture/void開始は最大2版進む。業務遷移の可否はDomainが判断する。
         if ((newCapture && newVoid) || (versionAdvance != 1 && (versionAdvance != 2 || newCapture == newVoid))) {
             throw new IllegalStateException("Authorization version conflict");
         }
@@ -153,8 +153,13 @@ public class JdbcAuthorizationRepository implements AuthorizationRepository {
                 INSERT INTO mock_psp.authorizations
                     (id, method_id, merchant_id, merchant_attempt_id, amount, currency, state, final_outcome,
                      effective_at, planned_expires_at, expires_at, failure_code, version)
-                VALUES (:authorizationId, :paymentMethodId, :merchantId, :merchantAttemptId, :amount, :currency,
-                        :state, :finalOutcome, :effectiveAt, :plannedExpiresAt, :expiresAt, :failureCode, :version)
+                SELECT :authorizationId, payment_method_row.id, payment_customer_row.merchant_id,
+                       :merchantAttemptId, :amount, :currency, :state, :finalOutcome, :effectiveAt,
+                       :plannedExpiresAt, :expiresAt, :failureCode, :version
+                FROM mock_psp.payment_methods AS payment_method_row
+                INNER JOIN mock_psp.payment_customers AS payment_customer_row
+                    ON payment_customer_row.id = payment_method_row.customer_id
+                WHERE payment_method_row.id = :paymentMethodId AND payment_customer_row.merchant_id = :merchantId
                 """).paramSource(parameters).update();
         if (inserted != 1) {
             throw new IllegalStateException("PSP write state conflict");

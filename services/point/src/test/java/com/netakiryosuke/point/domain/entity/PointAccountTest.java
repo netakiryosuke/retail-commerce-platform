@@ -1,0 +1,267 @@
+package com.netakiryosuke.point.domain.entity;
+
+import com.netakiryosuke.point.domain.valueobject.PointAccountState;
+import com.netakiryosuke.point.domain.valueobject.PointAmounts;
+import com.netakiryosuke.point.domain.valueobject.PointReservationState;
+import com.netakiryosuke.point.domain.valueobject.PointTransactionKind;
+import jakarta.validation.ConstraintViolationException;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import org.assertj.core.api.Assertions;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+class PointAccountTest {
+    private static final UUID MEMBER_ID = UUID.fromString("11111111-1111-4111-8111-111111111111");
+    private static final UUID FIRST_ID = UUID.fromString("0195f8ab-1234-7000-8000-000000000001");
+    private static final UUID SECOND_ID = UUID.fromString("0195f8ab-1234-7000-8000-000000000002");
+    private static final Instant NOW = Instant.parse("2027-01-01T00:00:00Z");
+    private static final Instant EXPIRED = Instant.parse("2028-01-01T15:00:00Z");
+
+    @Test
+    @DisplayName("負残債を次の付与で相殺し、残額だけを利用できる")
+    void offsetsDebt() {
+        // Given
+        PointAccount account = PointAccount.empty(MEMBER_ID).earn(20, NOW).account();
+
+        // When
+        PointAccount revoked = account.revoke(50, NOW).account();
+        PointAccount earned = revoked.earn(40, NOW).account();
+
+        // Then
+        Assertions.assertThat(revoked.balance()).isEqualTo(-30);
+        Assertions.assertThat(revoked.realizedDebt()).isEqualTo(30);
+        Assertions.assertThat(revoked.availableAt(NOW, true)).isZero();
+        Assertions.assertThat(earned.balance()).isEqualTo(10);
+        Assertions.assertThat(earned.availablePrincipal()).isEqualTo(10);
+        Assertions.assertThat(earned.realizedDebt()).isZero();
+        Assertions.assertThat(earned.availableAt(NOW, false)).isZero();
+        Assertions.assertThat(earned.availableAt(NOW, true)).isEqualTo(10);
+    }
+
+    @Test
+    @DisplayName("JSTの閏日と期限最終日を区別し、GETは失効状態を書き換えない")
+    void respectsJstExpiry() {
+        // Given
+        Instant leap = Instant.parse("2028-02-28T15:00:00Z");
+        Instant lastInstant = Instant.parse("2029-02-28T14:59:59.999Z");
+        Instant expired = Instant.parse("2029-02-28T15:00:00Z");
+        PointAccount account = PointAccount.empty(MEMBER_ID).earn(100, leap).account();
+
+        // When・Then
+        Assertions.assertThat(account.validityPeriods().getFirst().lastEarnedOn()).isEqualTo(LocalDate.of(2028, 2, 29));
+        Assertions.assertThat(account.validityPeriods().getFirst().validThrough()).isEqualTo(LocalDate.of(2029, 2, 28));
+        Assertions.assertThat(account.availableAt(lastInstant, true)).isEqualTo(100);
+        Assertions.assertThat(account.availableAt(expired, true)).isZero();
+        Assertions.assertThat(account.balance()).isEqualTo(100);
+        Assertions.assertThat(account.validityPeriods().getFirst().closedAt()).isNull();
+        PointMutation mutation = account.expire(expired);
+        Assertions.assertThat(mutation.account().balance()).isZero();
+        Assertions.assertThat(mutation.account().validityPeriods().getFirst().closedAt()).isEqualTo(expired);
+        Assertions.assertThat(mutation.ledger()).extracting(PointLedgerDelta::balanceDelta).containsExactly(-100L);
+        Assertions.assertThat(mutation.account().expire(expired).ledger()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("期限後も予約保証は保護され、消費で初めて不足分が負残債になる")
+    void protectsReservation() {
+        // Given
+        PointAccount account = reserved(100, 80).revoke(50, NOW).account();
+
+        // When
+        PointAccount expired = account.expire(EXPIRED).account();
+        PointMutation consumed = expired.consume(FIRST_ID, EXPIRED);
+
+        // Then
+        Assertions.assertThat(account.balance()).isEqualTo(50);
+        Assertions.assertThat(account.reserved()).isEqualTo(80);
+        Assertions.assertThat(account.reservations().getFirst().protectedPrincipal()).isEqualTo(50);
+        Assertions.assertThat(expired.realizedDebt()).isZero();
+        Assertions.assertThat(expired.balance()).isEqualTo(50);
+        Assertions.assertThat(consumed.account().balance()).isEqualTo(-30);
+        Assertions.assertThat(consumed.account().realizedDebt()).isEqualTo(30);
+        Assertions.assertThat(consumed.account().reserved()).isZero();
+        Assertions.assertThat(consumed.account().reservations().getFirst().state()).isEqualTo(PointReservationState.CONSUMED);
+        Assertions.assertThat(consumed.ledger()).extracting(PointLedgerDelta::balanceDelta).containsExactly(-80L);
+        Assertions.assertThatThrownBy(() -> consumed.account().release(FIRST_ID, EXPIRED)).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    @DisplayName("閉鎖済世代の解除は実在原資だけ失効させ、新しい付与や負残債は巻き込まない")
+    void releasesClosedPrincipalOnly() {
+        // Given
+        PointAccount account = reserved(100, 80).revoke(50, NOW).account().earn(40, EXPIRED).account();
+
+        // When
+        PointMutation mutation = account.release(FIRST_ID, EXPIRED);
+
+        // Then
+        Assertions.assertThat(account.balance()).isEqualTo(90);
+        Assertions.assertThat(account.currentEpoch()).isEqualTo(2L);
+        Assertions.assertThat(mutation.account().balance()).isEqualTo(40);
+        Assertions.assertThat(mutation.account().availablePrincipal()).isEqualTo(40);
+        Assertions.assertThat(mutation.account().realizedDebt()).isZero();
+        Assertions.assertThat(mutation.ledger()).extracting(PointLedgerDelta::kind)
+                .containsExactly(PointTransactionKind.RELEASE, PointTransactionKind.EXPIRE);
+        Assertions.assertThat(mutation.ledger()).extracting(PointLedgerDelta::balanceDelta).containsExactly(0L, -50L);
+        Assertions.assertThat(mutation.ledger()).extracting(PointLedgerDelta::reservedDelta).containsExactly(-80L, 0L);
+        Assertions.assertThat(mutation.ledger().getLast().principalChanges()).extracting(PointLedgerDelta.PrincipalChange::principalDelta)
+                .containsExactly(-50L);
+    }
+
+    @Test
+    @DisplayName("複数予約の取消充当順を固定し、消費は他予約の原資を奪わない")
+    void prioritizesNewerReservation() {
+        // Given
+        PointAccount account = reserved(100, 50);
+        PointAccount held = account.reserve(SECOND_ID, "second", UUID.randomUUID(), UUID.randomUUID(),
+                30, true, NOW.plusSeconds(1)).account();
+        PointAccount revoked = held.revoke(50, NOW.plusSeconds(2)).account();
+
+        // When
+        PointMutation consumed = revoked.consume(SECOND_ID, NOW.plusSeconds(3));
+
+        // Then
+        Assertions.assertThat(revoked.reservations()).extracting(PointReservation::protectedPrincipal).containsExactly(50L, 0L);
+        Assertions.assertThat(consumed.account().reservations().getFirst().protectedPrincipal()).isEqualTo(50);
+        Assertions.assertThat(consumed.account().realizedDebt()).isEqualTo(30);
+        Assertions.assertThat(consumed.account().balance()).isEqualTo(20);
+        Assertions.assertThat(consumed.account().reserved()).isEqualTo(50);
+        Assertions.assertThat(consumed.account().availableAt(NOW, true)).isZero();
+        PointAccount released = consumed.account().release(FIRST_ID, NOW.plusSeconds(4)).account();
+        Assertions.assertThat(released.realizedDebt()).isZero();
+        Assertions.assertThat(released.availablePrincipal()).isEqualTo(20);
+        Assertions.assertThat(released.balance()).isEqualTo(20);
+    }
+
+    @Test
+    @DisplayName("現世代の未予約原資全額を失効し、予約の未充足分で相殺しない")
+    void expiresActualPrincipalNotAvailableBalance() {
+        // Given
+        PointAccount account = reserved(100, 80).revoke(80, NOW).account().earn(40, EXPIRED).account();
+        Instant nextExpiry = Instant.parse("2029-01-02T15:00:00Z");
+
+        // When
+        PointMutation mutation = account.expire(nextExpiry);
+
+        // Then
+        Assertions.assertThat(account.availableAt(EXPIRED, true)).isZero();
+        Assertions.assertThat(account.availablePrincipal()).isEqualTo(40);
+        Assertions.assertThat(mutation.ledger()).extracting(PointLedgerDelta::balanceDelta).containsExactly(-40L);
+        Assertions.assertThat(mutation.account().reserved()).isEqualTo(80);
+        Assertions.assertThat(mutation.account().realizedDebt()).isZero();
+    }
+
+    @Test
+    @DisplayName("付与0・返還は期限を延長せず、閉鎖済世代の返還は同額失効する")
+    void returnsWithoutExtendingExpiry() {
+        // Given
+        PointAccount account = reserved(100, 80).consume(FIRST_ID, NOW).account();
+        Instant later = NOW.plusSeconds(86400);
+
+        // When
+        PointAccount zeroEarned = account.earn(0, later).account();
+        PointAccount returned = zeroEarned.returnPoints(10, 1, later).account();
+        PointAccount newEpoch = returned.earn(5, EXPIRED).account();
+        PointMutation closedReturn = newEpoch.returnPoints(10, 1, EXPIRED);
+
+        // Then
+        Assertions.assertThat(returned.validityPeriods().getFirst().lastEarnedOn()).isEqualTo(LocalDate.of(2027, 1, 1));
+        Assertions.assertThat(returned.availablePrincipal()).isEqualTo(30);
+        Assertions.assertThat(closedReturn.account().balance()).isEqualTo(5);
+        Assertions.assertThat(closedReturn.account().availablePrincipal()).isEqualTo(5);
+        Assertions.assertThat(closedReturn.ledger()).extracting(PointLedgerDelta::kind)
+                .containsExactly(PointTransactionKind.RETURN, PointTransactionKind.EXPIRE);
+        Assertions.assertThat(closedReturn.ledger()).extracting(PointLedgerDelta::balanceDelta).containsExactly(10L, -10L);
+    }
+
+    @Test
+    @DisplayName("合計上限、負残高下限、予約資格、不正な復元と既存IDを検証する")
+    void validatesNumericAndRestorationBoundaries() {
+        // Given
+        PointAccount account = PointAccount.empty(MEMBER_ID).earn(PointAmounts.MAX, NOW).account();
+        PointAccount debt = PointAccount.empty(MEMBER_ID).revoke(PointAmounts.MAX, NOW).account();
+        List<PointValidityPeriod> periods = new ArrayList<>(account.validityPeriods());
+
+        // When・Then
+        Assertions.assertThat(account.memberId()).isEqualTo(MEMBER_ID);
+        Assertions.assertThatThrownBy(() -> account.earn(1, NOW)).isInstanceOf(ArithmeticException.class);
+        Assertions.assertThatThrownBy(() -> debt.revoke(1, NOW)).isInstanceOf(ArithmeticException.class);
+        Assertions.assertThatThrownBy(() -> account.reserve(FIRST_ID, "key", UUID.randomUUID(), UUID.randomUUID(),
+                1, false, NOW)).isInstanceOf(IllegalStateException.class);
+        Assertions.assertThatThrownBy(() -> account.reserve(UUID.randomUUID(), "key", UUID.randomUUID(), UUID.randomUUID(),
+                1, true, NOW)).isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> new PointAccount(MEMBER_ID, 0, 1, 0, 0,
+                PointAccountState.ACTIVE, 0, 1L, periods, List.of())).isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> new PointAccount(null, 0, 0, 0, 0,
+                PointAccountState.ACTIVE, 0, null, List.of(), List.of())).isInstanceOf(ConstraintViolationException.class);
+        PointAccount restored = new PointAccount(MEMBER_ID, PointAmounts.MAX, PointAmounts.MAX, 0, 0,
+                PointAccountState.ACTIVE, 0, 1L, periods, List.of());
+        periods.clear();
+        Assertions.assertThat(restored.validityPeriods()).hasSize(1);
+        Assertions.assertThatThrownBy(() -> restored.validityPeriods().clear()).isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    @DisplayName("予約の保証額・終端原資・識別値を復元時に検証する")
+    void validatesReservationRestoration() {
+        // Given
+        UUID existingId = UUID.fromString("22222222-2222-4222-8222-222222222222");
+        UUID checkoutId = UUID.randomUUID();
+        UUID attemptId = UUID.randomUUID();
+
+        // When・Then
+        Assertions.assertThat(new PointReservation(existingId, MEMBER_ID, "🛍".repeat(128), checkoutId,
+                attemptId, null, 10, 10, NOW, 1, PointReservationState.HELD, 0).id()).isEqualTo(existingId);
+        Assertions.assertThatThrownBy(() -> new PointReservation(existingId, MEMBER_ID, "🛍".repeat(129),
+                checkoutId, attemptId, null, 10, 10, NOW, 1, PointReservationState.HELD, 0))
+                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> new PointReservation(existingId, MEMBER_ID, "\0",
+                checkoutId, attemptId, null, 10, 10, NOW, 1, PointReservationState.HELD, 0))
+                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> new PointReservation(existingId, MEMBER_ID, "key",
+                checkoutId, attemptId, null, 10, 11, NOW, 1, PointReservationState.HELD, 0))
+                .isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> new PointReservation(existingId, MEMBER_ID, "key",
+                checkoutId, attemptId, null, 10, 1, NOW, 1, PointReservationState.RELEASED, 0))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("追記された差分だけで残高・予約額・原資・負残債を再構成できる")
+    void reconstructsLedger() {
+        // Given
+        PointMutation earned = PointAccount.empty(MEMBER_ID).earn(100, NOW);
+        PointMutation held = earned.account().reserve(FIRST_ID, "first", UUID.randomUUID(), UUID.randomUUID(),
+                80, true, NOW);
+        PointMutation revoked = held.account().revoke(50, NOW);
+        PointMutation nextEpoch = revoked.account().earn(40, EXPIRED);
+        PointMutation released = nextEpoch.account().release(FIRST_ID, EXPIRED);
+
+        // When
+        List<PointLedgerDelta> ledger = List.of(earned, held, revoked, nextEpoch, released).stream()
+                .flatMap(mutation -> mutation.ledger().stream()).toList();
+        long balance = ledger.stream().mapToLong(PointLedgerDelta::balanceDelta).sum();
+        long reserved = ledger.stream().mapToLong(PointLedgerDelta::reservedDelta).sum();
+        long principal = ledger.stream().mapToLong(PointLedgerDelta::availablePrincipalDelta).sum();
+        long debt = ledger.stream().mapToLong(PointLedgerDelta::realizedDebtDelta).sum();
+        long protectedPrincipal = ledger.stream().flatMap(delta -> delta.principalChanges().stream())
+                .mapToLong(PointLedgerDelta.PrincipalChange::principalDelta).sum();
+
+        // Then
+        Assertions.assertThat(balance).isEqualTo(released.account().balance());
+        Assertions.assertThat(reserved).isEqualTo(released.account().reserved());
+        Assertions.assertThat(principal).isEqualTo(released.account().availablePrincipal());
+        Assertions.assertThat(debt).isEqualTo(released.account().realizedDebt());
+        Assertions.assertThat(protectedPrincipal).isZero();
+        Assertions.assertThat(balance).isEqualTo(40);
+    }
+
+    private static PointAccount reserved(long earned, long points) {
+        return PointAccount.empty(MEMBER_ID).earn(earned, NOW).account()
+                .reserve(FIRST_ID, "first", UUID.randomUUID(), UUID.randomUUID(), points, true, NOW).account();
+    }
+}

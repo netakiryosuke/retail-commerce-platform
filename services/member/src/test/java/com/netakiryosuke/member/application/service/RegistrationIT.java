@@ -23,6 +23,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.assertj.core.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -38,6 +39,7 @@ class RegistrationIT {
     private final MemberIdentityLinkRepository memberIdentityLinkRepository;
     private final JdbcClient jdbcClient;
     private final DataSource dataSource;
+    private Connection migrationConnection;
     private final AuthenticatedIdentity identity = new AuthenticatedIdentity("customer", UUID.randomUUID().toString());
     private final Consent consent = new Consent("v1", Instant.EPOCH, true, false);
     private final Profile profile = new Profile("氏名", "カナ", LocalDate.of(2000, 1, 1), "000", "住所", null);
@@ -151,7 +153,9 @@ class RegistrationIT {
         Profile boundary = new Profile(character.repeat(100), character.repeat(100),
                 profile.birthDate(), character.repeat(32), character.repeat(500), character.repeat(32));
         Consent boundaryConsent = new Consent(character.repeat(64), Instant.EPOCH);
-        AuthenticatedIdentity boundaryIdentity = new AuthenticatedIdentity(character.repeat(255), character.repeat(255));
+        String uniqueSubjectSuffix = UUID.randomUUID().toString();
+        String subject = character.repeat(255 - uniqueSubjectSuffix.length()) + uniqueSubjectSuffix;
+        AuthenticatedIdentity boundaryIdentity = new AuthenticatedIdentity(character.repeat(255), subject);
         // When
         Member saved = registrationService.registerFull(boundaryIdentity, boundaryConsent, boundary);
         // Then
@@ -167,68 +171,92 @@ class RegistrationIT {
     void migrateExistingRows() throws Exception {
         // Given
         String migrationSchema = "member_v3_test_" + UUID.randomUUID().toString().replace("-", "");
-        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
-            connection.setAutoCommit(false);
-            try {
-                // 専用スキーマに実際のV1/V2を適用し、公開スキーマの稼働データには触れない。
-                statement.execute("CREATE SCHEMA " + migrationSchema);
-                statement.execute("SET LOCAL search_path TO " + migrationSchema);
-                executeMigration(statement, "V1__create_member_schema.sql");
-                executeMigration(statement, "V2__register_members.sql");
-                statement.execute("""
-                        INSERT INTO members (id, code, version, status, name, kana, birth_date, phone, address)
-                        VALUES ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002',
-                            1, 'FULL', repeat('𠮷', 100) || ' ', 'カナ', DATE '2000-01-01', '0', '住所')
-                        """);
-                statement.execute("""
-                        INSERT INTO registration_consent (member_id, terms_version, accepted_at)
-                        VALUES ('00000000-0000-0000-0000-000000000001', repeat('v', 64), TO_TIMESTAMP(0))
-                        """);
-                statement.execute("""
-                        INSERT INTO identity_link (issuer, subject, member_id)
-                        VALUES ('issuer', repeat('𠮷', 255), '00000000-0000-0000-0000-000000000001')
-                        """);
-                // When
-                Savepoint beforeMigration = connection.setSavepoint();
-                Assertions.assertThatThrownBy(() -> executeMigration(statement, "V3__constrain_member_fields.sql"))
-                        .isInstanceOf(SQLException.class).hasMessageContaining("members.name: 1 invalid rows");
-                connection.rollback(beforeMigration);
-                try (ResultSet original = statement.executeQuery("SELECT CHAR_LENGTH(name) FROM members")) {
-                    Assertions.assertThat(original.next()).isTrue();
-                    Assertions.assertThat(original.getInt(1)).isEqualTo(101);
+        prepareMigration(migrationSchema);
+        // When
+        migrateLegacyRows(migrationConnection);
+        // Then
+        assertMigratedRows(migrationConnection);
+    }
+
+    private void prepareMigration(String migrationSchema) throws Exception {
+        migrationConnection = dataSource.getConnection();
+        migrationConnection.setAutoCommit(false);
+        try (Statement statement = migrationConnection.createStatement()) {
+            // 専用スキーマに実際のV1/V2を適用し、公開スキーマの稼働データには触れない。
+            statement.execute("CREATE SCHEMA " + migrationSchema);
+            statement.execute("SET LOCAL search_path TO " + migrationSchema);
+            executeMigration(statement, "V1__create_member_schema.sql");
+            executeMigration(statement, "V2__register_members.sql");
+            statement.execute("""
+                    INSERT INTO members (id, code, version, status, name, kana, birth_date, phone, address)
+                    VALUES ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002',
+                        1, 'FULL', repeat('𠮷', 100) || ' ', 'カナ', DATE '2000-01-01', '0', '住所')
+                    """);
+            statement.execute("""
+                    INSERT INTO registration_consent (member_id, terms_version, accepted_at)
+                    VALUES ('00000000-0000-0000-0000-000000000001', repeat('v', 64), TO_TIMESTAMP(0))
+                    """);
+            statement.execute("""
+                    INSERT INTO identity_link (issuer, subject, member_id)
+                    VALUES ('issuer', repeat('𠮷', 255), '00000000-0000-0000-0000-000000000001')
+                    """);
+        }
+    }
+
+    private void migrateLegacyRows(Connection connection) throws Exception {
+        try (Statement statement = connection.createStatement()) {
+            Savepoint beforeMigration = connection.setSavepoint();
+            Assertions.assertThatThrownBy(() -> executeMigration(statement, "V3__constrain_member_fields.sql"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("members.name: 1 invalid rows");
+            connection.rollback(beforeMigration);
+            try (ResultSet original = statement.executeQuery("SELECT CHAR_LENGTH(name) FROM members")) {
+                Assertions.assertThat(original.next()).isTrue();
+                Assertions.assertThat(original.getInt(1)).isEqualTo(101);
+            }
+            statement.execute("UPDATE members SET name = '　'");
+            Savepoint beforeBlankMigration = connection.setSavepoint();
+            Assertions.assertThatThrownBy(() -> executeMigration(statement, "V3__constrain_member_fields.sql"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("members.name: 1 invalid rows");
+            connection.rollback(beforeBlankMigration);
+            statement.execute("UPDATE members SET name = repeat('𠮷', 100)");
+            executeMigration(statement, "V3__constrain_member_fields.sql");
+        }
+    }
+
+    private void assertMigratedRows(Connection connection) throws SQLException {
+        try (Statement statement = connection.createStatement()) {
+            try (ResultSet migrated = statement.executeQuery("""
+                    SELECT m.name, m.version, c.terms_version, i.subject
+                    FROM members m JOIN registration_consents c ON c.member_id = m.id
+                    JOIN identity_links i ON i.member_id = m.id
+                    """)) {
+                Assertions.assertThat(migrated.next()).isTrue();
+                Assertions.assertThat(migrated.getString(1)).isEqualTo("𠮷".repeat(100));
+                Assertions.assertThat(migrated.getLong(2)).isEqualTo(1);
+                Assertions.assertThat(migrated.getString(3)).isEqualTo("v".repeat(64));
+                Assertions.assertThat(migrated.getString(4)).isEqualTo("𠮷".repeat(255));
+                Assertions.assertThat(migrated.next()).isFalse();
+            }
+            Savepoint beforeViolation = connection.setSavepoint();
+            Assertions.assertThatThrownBy(() -> statement.execute("UPDATE members SET name = repeat('𠮷', 101)"))
+                    .isInstanceOf(SQLException.class);
+            connection.rollback(beforeViolation);
+            Savepoint beforeBlank = connection.setSavepoint();
+            Assertions.assertThatThrownBy(() -> statement.execute("UPDATE members SET phone = '　'"))
+                    .isInstanceOf(SQLException.class);
+            connection.rollback(beforeBlank);
+            Assertions.assertThatThrownBy(() -> statement.execute("UPDATE members SET version = -1"))
+                    .isInstanceOf(SQLException.class);
+        }
+    }
+
+    @AfterEach
+    void rollbackMigration() throws SQLException {
+        if (migrationConnection != null) {
+            try (Connection connection = migrationConnection) {
+                if (!connection.getAutoCommit()) {
+                    connection.rollback();
                 }
-                statement.execute("UPDATE members SET name = '　'");
-                Savepoint beforeBlankMigration = connection.setSavepoint();
-                Assertions.assertThatThrownBy(() -> executeMigration(statement, "V3__constrain_member_fields.sql"))
-                        .isInstanceOf(SQLException.class).hasMessageContaining("members.name: 1 invalid rows");
-                connection.rollback(beforeBlankMigration);
-                statement.execute("UPDATE members SET name = repeat('𠮷', 100)");
-                executeMigration(statement, "V3__constrain_member_fields.sql");
-                // Then
-                try (ResultSet migrated = statement.executeQuery("""
-                        SELECT m.name, m.version, c.terms_version, i.subject
-                        FROM members m JOIN registration_consents c ON c.member_id = m.id
-                        JOIN identity_links i ON i.member_id = m.id
-                        """)) {
-                    Assertions.assertThat(migrated.next()).isTrue();
-                    Assertions.assertThat(migrated.getString(1)).isEqualTo("𠮷".repeat(100));
-                    Assertions.assertThat(migrated.getLong(2)).isEqualTo(1);
-                    Assertions.assertThat(migrated.getString(3)).isEqualTo("v".repeat(64));
-                    Assertions.assertThat(migrated.getString(4)).isEqualTo("𠮷".repeat(255));
-                    Assertions.assertThat(migrated.next()).isFalse();
-                }
-                Savepoint beforeViolation = connection.setSavepoint();
-                Assertions.assertThatThrownBy(() -> statement.execute("UPDATE members SET name = repeat('𠮷', 101)"))
-                        .isInstanceOf(SQLException.class);
-                connection.rollback(beforeViolation);
-                Savepoint beforeBlank = connection.setSavepoint();
-                Assertions.assertThatThrownBy(() -> statement.execute("UPDATE members SET phone = '　'"))
-                        .isInstanceOf(SQLException.class);
-                connection.rollback(beforeBlank);
-                Assertions.assertThatThrownBy(() -> statement.execute("UPDATE members SET version = -1"))
-                        .isInstanceOf(SQLException.class);
-            } finally {
-                connection.rollback();
             }
         }
     }

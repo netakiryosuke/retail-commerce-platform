@@ -1,6 +1,7 @@
 package com.netakiryosuke.member.domain.valueobject;
 
 import java.time.LocalDate;
+import java.util.Objects;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -101,11 +102,11 @@ class ProfileTest {
     }
 
     private Profile profileWith(String field, String value) {
-        return new Profile(field.equals("name") ? value : "名",
-                field.equals("kana") ? value : "カナ", birthDate,
-                field.equals("phone") ? value : "000",
-                field.equals("address") ? value : "住所",
-                field.equals("gender") ? value : null);
+        return new Profile(Objects.equals(field, "name") ? value : "名",
+                Objects.equals(field, "kana") ? value : "カナ", birthDate,
+                Objects.equals(field, "phone") ? value : "000",
+                Objects.equals(field, "address") ? value : "住所",
+                Objects.equals(field, "gender") ? value : null);
     }
 
 }

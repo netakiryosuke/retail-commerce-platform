@@ -51,10 +51,13 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -294,16 +297,23 @@ class MemberControllerTest {
         context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
                 "fixture", "synthetic", List.of(new SimpleGrantedAuthority("SCOPE_other"))));
         SecurityContextHolder.setContext(context);
+        ServletRequestAttributes request = new ServletRequestAttributes(new MockHttpServletRequest());
+        RequestContextHolder.setRequestAttributes(request);
         // When
-        Throwable failure;
+        Throwable memberFailure;
+        Throwable emailFailure;
         try {
-            failure = Assertions.catchThrowable(() -> memberApplicationService.lookup(MEMBER_ID));
+            memberFailure = Assertions.catchThrowable(() -> memberApplicationService.lookup(MEMBER_ID));
+            emailFailure = Assertions.catchThrowable(() -> memberApplicationService.lookupVerifiedEmail(MEMBER_ID));
         } finally {
+            request.requestCompleted();
+            RequestContextHolder.resetRequestAttributes();
             SecurityContextHolder.clearContext();
         }
         // Then
         Assertions.assertThat(AopUtils.isAopProxy(memberApplicationService)).isTrue();
-        Assertions.assertThat(failure).isInstanceOf(AccessDeniedException.class);
+        Assertions.assertThat(memberFailure).isInstanceOf(AccessDeniedException.class);
+        Assertions.assertThat(emailFailure).isInstanceOf(AccessDeniedException.class);
         Assertions.assertThat(USERINFO_CALLS.get()).isZero();
         Mockito.verifyNoInteractions(identityRepository, memberRepository);
     }

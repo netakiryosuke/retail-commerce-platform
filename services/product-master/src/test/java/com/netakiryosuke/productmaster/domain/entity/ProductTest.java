@@ -51,6 +51,71 @@ class ProductTest {
     }
 
     @Test
+    @DisplayName("色・サイズは完全一致で比較し、空白・Unicode表現・大文字小文字・全半角の違いを保持する")
+    void preservesDistinctVariationValues() {
+        List<String> variationValues = List.of("赤", "赤 ", "é", "e\u0301", "S", "s", "Ｓ");
+        List<Sku> colorVariations = IntStream.range(0, variationValues.size())
+                .mapToObj(index -> sku("COLOR-" + index, null, variationValues.get(index), "固定")).toList();
+        List<Sku> sizeVariations = IntStream.range(0, variationValues.size())
+                .mapToObj(index -> sku("SIZE-" + index, null, "固定", variationValues.get(index))).toList();
+
+        Assertions.assertThat(product(colorVariations).skus()).extracting(Sku::color)
+                .containsExactlyElementsOf(variationValues);
+        Assertions.assertThat(product(sizeVariations).skus()).extracting(Sku::size)
+                .containsExactlyElementsOf(variationValues);
+    }
+
+    @Test
+    @DisplayName("色・サイズの完全一致とnull同士の組の重複を生成時・追加時に拒否する")
+    void rejectsExactVariationDuplicates() {
+        Sku initial = sku("SKU-1", null, "赤 ", "Ｓ");
+        Sku duplicate = sku("SKU-2", null, "赤 ", "Ｓ");
+        Assertions.assertThatThrownBy(() -> product(List.of(initial, duplicate)))
+                .isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> product(List.of(initial)).addSku(duplicate, NOW))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        Sku unspecified = sku("SKU-3", null, null, null);
+        Sku duplicateUnspecified = sku("SKU-4", null, null, null);
+        Assertions.assertThat(unspecified.color()).isNull();
+        Assertions.assertThat(unspecified.size()).isNull();
+        Assertions.assertThatThrownBy(() -> product(List.of(unspecified, duplicateUnspecified)))
+                .isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> product(List.of(unspecified)).addSku(duplicateUnspecified, NOW))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("SKU更新時も色・サイズの入力値を保持し、完全一致の重複だけを拒否する")
+    void updatesVariationWithoutNormalization() {
+        Sku firstSku = sku("SKU-1", null, "赤", "S");
+        Sku secondSku = sku("SKU-2", null, "青", "M");
+        Product initial = product(List.of(firstSku, secondSku));
+        Sku candidate = new Sku(secondSku.id(), PRODUCT_ID, secondSku.code(), null, "赤 ", "S",
+                TAX_CLASSIFICATION_ID, STANDARD_PRICE, true, true, MasterStatus.ACTIVE, 0, NOW);
+        Product updated = initial.updateSku(candidate, NOW);
+        Assertions.assertThat(updated.lookupSku(secondSku.id()).color()).isEqualTo("赤 ");
+        Assertions.assertThat(updated.lookupSku(secondSku.id()).size()).isEqualTo("S");
+
+        Sku duplicate = new Sku(secondSku.id(), PRODUCT_ID, secondSku.code(), null, "赤", "S",
+                TAX_CLASSIFICATION_ID, STANDARD_PRICE, true, true, MasterStatus.ACTIVE, 1, NOW);
+        Assertions.assertThatThrownBy(() -> updated.updateSku(duplicate, NOW))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("任意の色・サイズではnullを許容し、空文字は拒否する")
+    void acceptsNullButRejectsEmptyVariationValues() {
+        Sku unspecified = sku("SKU-1", null, null, null);
+        Assertions.assertThat(unspecified.color()).isNull();
+        Assertions.assertThat(unspecified.size()).isNull();
+        Assertions.assertThatThrownBy(() -> sku("SKU-1", null, "", null))
+                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> sku("SKU-1", null, null, ""))
+                .isInstanceOf(ConstraintViolationException.class);
+    }
+
+    @Test
     @DisplayName("SKU追加・更新・廃止は親版も更新し、最後の有効SKUを廃止できない")
     void enforcesAggregateVersionAndRetirement() {
         Sku firstSku = sku("SKU-1", null, "赤", null);

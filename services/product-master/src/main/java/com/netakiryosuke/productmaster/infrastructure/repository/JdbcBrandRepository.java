@@ -7,7 +7,6 @@ import jakarta.validation.ConstraintViolationException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -76,7 +75,7 @@ public class JdbcBrandRepository implements BrandRepository {
                 .addValue("name", brand.name())
                 .addValue("status", brand.status().name())
                 .addValue("version", brand.version())
-                .addValue("updatedAt", OffsetDateTime.ofInstant(brand.updatedAt(), ZoneOffset.UTC));
+                .addValue("updatedAt", PostgresTimestamp.from(brand.updatedAt()));
     }
 
     private static Brand map(ResultSet resultSet, int rowNumber) throws SQLException {

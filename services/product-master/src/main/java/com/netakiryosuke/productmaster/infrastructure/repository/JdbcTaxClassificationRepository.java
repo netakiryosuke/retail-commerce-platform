@@ -7,7 +7,6 @@ import jakarta.validation.ConstraintViolationException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -76,7 +75,7 @@ public class JdbcTaxClassificationRepository implements TaxClassificationReposit
                 .addValue("name", taxClassification.name())
                 .addValue("status", taxClassification.status().name())
                 .addValue("version", taxClassification.version())
-                .addValue("updatedAt", OffsetDateTime.ofInstant(taxClassification.updatedAt(), ZoneOffset.UTC));
+                .addValue("updatedAt", PostgresTimestamp.from(taxClassification.updatedAt()));
     }
 
     private static TaxClassification map(ResultSet resultSet, int rowNumber) throws SQLException {

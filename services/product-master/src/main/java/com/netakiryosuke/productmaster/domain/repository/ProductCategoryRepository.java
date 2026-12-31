@@ -10,7 +10,7 @@ public interface ProductCategoryRepository {
 
     Optional<ProductCategory> findByIdForUpdate(UUID productCategoryId);
 
-    // 階層変更・廃止は親子関係の検証前に直列化する。
+    // 階層変更・廃止はREAD COMMITTEDの同一TXで、最初の階層読み取りより前に直列化する。
     List<ProductCategory> findAllForHierarchyUpdate();
 
     void insert(ProductCategory productCategory);

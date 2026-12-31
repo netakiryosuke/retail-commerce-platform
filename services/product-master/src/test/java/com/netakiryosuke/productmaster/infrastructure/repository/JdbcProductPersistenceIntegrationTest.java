@@ -3,6 +3,7 @@ package com.netakiryosuke.productmaster.infrastructure.repository;
 import com.netakiryosuke.productmaster.domain.entity.Product;
 import com.netakiryosuke.productmaster.domain.entity.Sku;
 import com.netakiryosuke.productmaster.domain.valueobject.MasterStatus;
+import jakarta.validation.ConstraintViolationException;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -44,6 +45,37 @@ class JdbcProductPersistenceIntegrationTest {
                 Assertions.assertThat(result.lookupSku(secondSku.id()).color()).isEqualTo("赤 ");
                 Assertions.assertThatThrownBy(() -> fixture.productRepository.update(updated, 0))
                         .isInstanceOf(IllegalStateException.class);
+            } finally {
+                transaction.setRollbackOnly();
+            }
+        });
+    }
+    @Test
+    @DisplayName("商品名の末尾空白とマイクロ秒の更新時刻を保存し、境界超過を拒否する")
+    void preservesNameAndTimestampBoundaries() {
+        // Given
+        ProductPersistenceFixture fixture = new ProductPersistenceFixture();
+        String maximumName = "品".repeat(199) + " ";
+        Instant exactTimestamp = NOW.plusNanos(123456000);
+
+        // When・Then
+        fixture.transactionTemplate.executeWithoutResult(transaction -> {
+            try {
+                Product initial = fixture.registerProduct();
+                Product updated = initial.update(maximumName, initial.brandId(), initial.categoryId(), exactTimestamp);
+                fixture.productRepository.update(updated, initial.version());
+                Product restored = fixture.productRepository.findById(updated.id()).orElseThrow();
+
+                Assertions.assertThat(restored.name()).isEqualTo(maximumName);
+                Assertions.assertThat(restored.updatedAt()).isEqualTo(exactTimestamp);
+                Assertions.assertThatThrownBy(() -> restored.update(maximumName + " ", initial.brandId(),
+                        initial.categoryId(), exactTimestamp)).isInstanceOf(ConstraintViolationException.class);
+
+                Product subMicrosecond = restored.update("更新", initial.brandId(), initial.categoryId(),
+                        exactTimestamp.plusNanos(1));
+                Assertions.assertThatThrownBy(() -> fixture.productRepository.update(subMicrosecond, restored.version()))
+                        .isInstanceOf(IllegalArgumentException.class);
+                Assertions.assertThat(fixture.productRepository.findById(updated.id())).contains(restored);
             } finally {
                 transaction.setRollbackOnly();
             }

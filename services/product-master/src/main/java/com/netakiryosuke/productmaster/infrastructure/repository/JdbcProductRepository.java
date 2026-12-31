@@ -11,7 +11,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -83,6 +82,7 @@ public class JdbcProductRepository implements ProductRepository {
     @Override
     public void insert(Product product) {
         requireTransaction();
+        requireTimestampPrecision(product);
         jdbcTemplate.update("""
                 INSERT INTO product_master.products
                     (id, code, name, brand_id, category_id, status, version, updated_at)
@@ -96,6 +96,7 @@ public class JdbcProductRepository implements ProductRepository {
     @Override
     public void update(Product product, long expectedVersion) {
         requireTransaction();
+        requireTimestampPrecision(product);
         Product current = findByIdForUpdate(product.id())
                 .orElseThrow(() -> new IllegalStateException("Product not found"));
         if (current.version() != expectedVersion || product.version() != Math.incrementExact(expectedVersion)
@@ -176,7 +177,7 @@ public class JdbcProductRepository implements ProductRepository {
                 .addValue("categoryId", product.categoryId())
                 .addValue("status", product.status().name())
                 .addValue("version", product.version())
-                .addValue("updatedAt", OffsetDateTime.ofInstant(product.updatedAt(), ZoneOffset.UTC));
+                .addValue("updatedAt", PostgresTimestamp.from(product.updatedAt()));
     }
 
     private static MapSqlParameterSource skuParameters(Sku sku) {
@@ -194,7 +195,7 @@ public class JdbcProductRepository implements ProductRepository {
                 .addValue("pointRedeemAllowed", sku.pointRedeemAllowed())
                 .addValue("status", sku.status().name())
                 .addValue("version", sku.version())
-                .addValue("updatedAt", OffsetDateTime.ofInstant(sku.updatedAt(), ZoneOffset.UTC));
+                .addValue("updatedAt", PostgresTimestamp.from(sku.updatedAt()));
     }
 
     private static Optional<Product> mapProduct(ResultSet resultSet) throws SQLException {
@@ -234,6 +235,13 @@ public class JdbcProductRepository implements ProductRepository {
                 resultSet.getObject("point_redeem_allowed", Boolean.class),
                 MasterStatus.valueOf(resultSet.getString("sku_status")), resultSet.getLong("sku_version"),
                 resultSet.getObject("sku_updated_at", OffsetDateTime.class).toInstant());
+    }
+
+    private static void requireTimestampPrecision(Product product) {
+        PostgresTimestamp.requirePrecision(product.updatedAt());
+        for (Sku sku : product.skus()) {
+            PostgresTimestamp.requirePrecision(sku.updatedAt());
+        }
     }
 
     private static void requireTransaction() {

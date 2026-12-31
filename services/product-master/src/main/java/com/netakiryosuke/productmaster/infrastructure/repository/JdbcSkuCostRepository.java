@@ -7,7 +7,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -103,11 +102,11 @@ public class JdbcSkuCostRepository implements SkuCostRepository {
                 .addValue("skuCostId", skuCost.id())
                 .addValue("skuId", skuCost.skuId())
                 .addValue("unitCostYen", skuCost.unitCostYen())
-                .addValue("effectiveFrom", OffsetDateTime.ofInstant(skuCost.effectiveFrom(), ZoneOffset.UTC))
+                .addValue("effectiveFrom", PostgresTimestamp.from(skuCost.effectiveFrom()))
                 .addValue("effectiveTo", skuCost.effectiveTo() == null ? null
-                        : OffsetDateTime.ofInstant(skuCost.effectiveTo(), ZoneOffset.UTC))
+                        : PostgresTimestamp.from(skuCost.effectiveTo()))
                 .addValue("version", skuCost.version())
-                .addValue("updatedAt", OffsetDateTime.ofInstant(skuCost.updatedAt(), ZoneOffset.UTC));
+                .addValue("updatedAt", PostgresTimestamp.from(skuCost.updatedAt()));
     }
 
     private static SkuCost mapCost(ResultSet resultSet, int rowNumber) throws SQLException {

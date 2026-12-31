@@ -7,9 +7,9 @@ import jakarta.validation.ConstraintViolationException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -47,7 +47,7 @@ public class JdbcProductCategoryRepository implements ProductCategoryRepository 
 
     @Override
     public List<ProductCategory> findAllForHierarchyUpdate() {
-        requireTransaction();
+        requireReadCommittedTransaction();
         jdbcTemplate.getJdbcTemplate().execute("LOCK TABLE product_master.product_categories IN SHARE ROW EXCLUSIVE MODE");
         return jdbcTemplate.query("""
                 SELECT id, code, name, parent_id, status, version, updated_at
@@ -89,7 +89,7 @@ public class JdbcProductCategoryRepository implements ProductCategoryRepository 
                 .addValue("parentId", productCategory.parentId())
                 .addValue("status", productCategory.status().name())
                 .addValue("version", productCategory.version())
-                .addValue("updatedAt", OffsetDateTime.ofInstant(productCategory.updatedAt(), ZoneOffset.UTC));
+                .addValue("updatedAt", PostgresTimestamp.from(productCategory.updatedAt()));
     }
 
     private static ProductCategory map(ResultSet resultSet, int rowNumber) throws SQLException {
@@ -100,6 +100,15 @@ public class JdbcProductCategoryRepository implements ProductCategoryRepository 
                     resultSet.getLong("version"), resultSet.getObject("updated_at", OffsetDateTime.class).toInstant());
         } catch (IllegalArgumentException | ConstraintViolationException exception) {
             throw new IllegalStateException("Stored master state is invalid");
+        }
+    }
+
+    private void requireReadCommittedTransaction() {
+        requireTransaction();
+        String isolation = jdbcTemplate.getJdbcTemplate().queryForObject(
+                "SELECT current_setting('transaction_isolation')", String.class);
+        if (!Objects.equals(isolation, "read committed")) {
+            throw new IllegalStateException("Category hierarchy writes require READ COMMITTED isolation");
         }
     }
 

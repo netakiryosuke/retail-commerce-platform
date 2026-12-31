@@ -29,3 +29,10 @@ smoke.sh は別の一時プロジェクト・動的ポートで初回適用履�
 ```
 
 共通CIの対象追加は別差分で調整します。対象追加と必要な承認・全ゲートの検証前に #107 を完了としません。
+
+
+## 売上伝票の永続化（#111 第一段階）
+
+V2は承認済みERDの売上・返品・受信記録・注文進捗の6表を定義します。受信処理・順序進捗の実装は#110、再投入監査は#114です。売上Repositoryは受信記録が既に同一業務TX内で登録されていることを前提とし、売上伝票と元明細・固定原価を追加のみで永続化します。後続ApplicationServiceがREAD COMMITTEDの外側の@Transactionalを所有し、RepositoryはMANDATORYで参加するだけです。返信やKafka offsetの確定はこのRepositoryの責務ではありません。返品Repositoryは元行をロックし、inbound_events.order_sequence順で既存返品を読み、Domainの累積制約を再検証する後続差分です。
+
+opt-in実DB試験は、新規の専有PostgreSQLクラスタ（loopbackの非5432ポート、core DB、非特権core_app、V1/V2適用済み）に限ります。実行前、所有プロセスとデータディレクトリを検証した同一セッションでcore.persistence_test_markerにランダムな64桁16進トークン1行を設定し、CORE_JDBC_TEST_URL、CORE_JDBC_TEST_USER、CORE_JDBC_TEST_PASSWORD、CORE_JDBC_TEST_MARKERをその試験プロセスだけに渡します。毎物理接続でDB・ロール・アドレス・ポート・スキーマ・マーカーを確認するため、マーカーのない接続は失敗します。既存DBに試験マーカーを作らないでください。実行は `./mvnw -B -ntp -Dtest=JdbcSaleDocumentRepositoryIntegrationTest test`。終了時は自分の試験プロセスとデータだけを片付けます。

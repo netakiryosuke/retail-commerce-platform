@@ -93,15 +93,18 @@ class OrderEventKafkaPublisherTest {
         Mockito.when(future.get(40, TimeUnit.SECONDS)).thenThrow(new InterruptedException());
 
         // When
+        boolean acknowledged;
+        boolean interrupted;
         try {
-            boolean acknowledged = publisher.publish(event);
-
-            // Then
-            Assertions.assertThat(acknowledged).isFalse();
-            Assertions.assertThat(Thread.currentThread().isInterrupted()).isTrue();
+            acknowledged = publisher.publish(event);
+            interrupted = Thread.currentThread().isInterrupted();
         } finally {
             Thread.interrupted();
         }
+
+        // Then
+        Assertions.assertThat(acknowledged).isFalse();
+        Assertions.assertThat(interrupted).isTrue();
     }
 
     @Test

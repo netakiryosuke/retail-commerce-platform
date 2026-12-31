@@ -30,7 +30,9 @@ export COMPOSE_FILE=compose.yaml
 compose=(docker compose -f "$COMPOSE_FILE" -p "$COMPOSE_PROJECT_NAME")
 DB_ADMIN_PASSWORD=$(openssl rand -hex 24)
 PRODUCT_MASTER_PASSWORD=$(openssl rand -hex 24)
-export DB_ADMIN_PASSWORD PRODUCT_MASTER_PASSWORD
+PRODUCT_MASTER_OWNER_PASSWORD=$(openssl rand -hex 24)
+PRODUCT_MASTER_CLEANUP_PASSWORD=$(openssl rand -hex 24)
+export DB_ADMIN_PASSWORD PRODUCT_MASTER_PASSWORD PRODUCT_MASTER_OWNER_PASSWORD PRODUCT_MASTER_CLEANUP_PASSWORD
 "${compose[@]}" config --quiet
 # 同名の未ラベルvolume/networkもComposeが採用するため、ラベルと実名の両方を確認する。
 project_label="com.docker.compose.project=$COMPOSE_PROJECT_NAME"
@@ -44,6 +46,8 @@ expected_container_names=(
   "${COMPOSE_PROJECT_NAME}-product-master-1"
   "${COMPOSE_PROJECT_NAME}_db_1"
   "${COMPOSE_PROJECT_NAME}_product-master_1"
+  "${COMPOSE_PROJECT_NAME}-product-master-migrate-1"
+  "${COMPOSE_PROJECT_NAME}_product-master-migrate_1"
 )
 existing_containers=$(docker ps -aq --filter "label=$project_label")
 existing_volumes=$(docker volume ls -q --filter "label=$project_label")
@@ -82,6 +86,8 @@ verify_project_ownership() {
     if grep -Fxq "$container_name" <<< "$names"; then
       if [[ "$container_name" == *-db-1 || "$container_name" == *_db_1 ]]; then
         expected_service=db
+      elif [[ "$container_name" == *-product-master-migrate-1 || "$container_name" == *_product-master-migrate_1 ]]; then
+        expected_service=product-master-migrate
       else
         expected_service=product-master
       fi
@@ -106,18 +112,24 @@ test "$(curl -fsS "$url/actuator/health")" = '{"status":"UP"}'
 test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/actuator/env")" = 404
 test "$(docker inspect -f '{{len .HostConfig.PortBindings}}' "$("${compose[@]}" ps -q db)")" = 0
 check_database() {
-  "${compose[@]}" exec -T db psql -U product_master_app -d product_master -Atc "
+  "${compose[@]}" exec -T db sh -c 'PGPASSWORD="$PRODUCT_MASTER_OWNER_PASSWORD" psql -X -h 127.0.0.1 -U product_master_owner -d product_master -Atc "$1"' check "
     SELECT COUNT(*) FROM public.flyway_schema_history
     WHERE ((version = '1' AND script = 'V1__create_service_schema.sql')
-        OR (version = '2' AND script = 'V2__create_product_master_tables.sql'))
+        OR (version = '2' AND script = 'V2__create_product_master_tables.sql')
+        OR (version = '3' AND script = 'V3__create_mutation_records.sql'))
       AND success AND installed_by = current_user
       AND current_database() = 'product_master' AND current_schema() = 'product_master'
       AND NOT (SELECT rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls FROM pg_roles WHERE rolname = current_user)
-  " | grep -qx 2
+  " | grep -qx 3
 }
 check_database
+verify_project_ownership
+"${compose[@]}" exec -T db sh -c 'PGPASSWORD="$PRODUCT_MASTER_PASSWORD" psql -X -h 127.0.0.1 -v ON_ERROR_STOP=1 -U product_master_app -d product_master' < src/test/resources/sql/mutation_acl_app.sql
+"${compose[@]}" exec -T db sh -c 'PGPASSWORD="$PRODUCT_MASTER_OWNER_PASSWORD" psql -X -h 127.0.0.1 -v ON_ERROR_STOP=1 -U product_master_owner -d product_master' < src/test/resources/sql/mutation_acl_owner_seed.sql
+"${compose[@]}" exec -T db sh -c 'PGPASSWORD="$PRODUCT_MASTER_CLEANUP_PASSWORD" psql -X -h 127.0.0.1 -v ON_ERROR_STOP=1 -U product_master_cleanup -d product_master' < src/test/resources/sql/mutation_acl_cleanup.sql
+"${compose[@]}" exec -T db sh -c 'PGPASSWORD="$PRODUCT_MASTER_OWNER_PASSWORD" psql -X -h 127.0.0.1 -v ON_ERROR_STOP=1 -U product_master_owner -d product_master' < src/test/resources/sql/mutation_acl_owner_verify.sql
 echo '商品・SKU・原価の実DB制約を検証する'
-"${compose[@]}" exec -T db psql -X -v ON_ERROR_STOP=1 -U product_master_app -d product_master \
+"${compose[@]}" exec -T db sh -c 'PGPASSWORD="$PRODUCT_MASTER_PASSWORD" psql -X -h 127.0.0.1 -v ON_ERROR_STOP=1 -U product_master_app -d product_master' \
   < src/test/resources/sql/product_master_constraints.sql
 # CIのLinux runnerから隔離Composeネットワークへ接続し、DBをホストへ公開せずJDBCを試験する。
 if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
@@ -126,11 +138,13 @@ if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
   db_marker=$(openssl rand -hex 32)
   [[ "$db_marker" =~ ^[0-9a-f]{64}$ ]]
   # 接続先がこの使い捨てDBであることをJDBC側の各接続で確認するための目印。
-  "${compose[@]}" exec -T db psql -X -v ON_ERROR_STOP=1 -v marker="$db_marker" -U product_master_app -d product_master <<'SQL'
+  verify_project_ownership
+  "${compose[@]}" exec -T db sh -c 'PGPASSWORD="$PRODUCT_MASTER_OWNER_PASSWORD" psql -X -h 127.0.0.1 -v ON_ERROR_STOP=1 -v marker="$1" -U product_master_owner -d product_master' check "$db_marker" <<'SQL'
 CREATE TABLE product_master.persistence_test_marker (
     token VARCHAR(64) PRIMARY KEY CHECK (token ~ '^[0-9a-f]{64}$')
 );
 INSERT INTO product_master.persistence_test_marker (token) VALUES (:'marker');
+GRANT SELECT ON TABLE product_master.persistence_test_marker TO product_master_app;
 SQL
   PRODUCT_MASTER_JDBC_TEST_URL="jdbc:postgresql://$db_address:5432/product_master" \
     PRODUCT_MASTER_JDBC_TEST_USER=product_master_app \

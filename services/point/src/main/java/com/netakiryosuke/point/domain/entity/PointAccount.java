@@ -71,6 +71,9 @@ public record PointAccount(
         return new PointAccount(memberId, 0, 0, 0, 0, PointAccountState.ACTIVE, 0, null, List.of(), List.of());
     }
 
+    /**
+     * 復元時にも有効期限世代と予約の整合性を保証し、集約の残高・予約額の不変条件が崩れるのを防ぐ。
+     */
     private void verifyState() {
         if (availablePrincipal > 0 && realizedDebt > 0) {
             throw new IllegalArgumentException("Point principal and debt conflict");

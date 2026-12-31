@@ -11,6 +11,9 @@ import jakarta.validation.constraints.PositiveOrZero;
 import java.time.Instant;
 import java.util.UUID;
 
+/**
+ * 予約の状態変更と口座残高・台帳の更新を分離させないため、状態変更メソッドを集約内に限定する。
+ */
 public record PointReservation(
         @NotNull
         UUID id,

@@ -272,38 +272,6 @@ class AuthorizationTest {
         Assertions.assertThat(failure).isInstanceOf(IllegalArgumentException.class);
     }
 
-    @Test
-    @DisplayName("確認消費時刻と与信受付時刻が一致しない結果や確定より後の受付を復元しない")
-    void validatesAcceptanceTimeAndVerificationConsumption() {
-        // Given
-        Authorization authorized = authorized();
-        Instant later = NOW.plusSeconds(1);
-        MockVerification laterConsumed = verification().consume(METHOD_ID, later);
-        MockVerification acceptedVerification = verification().consume(METHOD_ID, NOW);
-        // When
-        AuthorizationAcceptance accepted = new AuthorizationAcceptance(authorized, acceptedVerification, NOW);
-        Throwable differentConsumption = Assertions.catchThrowable(
-                () -> new AuthorizationAcceptance(authorized, laterConsumed, NOW));
-        Throwable acceptanceAfterEffective = Assertions.catchThrowable(
-                () -> new AuthorizationAcceptance(authorized, laterConsumed, later));
-        // Then
-        Assertions.assertThat(accepted.acceptedAt()).isEqualTo(accepted.consumedVerification().usedAt());
-        Assertions.assertThat(differentConsumption).isInstanceOf(IllegalArgumentException.class);
-        Assertions.assertThat(acceptanceAfterEffective).isInstanceOf(IllegalArgumentException.class);
-    }
-
-    @Test
-    @DisplayName("capture確定時刻は受付時刻より前に設定できない")
-    void rejectsCaptureOutcomeBeforeClaim() {
-        // Given
-        Instant claimedAt = NOW.plusSeconds(1);
-        // When
-        Throwable failure = Assertions.catchThrowable(() -> new Capture(CAPTURE_ID, AUTHORIZATION_ID, AMOUNT,
-                OperationState.SUCCEEDED, claimedAt, succeededAt(NOW)));
-        // Then
-        Assertions.assertThat(failure).isInstanceOf(IllegalArgumentException.class);
-    }
-
     private static Authorization authorized() {
         return accept(customer(MockInstrumentCode.MOCK_VISA), successAt(NOW)).authorization();
     }

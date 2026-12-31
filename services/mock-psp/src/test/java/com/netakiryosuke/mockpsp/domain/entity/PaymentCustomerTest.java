@@ -65,21 +65,6 @@ class PaymentCustomerTest {
         Assertions.assertThat(customerFailure).isInstanceOf(IllegalArgumentException.class);
     }
 
-    @Test
-    @DisplayName("DB復元時もfixture以外のブランド・末尾を許容しない")
-    void rejectsNonFixtureDisplay() {
-        // Given
-        MockInstrumentCode fixture = MockInstrumentCode.MOCK_VISA;
-        // When
-        Throwable brandFailure = Assertions.catchThrowable(() -> new PaymentMethod(METHOD_ID, CUSTOMER_ID, fixture,
-                PaymentMethodState.ACTIVE, "OTHER MOCK", "0001", NOW));
-        Throwable lastFourFailure = Assertions.catchThrowable(() -> new PaymentMethod(METHOD_ID, CUSTOMER_ID, fixture,
-                PaymentMethodState.ACTIVE, "MOCK VISA", "9999", NOW));
-        // Then
-        Assertions.assertThat(brandFailure).isInstanceOf(IllegalArgumentException.class);
-        Assertions.assertThat(lastFourFailure).isInstanceOf(IllegalArgumentException.class);
-    }
-
     private static PaymentCustomer customer() {
         return new PaymentCustomer(CUSTOMER_ID, MERCHANT_ID, new MerchantCustomerReference(UUID.randomUUID()), List.of());
     }

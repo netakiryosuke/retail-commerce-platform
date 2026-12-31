@@ -29,9 +29,9 @@ class MemberIdentityLinkTest {
         // Then
         Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new MemberIdentityLink("", "subject", memberId));
         Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new MemberIdentityLink("issuer", " ", memberId));
-        Assertions.assertThatNullPointerException().isThrownBy(() -> new MemberIdentityLink(null, "subject", memberId));
-        Assertions.assertThatNullPointerException().isThrownBy(() -> new MemberIdentityLink("issuer", null, memberId));
-        Assertions.assertThatNullPointerException().isThrownBy(() -> new MemberIdentityLink("issuer", "subject", null));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new MemberIdentityLink(null, "subject", memberId));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new MemberIdentityLink("issuer", null, memberId));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new MemberIdentityLink("issuer", "subject", null));
     }
 
     @Test
@@ -44,4 +44,24 @@ class MemberIdentityLinkTest {
         // Then
         Assertions.assertThat(representation).isEqualTo("MemberIdentityLink[redacted]");
     }
+
+    @Test
+    @DisplayName("認証識別子はUnicodeコードポイントで255文字までとし拒否値を例外に含めない")
+    void codePointBoundaries() {
+        // Given
+        String identifier = "𠮷".repeat(255);
+        // When
+        MemberIdentityLink link = new MemberIdentityLink(identifier, identifier, memberId);
+        // Then
+        Assertions.assertThat(link.issuer()).isEqualTo(identifier);
+        Assertions.assertThat(link.subject()).isEqualTo(identifier);
+        Assertions.assertThat(new MemberIdentityLink("𠮷".repeat(254), "𠮷".repeat(254), memberId).issuer())
+                .isEqualTo("𠮷".repeat(254));
+        Assertions.assertThatIllegalArgumentException()
+                .isThrownBy(() -> new MemberIdentityLink(identifier + "𠮷", "subject", memberId))
+                .withMessage("ドメインの入力制約に違反しています").withNoCause();
+        Assertions.assertThatIllegalArgumentException()
+                .isThrownBy(() -> new MemberIdentityLink("issuer", identifier + "𠮷", memberId));
+    }
+
 }

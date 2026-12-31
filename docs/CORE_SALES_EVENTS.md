@@ -68,20 +68,22 @@ flowchart LR
 
 | UC | ApplicationServiceとメソッド署名案 | 責務 |
 |---|---|---|
-| 11 | SalesApplicationService / void recordOrderEvent(OrderAcceptedEvent event) | 売上未計上、注文sequence開始・業務キーの受信記録のみ、冪等 |
-| 12 | 同上 / void recordOrderEvent(OrderCancelledEvent event) | 売上未計上、注文成立後の取消を順序付き受信記録、冪等 |
-| 01 | 同上 / void postShipment(ShipmentEvent event) | イベント検証、同一業務キー、確定値と取得原価版のDomain台帳、冪等 |
-| 02 | 同上 / void postReturn(ReturnEvent event) | イベント検証、同一業務キー、元明細・元原価/数量の返品台帳、冪等 |
-| 03 | 同上 / Page<SalesSummary> summarize(LocalDate from, LocalDate to, SalesGrouping groupBy, Optional<SkuId> skuId, Optional<CategoryId> categoryId, Pageable pageable) | 売上/返品台帳のDomain集計・業務日、通常売上閲覧、原価非開示 |
-| 04 | 同上 / Page<SalesDocument> searchDocuments(LocalDate from, LocalDate to, Optional<OrderId> orderId, Optional<DocumentKind> kind, Pageable pageable) | 売上/返品伝票検索、通常売上閲覧、原価非開示 |
-| 05 | 同上 / SalesDocument lookupDocument(DocumentId id) | 単一伝票と元伝票参照の照会、原価非開示 |
-| 06 | 同上 / Page<MarginSummary> summarizeMargins(LocalDate from, LocalDate to, SalesGrouping groupBy, Optional<SkuId> skuId, Optional<CategoryId> categoryId, Pageable pageable) | 原価/粗利専用権限、元版/返品損失、想定粗利 |
-| 07 | IntegrationRecoveryApplicationService / Page<FailedEvent> search(ConsumerGroup group, FailureStatus status, Instant from, Instant to, Pageable pageable) | 有限retry後の連携失敗検索、許可groupと最小メタデータ |
-| 08 | 同上 / FailedEvent lookup(FailureId id) | 単一失敗の原因/状態照会、許可group |
-| 09 | 同上 / EventReplay retry(FailureId id, String reasonCode, IdempotencyKey key) | 明示手動再投入、監査、不変payload・元キー |
-| 10 | 同上 / EventReplay lookupReplay(ReplayId id) | 再投入・計上確認の結果状態照会 |
+| 11 | SalesApplicationService / void recordOrderEvent(OrderAcceptedEvent orderAcceptedEvent) | 売上未計上、注文sequence開始・業務キーの受信記録のみ、冪等 |
+| 12 | 同上 / void recordOrderEvent(OrderCancelledEvent orderCancelledEvent) | 売上未計上、注文成立後の取消を順序付き受信記録、冪等 |
+| 01 | 同上 / void postShipment(ShipmentEvent shipmentEvent) | イベント検証、同一業務キー、確定値と取得原価版のDomain台帳、冪等 |
+| 02 | 同上 / void postReturn(ReturnEvent returnEvent) | イベント検証、同一業務キー、元明細・元原価/数量の返品台帳、冪等 |
+| 03 | 同上 / Page<SalesSummary> summarize(LocalDate businessDateFrom, LocalDate businessDateTo, SalesGrouping salesGrouping, Optional<SkuId> skuId, Optional<CategoryId> commonCategoryId, Pageable pageable) | 売上/返品台帳のDomain集計・業務日、通常売上閲覧、原価非開示 |
+| 04 | 同上 / Page<SalesDocument> searchDocuments(LocalDate businessDateFrom, LocalDate businessDateTo, Optional<OrderId> ecOrderId, Optional<DocumentKind> documentKind, Pageable pageable) | 売上/返品伝票検索、通常売上閲覧、原価非開示 |
+| 05 | 同上 / SalesDocument lookupDocument(DocumentId salesDocumentId) | 単一伝票と元伝票参照の照会、原価非開示 |
+| 06 | 同上 / Page<MarginSummary> summarizeMargins(LocalDate businessDateFrom, LocalDate businessDateTo, SalesGrouping salesGrouping, Optional<SkuId> skuId, Optional<CategoryId> commonCategoryId, Pageable pageable) | 原価/粗利専用権限、元版/返品損失、想定粗利 |
+| 07 | IntegrationRecoveryApplicationService / Page<FailedEvent> search(Optional<ConsumerGroup> consumerGroup, Optional<FailureStatus> failureStatus, Optional<Instant> failedFrom, Optional<Instant> failedTo, Pageable pageable) | 有限retry後の連携失敗検索、全検索条件は任意。group未指定でもSecurityContextで許可されたgroupのみ、最小メタデータ |
+| 08 | 同上 / FailedEvent lookup(FailureId failureId) | 単一失敗の原因/状態照会、許可group |
+| 09 | 同上 / EventReplay retry(FailureId failureId, ReplayReasonCode reasonCode, IdempotencyKey idempotencyKey) | 明示手動再投入、監査、不変payload・元キー |
+| 10 | 同上 / EventReplay lookupReplay(ReplayId replayId) | 再投入・計上確認の結果状態照会 |
 
-基幹のUCと公開業務メソッドを利用目的ごとに一対一（12件）とする。UC01から呼ぶ商品マスタ原価参照は外部基盤のUC（商品マスタ SkuCostApplicationService / List<SkuCost> lookupEffectiveCosts(List<SkuId> ids, Instant occurredAt)）であり、基幹自身のUCとして重複計上しない。基幹側Application Port CostLookupPortで抽象化し#116と整合する。
+HTTP名（from/to/groupBy/kind/categoryId等）とApplicationServiceの引数名はControllerで対応付ける。ReplayReasonCodeはHTTP reasonCodeの1〜64字を持つDomain値であり、HTTP型・項目名を変更しない。
+
+基幹のUCと公開業務メソッドを利用目的ごとに一対一（12件）とする。UC01から呼ぶ商品マスタ原価参照は外部基盤のUC（商品マスタ SkuCostApplicationService / List<SkuCost> lookupEffectiveCosts(List<SkuId> skuIds, Instant shipmentOccurredAt)）であり、基幹自身のUCとして重複計上しない。基幹側Application Port CostLookupPortで抽象化し#116と整合する。
 
 SalesApplicationServiceは売上Domain単位に凝集し、CRUD/レポートを理由に別のQuery Serviceを立てない。集計はDomainのSalesSummary/MarginSummaryを扱い、RepositoryのSQL集計結果もDomain値へ変換する。Controllerは業務リソースのHTTP表現を作成し、通常の表示整形はBFF。ApplicationServiceのMethod Security（@PreAuthorize）で従業員・機械の用途/対象・scopeを照合し、主体はSecurityContextから取得。イベント受口はInfrastructure、Kafka topic/group/schemaを検証の上ApplicationServiceを呼ぶ（外部HTTP計上APIを持たない）。原価API通信はDB TX外、台帳・受信冪等記録は同一TX。原価照会やraw DLTは経路別の許可権限、ECや通常売上スタッフに原価を公開しない。
 
@@ -89,18 +91,18 @@ SalesApplicationServiceは売上Domain単位に凝集し、CRUD/レポートを�
 
 ```mermaid
 erDiagram
-  SALE_DOCUMENT ||--|{ SALE_LINE : includes
-  SALE_DOCUMENT ||--o{ RETURN_DOCUMENT : original
-  RETURN_DOCUMENT ||--|{ RETURN_LINE : includes
-  SALE_LINE ||--o{ RETURN_LINE : original
-  ORDER_EVENT_PROGRESS ||--o{ INBOUND_EVENT : tracks
-  INBOUND_EVENT o|--o| SALE_DOCUMENT : confirms
-  INBOUND_EVENT o|--o| RETURN_DOCUMENT : confirms
-  SALE_DOCUMENT {
+  sale_documents ||--|{ sale_lines : includes
+  sale_documents ||--o{ return_documents : original
+  return_documents ||--|{ return_lines : includes
+  sale_lines ||--o{ return_lines : original
+  order_event_progresses ||--o{ inbound_events : tracks
+  inbound_events o|--o| sale_documents : confirms
+  inbound_events o|--o| return_documents : confirms
+  sale_documents {
     uuid id PK
-    text order_id UK
-    text source_shipment_id UK
-    text event_id UK
+    uuid order_id UK
+    uuid source_shipment_id UK
+    uuid event_id UK
     date business_date
     timestamptz occurred_at
     timestamptz posted_at
@@ -110,16 +112,16 @@ erDiagram
     bigint tax_amount
     bigint card_amount
   }
-  SALE_LINE {
+  sale_lines {
     uuid id PK
     uuid sale_document_id FK
-    text source_line_id
-    text line_type
-    text sku_id
-    text common_category_id
-    text category_name
-    text sku_name
-    int quantity
+    uuid source_line_id
+    varchar(8) line_type
+    uuid sku_id
+    uuid common_category_id
+    varchar(200) category_name
+    varchar(200) sku_name
+    bigint quantity
     bigint gross_amount
     bigint discount_amount
     bigint net_amount
@@ -129,13 +131,14 @@ erDiagram
     bigint earned_points
     int tax_rate_basis_points
     bigint unit_cost
-    text cost_version
+    uuid cost_version_id
+    bigint cost_version
   }
-  RETURN_DOCUMENT {
+  return_documents {
     uuid id PK
     uuid sale_document_id FK
-    text source_return_id UK
-    text event_id UK
+    uuid source_return_id UK
+    uuid event_id UK
     date business_date
     timestamptz occurred_at
     timestamptz posted_at
@@ -145,12 +148,12 @@ erDiagram
     bigint tax_amount
     bigint card_amount
   }
-  RETURN_LINE {
+  return_lines {
     uuid id PK
     uuid return_document_id FK
     uuid sale_line_id FK
-    int signed_quantity
-    int resellable_quantity
+    bigint signed_quantity
+    bigint resellable_quantity
     bigint signed_gross_amount
     bigint signed_discount_amount
     bigint signed_charge_amount
@@ -161,40 +164,78 @@ erDiagram
     bigint earned_points_revoked
     bigint return_loss
   }
-  ORDER_EVENT_PROGRESS {
-    text order_id PK
+  order_event_progresses {
+    uuid order_id PK
     bigint last_sequence
-    text state
+    varchar(9) state
     timestamptz updated_at
   }
-  INBOUND_EVENT {
-    text event_id PK
-    text order_id FK
+  inbound_events {
+    uuid event_id PK
+    uuid order_id FK
     bigint order_sequence
-    text business_key UK
-    text payload_hash
-    text event_type
+    varchar(200) business_key UK
+    bytea payload_hash
+    varchar(14) event_type
     timestamptz processed_at
   }
-  REPLAY_AUDIT {
+  replay_audits {
     uuid id PK
-    text source_event_id
-    text consumer_group
-    text original_topic
+    uuid source_event_id
+    varchar(15) consumer_group
+    varchar(100) original_topic
     int original_partition
     bigint original_offset
-    text actor_ref
-    text reason_code
-    text idempotency_key_hash UK
-    text failure_id
-    text state
+    varchar(512) actor_ref
+    varchar(64) reason_code
+    bytea idempotency_key_hash UK
+    varchar(128) failure_id
+    varchar(9) state
     timestamptz occurred_at
     timestamptz updated_at
-    text result
+    varchar(64) result
   }
 ```
 
-INBOUND_EVENTは正常処理済みイベントのみ（売上を計上しないOrderAccepted/OrderCancelledの受信記録も含む）。DLT未解決は成功記録に入れない。UNIQUE(order_id,order_sequence)、sequence>=1、order_idはORDER_EVENT_PROGRESSへのFK。注文進捗行を作成・ロックし、last_sequence（初期0）+1のみを新規適用する。成功済みの同一eventId/業務キー/sequence・同一内容の再送はno-op、欠番は保留、同sequenceで別内容は不整合として隔離。状態INITIAL/ACCEPTED/CANCELLED/SHIPPEDを保持、成立→取消または出荷、出荷後は返品（SHIPPEDのまま）。異なる業務キーによる二重出荷・取消後出荷・出荷前返品は拒否。ORDER_EVENT_PROGRESSの更新とINBOUND_EVENT・必要な売上/返品伝票作成は同一TX。REPLAY_AUDITは元event未処理でも作成するためsource_event_idの物理FKなし、リカバリキー一意。売上伝票のorder ID・source_shipment_id（出荷イベントshipmentId、NOT NULL）・event ID各一意。売上伝票API sourceIdはsource_shipment_idを返す。返品のoriginalShipmentIdは永続化済み元出荷IDと注文ID・元行が一致することを検証し、不一致を孤立返品として隔離する。return伝票のsourceIdはsource_return_id。sale lineのUNIQUE(sale_document_id,source_line_id)、return IDとevent ID各一意。返品行は元sale lineと元明細数量内の単位・業務キー一意、元売上行ロックの下で累積返品絶対数量・金額/税/原価が上限以内。符号・再販数量<=返品絶対数・返品損失>=0・値引上限等CHECK。送料行はSKU/分類・原価版Nullable、原価0、別line_type。商品は分類/名前/ID/数量/原価版必須（未分類値は明示）。INDEX(business_date)、SKU/分類/税率、元伝票/元明細参照・複合業務キー、期間集計の必要索引。業務外部識別子は他DB FKなし。売上/赤伝の元値は不変、台帳・受信記録の同一TX、先行待ちを成功扱いしない。顧客PIIを不要に保存しない。
+inbound_eventsは正常処理済みイベントのみ（売上を計上しないOrderAccepted/OrderCancelledの受信記録も含む）。DLT未解決は成功記録に入れない。UNIQUE(order_id,order_sequence)、sequence>=1、order_idはorder_event_progressesへのFK。注文進捗行を作成・ロックし、last_sequence（初期0）+1のみを新規適用する。成功済みの同一eventId/業務キー/sequence・同一内容の再送はno-op、欠番は保留、同sequenceで別内容は不整合として隔離。状態INITIAL/ACCEPTED/CANCELLED/SHIPPEDを保持、成立→取消または出荷、出荷後は返品（SHIPPEDのまま）。異なる業務キーによる二重出荷・取消後出荷・出荷前返品は拒否。order_event_progressesの更新とinbound_events・必要な売上/返品伝票作成は同一TX。replay_auditsは元event未処理でも作成するためsource_event_idの物理FKなし、リカバリキー一意。売上伝票のorder ID・source_shipment_id（出荷イベントshipmentId、NOT NULL）・event ID各一意。売上伝票API sourceIdはsource_shipment_idを返す。返品のoriginalShipmentIdは永続化済み元出荷IDと注文ID・元行が一致することを検証し、不一致を孤立返品として隔離する。return伝票のsourceIdはsource_return_id。sale lineのUNIQUE(sale_document_id,source_line_id)、return IDとevent ID各一意。返品行は元sale lineと元明細数量内の単位・業務キー一意、元売上行ロックの下で累積返品絶対数量・金額/税/原価が上限以内。符号・再販数量<=返品絶対数・返品損失>=0・値引上限等CHECK。送料行はSKU/分類・原価版Nullable、原価0、別line_type。商品は分類/名前/ID/数量/原価版必須（未分類値は明示）。INDEX(business_date)、SKU/分類/税率、元伝票/元明細参照・複合業務キー、期間集計の必要索引。業務外部識別子は他DB FKなし。売上/赤伝の元値は不変、台帳・受信記録の同一TX、先行待ちを成功扱いしない。顧客PIIを不要に保存しない。
+
+
+### 4.1 物理列の型・制約（#146レビュー候補）
+
+物理表名は上図の複数形snake_caseの7表、Domainクラスは単数形（SaleDocument等）。全FK・索引・Mapper・SQLで同名を使用する。UUIDは基幹生成の各伝票/明細/再投入IDおよび注文・出荷・返品・明細・SKU/共通分類・eventIdの正本参照に使用する。新規単独PKは原則v7、既存参照IDは再発行しない。外部基盤IDに他DBへの物理FKを設けない。
+
+| 列（表） | 型・制約の根拠 |
+|---|---|
+| order_id（sale_documents/order_event_progresses/inbound_events）、source_shipment_id、source_return_id、source_line_id | uuid、NOT NULL。Kafka/HTTPの小文字ハイフン付き標準36字を境界で検証して型付き正本参照を保持。参照列も同一型。 |
+| business_key | VARCHAR(200)、1〜200 Unicodeコードポイント、NOT NULL。不透明な既存値として完全一致で保持。 |
+| sku_id、common_category_id（sale_lines） | uuid、PRODUCTは必須、SHIPPINGはNULL。商品マスタの正本ID、未分類はマスタ上の明示分類UUID。 |
+| sku_name、category_name（sale_lines） | VARCHAR(200)、1〜200、PRODUCTは必須、SHIPPINGはNULL。 |
+| cost_version_id、cost_version、unit_cost（sale_lines） | 商品原価APIのSkuCost.id=UUID、version=int64非負、unitCostYen=0〜9,007,199,254,740,991の整数（同範囲のCHECK）を同じ出荷時点の版として固定。従来のtext cost_versionは型付きIDと版番号に分解。PRODUCTは3値必須、SHIPPINGは版ID/番号NULLかつ原価0。原価版名の文字列を合成しない。 |
+| line_type、event_type | VARCHAR(8) / VARCHAR(14)、NOT NULL、CHECKによりPRODUCT/SHIPPING、OrderAccepted/OrderCancelled/OrderShipped/ReturnRefundedの各既存列挙値のみ。 |
+| state（order_event_progresses / replay_audits） | 各VARCHAR(9)、NOT NULL、CHECKは前者INITIAL/ACCEPTED/CANCELLED/SHIPPED、後者ACCEPTED/PUBLISHED/CONFIRMED/FAILED。 |
+| consumer_group、original_topic（replay_audits） | VARCHAR(15) / VARCHAR(100)、NOT NULL。前者はcore-sales-v1/point-ledger-v1の既存許可リストCHECK、後者はHTTP既存1〜100字、元Topicの許可リストを照合。partitionはKafkaの非負int、offsetは非負bigint。 |
+| failure_id、reason_code、result（replay_audits） | VARCHAR(128) / VARCHAR(64) / VARCHAR(64)。既存HTTPの1〜128、1〜64、1〜64（resultは未確定時NULL、HTTP resultCodeは省略）。理由・結果は安全な分類コードのみ、自由記述/raw payload/例外メッセージを保存しない。 |
+| actor_ref（replay_audits） | VARCHAR(512)、NOT NULL、1〜512字を内部監査参照の設計上限候補とする。SecurityContextから導出する安定した認証済み主体の不透明参照（issuerとsubjectの衝突を防止）、表示名・メール・生tokenは保存しない。認証基盤と参照の生成/上限を契約化してから実装し、切捨て・任意入力による主体偽装は禁止。 |
+| payload_hash、idempotency_key_hash | bytea NOT NULL CHECK(octet_length(列)=32)。SHA-256の固定32byteをDBに保存（表示用16進表現とは別）。payloadの同一性判定は既存eventId/businessKey/sequence照合と合わせる。再投入は元topic/key/payload不変。キーはHTTP Idempotency-Keyの16〜128字を検証し、既存の主体/操作スコープを含む衝突しない符号化でハッシュ化、生キー非保存。同一キー別入力は既存409。ハッシュ入力の決定的な符号化を実装前にテストfixtureで固定し、再送時の符号化変更を禁止する。 |
+| source_event_id（replay_audits） | UUID。正常な元eventIdのみ保持し、イベントIDが解釈不能なDLTを扱う場合はNULL（HTTP FailedEvent.eventIdもnull可）。架空IDを生成しない。既存failureId/group/topic/partition/offsetによる監査・重複防止は維持し、これだけを理由に再投入を許可しない。 |
+
+受信時のearnRuleVersion（1〜200字）はポイント側の付与契約であり、基幹の売上計上に使わず、この7表に列を追加しない。memberId/checkoutIdの正本UUID表記、correlationId/cancellationIdの既存不透明文字列境界も受信検証するが、基幹台帳に不要な値を保存しない。
+
+DBのVARCHAR(n)はUTF-8のコードポイント数を上限とする（バイト数/Java UTF-16の長さではない）。OpenAPI/JSON SchemaのminLength/maxLengthに合わせ、Java側もコードポイント数を検証する。補助平面文字・結合文字はコードポイント単位で数え、前者を2文字扱いする単純な@Sizeは適用しない。外部不透明値にtrim/正規化/大小文字変換/数値化を行わず、決定的な照合（ID/キーに非決定的な大小文字無視照合を使用しない）。不正サロゲート・PostgreSQLで保存不可のNULは切り捨てず入力不正として隔離し、共有契約上の扱いも確認する。必須名称や内部コードの空白のみ拒否は明示検証、KafkaのminLengthだけの値に追加の拒否条件を暗黙適用しない。DBにはNOT NULL、CHECK(char_length(列)>=1)、該当する列挙/相関条件を付け、任意項目はNULLを許す。
+
+数量（quantity/signed_quantity/resellable_quantity）はbigintとしKafka/OpenAPIの整数上限9,007,199,254,740,991と整合させる（従来intは範囲不足）。sequenceも同上、進捗初期0、受信1以上。税率bpsはint 0〜10000。金額・ポイントはbigint、既存正負・上限・元明細配賦を維持し、乗算/集計はオーバーフローを検出して不正な結果を成功扱いしない。日付はdate、瞬間はtimestamptz、JST業務日を保持。元イベント全JSONや顧客PIIをこの7表に追加しない。
+
+### 4.2 #155 横断契約の整合（設計候補）
+
+[注文イベント・正本識別子/数値契約](ORDER_EVENT_ID_CONTRACT.md)に従い、共有schema/fixtures、基幹OpenAPI、商品原価API、ポイント、ECを整合する。SalesDocument.orderId/sourceId、SalesLine.lineId/originalLineId、検索orderIdは正本UUID、SKU/分類のSalesGroup.keyも正規UUID（他のグループ種別は既存文字列のまま）。原価参照は正本SKUと出荷確定時刻を使用し、欠損や架空IDを成功扱いしない。正本ID以外の文字列に関する既存NUL/不正Unicodeの拒否・隔離は維持する。APIパス/業務ルール/金額型は不変。実装配信前にPOレビューを行い、既存配信/データがあれば別途移行・互換性を確定する。
+
+集計・原価×数量、Kafka offsetの公開値は既存JSON安全整数上限Mを維持する。内部は正確な整数計算・overflow検知、範囲外の結果は既存Error envelopeの明示失敗（422 `NUMERIC_RANGE_EXCEEDED`を設計レビュー候補とする）。元値の丸め・切捨て・部分結果・文字列化は禁止。業務端数処理は既存ルールを維持。
+
+### 4.3 Domain検証と後続受入（#131/#132）
+
+各Entity/Value ObjectでJakarta Bean Validation（@NotNull、適切な@Size/@Pattern/@PositiveOrZero/@Valid等）を使い、キャッシュされたValidatorFactory/ValidatorのDomainValidatorで初期化後に明示検証する。Unicodeコードポイント制約はそれに適した検証を実装する。Java recordはcompact constructorの暗黙代入前のthisを検証せず、明示canonical constructorで初期化後に検証または適切な引数検証を行う。Controllerの入力検証だけに依存せず、新規・Repository復元・状態遷移後に同じ不変条件を守る。DomainにSpringを追加しない。列挙、相関、金額/数量の符号、原価版、元明細累積上限、sequence・業務キー・同一内容の冪等/再投入競合はDomainとDB制約・既存TX/ロックで維持する。違反の例外・ログ・応答に拒否値、原価、PII、生キーを漏らさない。
+
+実装はPOレビュー済み設計から後続 #111（台帳）、#110（受信）、#113（レポート）、#114（復旧）へ引き継ぐ。既存データがある場合は適用済みmigrationを改変せず、文字数・型・重複・FK・照合の事前検証をしてからデータ保持型の追加migrationを行う。切捨てや不正値の暗黙補正は禁止。Domain単体で正常/無効値・上限±1・補助平面/結合文字・復元/更新を、実DBで型/NOT NULL/CHECK/重複/相関・並行/再送/赤伝・範囲保持を検証し、既存イベントfixture・HTTP契約と照合する。独立レビュー・公式・CI/Harnessを通常どおり実施する。本差分は設計のみで実装・migration・実DB試験を行わない。
 
 ## 5. API定義案（基幹＋商品原価参照）
 
@@ -259,7 +300,7 @@ flowchart LR
 
 Outbox列案：event_id UUID PK、order_id、order_sequence UNIQUE(order_id,sequence)、business_key UNIQUE、event_type/schema_version、payload不変、occurred_at、state PENDING/CLAIMED/SENT、attempt_count,next_attempt_at、lease_id/lease_until（対）、sent_at,last_error_code。INDEX(state,next_attempt_at)。外部通信なしの業務TXで確定取引と同時追加。配信は短いDB TXでclaimし、外部送信・Kafka ack確認後、同じ処理権/版でSENT更新。応答喪失/DB障害なら同じeventId・payloadの再送、注文内先行未送信を追い越さない。旧担当の遅延応答は新世代を上書きしない。Kafka idempotent producer・acks=all、DB/Kafka分散TXは求めずat-least-once。送信枯渇や滞留は検知し未送信記録を失わない。
 
-Consumer：schema/イベントID・業務キー/元取引・金額を検証、必要原価参照はDB TXの外、注文進捗行のロックと元売上行ロック下で再照合・台帳+dedup+順序記録を同じTX、その後offset確定。注文内sequence=1の成立から連続適用し、DLT等で欠番がある場合は後続を保留（再試行上限超過ならDLT）。同じ元出荷/明細の一部返品が複数ある場合も前の返品の処理を飛ばさない。DB commit済みoffset未確定は同一業務の冪等結果。同一eventId別payload・別eventId同一業務キー不一致・原価欠損・元売上未計上は不整合を成功扱いしない。ポイント側も同一履歴TX。有限backoff（例1s,5s,30s、max.poll.interval等を検証）、恒久不正即DLT。上限超過後は該当group専用DLTへのpublish ackを確認してから元offset確定。DLT発行不明/不通の場合は元offsetを進めない。元売上失敗後の後着返品も保留/失敗隔離。
+Consumer：schema/正本UUIDのwire表記、Kafka keyとorderIdの一致、イベントID・業務キー/元取引・金額を検証（[共通契約](ORDER_EVENT_ID_CONTRACT.md)）、必要原価参照はDB TXの外、注文進捗行のロックと元売上行ロック下で再照合・台帳+dedup+順序記録を同じTX、その後offset確定。注文内sequence=1の成立から連続適用し、DLT等で欠番がある場合は後続を保留（再試行上限超過ならDLT）。同じ元出荷/明細の一部返品が複数ある場合も前の返品の処理を飛ばさない。DB commit済みoffset未確定は同一業務の冪等結果。同一eventId別payload・別eventId同一業務キー不一致・原価欠損・元売上未計上は不整合を成功扱いしない。ポイント側も同一履歴TX。有限backoff（例1s,5s,30s、max.poll.interval等を検証）、恒久不正即DLT。上限超過後は該当group専用DLTへのpublish ackを確認してから元offset確定。DLT発行不明/不通の場合は元offsetを進めない。元売上失敗後の後着返品も保留/失敗隔離。
 
 監視：Outbox未送信数/最古時刻、consumer lag、DLT件数・最古・原価エラー・滞留。原因対応後、権限限定の担当が同じ元topicへ同一orderId/key/eventId/businessKey/payloadで手動再投入（元売上を先に再投入し後続返品を確認）。replayAttemptをheader等に付与し監査、元payloadを書換えない。別groupに再配送されても冪等、再投入成功≠計上成功を区別して実状態を照合する。壊れたpayload/業務金額の訂正は別の承認済み業務訂正イベント設計。元DLTの二重処理/監査の重複を防ぐ。原価同期専用バッチや自動無限DLTループは増やさない。
 

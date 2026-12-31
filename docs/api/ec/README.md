@@ -2,6 +2,8 @@
 
 #117 詳細設計候補。[OpenAPI](../ec.openapi.json) ／ [UC/Service](../../EC_API_ERD_USECASES.md) ／ [ERD・重要TX](../../EC_DATA_MODEL.md)
 
+正本IDの `uuid` は[共通契約 #155](../../ORDER_EVENT_ID_CONTRACT.md)の小文字・ハイフン付き36字。既存外部ID・業務キー・相関ID・コードはそれぞれの既存文字列契約を維持する。
+
 ## CAT
 
 | API | Method | Endpoint |

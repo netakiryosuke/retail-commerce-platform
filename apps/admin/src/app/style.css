@@ -1,0 +1,21 @@
+body {
+  margin: 0;
+  background: #f3f6fa;
+  color: #172b43;
+  font: 1rem/1.7 system-ui, sans-serif;
+}
+main { max-width: 38rem; margin: 12vh auto; padding: 0 1.25rem; }
+header { color: #425976; letter-spacing: .12em; font-size: .8rem; font-weight: 700; }
+span { margin-left: .8rem; letter-spacing: normal; }
+h1 { margin: 1.5rem 0 .5rem; }
+p { margin: .5rem 0; color: #455970; }
+section {
+  margin-top: 2rem;
+  padding: 1.5rem;
+  border: 1px solid #d9e1eb;
+  border-radius: .75rem;
+  background: white;
+}
+strong { display: inline-block; padding: .1rem .7rem; border-radius: 1rem; color: #962125; background: #ffecec; }
+strong[data-ready="true"] { color: #116044; background: #e0f6ed; }
+button { margin-top: 1rem; padding: .5rem 0; font: inherit; color: #165299; border: 0; background: none; text-decoration: underline; cursor: pointer; }

@@ -1908,6 +1908,30 @@
       "approvedAt": "2026-12-31T22:50:33Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/259#issuecomment-8267355183",
       "reason": "#251/#258 現時点で未実装の層のみの一時限定例外。該当層の初回実装PRで必ず撤去する。#259承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.check-scope-change",
+      "file": "services/member/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/configuration/ruleSettings",
+      "fingerprint": "200010220a9835857f87b77c81b3188e78f06b78f3988b2274795008e1f2bde8",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T22:43:18Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/257#issuecomment-8267230435",
+      "reason": "#251 会員の四層チェック有効化設定。#257 PO承認済み実測指紋のみ。"
+    },
+    {
+      "module": "services/member",
+      "ruleId": "layered.four-layers",
+      "file": "pom.xml",
+      "target": "com.netakiryosuke.member.presentation",
+      "fingerprint": "7e8ad338adf94e5f316595d1722dd93a22b45e7024b26aafbe0e8202195a5aab",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T22:53:09Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/261#issuecomment-8267400581",
+      "reason": "#251/#260 会員presentation未実装のための一時限定例外。#215が正式承認されマージされる際に撤去する。#261 PO承認済み実測指紋のみ。"
     }
   ]
 }

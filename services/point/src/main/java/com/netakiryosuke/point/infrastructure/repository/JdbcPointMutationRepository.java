@@ -86,11 +86,16 @@ public class JdbcPointMutationRepository implements PointMutationRepository {
     private void insertOperation(PointMutationRecord record) {
         int insertedRows = jdbcClient.sql("""
                 INSERT INTO point.point_operations
-                    (operation_key, member_id, kind, business_key, order_id, order_sequence, input_hash, result_ref, completed_at)
-                VALUES (:operationKey, :memberId, :kind, :businessKey, :orderId, :orderSequence, :inputHash, :resultRef, :completedAt)
+                    (operation_key, member_id, account_member_id, account_version_before, account_version_after,
+                     kind, business_key, order_id, order_sequence, input_hash, result_ref, completed_at)
+                VALUES (:operationKey, :memberId, :accountMemberId, :accountVersionBefore, :accountVersionAfter,
+                        :kind, :businessKey, :orderId, :orderSequence, :inputHash, :resultRef, :completedAt)
                 """)
                 .param("operationKey", record.operationKey())
                 .param("memberId", record.mutation().account().memberId())
+                .param("accountMemberId", record.mutation().account().memberId())
+                .param("accountVersionBefore", record.mutation().before().version())
+                .param("accountVersionAfter", record.mutation().account().version())
                 .param("kind", record.kind().eventName())
                 .param("businessKey", record.businessKey())
                 .param("orderId", record.orderId())

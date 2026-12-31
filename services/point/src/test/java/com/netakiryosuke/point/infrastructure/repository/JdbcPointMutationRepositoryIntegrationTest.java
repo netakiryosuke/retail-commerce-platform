@@ -7,7 +7,9 @@ import com.netakiryosuke.point.domain.valueobject.PointOperationKind;
 import com.netakiryosuke.point.support.PointPersistenceFixture;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
@@ -260,6 +262,223 @@ class JdbcPointMutationRepositoryIntegrationTest {
                 .isInstanceOf(DataAccessException.class)
                 .hasRootCauseInstanceOf(SQLException.class)
                 .hasRootCauseMessage("Isolated Point fixture could not be verified");
+    }
+
+    @Test
+    @DisplayName("口座なし0pt初回成立を記録し、後続付与後も口座なし記録に履歴を結び付けない")
+    void preservesAccountlessOperationAfterFirstEarn() {
+        // Given
+        PointPersistenceFixture fixture = new PointPersistenceFixture();
+        UUID memberId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        String acceptedKey = "accepted-" + UUID.randomUUID();
+        String businessKey = "accepted-" + UUID.randomUUID();
+        Map<String, Object> accepted = Map.of("operationKey", acceptedKey, "memberId", memberId,
+                "businessKey", businessKey, "orderId", orderId, "inputHash", "a".repeat(64),
+                "resultRef", orderId.toString(), "completedAt", NOW.atOffset(ZoneOffset.UTC));
+        String insertAccepted = """
+                INSERT INTO point.point_operations
+                    (operation_key, member_id, account_member_id, account_version_before, account_version_after,
+                     kind, business_key, order_id, order_sequence, input_hash, result_ref, completed_at)
+                VALUES (:operationKey, :memberId, NULL, NULL, NULL, 'OrderAccepted', :businessKey,
+                        :orderId, 1, :inputHash, :resultRef, :completedAt)
+                """;
+        // When・Then
+        fixture.transactionTemplate.executeWithoutResult(status -> fixture.jdbcClient.sql(insertAccepted).params(accepted).update());
+        Assertions.assertThat(fixture.accountRepository.findById(memberId)).isEmpty();
+        Assertions.assertThat(historyCount(fixture, memberId)).isZero();
+        Assertions.assertThat(operationCount(fixture, memberId)).isEqualTo(1);
+        Assertions.assertThatThrownBy(() -> fixture.transactionTemplate.executeWithoutResult(status ->
+                fixture.jdbcClient.sql(insertAccepted).params(accepted).update())).isInstanceOf(DataAccessException.class);
+        PointMutationRecord prepared = record(PointAccount.empty(memberId).earn(10, NOW), PointOperationKind.ORDER_SHIPPED, NOW);
+        PointMutationRecord earned = new PointMutationRecord(prepared.mutation(), prepared.operationKey(), prepared.kind(),
+                prepared.businessKey(), orderId, 2, prepared.inputHash(), prepared.resultRef(), prepared.actorRef(),
+                prepared.reason(), prepared.completedAt(), prepared.transactionIds());
+        commit(fixture, earned);
+        Assertions.assertThat(fixture.accountRepository.findById(memberId)).contains(earned.mutation().account());
+        Assertions.assertThat(fixture.jdbcClient.sql("""
+                SELECT COUNT(*) FROM point.point_operations
+                WHERE operation_key = :operationKey AND account_member_id IS NULL
+                    AND account_version_before IS NULL AND account_version_after IS NULL
+                """).param("operationKey", acceptedKey).query(Long.class).single()).isEqualTo(1);
+        Assertions.assertThatThrownBy(() -> fixture.transactionTemplate.executeWithoutResult(status ->
+                fixture.jdbcClient.sql("""
+                        INSERT INTO point.point_transactions
+                            (id, member_id, operation_key, sequence, kind, balance_delta, reserved_delta,
+                             available_principal_delta, realized_debt_delta, resulting_balance, resulting_reserved,
+                             epoch, occurred_at, actor_ref, reason)
+                        SELECT :id, member_id, :acceptedKey, sequence, kind, balance_delta, reserved_delta,
+                               available_principal_delta, realized_debt_delta, resulting_balance, resulting_reserved,
+                               epoch, occurred_at, actor_ref, reason
+                        FROM point.point_transactions WHERE operation_key = :earnedKey
+                        """).params(Map.of("id", UUID.randomUUID(), "acceptedKey", acceptedKey,
+                                "earnedKey", earned.operationKey())).update())).isInstanceOf(DataAccessException.class);
+        Assertions.assertThat(historyCount(fixture, memberId)).isEqualTo(1);
+        Assertions.assertThat(operationCount(fixture, memberId)).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("同一時刻の履歴をID順でなく口座版の因果順で復元し、版欠損や重複を拒否する")
+    void rehydratesSameTimeByCausalVersion() {
+        // Given
+        PointPersistenceFixture fixture = new PointPersistenceFixture();
+        UUID memberId = UUID.randomUUID();
+        PointMutationRecord firstPrepared = record(PointAccount.empty(memberId).earn(10, NOW),
+                PointOperationKind.ORDER_SHIPPED, NOW);
+        long historySuffix = UUID.randomUUID().getLeastSignificantBits() & 0x0fff_ffff_ffff_ffffL;
+        PointMutationRecord first = withHistoryId(firstPrepared, new UUID(0x0195f8ab12347000L, 0x9000000000000000L | historySuffix));
+        PointMutationRecord secondPrepared = record(first.mutation().account().earn(20, NOW),
+                PointOperationKind.ORDER_SHIPPED, NOW);
+        PointMutationRecord second = withHistoryId(secondPrepared, new UUID(0x0195f8ab12347000L, 0x8000000000000000L | historySuffix));
+        commit(fixture, first);
+        commit(fixture, second);
+
+        // When・Then
+        Assertions.assertThat(fixture.accountRepository.findById(memberId)).contains(second.mutation().account());
+        Assertions.assertThat(fixture.jdbcClient.sql("""
+                SELECT account_version_after FROM point.point_operations
+                WHERE account_member_id = :memberId ORDER BY account_version_after
+                """).param("memberId", memberId).query(Long.class).list()).containsExactly(1L, 2L);
+        Assertions.assertThatThrownBy(() -> fixture.transactionTemplate.executeWithoutResult(status ->
+                fixture.jdbcClient.sql("""
+                        UPDATE point.point_operations SET account_version_after = 1, account_version_before = 0
+                        WHERE operation_key = :operationKey
+                        """).params(Map.of("operationKey", second.operationKey())).update())).isInstanceOf(DataAccessException.class);
+        fixture.transactionTemplate.executeWithoutResult(status -> {
+            fixture.jdbcClient.sql("""
+                    UPDATE point.point_operations SET account_version_before = 0
+                    WHERE operation_key = :operationKey
+                    """).params(Map.of("operationKey", second.operationKey())).update();
+            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findById(memberId))
+                    .isInstanceOf(IllegalStateException.class);
+            status.setRollbackOnly();
+        });
+        Assertions.assertThat(fixture.accountRepository.findById(memberId)).contains(second.mutation().account());
+        fixture.transactionTemplate.executeWithoutResult(status -> {
+            fixture.jdbcClient.sql("""
+                    UPDATE point.point_transactions SET occurred_at = :earlier
+                    WHERE operation_key = :operationKey
+                    """).param("earlier", NOW.minusSeconds(1).atOffset(ZoneOffset.UTC))
+                    .param("operationKey", second.operationKey()).update();
+            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findById(memberId))
+                    .isInstanceOf(IllegalStateException.class);
+            status.setRollbackOnly();
+        });
+    }
+
+    @Test
+    @DisplayName("失効後の原資残存と次世代付与後の旧世代失効を拒否する")
+    void rejectsExpiryThatLeavesPrincipalOrFollowsNextEpochEarn() {
+        // Given
+        PointPersistenceFixture fixture = new PointPersistenceFixture();
+        UUID memberId = UUID.randomUUID();
+        Instant expired = NOW.plusSeconds(367L * 86400);
+        PointMutationRecord first = record(PointAccount.empty(memberId).earn(10, NOW),
+                PointOperationKind.ORDER_SHIPPED, NOW);
+        PointMutationRecord second = record(first.mutation().account().earn(20, NOW),
+                PointOperationKind.ORDER_SHIPPED, NOW);
+        PointMutationRecord third = record(second.mutation().account().earn(5, expired),
+                PointOperationKind.ORDER_SHIPPED, expired);
+        commit(fixture, first);
+        commit(fixture, second);
+        commit(fixture, third);
+
+        // When・Then
+        Assertions.assertThat(fixture.accountRepository.findById(memberId)).contains(third.mutation().account());
+        fixture.transactionTemplate.executeWithoutResult(status -> {
+            fixture.jdbcClient.sql("""
+                    UPDATE point.point_transactions
+                    SET balance_delta = -29, available_principal_delta = -29, resulting_balance = 1
+                    WHERE operation_key = :operationKey AND kind = 'EXPIRE'
+                    """).param("operationKey", third.operationKey()).update();
+            fixture.jdbcClient.sql("""
+                    UPDATE point.point_transactions SET resulting_balance = 6
+                    WHERE operation_key = :operationKey AND kind = 'EARN'
+                    """).param("operationKey", third.operationKey()).update();
+            fixture.jdbcClient.sql("""
+                    UPDATE point.point_accounts SET balance = 6, available_principal = 6
+                    WHERE member_id = :memberId
+                    """).param("memberId", memberId).update();
+            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findById(memberId))
+                    .isInstanceOf(IllegalStateException.class);
+            status.setRollbackOnly();
+        });
+        fixture.transactionTemplate.executeWithoutResult(status -> {
+            fixture.jdbcClient.sql("""
+                    UPDATE point.point_operations SET completed_at = :expired
+                    WHERE operation_key = :operationKey
+                    """).param("expired", expired.atOffset(ZoneOffset.UTC))
+                    .param("operationKey", second.operationKey()).update();
+            fixture.jdbcClient.sql("""
+                    UPDATE point.point_transactions SET epoch = 2, occurred_at = :expired
+                    WHERE operation_key = :operationKey
+                    """).param("expired", expired.atOffset(ZoneOffset.UTC))
+                    .param("operationKey", second.operationKey()).update();
+            fixture.jdbcClient.sql("""
+                    UPDATE point.point_transactions
+                    SET balance_delta = -10, available_principal_delta = -10, resulting_balance = 20
+                    WHERE operation_key = :operationKey AND kind = 'EXPIRE'
+                    """).param("operationKey", third.operationKey()).update();
+            fixture.jdbcClient.sql("""
+                    UPDATE point.point_transactions SET resulting_balance = 25
+                    WHERE operation_key = :operationKey AND kind = 'EARN'
+                    """).param("operationKey", third.operationKey()).update();
+            fixture.jdbcClient.sql("""
+                    UPDATE point.point_accounts SET balance = 25, available_principal = 25
+                    WHERE member_id = :memberId
+                    """).param("memberId", memberId).update();
+            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findById(memberId))
+                    .isInstanceOf(IllegalStateException.class);
+            fixture.jdbcClient.sql("""
+                    UPDATE point.point_transactions
+                    SET balance_delta = -30, available_principal_delta = -30, resulting_balance = 0
+                    WHERE operation_key = :operationKey AND kind = 'EXPIRE'
+                    """).param("operationKey", third.operationKey()).update();
+            fixture.jdbcClient.sql("""
+                    UPDATE point.point_transactions SET resulting_balance = 5
+                    WHERE operation_key = :operationKey AND kind = 'EARN'
+                    """).param("operationKey", third.operationKey()).update();
+            fixture.jdbcClient.sql("""
+                    UPDATE point.point_accounts SET balance = 5, available_principal = 5
+                    WHERE member_id = :memberId
+                    """).param("memberId", memberId).update();
+            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findById(memberId))
+                    .isInstanceOf(IllegalStateException.class);
+            status.setRollbackOnly();
+        });
+        Assertions.assertThat(fixture.accountRepository.findById(memberId)).contains(third.mutation().account());
+    }
+
+    @Test
+    @DisplayName("異なる会員口座や版片側だけの操作参照をDBが拒否する")
+    void rejectsInvalidAccountAssociation() {
+        // Given
+        PointPersistenceFixture fixture = new PointPersistenceFixture();
+        UUID memberId = UUID.randomUUID();
+        UUID otherMemberId = UUID.randomUUID();
+        PointMutationRecord first = record(PointAccount.empty(memberId).earn(10, NOW), PointOperationKind.ORDER_SHIPPED, NOW);
+        PointMutationRecord other = record(PointAccount.empty(otherMemberId).earn(20, NOW), PointOperationKind.ORDER_SHIPPED, NOW);
+        commit(fixture, first);
+        commit(fixture, other);
+
+        // When・Then
+        Assertions.assertThatThrownBy(() -> fixture.transactionTemplate.executeWithoutResult(status ->
+                fixture.jdbcClient.sql("""
+                        UPDATE point.point_operations SET account_member_id = :other
+                        WHERE operation_key = :operationKey
+                        """).params(Map.of("other", otherMemberId, "operationKey", first.operationKey())).update())).isInstanceOf(DataAccessException.class);
+        Assertions.assertThatThrownBy(() -> fixture.transactionTemplate.executeWithoutResult(status ->
+                fixture.jdbcClient.sql("""
+                        UPDATE point.point_operations SET account_version_before = NULL
+                        WHERE operation_key = :operationKey
+                        """).params(Map.of("operationKey", first.operationKey())).update())).isInstanceOf(DataAccessException.class);
+        Assertions.assertThat(fixture.accountRepository.findById(memberId)).contains(first.mutation().account());
+    }
+
+    private static PointMutationRecord withHistoryId(PointMutationRecord source, UUID transactionId) {
+        return new PointMutationRecord(source.mutation(), source.operationKey(), source.kind(), source.businessKey(),
+                source.orderId(), source.orderSequence(), source.inputHash(), source.resultRef(), source.actorRef(),
+                source.reason(), source.completedAt(), List.of(transactionId));
     }
 
     private static void commit(PointPersistenceFixture fixture, PointMutationRecord record) {

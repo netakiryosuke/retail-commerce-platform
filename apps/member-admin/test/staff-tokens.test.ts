@@ -42,6 +42,12 @@ test("専用staff Realmの署名済みMFAログインからサーバー内部の
   assert.ok(!serialized.includes(login.refresh_token));
 });
 
+test("セッション作成に使う発行時刻は検証済みID tokenの値を採用する", async () => {
+  const login = await account({ ...idFields, iat: now - 20 });
+  assert.equal((await verifier.verifyLogin(login)).issuedAt, now - 20);
+  assert.equal((await verifier.verifyAccessToken(login.access_token)).issuedAt, base.iat);
+});
+
 test("署名が正しくても顧客Realm・EC管理client・他API audience・混在audienceを拒否する", async () => {
   for (const fields of [
     { ...idFields, iss: "https://identity.example.test/realms/customer" },

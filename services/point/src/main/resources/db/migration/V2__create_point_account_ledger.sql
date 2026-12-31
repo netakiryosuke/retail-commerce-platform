@@ -33,7 +33,10 @@ REFERENCES point.point_validity_periods (member_id, epoch) DEFERRABLE INITIALLY 
 
 CREATE TABLE point.point_operations (
     operation_key VARCHAR(128) COLLATE "C" PRIMARY KEY CHECK (char_length(operation_key) BETWEEN 1 AND 128),
-    member_id UUID NOT NULL REFERENCES point.point_accounts (member_id),
+    member_id UUID NOT NULL,
+    account_member_id UUID REFERENCES point.point_accounts (member_id),
+    account_version_before BIGINT CHECK (account_version_before BETWEEN 0 AND 9007199254740991),
+    account_version_after BIGINT CHECK (account_version_after BETWEEN 1 AND 9007199254740991),
     kind VARCHAR(32) NOT NULL CHECK (kind IN (
         'OrderAccepted', 'OrderShipped', 'OrderCancelled', 'ReturnRefunded',
         'reserve', 'release', 'adjust', 'prepareClosure', 'commitClosure', 'abortClosure'
@@ -50,7 +53,14 @@ CREATE TABLE point.point_operations (
         OR (kind IN ('reserve', 'release', 'adjust', 'prepareClosure', 'commitClosure', 'abortClosure')
             AND order_id IS NULL AND order_sequence IS NULL)
     ),
-    UNIQUE (operation_key, member_id),
+    CHECK (account_member_id IS NULL OR account_member_id = member_id),
+    CHECK (
+        (account_version_before IS NULL AND account_version_after IS NULL)
+        OR (account_member_id IS NOT NULL AND account_version_before IS NOT NULL
+            AND account_version_after IS NOT NULL AND account_version_after > account_version_before)
+    ),
+    UNIQUE (operation_key, account_member_id),
+    UNIQUE (account_member_id, account_version_after),
     UNIQUE (kind, business_key),
     UNIQUE (order_id, order_sequence)
 );
@@ -74,7 +84,7 @@ CREATE TABLE point.point_transactions (
     actor_ref VARCHAR(128) NOT NULL CHECK (char_length(actor_ref) BETWEEN 1 AND 128),
     reason VARCHAR(64) NOT NULL CHECK (char_length(reason) BETWEEN 1 AND 64),
     UNIQUE (operation_key, sequence),
-    FOREIGN KEY (operation_key, member_id) REFERENCES point.point_operations (operation_key, member_id),
+    FOREIGN KEY (operation_key, member_id) REFERENCES point.point_operations (operation_key, account_member_id),
     FOREIGN KEY (member_id, epoch) REFERENCES point.point_validity_periods (member_id, epoch)
 );
 

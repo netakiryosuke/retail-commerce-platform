@@ -40,7 +40,7 @@ EC backend M2M限定・商店/対象所属を検証。実カード情報・実�
 |---|---|---|---|
 | `captureId` | 文字列 | 必須、uuid | 元capture ID |
 | `merchantRefundReference` | 文字列 | 必須、uuid | EC永続返金操作ID |
-| `amount` | 整数 | 必須、最小1 | 返金額 |
+| `amount` | 整数 | 必須、1〜9007199254740991 | 返金額 |
 | `currency` | 固定値 | 必須、`JPY` | 通貨 |
 
 #### リクエスト例
@@ -69,11 +69,11 @@ EC backend M2M限定・商店/対象所属を検証。実カード情報・実�
 | `id` | 文字列 | 必須、uuid | 返金ID |
 | `captureId` | 文字列 | 必須、uuid | 元capture ID |
 | `merchantRefundReference` | 文字列 | 必須、uuid | EC返金操作ID |
-| `amount` | 整数 | 必須、最小1 | 返金額 |
+| `amount` | 整数 | 必須、1〜9007199254740991 | 返金額 |
 | `currency` | 固定値 | 必須、`JPY` | 通貨 |
 | `state` | 文字列 | 必須、`PENDING` / `SUCCEEDED` / `FAILED` | 外部取引状態 |
 | `completedAt` | 文字列 / null | 必須 |  |
-| `failureCode` | 文字列 / null | 必須 |  |
+| `failureCode` | 文字列 / null | 必須、非NULL時1〜128 Unicodeコードポイント | 許可された失敗コード |
 
 ### レスポンスステータス
 

@@ -54,7 +54,7 @@ EC専用、checkoutId+attemptIdの一意条件。応答喪失時に予約状態�
 | 3 | `reservations[].memberId` | 文字列 | 内部会員ID、必須、uuid |
 | 4 | `reservations[].checkoutId` | 文字列 | Checkout ID、必須、uuid |
 | 5 | `reservations[].attemptId` | 文字列 | 決済試行ID、必須、uuid |
-| 6 | `reservations[].orderId` | 文字列 / null | 対応注文ID（未成立時null）、必須 |
+| 6 | `reservations[].orderId` | 文字列 / null | 対応注文ID（未成立時null）、必須、非null時は標準uuid（小文字36字） |
 | 7 | `reservations[].points` | 整数 | ポイント数、必須、int64、1以上、9007199254740991以下 |
 | 8 | `reservations[].status` | 文字列 | リソース状態、必須、`HELD` / `CONSUMED` / `RELEASED` |
 | 9 | `reservations[].version` | 整数 | リソース版、必須、int64、0以上、9007199254740991以下 |

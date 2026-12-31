@@ -52,8 +52,8 @@ EC backend M2M限定・商店/対象所属を検証。実カード情報・実�
 | `id` | 文字列 | 必須、uuid | 模擬支払手段ID |
 | `customerId` | 文字列 | 必須、uuid | PSP顧客ID |
 | `state` | 文字列 | 必須、`ACTIVE` / `INACTIVE` | 手段状態 |
-| `brand` | 文字列 | 必須 | 模擬ブランド |
-| `lastFour` | 文字列 | 必須 | 模擬末尾4桁（実番号なし） |
+| `brand` | 文字列 | 必須、1〜128 Unicodeコードポイント | 模擬ブランド |
+| `lastFour` | 文字列 | 必須、ASCII数字4桁（先頭ゼロ保持） | 模擬末尾4桁（実番号なし） |
 | `createdAt` | 文字列 | 必須、date-time | 作成時刻 |
 
 ### レスポンスステータス

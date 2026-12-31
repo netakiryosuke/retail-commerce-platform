@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "eventId": "018f0000-0000-7000-8000-000000000013",
+  "eventType": "OrderShipped",
+  "source": "ec",
+  "orderId": "018f0000-0000-7000-8000-000000000011",
+  "memberId": "018f0000-0000-7000-8000-000000000002",
+  "orderSequence": 2,
+  "occurredAt": "2026-12-30T10:00:00Z",
+  "businessKey": "ordershipped:example-zero-points",
+  "correlationId": "correlation-example-zero-points",
+  "payload": {
+    "shipmentId": "018f0000-0000-7000-8000-000000000014",
+    "currency": "JPY",
+    "pointReservationId": null,
+    "grossAmount": 1380,
+    "pointDiscountAmount": 0,
+    "chargeAmount": 1380,
+    "taxAmount": 107,
+    "netSalesAmount": 1273,
+    "earnedPoints": 10,
+    "earnRuleVersion": "2026-v1",
+    "lines": [
+      {
+        "lineId": "018f0000-0000-7000-8000-000000000015",
+        "lineType": "PRODUCT",
+        "skuId": "66666666-6666-4666-8666-666666666666",
+        "skuName": "サンプル食品",
+        "commonCategoryId": "77777777-7777-4777-8777-777777777777",
+        "categoryName": "食品",
+        "quantity": 1,
+        "grossAmount": 1080,
+        "pointDiscountAmount": 0,
+        "chargeAmount": 1080,
+        "netSalesAmount": 1000,
+        "taxAmount": 80,
+        "taxRateBasisPoints": 800,
+        "usedPoints": 0,
+        "earnedPoints": 10
+      },
+      {
+        "lineId": "018f0000-0000-7000-8000-000000000016",
+        "lineType": "SHIPPING",
+        "quantity": 1,
+        "grossAmount": 300,
+        "pointDiscountAmount": 0,
+        "chargeAmount": 300,
+        "netSalesAmount": 273,
+        "taxAmount": 27,
+        "taxRateBasisPoints": 1000,
+        "usedPoints": 0,
+        "earnedPoints": 0
+      }
+    ]
+  }
+}

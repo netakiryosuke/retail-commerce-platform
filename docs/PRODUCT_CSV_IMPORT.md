@@ -1,8 +1,8 @@
-# 商品マスタ標準CSV一括取込 詳細設計候補
+# 商品マスタ標準CSV一括取込 詳細設計
 
 [Issue #129](https://github.com/netakiryosuke/retail-commerce-platform/issues/129) ／ [商品マスタ詳細設計](PRODUCT_API_ERD_USECASES.md) ／ [個別API](api/product/README.md)
 
-**未承認候補**：#142 / #152 がマージされた商品マスタ契約（[現行詳細設計](PRODUCT_API_ERD_USECASES.md)）に合わせた #129 専用設計。個別登録・更新 API、既存商品マスタの実装Issue #50 / #51 / #53 は独立して進められる。ここでの運用・新規取込契約はPO承認まで実装しない。
+**PO合意済み（設計のみ、実装未開始）**：#142 / #152 がマージされた商品マスタ契約（[現行詳細設計](PRODUCT_API_ERD_USECASES.md)）に合わせた #129 専用設計。[PR #176の確認依頼](https://github.com/netakiryosuke/retail-commerce-platform/pull/176#discussion_r5107694054) に対する [POレビュー](https://github.com/netakiryosuke/retail-commerce-platform/pull/176#pullrequestreview-6572375609) により§7の採用方針とUC/ApplicationServiceの修正を確定する。個別登録・更新 API、既存商品マスタの実装Issue #50 / #51 / #53 は独立して進められる。追加の共通文字制約は個別契約と一体の別Issueで調整し、既存#50を止めない。実装は設計PRの統合・レビューゲート後に分割Issueで行う。
 
 ## 1. 業務範囲・取込識別
 
@@ -16,7 +16,7 @@
 - 初期上限 2 MiB（ファイルbytes）・1000 SKUデータレコード（ヘッダを除く）・1商品最大100SKU（既存のACTIVE/RETIREDを含む全SKU＋今回新規追加、更新SKUは重複加算しない）、全項目長は既存API/DBと同じUnicodeコードポイント上限。HTTP/BFF/アプリでサイズ制限、上限超過413、空（データ0行）・破損・不正UTF-8・不正ヘッダ422、非対応メディア415。ファイル名は業務入力として保存せず、サーバー側でテンプレートを生成。CSVは一つのSKUを1行で、同じ商品を複数行へ反復。
 - `product_operation` と `sku_operation` は CREATE/UPDATE。CREATEは対象コード未登録のみ（廃止含め再利用不可）、UPDATEは既存ACTIVEのみ。新商品は全SKU CREATE。既存商品にSKU CREATEを混在させて追加可、UPDATE対象SKUは同一親所属、他商品への付替え不可。既存SKUをファイルから省略しても廃止しない。空欄は任意項目だけ明示null、必須属性の空欄はエラー。任意項目の空セル→nullはCSV構文上の値解釈であり、空白文字を含むセルをtrimして空欄に変換しない。商品属性を省略して旧値維持という意味にしない（同一値なら実更新なし）。
 - 全行で同じ product_code の product_operation/name/brand_code/category_code が完全に同一であること。sku_codeは全ファイル一意、JANの8/13桁・チェックディジット/JAN重複・色サイズ組を商品単位で検証。参照コードからACTIVEで存在する自社IDと版を解決し、同時変更を適用時に再確認。コードは文字列のまま先頭0を保持、勝手なtrim/大小文字の変更はしない（既存Domain正規化規則に従う）。
-- **共通制約（#152）**：`VARCHAR(64)` の商品/SKU/参照コード、`VARCHAR(200)` の商品名、`VARCHAR(64)` の色/サイズ（NULL可）、`VARCHAR(13)` のJAN（ASCII数字8/13桁）を既存Domain・OpenAPI・PostgreSQL `char_length` と一致させる。Unicodeコードポイント数を用いる（補助文字1、結合文字は別個、UTF-16単位数やUTF-8 bytesではない）。必須文字列の既存非空白制約、NULL可否、JANチェックディジット、金額上限、状態・参照・集約制約はDomainValidatorと集約の明示検証を通す。復元も同一検証、切捨て/独自のUnicode正規化なし。NULおよび不正Unicode（孤立サロゲートなど）は拒否する。**制御文字の具体範囲はPO確認候補**：業務文字列のUnicode General Category Cc（U+0000〜001F、007F〜009F）はCSV・個別API・直接Domain構築/復元で同じく拒否する案（改行・TABもセル値として不可）。ファイル構文のCR/LF、引用符やファイル先頭BOMは業務値ではない。絵文字/結合文字/Cfを一律拒否しない。#50の承認済み個別契約は変更しない。NUL/不正Unicode以外の新たな共通拒否範囲はPO承認後に個別契約と一体で調整し、CSVだけの独自業務規則にしない。
+- **共通制約（#152）**：`VARCHAR(64)` の商品/SKU/参照コード、`VARCHAR(200)` の商品名、`VARCHAR(64)` の色/サイズ（NULL可）、`VARCHAR(13)` のJAN（ASCII数字8/13桁）を既存Domain・OpenAPI・PostgreSQL `char_length` と一致させる。Unicodeコードポイント数を用いる（補助文字1、結合文字は別個、UTF-16単位数やUTF-8 bytesではない）。必須文字列の既存非空白制約、NULL可否、JANチェックディジット、金額上限、状態・参照・集約制約はDomainValidatorと集約の明示検証を通す。復元も同一検証、切捨て/独自のUnicode正規化なし。NULおよび不正Unicode（孤立サロゲートなど）は拒否する。**共通制御文字の追加拒否方針（PO合意）**：業務文字列のUnicode General Category Cc（U+0000〜001F、007F〜009F）はCSV・個別API・直接Domain構築/復元で同じく拒否する方針（改行・TABもセル値として不可）。ファイル構文のCR/LF、引用符やファイル先頭BOMは業務値ではない。絵文字/結合文字/Cfを一律拒否しない。#50の承認済み個別契約は本設計では変更しない。NUL/不正Unicode以外の新たな共通拒否範囲は個別契約と一体の別Issueで調整してから適用し、CSVだけの独自業務規則にせず、#50の実装を止めない。
 - 商品ごとに既存の未入力SKU（廃止済みも含む）を保持した完全なProduct集約を復元し、今回追加/更新する全SKUと合わせて判定する。商品内の入力どおりの色サイズ組（各値の完全一致、NULL同士は同値）・JAN一意、最少1有効SKU、合計100SKU以下は個別APIと同じ。99既存（例：ACTIVE 1・RETIRED 98）+新規1は上限内、+2は拒否。100既存の既存SKU更新は件数違反としない。色/サイズは[PO承認 #50](https://github.com/netakiryosuke/retail-commerce-platform/issues/50#issuecomment-8248746239)（[確定内容](https://github.com/netakiryosuke/retail-commerce-platform/issues/50#issuecomment-8248758299)）に従い、個別API・Domain・DBと同じく有効な入力値をそのまま保持し、暗黙のtrim、NFC等のUnicode正規化、大小文字・全半角変換なし。完全一致の重複は拒否し、値が異なる組はこの制約上は別物として扱う。長さ・必須・不正Unicode等の既存検証は維持する。
 
 | CSV列 | 必須／書式 | 意味 |
@@ -134,7 +134,7 @@ erDiagram
   }
 ```
 
-- `product_imports` はUUID PK、全列NOT NULL（apply_reason_code/applied_atはAPPLIED以外NULL）、template_version=v1、stateは定義済5値、SHA-256は小文字16進64桁、file_byte_size 1〜2097152、row_count 1〜1000、各件数0〜row_count、version>=0、expires_at=created_at+24h。actor_refは既存監査と同じ非PII内部参照で、理由コードは1〜64コードポイント。内部ID・ハッシュ・状態・理由を切り捨てず検証する。
+- `product_imports` はUUID PK（#155の共通契約による新規単独PK原則v7、wireは小文字ハイフン付き36字）、全列NOT NULL（apply_reason_code/applied_atはAPPLIED以外NULL）、template_version=v1、stateは定義済5値、SHA-256は小文字16進64桁、file_byte_size 1〜2097152、row_count 1〜1000、各件数0〜row_count、version>=0、expires_at=created_at+24h。actor_refは既存監査と同じ非PII内部参照で、理由コードは1〜64コードポイント。内部ID・ハッシュ・状態・理由を切り捨てず検証する。
 - rowsのJSONはv1固定schema（商品名、参照コード/IDの対応、JAN/色/サイズ、標準価格円/税区分、ポイント付与・利用可否。参照版は別JSONにブランド/共通分類/税分類それぞれのIDとversionを固定構造で格納）で既存APIの上限・型/列許可・DomainValidatorを適用。任意長の生CSV・クレデンシャル・原価を保存しない。CREATE時は対象ID/version NULL＝未存在の期待値、UPDATE時は両方必須（非負版、商品とSKUで独立に判定）。その他のstaging列、全error列はNOT NULL。row_numberは2〜1001（論理レコード）、同一import内sku_code一意。商品属性のグループ整合性等は集約で検証し、行数/エラー数の上限をTXで保証。errorsは業務検証失敗の各データ行（2〜1001）に固定列名または `record`、原値を含めない固定理由コード、最大1行1代表エラーを返す（複合違反は該当行のうち最小論理番号/固定列順で代表エラー。原因を修正して再検証）。ヘッダ・ファイル形式不正は422/413/415のErrorで取込リソースを作成しない。一括取込の専用テーブルも既存商品公開publicationには含めない。
 - APPLIED/STALE/INVALID確定または期限到来時にstaging rowsを消去。INVALIDは最初から解析・型付けした値を永続化しない。エラーコード・集計だけ保持。定期削除は既存運用タイマーまたはTTL処理の一つで行い、期限切れは lookup/apply 時にもClockで判定し、取込行ロックの下で VALIDATED→EXPIRED と版増加・staging消去を確定して返す（状態の見せかけ変更はしない）。状態のような限られた文字列はVARCHAR(n)+CHECK、マスタ物理命名・Domain値制約は#131/132の方針に従う。冪等記録は基盤の既存機構を利用し同じ保持期間と整合（result_idにimportIdを紐付ける設計、body保存不要）。子表は親の保持期限削除時に削除、商品テーブルへのstaging FKは不要（存在/版は適用時に検証）。状態・件数が矛盾するデータを復元時に内部障害として拒否する。
 - 権限：staff realm product-api、`product.import` AND `product.write` をupload/applyに要求、テンプレートと本人結果は `product.import` 。更新対象権限、理由、actor監査を個別API同様に検証。一般商品閲覧者/顧客/M2M・他担当者のプレビューは拒否。権限を喪失した主体の過去IDからの適用も拒否。原価・個人情報は返さない。
@@ -144,18 +144,18 @@ erDiagram
 [API一覧](api/product/README.md) ／ [OpenAPI](api/product.openapi.json)
 
 - #50/#51のProduct/SKU/参照マスタ完成前に取込業務実装しない。#57のスタッフ管理BFFを利用。詳細設計のPOレビュー承認後に、A: Parser・取込ApplicationService/DB/4API、B: BFF画面/テンプレート/アップロード/検証結果/確定、C: 実DB/競合/権限/API E2E（A/B依存）を別Issueへ。
-- 受入：複数SKUの新規・既存更新・追加正常、JAN先頭0/不正チェックディジット、同一SKU/商品属性不一致、他商品へのSKU付替え、参照廃止・価格超過、空欄nullable/必須、BOM/CRLF/引用符/不正UTF8・孤立サロゲート（直接Domain）・NUL、文字数上限の補助文字/結合文字/上限+1、共通制御文字拒否（PO確認後に同じ範囲で個別API/Domain/CSVを試験）、2MiB・1000行と各超過、100SKU（廃止分含む）/101SKU・廃止SKUを省略した場合/並行追加、原価列/CSV数式入力の安全な表示、他担当者/権限喪失、プレビュー後の同時更新・新規コード競合、全件rollbackと監査、再送/DB commit応答喪失/期限、結果の行番号、replicationに新しい非公開テーブルを含めない。
+- 受入：複数SKUの新規・既存更新・追加正常、JAN先頭0/不正チェックディジット、同一SKU/商品属性不一致、他商品へのSKU付替え、参照廃止・価格超過、空欄nullable/必須、BOM/CRLF/引用符/不正UTF8・孤立サロゲート（直接Domain）・NUL、文字数上限の補助文字/結合文字/上限+1、共通制御文字拒否（個別契約と一体の別Issueで調整後、同じ範囲で個別API/Domain/CSVを試験）、2MiB・1000行と各超過、100SKU（廃止分含む）/101SKU・廃止SKUを省略した場合/並行追加、原価列/CSV数式入力の安全な表示、他担当者/権限喪失、プレビュー後の同時更新・新規コード競合、全件rollbackと監査、再送/DB commit応答喪失/期限、結果の行番号、replicationに新しい非公開テーブルを含めない。
 
-## 7. POレビューで決定する点
+## 7. POレビューで確定した点
 
-この候補は以前の#129設計を維持し、既存#152の契約と矛盾するSKU数・文字数などを修正した。以下は未承認のため、採否を設計レビューで決める。
+以前の#129設計を維持し、既存#152の契約と矛盾するSKU数・文字数などを修正した。[確認依頼](https://github.com/netakiryosuke/retail-commerce-platform/pull/176#discussion_r5107694054) に対する [PO回答](https://github.com/netakiryosuke/retail-commerce-platform/pull/176#pullrequestreview-6572375609) に基づき、以下を採用する。
 
-| 論点 | 推奨候補／代替 |
+| 論点 | 採用方針（代替は不採用／将来） |
 |---|---|
 | 標準形式 | 1行1SKU、15列固定、CREATE/UPDATE明示、空欄＝null（任意のみ）。代替は別商品/SKUファイル・upsert。取組先固有形式の変換／外部コード自動照合は将来 |
 | 更新・失敗 | 既存版の再照合・全件1TX、部分成功なし。代替は商品単位部分成功（再処理/監査の複雑さが増える） |
 | 原価・権限 | 初期は原価除外・本人のみ・product.import AND product.writeで変更。閲覧の追加権限/他担当者の結果共有は必要が判明してから検討 |
 | 容量・保存 | 2MiB/1000行、同期、24hプレビュー、90日結果/冪等、原本保存なし。運用負荷/デモ要件次第で調整 |
-| 共通文字制約 | #152で確定済みのUnicode長・NUL/不正Unicode拒否は不変。追加のCc全拒否（TAB/CR/LF/C1を含む）は個別APIも含めた共通DomainルールとしてPOが採否を判断。同意後に必要なら個別契約調整を別途起票し、#50をCSV独自ルールのために止めない |
+| 共通文字制約 | #152で確定済みのUnicode長・NUL/不正Unicode拒否は不変。追加のCc全拒否（TAB/CR/LF/C1を含む）を個別APIも含めた共通Domainルールとして採用する方針に合意。個別契約と一体の別Issueで調整してから適用し、#50のWIPや承認済み個別契約を本設計で変更・停止しない |
 
 受入時には実PG/並行試験で個別APIと同じDomain制約・ロックを検証し、全商品/SKU変更、既存監査、取込結果・冪等記録の同時commit/rollbackを確認する。既存商品公開7表以外をレプリケーションに追加しない。設計PRでは静的整合性を確認し、Parser/BFF/実DBは実装Issueで試験する。

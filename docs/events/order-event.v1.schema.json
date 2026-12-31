@@ -10,7 +10,10 @@
     },
     "eventId": {
       "type": "string",
-      "format": "uuid"
+      "format": "uuid",
+      "minLength": 36,
+      "maxLength": 36,
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
     },
     "eventType": {
       "enum": [
@@ -25,13 +28,17 @@
     },
     "orderId": {
       "type": "string",
-      "minLength": 1,
-      "maxLength": 200
+      "format": "uuid",
+      "minLength": 36,
+      "maxLength": 36,
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
     },
     "memberId": {
       "type": "string",
-      "minLength": 1,
-      "maxLength": 200
+      "format": "uuid",
+      "minLength": 36,
+      "maxLength": 36,
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
     },
     "orderSequence": {
       "type": "integer",
@@ -119,14 +126,19 @@
       "properties": {
         "checkoutId": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 200
+          "format": "uuid",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
         },
         "pointReservationId": {
           "anyOf": [
             {
               "type": "string",
-              "format": "uuid"
+              "format": "uuid",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             {
               "type": "null"
@@ -164,7 +176,10 @@
             "properties": {
               "pointReservationId": {
                 "type": "string",
-                "format": "uuid"
+                "format": "uuid",
+                "minLength": 36,
+                "maxLength": 36,
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
               }
             }
           }
@@ -184,7 +199,10 @@
           "anyOf": [
             {
               "type": "string",
-              "format": "uuid"
+              "format": "uuid",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             {
               "type": "null"
@@ -222,7 +240,10 @@
             "properties": {
               "pointReservationId": {
                 "type": "string",
-                "format": "uuid"
+                "format": "uuid",
+                "minLength": 36,
+                "maxLength": 36,
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
               }
             }
           }
@@ -235,8 +256,10 @@
       "properties": {
         "shipmentId": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 200
+          "format": "uuid",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
         },
         "currency": {
           "const": "JPY"
@@ -245,7 +268,10 @@
           "anyOf": [
             {
               "type": "string",
-              "format": "uuid"
+              "format": "uuid",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             {
               "type": "null"
@@ -315,13 +341,17 @@
       "properties": {
         "returnId": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 200
+          "format": "uuid",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
         },
         "originalShipmentId": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 200
+          "format": "uuid",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
         },
         "currency": {
           "const": "JPY"
@@ -389,8 +419,10 @@
       "properties": {
         "lineId": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 200
+          "format": "uuid",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
         },
         "lineType": {
           "enum": [
@@ -435,8 +467,10 @@
         },
         "skuId": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 200
+          "format": "uuid",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
         },
         "skuName": {
           "type": "string",
@@ -445,8 +479,10 @@
         },
         "commonCategoryId": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 200
+          "format": "uuid",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
         },
         "categoryName": {
           "type": "string",
@@ -543,8 +579,10 @@
       "properties": {
         "originalLineId": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 200
+          "format": "uuid",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
         },
         "lineType": {
           "enum": [

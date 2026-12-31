@@ -63,7 +63,7 @@ public record PointReservation(
         }
     }
 
-    PointReservation reducePrincipal(long amount) {
+    protected PointReservation reducePrincipal(long amount) {
         requireHeld();
         if (amount <= 0 || amount > protectedPrincipal) {
             throw new IllegalArgumentException("Invalid principal reduction");
@@ -72,7 +72,7 @@ public record PointReservation(
                 protectedPrincipal - amount, reservedAt, epoch, state, Math.incrementExact(version));
     }
 
-    PointReservation bindOrder(UUID expectedOrderId) {
+    protected PointReservation bindOrder(UUID expectedOrderId) {
         if (expectedOrderId == null) {
             throw new IllegalArgumentException("Missing order identifier");
         }
@@ -87,7 +87,7 @@ public record PointReservation(
                 protectedPrincipal, reservedAt, epoch, state, Math.incrementExact(version));
     }
 
-    PointReservation complete(PointReservationState terminalState, UUID expectedOrderId) {
+    protected PointReservation complete(PointReservationState terminalState, UUID expectedOrderId) {
         requireHeld();
         if (terminalState == PointReservationState.HELD || (terminalState == PointReservationState.CONSUMED
                 && (orderId == null || !orderId.equals(expectedOrderId)))
@@ -98,7 +98,7 @@ public record PointReservation(
                 reservedAt, epoch, terminalState, Math.incrementExact(version));
     }
 
-    void requireHeld() {
+    protected void requireHeld() {
         if (state != PointReservationState.HELD) {
             throw new IllegalStateException("Reservation is not held");
         }

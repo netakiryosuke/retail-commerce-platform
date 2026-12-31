@@ -13,6 +13,7 @@ maven_cache="$2"
 [[ "$maven_helper" == /* && -f "$maven_helper" && ! -L "$maven_helper" && "$maven_cache" == /* ]]
 : "${JAVA_HOME:?source verified #205 env.sh first}"
 : "${MAVEN_HOME:?source verified #205 env.sh first}"
+: "${RETAIL_VALIDATION_HOME:?source verified #205 env.sh first}"
 : "${RETAIL_PG_BIN:?source verified #205 env.sh first}"
 : "${RETAIL_PG_SHARE:?source verified #205 env.sh first}"
 : "${RETAIL_PG_LIB:?source verified #205 env.sh first}"
@@ -284,6 +285,7 @@ require_pg_process
 group_identity "$kafka_pid" "$kafka_stamp" >/dev/null
 mkdir -m 700 "$fixture/maven-home"
 env -i "PATH=$PATH" "JAVA_HOME=$JAVA_HOME" "MAVEN_HOME=$MAVEN_HOME" \
+    "RETAIL_VALIDATION_HOME=$RETAIL_VALIDATION_HOME" \
     "HOME=$fixture/maven-home" LANG=C.UTF-8 \
     EC_OUTBOX_DB_TEST=true \
     "EC_OUTBOX_FIXTURE_DB_URL=jdbc:postgresql://127.0.0.1:$pg_port/ec_outbox_test" \

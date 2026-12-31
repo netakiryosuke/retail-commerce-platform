@@ -3,9 +3,9 @@
 
 Use only a disposable checkout with Node dependencies installed and a completed
 production build. Requires the pinned bootstrap tool environment: PostgreSQL,
-Keycloak, Java, Node, openssl, certutil, Python Playwright and Chromium headless.
-No external network, real database, realm, user, cookie or token is accepted.
-See --help. A successful run prints only fixed assertion labels.
+Keycloak, Java, Node, openssl, certutil, Python Playwright and Chromium headless. Use --pg-lib to scope extracted shared libraries to PostgreSQL.
+Run only in a private isolated local environment; all fixture destinations are loopback.
+No real database, realm, user, cookie or token is accepted. See --help. A successful run prints only fixed assertion labels.
 """
 import argparse
 import contextlib
@@ -86,10 +86,19 @@ def run(args, env, cwd=None, input_text=None):
     return result.stdout.strip()
 
 
-def child(args, env, stack, cwd=None):
+def child(args, env, stack, cwd=None, tls_failure=None):
     p = subprocess.Popen([str(x) for x in args], cwd=cwd, env=env,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         stdout=subprocess.PIPE if tls_failure is not None else subprocess.DEVNULL,
+                         stderr=subprocess.STDOUT if tls_failure is not None else subprocess.DEVNULL,
                          start_new_session=True)
+    if tls_failure is not None:
+        def scan():
+            # Classify TLS failures in memory; never emit or save raw log text.
+            for line in p.stdout:
+                if re.search(rb"PKIX|SSLHandshakeException|certificate_unknown|unable to find valid certification path",
+                             line, re.IGNORECASE):
+                    tls_failure.set()
+        threading.Thread(target=scan, daemon=True).start()
     def stop():
         if p.poll() is None:
             os.killpg(p.pid, 15)
@@ -110,6 +119,7 @@ def serve(server, stack):
 
 class SMTP(socketserver.StreamRequestHandler):
     def handle(self):
+        self.connection.settimeout(20)
         self.wfile.write(b"220 local fixture\r\n")
         while line := self.rfile.readline(100000):
             command = line.split(b" ", 1)[0].strip().upper()
@@ -118,9 +128,14 @@ class SMTP(socketserver.StreamRequestHandler):
             elif command == b"DATA":
                 self.wfile.write(b"354 message\r\n")
                 chunks = []
+                total = 0
                 while item := self.rfile.readline(100000):
                     if item == b".\r\n":
                         break
+                    total += len(item)
+                    if total > 256 * 1024 or len(self.server.messages) >= 20:
+                        self.wfile.write(b"552 fixture limit exceeded\r\n")
+                        return
                     chunks.append(item[1:] if item.startswith(b"..") else item)
                 self.server.messages.append(b"".join(chunks))
                 response = b"250 accepted\r\n"
@@ -130,6 +145,35 @@ class SMTP(socketserver.StreamRequestHandler):
             else:
                 response = b"250 OK\r\n"
             self.wfile.write(response)
+
+
+class FixtureSMTPServer(socketserver.ThreadingTCPServer):
+    daemon_threads = True
+
+
+def verify_loopback_listener(process, expected_port):
+    # Inspect only the launched process's sockets; fail if unobservable.
+    require(process.poll() is None, "fixture process stopped")
+    fd = Path("/proc") / str(process.pid) / "fd"
+    sockets = set()
+    for link in fd.iterdir():
+        try:
+            target = os.readlink(link)
+        except FileNotFoundError:
+            continue
+        if target.startswith("socket:["):
+            sockets.add(target[8:-1])
+    matches = []
+    for filename in ("tcp", "tcp6"):
+        table = Path("/proc") / str(process.pid) / "net" / filename
+        for line in table.read_text().splitlines()[1:]:
+            fields = line.split()
+            if len(fields) >= 10 and fields[3] == "0A" and fields[9] in sockets:
+                address, port_hex = fields[1].split(":")
+                require(address in ("0100007F", "0000000000000000FFFF00000100007F"),
+                        "fixture process has a non-loopback listener")
+                matches.append(int(port_hex, 16))
+    require(matches == [expected_port], "cannot identify exclusive fixture listener")
 
 
 def certificate(root, name, env):
@@ -225,8 +269,9 @@ def main(args):
     storefront = args.storefront.resolve(strict=True)
     require((storefront / ".next/BUILD_ID").is_file(), "production build required")
     require((storefront / "node_modules/next-auth").is_dir(), "npm ci required")
+    require(not any(storefront.glob(".env*")), "checkout contains environment files")
     # Select only bootstrap/tool variables; never inherit credentials/proxy/app env.
-    env = {k: os.environ[k] for k in ("PATH", "JAVA_HOME", "LD_LIBRARY_PATH", "LANG",
+    env = {k: os.environ[k] for k in ("PATH", "JAVA_HOME", "LANG",
                                       "LC_ALL", "SYSTEMROOT") if k in os.environ}
     with tempfile.TemporaryDirectory(prefix="storefront-qa-") as directory, contextlib.ExitStack() as stack:
         root = Path(directory)
@@ -235,7 +280,9 @@ def main(args):
         env.update(HOME=str(home), TMPDIR=directory, NEXT_TELEMETRY_DISABLED="1",
                    NO_PROXY="localhost,127.0.0.1")
         require(run(["node", "--version"], env) == "v26.15.1", "wrong Node version")
-        require(run(["postgres", "--version"], env).endswith("17.12"), "wrong PostgreSQL version")
+        pg_env = {**env, "LD_LIBRARY_PATH": str(args.pg_lib.resolve(strict=True))}
+        require(re.match(r"^postgres \(PostgreSQL\) 17\.12(?:\s|$)", run(["postgres", "--version"], pg_env)) is not None,
+                "wrong PostgreSQL version")
         require("26.8.4" in run([args.keycloak / "bin/kc.sh", "--version"], env),
                 "wrong Keycloak version")
         require("156.0.8078.79" in run([args.chromium, "--version"], env), "wrong Chromium version")
@@ -247,8 +294,8 @@ def main(args):
         run(["certutil", "-A", "-d", "sql:" + str(nss), "-n", "fixture", "-t", "CT,C,C",
              "-i", good[0]], env)
 
-        pg = Database(root, "storefront-db", env, stack, args.pg_share)
-        key_pg = Database(root, "keycloak-db", env, stack, args.pg_share)
+        pg = Database(root, "storefront-db", pg_env, stack, args.pg_share)
+        key_pg = Database(root, "keycloak-db", pg_env, stack, args.pg_share)
         app_pw, key_pw = secrets.token_hex(24), secrets.token_hex(24)
         pg.file(storefront / "db/init-local.sql", extra=("-v", "app_password=" + app_pw))
         app_url = pg.url("storefront_auth_app", app_pw, "storefront_auth")
@@ -259,7 +306,7 @@ def main(args):
         print("PASS committed real PostgreSQL integration suite", flush=True)
         # Isolate browser scenarios from the integration suite's gate/rows.
         pg.stop()
-        pg = Database(root, "browser-db", env, stack, args.pg_share)
+        pg = Database(root, "browser-db", pg_env, stack, args.pg_share)
         pg.file(storefront / "db/init-local.sql", extra=("-v", "app_password=" + app_pw))
         app_url = pg.url("storefront_auth_app", app_pw, "storefront_auth")
         require(pg.sql("SELECT NOT rolsuper FROM pg_roles WHERE rolname='storefront_auth_app'") == "t",
@@ -267,7 +314,7 @@ def main(args):
         key_pg.sql(f"CREATE ROLE kc LOGIN PASSWORD '{key_pw}';")
         key_pg.sql("CREATE DATABASE kc OWNER kc;")
 
-        smtp = socketserver.ThreadingTCPServer((HOST, 0), SMTP)
+        smtp = FixtureSMTPServer((HOST, 0), SMTP)
         smtp.messages = []
         serve(smtp, stack)
         next_port, kc_port = port(), port()
@@ -311,15 +358,18 @@ def main(args):
         imports = kc / "data/import"
         imports.mkdir(parents=True, exist_ok=True)
         (imports / "customer-realm.json").write_text(json.dumps(realm))
-        child([kc / "bin/kc.sh", "start-dev", "--import-realm"], {
+        tls_failure = threading.Event()
+        keycloak_process = child([kc / "bin/kc.sh", "start-dev", "--import-realm"], {
             **env, "KC_HTTP_HOST": HOST, "KC_HTTP_PORT": str(kc_port),
             "KC_HOSTNAME": key_origin, "KC_DB": "postgres",
+            "KC_HEALTH_ENABLED": "false", "KC_METRICS_ENABLED": "false",
             "KC_DB_URL": f"jdbc:postgresql://{HOST}:{key_pg.port}/kc",
             "KC_DB_USERNAME": "kc", "KC_DB_PASSWORD": key_pw,
             "KC_BOOTSTRAP_ADMIN_USERNAME": "fixture-admin", "KC_BOOTSTRAP_ADMIN_PASSWORD": admin_pw,
-            "KC_TRUSTSTORE_PATHS": str(good[0])}, stack)
+            "KC_TRUSTSTORE_PATHS": str(good[0])}, stack, tls_failure=tls_failure)
         wait_for(lambda: request(key_origin, "/realms/customer/.well-known/openid-configuration")[0] == 200,
                  "Keycloak startup failed")
+        verify_loopback_listener(keycloak_process, kc_port)
         app_env = {**env, "AUTH_URL": origin, "AUTH_SECRET": cookie_key,
                    "STOREFRONT_KEYCLOAK_ISSUER": issuer, "STOREFRONT_KEYCLOAK_CLIENT_SECRET": client_key,
                    "STOREFRONT_AUTH_DATABASE_URL": app_url, "STOREFRONT_AUTH_TOKEN_KEY": vault_key}
@@ -332,13 +382,13 @@ def main(args):
             stack.callback(browser.close)
             browser_tests(browser, origin, bad_origin, key_origin, issuer, good[0], username,
                           user_pw, admin_pw, user_id, smtp, pg, storefront, app_env,
-                          trusted, untrusted)
+                          trusted, untrusted, tls_failure)
             stack.pop_all().close()
 
 
 def browser_tests(browser, origin, bad_origin, key_origin, issuer, ca, username,
                   password, admin_password, user_id, smtp, pg, storefront, env,
-                  trusted, untrusted):
+                  trusted, untrusted, tls_failure):
     ctx = browser.new_context(ignore_https_errors=False)
     # Restrict browser requests to the two fixture origins (no external links).
     ctx.route("**/*", lambda route: route.continue_() if
@@ -347,19 +397,20 @@ def browser_tests(browser, origin, bad_origin, key_origin, issuer, ca, username,
     page = ctx.new_page()
     oidc = []
     bodies = []
+    capture_errors = []
 
     def track(req):
         if req.url.startswith(issuer + "/protocol/openid-connect/auth?"):
             oidc.append(urllib.parse.parse_qs(urllib.parse.urlsplit(req.url).query))
 
     def capture(res):
-        if res.url.startswith(origin + "/") and (
+        if res.url.startswith(origin + "/") and res.status == 200 and (
                 res.url.endswith("/api/auth/session") or "/_next/static/" in res.url
                 or res.request.resource_type == "document"):
             try:
-                bodies.append(res.body())
+                bodies.append((res.request.resource_type, res.body()))
             except Exception:
-                pass
+                capture_errors.append(res.request.resource_type)
 
     page.on("request", track)
     page.on("response", capture)
@@ -426,17 +477,38 @@ if (i.cookie) {
 
     def signout():
         page.goto(origin + "/", wait_until="domcontentloaded")
-        page.evaluate("""async () => {
-          const {csrfToken}=await (await fetch('/api/auth/csrf')).json();
-          const form=document.createElement('form');form.method='POST';form.action='/api/auth/signout';
-          const field=document.createElement('input');field.name='csrfToken';field.value=csrfToken;
-          form.append(field);document.body.append(form);form.submit();
-        }""")
-        page.wait_for_url(key_origin + "/**", timeout=30000)
-        confirm = page.locator("#kc-logout")
-        if confirm.count() and confirm.is_visible():
-            confirm.click()
-        page.wait_for_url(origin + "/**", timeout=30000)
+        navigations = []
+        def observe(res):
+            if res.request.is_navigation_request():
+                navigations.append((res.url, res.status))
+        page.on("response", observe)
+        try:
+            with page.expect_response(lambda res: res.url == origin + "/api/auth/signout"
+                                      and res.request.method == "POST") as logout:
+                page.evaluate("""async () => {
+                  const {csrfToken}=await (await fetch('/api/auth/csrf')).json();
+                  const form=document.createElement('form');form.method='POST';form.action='/api/auth/signout';
+                  const field=document.createElement('input');field.name='csrfToken';field.value=csrfToken;
+                  form.append(field);document.body.append(form);form.submit();
+                }""")
+            response = logout.value
+            location = response.headers.get("location", "")
+            require(response.status == 303 and location.startswith(issuer + "/protocol/openid-connect/logout?"),
+                    "unexpected SSO logout destination")
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline:
+                if any(url == origin + "/" and status == 200 for url, status in navigations):
+                    break
+                if page.url.startswith(key_origin + "/"):
+                    confirm = page.locator("#kc-logout")
+                    if confirm.count() and confirm.is_visible():
+                        confirm.click()
+                page.wait_for_timeout(100)
+            require(any(url.startswith(issuer + "/protocol/openid-connect/logout") for url, _ in navigations)
+                    and any(url == origin + "/" and status == 200 for url, status in navigations),
+                    "SSO logout browser chain incomplete")
+        finally:
+            page.remove_listener("response", observe)
 
     def admin(path, method="GET", obj=None):
         body = urllib.parse.urlencode({"grant_type": "password", "client_id": "admin-cli",
@@ -476,7 +548,10 @@ if (i.cookie) {
     valid(value)
     ref, digest, row, tokens = row_for(value)
     require(row["generation"] == 0, "unexpected initial generation")
-    public = b"\n".join(bodies + [session(value)[2], value.encode(), row["encrypted_tokens"].encode()])
+    page.goto(origin + "/", wait_until="networkidle")
+    require(not capture_errors and any(kind == "document" and body for kind, body in bodies)
+            and any(kind == "script" and body for kind, body in bodies), "incomplete browser non-disclosure artifacts")
+    public = b"\n".join([body for _, body in bodies] + [session(value)[2], value.encode(), row["encrypted_tokens"].encode()])
     require(all(s.encode() not in public for s in [ref, *tokens.values()]), "reference/token leaked")
     print("PASS real SMTP verification, TLS browser, PKCE/state/nonce and encrypted ref-only cookie", flush=True)
 
@@ -513,7 +588,9 @@ if (i.cookie) {
     client = json.loads(data)[0]
     client["attributes"]["backchannel.logout.url"] = bad_origin + "/api/auth/backchannel-logout"
     require(admin("clients/" + client["id"], "PUT", client)[0] == 204, "fixture update failed")
+    tls_failure.clear()
     require(admin("users/" + user_id + "/logout", "POST")[0] == 204, "admin logout failed")
+    wait_for(tls_failure.is_set, "no classified Keycloak TLS rejection observed", 30)
     require(not untrusted.bcl, "untrusted CA delivered BCL")
     valid(value)
     print("PASS untrusted BCL not delivered; admin 204 is not revocation evidence", flush=True)
@@ -544,6 +621,7 @@ if __name__ == "__main__":
     parser.add_argument("--storefront", type=Path, required=True, help="disposable, built storefront checkout")
     parser.add_argument("--keycloak", type=Path, required=True, help="clean Keycloak 26.8.4 distribution")
     parser.add_argument("--pg-share", type=Path, required=True, help="PostgreSQL 17.12 share directory")
+    parser.add_argument("--pg-lib", type=Path, required=True, help="PostgreSQL 17.12 private shared libraries")
     parser.add_argument("--chromium", type=Path, required=True, help="Chromium headless shell 156.0.8078.79")
     try:
         main(parser.parse_args())

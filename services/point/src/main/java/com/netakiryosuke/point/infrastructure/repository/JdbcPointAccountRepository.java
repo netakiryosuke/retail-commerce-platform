@@ -127,12 +127,29 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
                             OR (point_operations.kind = 'ReturnRefunded' AND operation_history.revoke_count = 1
                                 AND operation_history.earn_count = 0)
                         )
+                ), epoch_earn_order AS (
+                    SELECT occurred_at,
+                           FIRST_VALUE(occurred_at) OVER (
+                               PARTITION BY epoch ORDER BY account_version_after, sequence
+                           ) AS initial_earned_at,
+                           LAG(CAST(occurred_at AT TIME ZONE 'Asia/Tokyo' AS DATE)) OVER (
+                               PARTITION BY epoch ORDER BY account_version_after, sequence
+                           ) AS prior_earned_on
+                    FROM ledger_rows WHERE kind = 'EARN'
+                ), invalid_earn_order AS (
+                    SELECT COUNT(*) FILTER (
+                        WHERE occurred_at < initial_earned_at
+                            OR CAST(occurred_at AT TIME ZONE 'Asia/Tokyo' AS DATE) < prior_earned_on
+                    ) AS invalid_count
+                    FROM epoch_earn_order
                 ), epoch_history AS (
                     SELECT member_id, epoch, MIN(occurred_at) FILTER (WHERE kind = 'EARN') AS opened_at,
                            MAX(CAST(occurred_at AT TIME ZONE 'Asia/Tokyo' AS DATE))
                                FILTER (WHERE kind = 'EARN') AS last_earn_date,
                            COUNT(*) FILTER (WHERE kind = 'EXPIRE') AS expiry_count,
-                           MAX(occurred_at) FILTER (WHERE kind = 'EXPIRE') AS expired_at
+                           MAX(occurred_at) FILTER (WHERE kind = 'EXPIRE') AS expired_at,
+                           MAX(account_version_after) FILTER (WHERE kind = 'EARN') AS last_earn_version,
+                           MIN(account_version_after) FILTER (WHERE kind = 'EXPIRE') AS expiry_version
                     FROM ledger_rows WHERE epoch IS NOT NULL GROUP BY member_id, epoch
                 )
                 SELECT point_accounts.member_id, point_accounts.balance, point_accounts.reserved,
@@ -141,9 +158,11 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
                        point_validity_periods.last_earned_on, point_validity_periods.valid_through,
                        point_validity_periods.closed_at, epoch_history.opened_at, epoch_history.last_earn_date,
                        epoch_history.expiry_count, epoch_history.expired_at,
+                       epoch_history.last_earn_version, epoch_history.expiry_version,
                        COALESCE(ledger_totals.ledger_count, 0) AS ledger_count,
                        COALESCE(ledger_totals.invalid_rows, 0) AS invalid_rows,
                        invalid_operations.invalid_count, version_totals.final_version, version_totals.invalid_versions,
+                       invalid_earn_order.invalid_count AS invalid_earn_order_count,
                        COALESCE(ledger_totals.balance_sum, 0) AS balance_sum,
                        COALESCE(ledger_totals.reserved_sum, 0) AS reserved_sum,
                        COALESCE(ledger_totals.principal_sum, 0) AS principal_sum,
@@ -155,6 +174,7 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
                 LEFT JOIN ledger_totals ON ledger_totals.member_id = point_accounts.member_id
                 CROSS JOIN invalid_operations
                 CROSS JOIN version_totals
+                CROSS JOIN invalid_earn_order
                 WHERE point_accounts.member_id = :memberId
                 ORDER BY point_validity_periods.epoch
                 """).param("memberId", memberId).query((ResultSetExtractor<Optional<PointAccount>>) JdbcPointAccountRepository::mapAccount);
@@ -218,6 +238,7 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
         String state = rows.getString("state");
         if (rows.getLong("invalid_rows") != 0 || rows.getLong("invalid_count") != 0
                 || rows.getLong("invalid_versions") != 0 || rows.getLong("final_version") != version
+                || rows.getLong("invalid_earn_order_count") != 0
                 || rows.getLong("ledger_count") != version || reserved != 0 || !Objects.equals(state, "ACTIVE")) {
             throw new IllegalStateException("Stored point history is outside supported account movement");
         }
@@ -237,7 +258,10 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
                 LocalDate validThrough = rows.getObject("valid_through", LocalDate.class);
                 long expiryCount = rows.getLong("expiry_count");
                 OffsetDateTime expiredAt = rows.getObject("expired_at", OffsetDateTime.class);
-                if (opened == null || !lastEarnedOn.equals(rows.getObject("last_earn_date", LocalDate.class))
+                Long lastEarnVersion = rows.getObject("last_earn_version", Long.class);
+                Long expiryVersion = rows.getObject("expiry_version", Long.class);
+                if (opened == null || lastEarnVersion == null
+                        || (expiryVersion != null && lastEarnVersion >= expiryVersion) || !lastEarnedOn.equals(rows.getObject("last_earn_date", LocalDate.class))
                         || (closed == null && expiryCount != 0)
                         || (closed != null && (expiryCount != 1 || expiredAt == null
                             || !closed.toInstant().equals(expiredAt.toInstant())))) {

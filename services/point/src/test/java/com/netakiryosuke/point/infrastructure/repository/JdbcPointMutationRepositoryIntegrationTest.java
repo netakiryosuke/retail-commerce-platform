@@ -354,6 +354,16 @@ class JdbcPointMutationRepositoryIntegrationTest {
             status.setRollbackOnly();
         });
         Assertions.assertThat(fixture.accountRepository.findById(memberId)).contains(second.mutation().account());
+        fixture.transactionTemplate.executeWithoutResult(status -> {
+            fixture.jdbcClient.sql("""
+                    UPDATE point.point_transactions SET occurred_at = :earlier
+                    WHERE operation_key = :operationKey
+                    """).param("earlier", NOW.minusSeconds(1).atOffset(ZoneOffset.UTC))
+                    .param("operationKey", second.operationKey()).update();
+            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findById(memberId))
+                    .isInstanceOf(IllegalStateException.class);
+            status.setRollbackOnly();
+        });
     }
 
     @Test

@@ -1452,6 +1452,54 @@
       "approvedAt": "2026-12-31T19:11:46Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/218#issuecomment-8263168169",
       "reason": "#50 商品マスタV2 migration SQLをHarness検査対象に追加。#218承認済み実測指紋のみ。"
+    },
+    {
+      "module": "services/member",
+      "ruleId": "java.exception-cause",
+      "file": "src/main/java/com/netakiryosuke/member/security/CustomerIssuerProperties.java",
+      "target": "com.netakiryosuke.member.security.CustomerIssuerProperties#CustomerIssuerProperties(java.lang.String) @ THROW",
+      "fingerprint": "b7d5b23ff8ffd66312d0c5b51f5549cd004abbfff745060674e3b10985745613",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T19:13:18Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/219#issuecomment-8263200554",
+      "reason": "#31 IdP設定・応答および認証主体/メールの機密値をcauseに残さず安全な固定例外でfail closed。#219 Aのみ承認済み実測指紋。v0.6.0実装でモジュール相対の対象を確認。"
+    },
+    {
+      "module": "services/member",
+      "ruleId": "java.exception-cause",
+      "file": "src/main/java/com/netakiryosuke/member/security/KeycloakCustomerIdentityProvider.java",
+      "target": "com.netakiryosuke.member.security.KeycloakCustomerIdentityProvider#current() @ THROW",
+      "fingerprint": "0bc2f6d1ef7ba91626474377b5e8ef44948ce506ef72be22ceeec0e2ecb5867c",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T19:13:18Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/219#issuecomment-8263200554",
+      "reason": "#31 IdP設定・応答および認証主体/メールの機密値をcauseに残さず安全な固定例外でfail closed。#219 Aのみ承認済み実測指紋。v0.6.0実装でモジュール相対の対象を確認。"
+    },
+    {
+      "module": "services/member",
+      "ruleId": "java.exception-cause",
+      "file": "src/main/java/com/netakiryosuke/member/security/KeycloakCustomerIdentityProvider.java",
+      "target": "com.netakiryosuke.member.security.KeycloakCustomerIdentityProvider#current() @ THROW",
+      "fingerprint": "c16462a37b753457228cc88504022ff1a54ffff1f61dcc48e68c58a8610a1f62",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T19:13:18Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/219#issuecomment-8263200554",
+      "reason": "#31 IdP設定・応答および認証主体/メールの機密値をcauseに残さず安全な固定例外でfail closed。#219 Aのみ承認済み実測指紋。v0.6.0実装でモジュール相対の対象を確認。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.direct-dependency-change",
+      "file": "services/member/pom.xml",
+      "target": "org.springframework.boot:spring-boot-starter-security-oauth2-resource-server:jar: (追加前) → (managed)",
+      "fingerprint": "3c76783cb1f924d2dea3499836d07913c16146be5aa117fd34493e1b7bbfc53d",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T19:11:46Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/218#issuecomment-8263168169",
+      "reason": "#31 本人照会のJWT Resource Server依存をBoot管理版で追加。#218承認済み実測指紋のみ。"
     }
   ]
 }

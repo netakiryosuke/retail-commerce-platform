@@ -1,0 +1,4 @@
+ec:
+  outbox:
+    topic: retail.ec.order-events.v1
+    ack-timeout: 40s

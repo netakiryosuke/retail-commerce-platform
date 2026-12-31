@@ -48,11 +48,27 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
     public Optional<PointAccount> findById(UUID memberId) {
         return jdbcClient.sql("""
                 WITH ledger_rows AS (
-                    SELECT member_id, operation_key, sequence, kind, balance_delta, reserved_delta,
-                           available_principal_delta, realized_debt_delta, resulting_balance, resulting_reserved,
-                           epoch, occurred_at,
-                           LAG(resulting_balance) OVER (PARTITION BY operation_key ORDER BY sequence) AS prior_balance
-                    FROM point.point_transactions WHERE member_id = :memberId
+                    SELECT point_transactions.member_id, point_transactions.operation_key, point_transactions.sequence,
+                           point_transactions.kind, point_transactions.balance_delta, point_transactions.reserved_delta,
+                           point_transactions.available_principal_delta, point_transactions.realized_debt_delta,
+                           point_transactions.resulting_balance, point_transactions.resulting_reserved,
+                           point_transactions.epoch, point_transactions.occurred_at, point_operations.account_version_after,
+                           LAG(point_transactions.resulting_balance, 1, 0) OVER (
+                               ORDER BY point_operations.account_version_after, point_transactions.sequence
+                           ) AS prior_balance,
+                           SUM(point_transactions.available_principal_delta) OVER (
+                               ORDER BY point_operations.account_version_after, point_transactions.sequence
+                               ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+                           ) AS running_principal,
+                           SUM(point_transactions.realized_debt_delta) OVER (
+                               ORDER BY point_operations.account_version_after, point_transactions.sequence
+                               ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+                           ) AS running_debt
+                    FROM point.point_transactions
+                    INNER JOIN point.point_operations
+                        ON point_operations.operation_key = point_transactions.operation_key
+                        AND point_operations.account_member_id = point_transactions.member_id
+                    WHERE point_transactions.member_id = :memberId
                 ), ledger_totals AS (
                     SELECT member_id, SUM(balance_delta) AS balance_sum, SUM(reserved_delta) AS reserved_sum,
                            SUM(available_principal_delta) AS principal_sum, SUM(realized_debt_delta) AS debt_sum,
@@ -60,7 +76,12 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
                            COUNT(*) FILTER (WHERE reserved_delta <> 0 OR resulting_reserved <> 0
                                OR balance_delta <> available_principal_delta - realized_debt_delta
                                OR resulting_balance - balance_delta NOT BETWEEN -9007199254740991 AND 9007199254740991
-                               OR (prior_balance IS NOT NULL AND resulting_balance - balance_delta <> prior_balance)
+                               OR account_version_after IS NULL
+                               OR resulting_balance - balance_delta <> prior_balance
+                               OR running_principal NOT BETWEEN 0 AND 9007199254740991
+                               OR running_debt NOT BETWEEN 0 AND 9007199254740991
+                               OR (running_principal > 0 AND running_debt > 0)
+                               OR resulting_balance <> running_principal - running_debt
                                OR NOT (
                                    (kind = 'EARN' AND epoch IS NOT NULL AND balance_delta > 0
                                        AND available_principal_delta >= 0 AND realized_debt_delta <= 0)
@@ -78,11 +99,23 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
                            COUNT(*) FILTER (WHERE kind = 'REVOKE') AS revoke_count,
                            COUNT(*) FILTER (WHERE kind = 'EXPIRE' AND sequence = 1) AS initial_expiry
                     FROM ledger_rows GROUP BY operation_key
+                ), version_history AS (
+                    SELECT operation_key, account_version_before, account_version_after,
+                           LAG(account_version_after, 1, 0) OVER (ORDER BY account_version_after) AS prior_version
+                    FROM point.point_operations
+                    WHERE account_member_id = :memberId AND account_version_after IS NOT NULL
+                ), version_totals AS (
+                    SELECT COALESCE(MAX(account_version_after), 0) AS final_version,
+                           COUNT(*) FILTER (WHERE account_version_before <> prior_version) AS invalid_versions
+                    FROM version_history
                 ), invalid_operations AS (
                     SELECT COUNT(*) AS invalid_count
-                    FROM operation_history
-                    INNER JOIN point.point_operations ON operation_history.operation_key = point_operations.operation_key
-                    WHERE operation_history.first_sequence <> 1
+                    FROM version_history
+                    INNER JOIN point.point_operations ON point_operations.operation_key = version_history.operation_key
+                    LEFT JOIN operation_history ON operation_history.operation_key = version_history.operation_key
+                    WHERE operation_history.operation_key IS NULL
+                        OR operation_history.entry_count <> version_history.account_version_after - version_history.account_version_before
+                        OR operation_history.first_sequence <> 1
                         OR operation_history.last_sequence <> operation_history.entry_count
                         OR operation_history.entry_count NOT BETWEEN 1 AND 2
                         OR operation_history.first_at <> operation_history.last_at
@@ -110,11 +143,7 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
                        epoch_history.expiry_count, epoch_history.expired_at,
                        COALESCE(ledger_totals.ledger_count, 0) AS ledger_count,
                        COALESCE(ledger_totals.invalid_rows, 0) AS invalid_rows,
-                       invalid_operations.invalid_count,
-                       EXISTS (SELECT 1 FROM ledger_rows WHERE ledger_rows.sequence = 1
-                           AND ledger_rows.resulting_balance - ledger_rows.balance_delta = 0) AS has_initial_balance,
-                       EXISTS (SELECT 1 FROM ledger_rows WHERE ledger_rows.resulting_balance = point_accounts.balance)
-                           AS has_final_balance,
+                       invalid_operations.invalid_count, version_totals.final_version, version_totals.invalid_versions,
                        COALESCE(ledger_totals.balance_sum, 0) AS balance_sum,
                        COALESCE(ledger_totals.reserved_sum, 0) AS reserved_sum,
                        COALESCE(ledger_totals.principal_sum, 0) AS principal_sum,
@@ -125,6 +154,7 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
                     AND epoch_history.epoch = point_validity_periods.epoch
                 LEFT JOIN ledger_totals ON ledger_totals.member_id = point_accounts.member_id
                 CROSS JOIN invalid_operations
+                CROSS JOIN version_totals
                 WHERE point_accounts.member_id = :memberId
                 ORDER BY point_validity_periods.epoch
                 """).param("memberId", memberId).query((ResultSetExtractor<Optional<PointAccount>>) JdbcPointAccountRepository::mapAccount);
@@ -187,8 +217,8 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
         Long epoch = rows.getObject("current_epoch", Long.class);
         String state = rows.getString("state");
         if (rows.getLong("invalid_rows") != 0 || rows.getLong("invalid_count") != 0
-                || rows.getLong("ledger_count") != version || reserved != 0 || !Objects.equals(state, "ACTIVE")
-                || (version > 0 && (!rows.getBoolean("has_initial_balance") || !rows.getBoolean("has_final_balance")))) {
+                || rows.getLong("invalid_versions") != 0 || rows.getLong("final_version") != version
+                || rows.getLong("ledger_count") != version || reserved != 0 || !Objects.equals(state, "ACTIVE")) {
             throw new IllegalStateException("Stored point history is outside supported account movement");
         }
         if (rows.getBigDecimal("balance_sum").compareTo(BigDecimal.valueOf(balance)) != 0

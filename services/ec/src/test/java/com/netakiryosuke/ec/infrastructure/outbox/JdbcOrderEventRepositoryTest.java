@@ -36,7 +36,7 @@ class JdbcOrderEventRepositoryTest {
     @DisplayName("元注文の排他と競合照会の後、型付きイベントを束縛して一行挿入する")
     void savesEvent() throws SQLException {
         // Given
-        mockOrder(Optional.of(memberId));
+        mockOrder(memberId);
         mockExistingEvents(0, 0);
         Mockito.when(jdbcClient.sql(Mockito.contains("INSERT INTO ec.outbox_events"))).thenReturn(insertStatement);
         Mockito.when(insertStatement.update()).thenReturn(1);
@@ -71,7 +71,7 @@ class JdbcOrderEventRepositoryTest {
     @DisplayName("完全同一の既存イベントは元イベントを返して再挿入しない")
     void identicalEventIsNoOp() throws SQLException {
         // Given
-        mockOrder(Optional.of(memberId));
+        mockOrder(memberId);
         mockExistingEvents(1, 1);
 
         // When
@@ -87,7 +87,7 @@ class JdbcOrderEventRepositoryTest {
     @DisplayName("イベントID等が競合して既存内容が異なる場合は追記しない")
     void conflictsCannotAppend() throws SQLException {
         // Given
-        mockOrder(Optional.of(memberId));
+        mockOrder(memberId);
         mockExistingEvents(1, 0);
 
         // When
@@ -103,7 +103,7 @@ class JdbcOrderEventRepositoryTest {
     @DisplayName("複数の競合行がある場合は同一内容の行があっても追記しない")
     void multipleConflictsCannotAppend() throws SQLException {
         // Given
-        mockOrder(Optional.of(memberId));
+        mockOrder(memberId);
         mockExistingEvents(2, 1);
 
         // When
@@ -118,7 +118,7 @@ class JdbcOrderEventRepositoryTest {
     @DisplayName("元注文が存在しない場合は競合照会・挿入を行わない")
     void missingOrderCannotAppend() {
         // Given
-        mockOrder(Optional.empty());
+        mockOrder(null);
 
         // When
         Throwable failure = Assertions.catchThrowable(() -> orderEventRepository.save(accepted));
@@ -133,7 +133,7 @@ class JdbcOrderEventRepositoryTest {
     @DisplayName("元注文の会員が一致しなければ追記しない")
     void mismatchedMemberCannotAppend() {
         // Given
-        mockOrder(Optional.of(UUID.randomUUID()));
+        mockOrder(UUID.randomUUID());
 
         // When
         Throwable failure = Assertions.catchThrowable(() -> orderEventRepository.save(accepted));
@@ -148,7 +148,7 @@ class JdbcOrderEventRepositoryTest {
     @DisplayName("注文順序や元出荷を満たさず挿入行がない場合は失敗する")
     void zeroInsertedRowsIsFailure() throws SQLException {
         // Given
-        mockOrder(Optional.of(memberId));
+        mockOrder(memberId);
         mockExistingEvents(0, 0);
         Mockito.when(jdbcClient.sql(Mockito.contains("INSERT INTO ec.outbox_events"))).thenReturn(insertStatement);
         Mockito.when(insertStatement.update()).thenReturn(0);
@@ -172,7 +172,7 @@ class JdbcOrderEventRepositoryTest {
                 1, 1, amounts, 1000, 0, 1);
         OrderEvent refunded = new OrderEvent(eventId, orderId, memberId, 3, Instant.EPOCH,
                 "correlation", new OrderEvent.Refunded(returnId, shipmentId, amounts, 0, 1, List.of(line)));
-        mockOrder(Optional.of(memberId));
+        mockOrder(memberId);
         mockExistingEvents(0, 0);
         Mockito.when(jdbcClient.sql(Mockito.contains("INSERT INTO ec.outbox_events"))).thenReturn(insertStatement);
         Mockito.when(insertStatement.update()).thenReturn(1);
@@ -191,7 +191,7 @@ class JdbcOrderEventRepositoryTest {
     @DisplayName("DB例外の生イベントを外部例外へ引き継がず失敗する")
     void dbFailureDoesNotExposePayload() throws SQLException {
         // Given
-        mockOrder(Optional.of(memberId));
+        mockOrder(memberId);
         mockExistingEvents(0, 0);
         Mockito.when(jdbcClient.sql(Mockito.contains("INSERT INTO ec.outbox_events"))).thenReturn(insertStatement);
         Mockito.when(insertStatement.update()).thenThrow(new DataIntegrityViolationException("raw-payload"));
@@ -204,11 +204,11 @@ class JdbcOrderEventRepositoryTest {
                 .hasMessage("Outboxの永続化に失敗しました").hasNoCause();
     }
 
-    private void mockOrder(Optional<UUID> foundMemberId) {
+    private void mockOrder(UUID foundMemberId) {
         JdbcClient.MappedQuerySpec<UUID> orderQuery = Mockito.mock();
         Mockito.when(jdbcClient.sql(Mockito.contains("FOR UPDATE"))).thenReturn(orderStatement);
         Mockito.when(orderStatement.query(UUID.class)).thenReturn(orderQuery);
-        Mockito.when(orderQuery.optional()).thenReturn(foundMemberId);
+        Mockito.when(orderQuery.optional()).thenReturn(Optional.ofNullable(foundMemberId));
     }
 
     private void mockExistingEvents(long conflicts, long identical) throws SQLException {

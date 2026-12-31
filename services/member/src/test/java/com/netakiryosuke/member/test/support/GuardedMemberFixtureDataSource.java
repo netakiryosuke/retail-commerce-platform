@@ -95,7 +95,7 @@ public final class GuardedMemberFixtureDataSource extends AbstractDataSource {
             }
             verified = matches;
         } catch (SQLException | RuntimeException ignored) {
-            // JDBC errors may contain fixture credentials or connection details.
+            // JDBC例外には試験用認証情報や接続先が含まれる可能性があるため、原因を引き継がない。
             verified = false;
         } finally {
             if (!verified && connection != null) {

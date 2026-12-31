@@ -123,6 +123,7 @@ test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/actuator/env")" = 404
     AND NOT (SELECT rolsuper FROM pg_roles WHERE rolname = 'member')
 " | grep -qx 3
 
+verify_project_ownership
 "${compose[@]}" restart member
 "${compose[@]}" up -d --wait --wait-timeout 180
 url="http://$("${compose[@]}" port member 8080)"
@@ -135,7 +136,19 @@ test "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}
 test "$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Type}}:{{.Name}}{{end}}{{end}}' "$db_container")" = "volume:$volume_name"
 test "$(docker inspect -f '{{range $name, $network := .NetworkSettings.Networks}}{{$name}}{{end}}' "$db_container")" = "$network_name"
 db_address=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$db_container")
-[[ "$db_address" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
+python3 - "$db_address" <<'PY'
+import ipaddress
+import sys
+
+try:
+    address = ipaddress.IPv4Address(sys.argv[1])
+except ipaddress.AddressValueError:
+    raise SystemExit("専用Compose DBのIPv4アドレスを確認できません")
+if str(address) != sys.argv[1] or not any(address in ipaddress.IPv4Network(network) for network in (
+    "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+)):
+    raise SystemExit("専用Compose DBのプライベートIPv4アドレスを確認できません")
+PY
 db_binding=$("${compose[@]}" port db 5432)
 [[ "$db_binding" =~ ^127\.0\.0\.1:([0-9]{1,5})$ ]]
 db_host_port="${BASH_REMATCH[1]}"

@@ -157,6 +157,8 @@ stateDiagram-v2
 - Order取消は本人のACCEPTED段階のみ、出荷準備開始とロック・版で排他。CANCEL_PENDINGを永続化後PSP void/在庫・ポイント解放。全結果確定CANCELLED＋OrderCancelled Outbox。一部取消・管理例外取消・分割出荷は未合意のため不可。スタッフはPREPARINGに進め、shipを受けるとSHIPPING_PENDING・shipmentId・操作キーを固定。capture必要時成功→ポイント予約保証→在庫出荷の全条件確認→確定税額・明細/Shipment CONFIRMED・Order SHIPPED・Outbox OrderShippedを同一TXで保存。実出荷指示は成立後。物流連携は初期対象外のため、配送完了（DELIVERED）を管理担当者が確認後に記録する候補。注文受付を閉じるのは配送完了・補償等の全取引完了時であり、単なる出荷だけでは退会許可にしない。元領収書は配送完了を待たず出荷確定後発行。期限切れ・明確拒否はPAYMENT_ATTENTION、運用判断、新たなオーソリ/別カード自動請求なし。capture成功後の出荷不可は復旧/補償を追跡し財務事実を無視しない。ポイント消費/付与・売上計上はOutboxの非同期契約。 
 - ERDの税/金額列名は業務上の確定値を意味し、APIレスポンスの表示整形と分離。原価はECに保持しない。orderSequenceを持つOutboxは#19、受信者はOrderAcceptedでポイント予約を注文へ固定。商品/在庫/会員/ポイント/模擬PSP候補詳細との最終契約を実装前に突合する。
 
+UC48/49のShipment応答は出荷業務日・版と全確定shipment_lines（PRODUCTおよび最大1件SHIPPING）のDomain業務属性を返す。未確定の明細を生成せず、CONFIRMED前は空配列、出荷確定時刻/業務日はnull。未確定の従来amountsは見積値を含む。経路別権限・対象確認は維持し、配送PII・PSP/在庫側処理ID・操作者・ケース参照・処理権は公開しない。表示項目の選択はBFFが担う。状態CAPTURED等の既存内部状態と公開状態の対応は別途確定し、本設計では公開列挙値を変更しない。
+
 ## 4. 返品・証憑・個人情報
 
 ```mermaid

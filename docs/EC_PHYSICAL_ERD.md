@@ -429,7 +429,7 @@ erDiagram
   }
 ```
 
-出荷明細は（shipment_id,line_id）PKに明確化し、PRODUCTは元注文行参照、SHIPPINGは元注文行/商品SKUがNULLでもよい独立行（1出荷1送料行最大、#19のlineType）。商品の元行は同じorder所属、商品行の元行重複禁止。会員IDは外部FKなし。マスク後、配送PIIの業務属性のみNULL/マスク値（mask済みと識別）で保持。
+出荷明細は（shipment_id,line_id）PKに明確化し、PRODUCTは元注文行参照、SHIPPINGは元注文行/商品SKUがNULLでもよい独立行（1出荷1送料行最大、#19のlineType）。商品の元行は同じorder所属、商品行の元行重複禁止。UC48/49のShipmentレスポンスでは、このshipment_linesの確定業務属性全件とorder_shipmentsのoperational_date/versionを返す。API上の未確定明細は空配列、確定業務日はnull。内部capture/在庫処理ID・操作者・配送PIIは応答しない。会員IDは外部FKなし。マスク後、配送PIIの業務属性のみNULL/マスク値（mask済みと識別）で保持。
 
 ## 5. 返品・再入庫・証憑・個人情報保全
 

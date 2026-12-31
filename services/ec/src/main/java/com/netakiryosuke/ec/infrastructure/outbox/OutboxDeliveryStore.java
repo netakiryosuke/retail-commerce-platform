@@ -79,7 +79,10 @@ class OutboxDeliveryStore {
                 .single();
     }
 
-    record Backlog(long unsentCount, OffsetDateTime oldestOccurredAt) {
+    record Backlog(
+            long unsentCount,
+            OffsetDateTime oldestOccurredAt
+    ) {
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)

@@ -15,6 +15,9 @@ class OrderEventKafkaPublisherTest {
     @Test
     @DisplayName("固定topicと正本注文IDキー・元のJSONでACKされるまで送信する")
     void publishOriginalRecord() throws Exception {
+        // Given
+        Mockito.doNothing().when(transport).sendAndAwaitAcknowledgement(
+                "retail.ec.order-events.v1", event.orderId().toString(), event.payload());
         // When
         boolean acknowledged = publisher.publish(event);
         // Then

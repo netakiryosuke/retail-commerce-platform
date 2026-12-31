@@ -18,6 +18,9 @@ class OrderEventTest {
         // Given
         OrderEvent.Accepted accepted = new OrderEvent.Accepted(ORDER_ID, null, 0);
         // When / Then
+        Assertions.assertThatThrownBy(() -> new OrderEvent(UUID.fromString("018f0000-0000-7000-4000-000000000001"),
+                ORDER_ID, MEMBER_ID, 1, Instant.EPOCH, "correlation", accepted))
+                .isInstanceOf(IllegalArgumentException.class);
         Assertions.assertThatThrownBy(() -> new OrderEvent(UUID.randomUUID(), ORDER_ID, MEMBER_ID, 1,
                 Instant.EPOCH, "correlation", accepted)).isInstanceOf(IllegalArgumentException.class);
         Assertions.assertThatThrownBy(() -> new OrderEvent(EVENT_ID, ORDER_ID, MEMBER_ID, 2,
@@ -25,10 +28,26 @@ class OrderEventTest {
     }
 
     @Test
+    @DisplayName("既存のv4正本参照は再採番せずcanonical UUIDのまま扱う")
+    void acceptsExistingV4References() {
+        // Given
+        UUID existingOrder = UUID.fromString("11111111-1111-4111-8111-111111111111");
+        UUID existingMember = UUID.fromString("22222222-2222-4222-8222-222222222222");
+        UUID existingCheckout = UUID.fromString("33333333-3333-4333-8333-333333333333");
+        // When
+        OrderEvent event = new OrderEvent(EVENT_ID, existingOrder, existingMember, 1,
+                Instant.EPOCH, "correlation", new OrderEvent.Accepted(existingCheckout, null, 0));
+        // Then
+        Assertions.assertThat(event.orderId()).isEqualTo(existingOrder);
+        Assertions.assertThat(event.memberId()).isEqualTo(existingMember);
+        Assertions.assertThat(((OrderEvent.Accepted) event.payload()).checkoutId()).isEqualTo(existingCheckout);
+    }
+
+    @Test
     @DisplayName("不透明な取消操作IDを正規化せず保持し同じ業務キーを得る")
     void cancellationPreservesOperationIdentity() {
         // Given
-        String cancellationId = " 取消 " + "𠮷".repeat(195);
+        String cancellationId = " 取消 " + "𠮷".repeat(196);
         OrderEvent.Cancelled cancelled = new OrderEvent.Cancelled(cancellationId, null, 0);
         // When
         OrderEvent event = new OrderEvent(EVENT_ID, ORDER_ID, MEMBER_ID, 2,
@@ -37,6 +56,8 @@ class OrderEventTest {
         Assertions.assertThat(cancelled.cancellationId()).isEqualTo(cancellationId);
         Assertions.assertThat(event.businessKey()).isEqualTo("ordercancelled:" + ORDER_ID);
         Assertions.assertThatThrownBy(() -> new OrderEvent.Cancelled("𠮷".repeat(201), null, 0))
+                .isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> new OrderEvent.Cancelled(String.valueOf((char) 0xD800), null, 0))
                 .isInstanceOf(IllegalArgumentException.class);
         Assertions.assertThatThrownBy(() -> new OrderEvent.Cancelled("invalid" + (char) 0 + "text", null, 0))
                 .isInstanceOf(IllegalArgumentException.class);

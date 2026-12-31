@@ -105,6 +105,9 @@ public class JdbcOrderEventOutbox implements OrderEventOutbox {
         }
     }
 
-    private record ExistingEvents(long conflicts, long identical) {
+    private record ExistingEvents(
+            long conflicts,
+            long identical
+    ) {
     }
 }

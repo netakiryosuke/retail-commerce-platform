@@ -9,8 +9,15 @@ import java.util.Set;
 import java.util.UUID;
 
 // 業務集約そのものではなく、承認済みv1の発行契約。業務結果のロック・確定と元取引照合は呼出元が担う。
-public record OrderEvent(UUID eventId, UUID orderId, UUID memberId, long orderSequence,
-        Instant occurredAt, String correlationId, Payload payload) {
+public record OrderEvent(
+        UUID eventId,
+        UUID orderId,
+        UUID memberId,
+        long orderSequence,
+        Instant occurredAt,
+        String correlationId,
+        Payload payload
+) {
     private static final long MAX_SAFE_INTEGER = 9_007_199_254_740_991L;
 
     public OrderEvent {
@@ -53,7 +60,11 @@ public record OrderEvent(UUID eventId, UUID orderId, UUID memberId, long orderSe
     public sealed interface Payload permits Accepted, Cancelled, Shipped, Refunded {
     }
 
-    public record Accepted(UUID checkoutId, UUID pointReservationId, long reservedPoints) implements Payload {
+    public record Accepted(
+            UUID checkoutId,
+            UUID pointReservationId,
+            long reservedPoints
+    ) implements Payload {
         public Accepted {
             Objects.requireNonNull(checkoutId, "checkoutId");
             validateReservation(pointReservationId, reservedPoints);
@@ -61,15 +72,25 @@ public record OrderEvent(UUID eventId, UUID orderId, UUID memberId, long orderSe
     }
 
     // cancellationIdは永続化済み取消操作の不透明な識別子。ここで新規採番しない。
-    public record Cancelled(String cancellationId, UUID pointReservationId, long reservedPoints) implements Payload {
+    public record Cancelled(
+            String cancellationId,
+            UUID pointReservationId,
+            long reservedPoints
+    ) implements Payload {
         public Cancelled {
             opaque(cancellationId);
             validateReservation(pointReservationId, reservedPoints);
         }
     }
 
-    public record Shipped(UUID shipmentId, UUID pointReservationId, Amounts amounts,
-            long earnedPoints, String earnRuleVersion, List<ShipmentLine> lines) implements Payload {
+    public record Shipped(
+            UUID shipmentId,
+            UUID pointReservationId,
+            Amounts amounts,
+            long earnedPoints,
+            String earnRuleVersion,
+            List<ShipmentLine> lines
+    ) implements Payload {
         public Shipped {
             Objects.requireNonNull(shipmentId, "shipmentId");
             Objects.requireNonNull(amounts, "amounts");
@@ -90,8 +111,14 @@ public record OrderEvent(UUID eventId, UUID orderId, UUID memberId, long orderSe
         }
     }
 
-    public record Refunded(UUID returnId, UUID originalShipmentId, Amounts amounts, long usedPointsReturned,
-            long earnedPointsRevoked, List<RefundLine> lines) implements Payload {
+    public record Refunded(
+            UUID returnId,
+            UUID originalShipmentId,
+            Amounts amounts,
+            long usedPointsReturned,
+            long earnedPointsRevoked,
+            List<RefundLine> lines
+    ) implements Payload {
         public Refunded {
             Objects.requireNonNull(returnId, "returnId");
             Objects.requireNonNull(originalShipmentId, "originalShipmentId");
@@ -119,7 +146,12 @@ public record OrderEvent(UUID eventId, UUID orderId, UUID memberId, long orderSe
     public enum LineType { PRODUCT, SHIPPING }
 
     // マスタの確定済み商品参照・名称のみ。配送先、顧客名、原価、カード情報のフィールドは作らない。
-    public record ProductReference(UUID skuId, String skuName, UUID commonCategoryId, String categoryName) {
+    public record ProductReference(
+            UUID skuId,
+            String skuName,
+            UUID commonCategoryId,
+            String categoryName
+    ) {
         public ProductReference {
             Objects.requireNonNull(skuId, "skuId");
             opaque(skuName);
@@ -128,8 +160,16 @@ public record OrderEvent(UUID eventId, UUID orderId, UUID memberId, long orderSe
         }
     }
 
-    public record ShipmentLine(UUID lineId, LineType lineType, ProductReference product,
-            long quantity, Amounts amounts, int taxRateBasisPoints, long usedPoints, long earnedPoints) {
+    public record ShipmentLine(
+            UUID lineId,
+            LineType lineType,
+            ProductReference product,
+            long quantity,
+            Amounts amounts,
+            int taxRateBasisPoints,
+            long usedPoints,
+            long earnedPoints
+    ) {
         public ShipmentLine {
             Objects.requireNonNull(lineId, "lineId");
             Objects.requireNonNull(lineType, "lineType");
@@ -145,8 +185,16 @@ public record OrderEvent(UUID eventId, UUID orderId, UUID memberId, long orderSe
         }
     }
 
-    public record RefundLine(UUID originalLineId, LineType lineType, long quantity, long resellableQuantity,
-            Amounts amounts, int taxRateBasisPoints, long usedPointsReturned, long earnedPointsRevoked) {
+    public record RefundLine(
+            UUID originalLineId,
+            LineType lineType,
+            long quantity,
+            long resellableQuantity,
+            Amounts amounts,
+            int taxRateBasisPoints,
+            long usedPointsReturned,
+            long earnedPointsRevoked
+    ) {
         public RefundLine {
             Objects.requireNonNull(originalLineId, "originalLineId");
             Objects.requireNonNull(lineType, "lineType");
@@ -163,8 +211,13 @@ public record OrderEvent(UUID eventId, UUID orderId, UUID memberId, long orderSe
         }
     }
 
-    public record Amounts(long grossAmount, long pointDiscountAmount, long chargeAmount,
-            long taxAmount, long netSalesAmount) {
+    public record Amounts(
+            long grossAmount,
+            long pointDiscountAmount,
+            long chargeAmount,
+            long taxAmount,
+            long netSalesAmount
+    ) {
         public Amounts {
             nonnegative(grossAmount);
             nonnegative(pointDiscountAmount);

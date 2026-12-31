@@ -39,3 +39,12 @@ DB はホストに公開しません。専用 DB `ec` とロール `ec_app` を�
 #76以降の業務PRで、元注文ロック・会員/操作/金額/版/元明細の正本照合・認可・監査、安定したcancel操作IDとイベント採番を実装し、注文成立/取消/出荷/金融返品の元業務確定と必ず同一TXでappendすること。回復ジョブは注文側の確定済み結果を再使用し、旧注文状態や返品配賦の検証なしにこのポート単独で業務確定を行わない。禁止データを自由文字列へ混入させないことも呼出元の正本参照と検査で保証する。
 
 具体的なKafkaクライアントの実運用Beanは、既存隔離検証枝のProducer設定（acks=all・idempotence・期限設定）を元に、`org.apache.kafka:kafka-clients` の本番依存追加をHarness差分検査して必要なPO承認を得てから実装・登録する。DB claim/ack/retryのSpring TXプロキシを明示設定し、実際の非公開Kafka接続・認可と実DB/Kafka試験を通すまではワーカーを有効化しない。#106単体の候補をもって業務発行・外部キーの受入を完了とはしない。
+
+### 型付き実装の隔離検証（#106候補）
+
+本差分のテストは実際の `OrderEventOutbox`、`JdbcOrderEventOutbox`、`OutboxDeliveryStore`、`OrderEventKafkaPublisher`、`OutboxDeliveryJob` を専用のSpring TXプロキシで使用する。test resourceにだけ最小の `ec_orders(id,member_id)` と外部キー付きOutboxを準備する。#76の業務表・業務TX、実認可/監査、元集約・返金配賦の実照合を代替しない。
+
+1. Java 25 + Maven wrapperで `./mvnw -B -ntp clean verify` と既存 `./smoke.sh` を実行。共有v1正例6件に対し実エンコーダでwireの全項目を比較し、新規v7・既存v4参照、Unicode 200 codepoints、点数/金額境界を検査する。本番Flywayのmigration対象はV1のまま。
+2. 完全履歴のCI環境で、既存check-diffコマンドを候補の実HEADとmainのmerge-baseで実行する。追加提案はテストスコープKafkaクライアントと独立したfixture SQL検査executionだけ。fingerprintを取得し、必要なPO承認まで台帳・本番依存を変更しない。
+3. `bash outbox-validation.sh` を同じJDK25/Docker実行環境で実行し、専用loopback PostgreSQLとKafkaコンテナに対して実際の型付き書込/並行処理/ACK喪失・再送/独立group offsetを確認する。環境変数だけで通常のアプリに入り込まない。テスト用のDB識別子とKafka cluster IDを照合してから移行・送信する。専用DBのwrong marker時はmigration履歴が作られないことを確認する。
+4. 本番Kafka transportの依存追加・設定は、この検証のテストadapter `FixtureKafkaTransport` からACK待機上限、idempotence、acks=allを引き継ぐ。本番Kafka client依存を追加する際は別の正確なPOM差分/fingerprintを承認後に登録する。実用Beanは#76の正本スキーマと必要認可・業務TXが整うまで有効にしない。#106の検証は候補のCIで明示実行し、既存CI定義の変更は別承認とする。

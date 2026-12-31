@@ -2,6 +2,7 @@ package com.netakiryosuke.mockpsp.domain.entity;
 
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationDecision;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationId;
+import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationState;
 import com.netakiryosuke.mockpsp.domain.valueobject.MerchantAttemptId;
 import com.netakiryosuke.mockpsp.domain.valueobject.MerchantCustomerReference;
 import com.netakiryosuke.mockpsp.domain.valueobject.MockInstrumentCode;
@@ -49,6 +50,20 @@ class AuthorizationAcceptanceTest {
         Assertions.assertThat(accepted.acceptedAt()).isEqualTo(accepted.consumedVerification().usedAt());
         Assertions.assertThat(differentConsumption).isInstanceOf(IllegalArgumentException.class);
         Assertions.assertThat(acceptanceAfterEffective).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("確定時刻と受付時刻が同じなら保留状態の受付結果を復元できない")
+    void rejectsPendingAtImmediateResolution() {
+        // Given
+        Authorization immediatelyAuthorized = authorized();
+        Authorization forgedPending = new Authorization(immediatelyAuthorized.id(), immediatelyAuthorized.paymentMethodId(),
+                immediatelyAuthorized.merchantId(), immediatelyAuthorized.merchantAttemptId(), immediatelyAuthorized.amount(),
+                AuthorizationState.PENDING, immediatelyAuthorized.decision(), null, 0, null, null);
+        MockVerification consumed = verification().consume(PAYMENT_METHOD_ID, NOW);
+        // When・Then
+        Assertions.assertThatThrownBy(() -> new AuthorizationAcceptance(forgedPending, consumed, NOW))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     private static Authorization authorized() {

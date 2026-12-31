@@ -81,19 +81,6 @@ final class ProductPersistenceFixture {
         return product;
     }
 
-    void removeFixture(Product product) {
-        transactionTemplate.executeWithoutResult(transaction -> {
-            Sku sku = product.skus().getFirst();
-            jdbcTemplate.update("DELETE FROM product_master.sku_costs WHERE sku_id = :skuId", Map.of("skuId", sku.id()));
-            jdbcTemplate.update("DELETE FROM product_master.skus WHERE id = :skuId", Map.of("skuId", sku.id()));
-            jdbcTemplate.update("DELETE FROM product_master.products WHERE id = :productId", Map.of("productId", product.id()));
-            jdbcTemplate.update("DELETE FROM product_master.brands WHERE id = :brandId", Map.of("brandId", product.brandId()));
-            jdbcTemplate.update("DELETE FROM product_master.product_categories WHERE id = :categoryId",
-                    Map.of("categoryId", product.categoryId()));
-            jdbcTemplate.update("DELETE FROM product_master.tax_classifications WHERE id = :taxClassificationId",
-                    Map.of("taxClassificationId", sku.taxClassificationId()));
-        });
-    }
     private static void requireDisposableConfiguration(String url, String user, String marker) {
         if (marker == null || !marker.matches("[0-9a-f]{64}")
                 || !Objects.equals(user, "product_master_app")

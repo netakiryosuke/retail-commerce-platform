@@ -1,4 +1,4 @@
-package com.netakiryosuke.ec.infrastructure.outbox;
+package com.netakiryosuke.ec.test.support;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -13,14 +13,14 @@ import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 import org.springframework.jdbc.datasource.AbstractDataSource;
 
-final class OutboxFixtureDatabase {
+public final class OutboxFixtureDatabase {
     private static final Pattern FIXTURE_URL = Pattern.compile(
             "jdbc:postgresql://127\\.0\\.0\\.1:([1-9][0-9]{0,4})/ec_outbox_test");
 
     private OutboxFixtureDatabase() {
     }
 
-    static void requireFixtureUrl(String url) {
+    public static void requireFixtureUrl(String url) {
         fixturePort(url);
     }
 
@@ -32,7 +32,7 @@ final class OutboxFixtureDatabase {
         return Integer.parseInt(matcher.group(1));
     }
 
-    static DataSource guarded(String url, String password, String token, String expectedServerAddress,
+    public static DataSource guarded(String url, String password, String token, String expectedServerAddress,
             int expectedServerPort, String expectedDataDirectory) {
         fixturePort(url);
         if (password == null || !password.matches("[0-9a-f]{48}")
@@ -57,7 +57,7 @@ final class OutboxFixtureDatabase {
         return true;
     }
 
-    static DataSource initialize(String url, String password, String token, String expectedServerAddress,
+    public static DataSource initialize(String url, String password, String token, String expectedServerAddress,
             int expectedServerPort, String expectedDataDirectory) throws SQLException {
         DataSource dataSource = guarded(url, password, token, expectedServerAddress, expectedServerPort, expectedDataDirectory);
         try (Connection connection = dataSource.getConnection()) {

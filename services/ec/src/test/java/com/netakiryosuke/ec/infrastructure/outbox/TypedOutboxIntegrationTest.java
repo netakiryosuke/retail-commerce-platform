@@ -6,6 +6,7 @@ import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import com.netakiryosuke.ec.domain.event.OrderEvent;
 import com.netakiryosuke.ec.domain.repository.OrderEventRepository;
+import com.netakiryosuke.ec.test.support.OutboxFixtureDatabase;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;

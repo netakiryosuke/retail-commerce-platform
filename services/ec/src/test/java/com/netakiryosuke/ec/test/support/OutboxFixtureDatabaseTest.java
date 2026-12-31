@@ -1,4 +1,4 @@
-package com.netakiryosuke.ec.infrastructure.outbox;
+package com.netakiryosuke.ec.test.support;
 
 import java.sql.SQLException;
 import java.util.Arrays;

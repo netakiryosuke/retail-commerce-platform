@@ -38,3 +38,7 @@
 | [SKU原価版登録](create-sku-cost.md) | POST | `/sku-costs` |
 | [SKU原価版照会](get-sku-cost.md) | GET | `/sku-costs/{costId}` |
 | [SKU原価版更新](update-sku-cost.md) | PATCH | `/sku-costs/{costId}` |
+| [CSVテンプレート取得](download-product-import-template.md) | GET | `/product-import-templates/{templateVersion}` |
+| [CSV受領](validate-product-import.md) | POST | `/product-imports` |
+| [取込状態・結果照会](lookup-product-import.md) | GET | `/product-imports/{productImportId}` |
+| [商品一括取込](apply-product-import.md) | PATCH | `/product-imports/{productImportId}` |

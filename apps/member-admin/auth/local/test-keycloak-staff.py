@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import http.cookiejar
 import http.server
+import ipaddress
 import json
 import os
 import re
@@ -14,6 +15,7 @@ import shutil
 import signal
 import socket
 import ssl
+import stat
 import struct
 import subprocess
 import tempfile
@@ -139,7 +141,10 @@ def next_window():
 
 
 class Probe:
-    def __init__(self, issuer, tls):
+    def __init__(self, issuer, tls, environment, node, work):
+        self.environment = environment
+        self.node = node
+        self.work = work
         self.issuer = issuer
         self.root = issuer.rsplit("/realms/", 1)[0]
         self.token_url = issuer + "/protocol/openid-connect/token"
@@ -277,8 +282,8 @@ class Probe:
 
     def verify(self, tokens, nonce, mode, roles, client="member-admin", audience="member-admin-api", refreshed=None):
         completed = subprocess.run(
-            ["node", "--conditions=react-server", str(APP / "auth/local/verify-staff-token-probe.mjs")],
-            cwd=APP, text=True, capture_output=True, timeout=30, input=json.dumps({
+            [str(self.node), "--conditions=react-server", str(APP / "auth/local/verify-staff-token-probe.mjs")],
+            cwd=self.work, env=self.environment, text=True, capture_output=True, timeout=30, input=json.dumps({
                 "issuer": self.issuer, "tokens": tokens, "nonce": nonce, "mode": mode,
                 "roles": roles, "client": client, "audience": audience, "refreshed": refreshed,
             }),
@@ -286,18 +291,128 @@ class Probe:
         require(completed.returncode == 0)
 
 
+def private_parent():
+    supplied = Path(os.environ["TMPDIR"])
+    require(supplied.is_absolute() and supplied == supplied.resolve() and supplied.is_dir())
+    info = supplied.stat()
+    require(info.st_uid == os.getuid() and stat.S_IMODE(info.st_mode) & 0o077 == 0)
+    return supplied
+
+
+def verified_tools():
+    tools = Path(os.environ["RETAIL_VALIDATION_HOME"])
+    require(tools.is_absolute() and tools == tools.resolve() and tools.is_dir())
+    info = tools.stat()
+    require(info.st_uid == os.getuid() and stat.S_IMODE(info.st_mode) & 0o077 == 0)
+    require(tools.name == "tools" and tools.parent.name == "release"
+            and (tools.parent / "installed.sha256").is_file())
+    return tools
+
+
+def clean_environment(tools, work):
+    home, temp = work / "home", work / "tmp"
+    home.mkdir(mode=0o700)
+    temp.mkdir(mode=0o700)
+    java_home = tools / "jdk25"
+    node_home = tools / "node-v26.15.1-linux-x64"
+    node = node_home / "bin/node"
+    java = java_home / "bin/java"
+    require(node.is_file() and java.is_file() and node.resolve().is_relative_to(tools)
+            and java.resolve().is_relative_to(tools))
+    environment = {
+        "PATH": f"{java_home}/bin:{node_home}/bin:/usr/bin:/bin",
+        "JAVA_HOME": str(java_home), "HOME": str(home), "TMPDIR": str(temp),
+        "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8", "TZ": "UTC",
+    }
+    java_version = subprocess.run([str(java), "-version"], cwd=work, env=environment,
+                                  check=True, capture_output=True, text=True, timeout=30)
+    require("Temurin-25.0.5.1+2" in java_version.stdout + java_version.stderr)
+    node_version = subprocess.run([str(node), "--version"], cwd=work, env=environment,
+                                  check=True, capture_output=True, text=True, timeout=30)
+    require(node_version.stdout.strip() == "v26.15.1")
+    return environment, node
+
+
+def system_program(name):
+    path = shutil.which(name, path="/usr/bin:/bin")
+    require(path is not None)
+    return path
+
+
+def in_group(pid, group):
+    try:
+        return os.getpgid(pid) == group
+    except ProcessLookupError:
+        return False
+
+
+def verify_loopback_listeners(group, port, environment, work):
+    owned = []
+    for protocol, option in (("tcp", "-ltnpH"), ("udp", "-lunpH")):
+        result = subprocess.run([system_program("ss"), option], cwd=work, env=environment,
+                                check=True, capture_output=True, text=True, timeout=15)
+        for line in result.stdout.splitlines():
+            fields = line.split()
+            pids = [int(pid) for pid in re.findall(r"pid=(\d+)", line)]
+            if not any(in_group(pid, group) for pid in pids):
+                continue
+            require(len(fields) > 4)
+            local = fields[3]
+            host = local.rsplit(":", 1)[0].strip("[]").split("%", 1)[0]
+            require(ipaddress.ip_address(host).is_loopback)
+            owned.append((protocol, local))
+    require(("tcp", f"127.0.0.1:{port}") in owned)
+
+
+def group_exists(group):
+    try:
+        os.killpg(group, 0)
+        return True
+    except ProcessLookupError:
+        return False
+
+
+def stop_owned_group(process):
+    if process is None:
+        return
+    group = process.pid
+    # start_new_session gives the owned server its own process group. Children may outlive its leader.
+    process.poll()
+    if group_exists(group):
+        try:
+            os.killpg(group, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+    deadline = time.monotonic() + 30
+    while group_exists(group) and time.monotonic() < deadline:
+        process.poll()
+        time.sleep(0.1)
+    if group_exists(group):
+        try:
+            os.killpg(group, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    process.wait(timeout=10)
+    deadline = time.monotonic() + 10
+    while group_exists(group) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    require(not group_exists(group))
+
+
 def main():
     stage = "environment"
     process = None
     callback = None
     try:
-        source = Path(os.environ["KEYCLOAK_HOME"]).resolve()
-        require((source / "bin/kc.sh").is_file())
+        tools = verified_tools()
+        source = tools / "keycloak-26.8.4"
+        require(source == source.resolve() and (source / "bin/kc.sh").is_file())
         source_data = source / "data"
         require(not source_data.exists() or (source_data.is_dir() and not any(source_data.iterdir())))
-        require(all(shutil.which(program) for program in ("node", "openssl", "ss")))
-        with tempfile.TemporaryDirectory(prefix="staff-keycloak-probe-") as directory:
+        require(all(system_program(program) for program in ("openssl", "ss")))
+        with tempfile.TemporaryDirectory(prefix="staff-keycloak-probe-", dir=private_parent()) as directory:
             work = Path(directory)
+            environment, node = clean_environment(tools, work)
             own_keycloak = work / "keycloak"
             shutil.copytree(source, own_keycloak)
             data = own_keycloak / "data"
@@ -305,12 +420,14 @@ def main():
             (data / "import").mkdir(parents=True, exist_ok=True)
             shutil.copyfile(APP / "auth/local/staff-realm.json", data / "import/staff-realm.json")
             cert, key = work / "localhost.crt", work / "localhost.key"
-            subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+            subprocess.run([system_program("openssl"), "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
                             "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost",
-                            "-keyout", str(key), "-out", str(cert)], check=True, capture_output=True)
+                            "-keyout", str(key), "-out", str(cert)], cwd=work, env=environment,
+                           check=True, capture_output=True, timeout=30)
             tls = ssl.create_default_context(cafile=str(cert))
             require(tls.check_hostname and tls.verify_mode == ssl.CERT_REQUIRED)
             callback = CallbackServer(("127.0.0.1", 3444), Callback)
+            require(callback.server_address == ("127.0.0.1", 3444))
             server_tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             server_tls.load_cert_chain(cert, key)
             callback.socket = server_tls.wrap_socket(callback.socket, server_side=True)
@@ -318,20 +435,20 @@ def main():
             try:
                 stage = "Keycloak runtime and import"
                 executable = str(own_keycloak / "bin/kc.sh")
-                version = subprocess.run([executable, "--version"], check=True, capture_output=True, text=True)
+                version = subprocess.run([executable, "--version"], cwd=work, env=environment,
+                                         check=True, capture_output=True, text=True, timeout=30)
                 require("26.8.4" in version.stdout + version.stderr)
                 port = free_port()
                 issuer = f"http://127.0.0.1:{port}/realms/staff"
                 username, password = "probe-" + secrets.token_hex(8), secrets.token_urlsafe(32)
-                environment = {key: value for key, value in os.environ.items() if not key.startswith(("KC_", "KEYCLOAK_"))}
-                environment.update({"KC_BOOTSTRAP_ADMIN_USERNAME": username,
-                                    "KC_BOOTSTRAP_ADMIN_PASSWORD": password, "KC_DB": "dev-file"})
+                keycloak_environment = {**environment, "KC_BOOTSTRAP_ADMIN_USERNAME": username,
+                                        "KC_BOOTSTRAP_ADMIN_PASSWORD": password, "KC_DB": "dev-file"}
                 process = subprocess.Popen([executable, "start-dev", "--import-realm", "--http-host=127.0.0.1",
                                             f"--http-port={port}", f"--hostname=http://127.0.0.1:{port}",
                                             "--health-enabled=false", "--metrics-enabled=false"],
-                                           cwd=own_keycloak, env=environment, stdout=subprocess.DEVNULL,
+                                           cwd=own_keycloak, env=keycloak_environment, stdout=subprocess.DEVNULL,
                                            stderr=subprocess.DEVNULL, start_new_session=True)
-                probe = Probe(issuer, tls)
+                probe = Probe(issuer, tls, environment, node, work)
                 deadline = time.monotonic() + 180
                 while time.monotonic() < deadline:
                     require(process.poll() is None)
@@ -344,13 +461,8 @@ def main():
                     time.sleep(2)
                 else:
                     require(False)
-                listener = subprocess.run(["ss", "-ltnpH"], check=True, capture_output=True, text=True)
-                own = [line for line in listener.stdout.splitlines() if len(line.split()) > 4
-                       and line.split()[3].endswith(f":{port}")]
-                require(len(own) == 1 and own[0].split()[3] == f"127.0.0.1:{port}")
-                listeners = [int(pid) for pid in re.findall(r"pid=(\d+)", own[0])]
-                require(bool(listeners) and all(os.getpgid(pid) == process.pid for pid in listeners))
-                print("Keycloak 26.8.4: fresh staff issuer and loopback listener confirmed", flush=True)
+                verify_loopback_listeners(process.pid, port, environment, work)
+                print("Keycloak 26.8.4: fresh staff issuer and all owned TCP/UDP listeners loopback confirmed", flush=True)
                 stage = "synthetic credentials"
                 probe.admin(username, password)
                 realm = probe.admin_request("")
@@ -378,6 +490,7 @@ def main():
                 probe.verify(tokens, nonce, "positive", ROLES[:3], refreshed=json.loads(body))
                 tokens, nonce = probe.login(delegated, delegated_password, delegated_seed, "member-admin", secret)
                 probe.verify(tokens, nonce, "positive", ROLES)
+                verify_loopback_listeners(process.pid, port, environment, work)
                 print("Fresh password+OTP, signed staff claims and refresh confirmed", flush=True)
                 stage = "negative credential and weak ACR cases"
                 probe.negatives(reader, reader_password, reader_seed, secret)
@@ -389,17 +502,14 @@ def main():
                 next_window()
                 tokens, nonce = probe.login(reader, reader_password, reader_seed, client, other_secret)
                 probe.verify(tokens, nonce, "negative", [], client=client, audience="local-other-api")
+                verify_loopback_listeners(process.pid, port, environment, work)
                 print("Wrong credentials, weak ACR, direct grants, no-role and other client rejected", flush=True)
             finally:
-                if process is not None and process.poll() is None:
-                    os.killpg(process.pid, signal.SIGTERM)
-                    try:
-                        process.wait(timeout=30)
-                    except subprocess.TimeoutExpired:
-                        os.killpg(process.pid, signal.SIGKILL)
-                        process.wait()
-                callback.shutdown()
-                callback.server_close()
+                try:
+                    stop_owned_group(process)
+                finally:
+                    callback.shutdown()
+                    callback.server_close()
     except Exception as error:
         print("Staff probe failed at stage:", stage, "-", type(error).__name__, flush=True)
         raise SystemExit(1) from None

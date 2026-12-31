@@ -120,6 +120,8 @@ Content-Type: `application/problem+json`（[共通エラー契約](../PROBLEM_DE
   "type": "https://github.com/netakiryosuke/retail-commerce-platform/blob/main/docs/api/PROBLEM_DETAILS.md#insufficient-stock",
   "title": "Insufficient stock",
   "status": 409,
+  "detail": "The requested quantity is not available.",
+  "instance": "urn:uuid:18bdaab1-e51a-4e4a-b1d0-95a3004a7b7e",
   "code": "INSUFFICIENT_STOCK",
   "correlationId": "example-001",
   "shortages": [

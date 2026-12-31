@@ -6096,6 +6096,8 @@
                   "type": "https://github.com/netakiryosuke/retail-commerce-platform/blob/main/docs/api/PROBLEM_DETAILS.md#insufficient-stock",
                   "title": "Insufficient stock",
                   "status": 409,
+                  "detail": "The requested quantity is not available.",
+                  "instance": "urn:uuid:18bdaab1-e51a-4e4a-b1d0-95a3004a7b7e",
                   "code": "INSUFFICIENT_STOCK",
                   "correlationId": "example-001",
                   "shortages": [
@@ -13472,12 +13474,14 @@
           },
           "detail": {
             "type": "string",
-            "description": "必要時のみ安全な説明。入力値、PII、内部例外は含めない。"
+            "minLength": 1,
+            "description": "問題種別またはHTTP statusに対応する固定の安全な説明。入力値、PII、内部例外は含めない。"
           },
           "instance": {
             "type": "string",
             "format": "uri",
-            "description": "必要時のみ、機微値を含まない発生識別子（urn:uuid）。"
+            "pattern": "^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "description": "発生ごとに新規生成するランダムなUUIDv4の不透明なurn:uuid。リクエストURL、機微値、相関IDは使わない。"
           },
           "code": {
             "type": "string",
@@ -13532,6 +13536,8 @@
           "type",
           "title",
           "status",
+          "detail",
+          "instance",
           "code",
           "correlationId"
         ]

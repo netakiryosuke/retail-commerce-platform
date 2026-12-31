@@ -77,39 +77,39 @@ flowchart LR
 
 | UC | クラス | メソッド署名案 | 役割・境界 |
 |---|---|---|---|
-| 01 | ProductApplicationService | Page<Product> search(ProductCode code, String name, BrandId brandId, CategoryId categoryId, ProductStatus status, Pageable pageable) | 共通商品検索、SKU内包、原価非公開 |
-| 02 | 同上 | Product lookup(ProductId id) | 単一商品、SKU内包、原価非公開 |
-| 03 | 同上 | Product register(Product product, IdempotencyKey key) | 初期SKU1件以上、一意コード/JAN/分類、原子的作成 |
-| 04 | 同上 | Product update(Product product, long expectedVersion, IdempotencyKey key) | 商品許可属性、参照整合、集約版 |
-| 05 | 同上 | Sku updateSku(ProductId id, Sku sku, long expectedSkuVersion, IdempotencyKey key) | SKU許可属性、税分類、標準価格、ポイント制約、集約版 |
-| 06 | 同上 | Sku addSku(ProductId id, Sku sku, IdempotencyKey key) | 親商品状態・SKU一意性、集約ロック |
-| 07 | 同上 | Sku lookupSku(ProductId id, SkuId skuId) | 親所属・単一SKU版確認。在庫M2MはSKU登録時の存在/所属確認専用 |
-| 08 | 同上 | void retireSku(ProductId id, SkuId skuId, long expectedSkuVersion, IdempotencyKey key) | 最終有効SKUを除去しない、論理廃止 |
-| 09 | 同上 | void retire(ProductId id, long expectedVersion, IdempotencyKey key) | 商品と所属SKUの原子的論理廃止、不可逆 |
-| 10 | BrandApplicationService | Page<Brand> search(BrandCode code, String name, MasterStatus status, Pageable pageable) | ブランド検索、頁 |
-| 11 | 同上 | Brand lookup(BrandId id) | 単一ブランド照会 |
-| 12 | 同上 | Brand register(Brand brand, IdempotencyKey key) | ブランド一意コード登録 |
-| 13 | 同上 | Brand update(Brand brand, long expectedVersion, IdempotencyKey key) | ブランド許可属性・版更新 |
-| 14 | 同上 | void retire(BrandId id, long expectedVersion, IdempotencyKey key) | 稼働中商品が参照するブランド廃止拒否 |
-| 15 | ProductCategoryApplicationService | Page<ProductCategory> search(CategoryCode code, String name, CategoryId parentId, MasterStatus status, Pageable pageable) | 共通分類検索、頁 |
-| 16 | 同上 | ProductCategory lookup(CategoryId id) | 単一分類照会 |
-| 17 | 同上 | ProductCategory register(ProductCategory category, IdempotencyKey key) | 分類登録、親子関係確認 |
-| 18 | 同上 | ProductCategory update(ProductCategory category, long expectedVersion, IdempotencyKey key) | 分類更新、親子循環・消滅参照拒否 |
-| 19 | 同上 | void retire(CategoryId id, long expectedVersion, IdempotencyKey key) | 現行商品/子が参照する分類は廃止不可 |
-| 20 | TaxApplicationService | Page<TaxClassification> searchClassifications(TaxClassificationCode code, MasterStatus status, Pageable pageable) | 税分類検索、頁 |
-| 21 | 同上 | TaxClassification lookupClassification(TaxClassificationId id) | 単一税分類照会 |
-| 22 | 同上 | TaxClassification registerClassification(TaxClassification item, IdempotencyKey key) | 独立税分類登録 |
-| 23 | 同上 | TaxClassification updateClassification(TaxClassification item, long expectedVersion, IdempotencyKey key) | 税分類許可属性・版更新 |
-| 24 | 同上 | void retireClassification(TaxClassificationId id, long expectedVersion, IdempotencyKey key) | SKU参照中は廃止不可 |
-| 25 | 同上 | Page<TaxRate> searchRates(TaxClassificationId id, SalesForm form, LocalDate effectiveOn, Pageable pageable) | 分類・販売形態・適用日で有効版検索 |
-| 26 | 同上 | TaxRate lookupRate(TaxRateId id) | 単一税率版照会 |
-| 27 | 同上 | TaxRate registerRate(TaxRate rate, IdempotencyKey key) | 改定版登録、期間境界・非重複 |
-| 28 | 同上 | TaxRate updateFutureRate(TaxRate rate, long expectedVersion, IdempotencyKey key) | 未来版のみ変更、過去版不変 |
+| 01 | ProductApplicationService | Page<Product> search(ProductCode productCode, String productName, BrandId brandId, CategoryId categoryId, ProductStatus status, Pageable pageable) | 共通商品検索、SKU内包、原価非公開 |
+| 02 | 同上 | Product lookup(ProductId productId) | 単一商品、SKU内包、原価非公開 |
+| 03 | 同上 | Product register(Product product, IdempotencyKey idempotencyKey) | 初期SKU1件以上、一意コード/JAN/分類、原子的作成 |
+| 04 | 同上 | Product update(Product product, long expectedVersion, IdempotencyKey idempotencyKey) | 商品許可属性、参照整合、集約版 |
+| 05 | 同上 | Sku updateSku(ProductId productId, Sku sku, long expectedSkuVersion, IdempotencyKey idempotencyKey) | SKU許可属性、税分類、標準価格、ポイント制約、集約版 |
+| 06 | 同上 | Sku addSku(ProductId productId, Sku sku, IdempotencyKey idempotencyKey) | 親商品状態・SKU一意性、集約ロック |
+| 07 | 同上 | Sku lookupSku(ProductId productId, SkuId skuId) | 親所属・単一SKU版確認。在庫M2MはSKU登録時の存在/所属確認専用 |
+| 08 | 同上 | void retireSku(ProductId productId, SkuId skuId, long expectedSkuVersion, IdempotencyKey idempotencyKey) | 最終有効SKUを除去しない、論理廃止 |
+| 09 | 同上 | void retire(ProductId productId, long expectedVersion, IdempotencyKey idempotencyKey) | 商品と所属SKUの原子的論理廃止、不可逆 |
+| 10 | BrandApplicationService | Page<Brand> search(BrandCode brandCode, String brandName, MasterStatus status, Pageable pageable) | ブランド検索、頁 |
+| 11 | 同上 | Brand lookup(BrandId brandId) | 単一ブランド照会 |
+| 12 | 同上 | Brand register(Brand brand, IdempotencyKey idempotencyKey) | ブランド一意コード登録 |
+| 13 | 同上 | Brand update(Brand brand, long expectedVersion, IdempotencyKey idempotencyKey) | ブランド許可属性・版更新 |
+| 14 | 同上 | void retire(BrandId brandId, long expectedVersion, IdempotencyKey idempotencyKey) | 稼働中商品が参照するブランド廃止拒否 |
+| 15 | ProductCategoryApplicationService | Page<ProductCategory> search(CategoryCode categoryCode, String categoryName, CategoryId parentCategoryId, MasterStatus status, Pageable pageable) | 共通分類検索、頁 |
+| 16 | 同上 | ProductCategory lookup(CategoryId categoryId) | 単一分類照会 |
+| 17 | 同上 | ProductCategory register(ProductCategory productCategory, IdempotencyKey idempotencyKey) | 分類登録、親子関係確認 |
+| 18 | 同上 | ProductCategory update(ProductCategory productCategory, long expectedVersion, IdempotencyKey idempotencyKey) | 分類更新、親子循環・消滅参照拒否 |
+| 19 | 同上 | void retire(CategoryId categoryId, long expectedVersion, IdempotencyKey idempotencyKey) | 現行商品/子が参照する分類は廃止不可 |
+| 20 | TaxApplicationService | Page<TaxClassification> searchClassifications(TaxClassificationCode taxClassificationCode, MasterStatus status, Pageable pageable) | 税分類検索、頁 |
+| 21 | 同上 | TaxClassification lookupClassification(TaxClassificationId taxClassificationId) | 単一税分類照会 |
+| 22 | 同上 | TaxClassification registerClassification(TaxClassification taxClassification, IdempotencyKey idempotencyKey) | 独立税分類登録 |
+| 23 | 同上 | TaxClassification updateClassification(TaxClassification taxClassification, long expectedVersion, IdempotencyKey idempotencyKey) | 税分類許可属性・版更新 |
+| 24 | 同上 | void retireClassification(TaxClassificationId taxClassificationId, long expectedVersion, IdempotencyKey idempotencyKey) | SKU参照中は廃止不可 |
+| 25 | 同上 | Page<TaxRate> searchRates(TaxClassificationId taxClassificationId, SalesForm salesForm, LocalDate effectiveOn, Pageable pageable) | 分類・販売形態・適用日で有効版検索 |
+| 26 | 同上 | TaxRate lookupRate(TaxRateId taxRateId) | 単一税率版照会 |
+| 27 | 同上 | TaxRate registerRate(TaxRate taxRate, IdempotencyKey idempotencyKey) | 改定版登録、期間境界・非重複 |
+| 28 | 同上 | TaxRate updateFutureRate(TaxRate taxRate, long expectedVersion, IdempotencyKey idempotencyKey) | 未来版のみ変更、過去版不変 |
 | 29 | SkuCostApplicationService | Page<SkuCost> search(SkuId skuId, Instant effectiveAt, Pageable pageable) | 原価管理権限・原価版検索 |
-| 30 | 同上 | SkuCost lookup(SkuCostId id) | 原価管理権限・単一版照会 |
-| 31 | 同上 | List<SkuCost> lookupEffectiveCosts(List<SkuId> skuIds, Instant occurredAt) | 基幹M2M限定、SKU集合＋出荷時点の厳格照会 |
-| 32 | 同上 | SkuCost register(SkuCost cost, IdempotencyKey key) | 税抜整数円、期間重複拒否 |
-| 33 | 同上 | SkuCost updateFuture(SkuCost cost, long expectedVersion, IdempotencyKey key) | 将来版のみ、採用済み版不変 |
+| 30 | 同上 | SkuCost lookup(SkuCostId skuCostId) | 原価管理権限・単一版照会 |
+| 31 | 同上 | List<SkuCost> lookupEffectiveCosts(List<SkuId> skuIds, Instant shipmentOccurredAt) | 基幹M2M限定、SKU集合＋出荷時点の厳格照会 |
+| 32 | 同上 | SkuCost register(SkuCost skuCost, IdempotencyKey idempotencyKey) | 税抜整数円、期間重複拒否 |
+| 33 | 同上 | SkuCost updateFuture(SkuCost skuCost, long expectedVersion, IdempotencyKey idempotencyKey) | 将来版のみ、採用済み版不変 |
 
 Product登録のHTTP bodyにクライアント由来ID/版/監査時刻を含めない。Controllerは登録候補からDomain生成に必要な値へmappingし、サーバーがID/時刻を割当（Domain invariantを守る）。同様に他Aggregateでサーバー管理の項目はAPI inputに持たせない。PATCHはapplication/merge-patch+json、商品SKU配列全体を置き換えるPATCHは不可。SKUの追加・変更・廃止はProductの子URIに対する操作として同じ集約ロックで排他。PATCH/DELETEのIf-Matchは対象SKU自身の版、Product.versionも更新。POST追加はproduct親のロック・状態確認と冪等キーで排他。参照変更と有効状態の再確認は同じ短いTX。原価APIにはProduct DTOや顧客向け情報を混在させない。ProductのGETでSKUを埋込み取得する。在庫基盤のSKU登録（#118）に限り、専用M2M権限 inventory.product.read を子SKUのGETに付与して productId/skuIdの存在と所属を確認する。原価・その他マスタ検索/変更は許可せず、在庫で保持するのはSKU IDのみ。SKUの子GETは、POSTのLocation解決・単一SKU管理時のETag取得のために提供する（独立のSKU集約/別の上位コレクションは作らない）。
 
@@ -134,79 +134,81 @@ Product登録のHTTP bodyにクライアント由来ID/版/監査時刻を含め
 
 原価一括照会は同じGETコレクションの条件形式で対応し、基幹M2Mに一覧無制限の閲覧・変更は禁止。要求skuIdは1〜100個・重複不可、出荷確定時刻effectiveAt必須、いずれか原価版欠損/不整合なら404/409（部分成功・0/現行値補完不可）。返却は通常のSkuCostページ表現（page=0、size=要求件数、totalElements=要求SKU数、1ページ）、原価版ID、単価、期間、SKU IDを含む。基幹で固定し、EC DB/イベントに原価を含めない。スタッフの通常検索は単SKU等の任意条件と頁、原価閲覧専用権限。POST/PATCHは原価管理専用。詳しい基幹契約は#19と同一内容で更新する（旧POST /internal/costs/lookup案を置換）。
 
-## 4. 物理ERD（候補）
+## 4. 物理ERD（#142制約改訂候補）
+
+全表を `product_master` スキーマに配置し、物理名は複数形snake_case、Domainクラスは単数形。図はスキーマ名を省略している。公開7表はEC購読側の[物理ERD](EC_PHYSICAL_ERD.md)と同じ列名・型・PKとする。
 
 ```mermaid
 erDiagram
-  BRAND ||--o{ PRODUCT : brand
-  PRODUCT_CATEGORY ||--o{ PRODUCT_CATEGORY : parent
-  PRODUCT_CATEGORY ||--o{ PRODUCT : classification
-  PRODUCT ||--|{ SKU : contains
-  TAX_CLASSIFICATION ||--o{ SKU : classifies
-  TAX_CLASSIFICATION ||--o{ TAX_RATE : rules
-  SKU ||--o{ SKU_COST : private_history
-  PRODUCT {
+  brands ||--o{ products : brand
+  product_categories ||--o{ product_categories : parent
+  product_categories ||--o{ products : classification
+  products ||--|{ skus : contains
+  tax_classifications ||--o{ skus : classifies
+  tax_classifications ||--o{ tax_rates : rules
+  skus ||--o{ sku_costs : private_history
+  products {
     uuid id PK
-    text code UK
-    text name
+    varchar(64) code UK
+    varchar(200) name
     uuid brand_id FK
     uuid category_id FK
-    text status
+    varchar(16) status
     bigint version
     timestamptz updated_at
   }
-  SKU {
+  skus {
     uuid id PK
     uuid product_id FK
-    text code UK
-    text jan UK
-    text color
-    text size
+    varchar(64) code UK
+    varchar(13) jan UK
+    varchar(64) color
+    varchar(64) size
     uuid tax_classification_id FK
     bigint standard_price_yen
-    text standard_price_type
+    varchar(16) standard_price_type
     boolean point_earn_allowed
     boolean point_redeem_allowed
-    text status
+    varchar(16) status
     bigint version
     timestamptz updated_at
   }
-  BRAND {
+  brands {
     uuid id PK
-    text code UK
-    text name
-    text status
+    varchar(64) code UK
+    varchar(100) name
+    varchar(16) status
     bigint version
     timestamptz updated_at
   }
-  PRODUCT_CATEGORY {
+  product_categories {
     uuid id PK
-    text code UK
-    text name
+    varchar(64) code UK
+    varchar(100) name
     uuid parent_id FK
-    text status
+    varchar(16) status
     bigint version
     timestamptz updated_at
   }
-  TAX_CLASSIFICATION {
+  tax_classifications {
     uuid id PK
-    text code UK
-    text name
-    text status
+    varchar(64) code UK
+    varchar(100) name
+    varchar(16) status
     bigint version
     timestamptz updated_at
   }
-  TAX_RATE {
+  tax_rates {
     uuid id PK
     uuid tax_classification_id FK
-    text sales_form
-    int rate_bps
+    varchar(16) sales_form
+    integer rate_bps
     date effective_from
     date effective_to
     bigint version
     timestamptz updated_at
   }
-  SKU_COST {
+  sku_costs {
     uuid id PK
     uuid sku_id FK
     bigint unit_cost_yen
@@ -215,44 +217,71 @@ erDiagram
     bigint version
     timestamptz updated_at
   }
-  MASTER_AUDIT {
+  master_audits {
     uuid id PK
-    text resource_type
+    varchar(32) resource_type
     uuid resource_id
     bigint version
-    text actor_ref
-    text action
-    text reason_code
+    varchar(200) actor_ref
+    varchar(32) action
+    varchar(64) reason_code
     timestamptz occurred_at
   }
-  IDEMPOTENCY_RECORD {
-    text actor_scope_hash PK
-    text operation PK
-    text key_hash PK
-    text request_digest
+  idempotency_records {
+    varchar(64) actor_scope_hash PK
+    varchar(64) operation PK
+    varchar(64) key_hash PK
+    varchar(64) request_digest
     uuid result_id
-    text status
+    varchar(32) status
     timestamptz expires_at
   }
-  REPLICATION_HEARTBEAT {
-    text stream PK
+  replication_heartbeats {
+    varchar(64) stream PK
     bigint watermark
     timestamptz published_at
   }
 ```
 
-- 全表のID/一意コードは非NULL、コード不変・廃止後再利用なし。SKU JANは任意、存在時は8/13桁数値とチェックディジット、部分UNIQUE（NULL複数可）。商品内バリエーション組（正規化した色/サイズ、NULLを同値として扱う）一意、初期SKU最低1。商品/SKU status ACTIVE/RETIRED、RETIREDの新規販売不可。稼働商品には最低1有効SKU、親廃止時は全SKUを同じTXで廃止する候補。品名/ブランド/分類必須（未分類はマスタの明示値）。ブランド・分類廃止時には現役参照をロック下で検索して409。分類親NULL=root、自己/循環をトランザクションで拒否（階層変更直列化）。
-- 標準価格整数円、0以上、JPY・INCLUSIVE/EXCLUSIVE、EC採用初期値に過ぎない。ポイント契約上可否は両方非NULL・デフォルトは明示して登録、SKU.versionを公開版として使う。変更版を注文時snapshotに固定（ECがさらに絞れるが緩和不可）。親ProductのversionはSKU変更時も増加、SKU個別versionも増加。
-- TAX_RATE: classification FK、sales_form enum DELIVERY/TAKEOUT/DINE_IN（デモはDELIVERYのみ実装）、rate_bps整数0〜10000、JST業務日[start,end)、end NULL可、期間重複禁止。旧適用版の率・開始を変更しない。新しい将来版の登録で直前OPEN期間を同一TXで閉じて合間/重複を防ぐ（他の未来版と重複なら409）。適用済み終了日の遡及変更禁止。税率選択の欠損はEC側販売停止、経過措置の取引時判定は#16。  
-- SKU_COST: sku FK、税抜JPY整数円0以上、UTC instant [from,to)、唯一の適用版。旧使用済み版の単価/開始を変更データとして認めない。将来改定は同じTXで直前OPENを閉じ新規版を登録、過去版は履歴。基幹はSKU+出荷確定時刻の版を固定。原価と税率の非重複制約は親ロック＋DB一意/チェック、必要ならPG exclusion制約を採用し実DB並行試験（拡張必須依存は理由を明記し独立レビュー）。
+- 各リソースのUUID主キーと一意業務コード、冪等記録の複合主キー、heartbeatのstream主キーは非NULL、コード不変・廃止後再利用なし。SKU JANは任意、存在時は8/13桁数値とチェックディジット、部分UNIQUE（NULL複数可）。商品内バリエーション組（正規化した色/サイズ、NULLを同値として扱う）一意、初期SKU最低1、包含SKUは既存OpenAPI契約の1〜100件（廃止SKUも含む）。商品/SKU status ACTIVE/RETIRED、RETIREDの新規販売不可。稼働商品には最低1有効SKU、親廃止時は全SKUを同じTXで廃止する候補。品名/ブランド/分類必須（未分類はマスタの明示値）。ブランド・分類廃止時には現役参照をロック下で検索して409。分類親NULL=root、自己/循環をトランザクションで拒否（階層変更直列化）。
+- 標準価格整数円、0〜9007199254740991、JPY・INCLUSIVE/EXCLUSIVE、EC採用初期値に過ぎない。ポイント契約上可否は両方非NULL・デフォルトは明示して登録、SKU.versionを公開版として使う。変更版を注文時snapshotに固定（ECがさらに絞れるが緩和不可）。親ProductのversionはSKU変更時も増加、SKU個別versionも増加。
+- `tax_rates`: classification FK、sales_form enum DELIVERY/TAKEOUT/DINE_IN（デモはDELIVERYのみ実装）、rate_bps整数0〜10000、JST業務日[start,end)、end NULL可、期間重複禁止。旧適用版の率・開始を変更しない。新しい将来版の登録で直前OPEN期間を同一TXで閉じて合間/重複を防ぐ（他の未来版と重複なら409）。適用済み終了日の遡及変更禁止。税率選択の欠損はEC側販売停止、経過措置の取引時判定は#16。  
+- `sku_costs`: sku FK、税抜JPY整数円0〜9007199254740991、UTC instant [from,to)、唯一の適用版。旧使用済み版の単価/開始を変更データとして認めない。将来改定は同じTXで直前OPENを閉じ新規版を登録、過去版は履歴。基幹はSKU+出荷確定時刻の版を固定。原価と税率の非重複制約は親ロック＋DB一意/チェック、必要ならPG exclusion制約を採用し実DB並行試験（拡張必須依存は理由を明記し独立レビュー）。
 - 監査は追記のみ、操作主体/理由はSecurityContext・運用理由コード、原価値をログ/共通監査出力に載せない。冪等記録は入力ハッシュ/操作/キー、同じキー異なる入力409、結果本文を保存しない。外部データ不足/無効、版、重複は拒否。
-- 索引候補：products(code,name,brand_id,category_id,status)、sku(product_id,code,jan,tax_classification_id,status)、categories(parent_id,status)、tax_rate(classification_id,sales_form,effective_from)、sku_cost(sku_id,effective_from)、監査(resource_type,resource_id,occurred_at)。索引は実検索・EXPLAINで必要性を確認。FKは同一基盤のみ、ECや基幹に横断FKなし。
+- 索引候補：products(code,name,brand_id,category_id,status)、skus(product_id,code,jan,tax_classification_id,status)、product_categories(parent_id,status)、tax_rates(tax_classification_id,sales_form,effective_from)、sku_costs(sku_id,effective_from)、master_audits(resource_type,resource_id,occurred_at)。索引は実検索・EXPLAINで必要性を確認。FKは同一基盤のみ、ECや基幹に横断FKなし。
+
+### 4.1 列型・入力制約の共通方針（#131/#132）
+
+| 列/値 | 物理制約と既存API/Domainの意味 |
+|---|---|
+| 各業務code | VARCHAR(64)、必須1〜64文字、UNIQUE・不変。外部コード/JANと別 |
+| products.name / その他マスタname | VARCHAR(200) / VARCHAR(100)、必須1〜上限文字 |
+| skus.jan | VARCHAR(13) NULL可、非NULL時はASCII数字8桁または13桁＋チェックディジット。先頭0を保持 |
+| skus.color / size | VARCHAR(64) NULL可、非NULL時は1〜64文字。既存バリエーション正規化と組の一意性は維持 |
+| 公開各表のstatus / standard_price_type / sales_form | VARCHAR(16)＋CHECK（各既存enumの許可値のみ、必須） |
+| 金額・率・版 | 金額bigint＋CHECK 0〜9007199254740991、税率integer＋CHECK 0〜10000、version bigint＋CHECK 0以上。金額を浮動小数や文字列にしない |
+| ID・日付・時刻 | IDはuuid、税率の適用日はdate、原価の適用時刻・更新/監査/期限はtimestamptz。期間終了と分類の親IDは既存契約どおりNULL可 |
+| master_audits | resource_type/action VARCHAR(32)、固定の内部資源/操作識別値のみ。actor_ref VARCHAR(200) は検証済みSecurityContextから得る非PIIの内部参照、raw tokenや任意外部文字列を保持しない。reason_code VARCHAR(64) はX-Reason-Codeの1〜64文字と一致 |
+| idempotency_records | actor_scope_hash/key_hash/request_digest VARCHAR(64)＋小文字16進64桁CHECK（SHA-256の内部表現）。operation VARCHAR(64) は内部操作識別値、status VARCHAR(32) は定義済み内部状態のみ。生キー（HTTPでは16〜128文字）・生payloadは保存しない |
+| replication_heartbeats | stream VARCHAR(64) は定義済みストリーム識別値、watermark bigint、published_at timestamptz |
+
+既存OpenAPI 3.1の文字列長とPostgreSQL UTF-8のVARCHAR/char_lengthはUnicodeコードポイント数で合わせる。JavaのString.length()や一般的な@SizeのUTF-16コード単位数をそのまま当てない（補助文字を2文字として誤って拒否しない）。対象値には再利用可能なコードポイント長のBean Validation制約を使い、1〜上限のCHECK、NULL可否、必須の非空制約（既存の業務上非空白が必要な値は@NotBlank）、JANのASCII桁規則はそれぞれ独立して検証する。NUL・不正なUnicode（孤立サロゲート等）はDB投入前に拒否し、絵文字や結合文字は書記素数ではなくコードポイント数で数える。既存の正規化規則以外のtrim、大小文字変換、正規化、切り捨ては行わない。サーバー生成の内部識別値も上限内に収まる方式を実装時に確認し、未知値を切り捨てない。API path/JSON、HTTPステータス、既存の公開属性は変更しない。
+
+### 4.2 Domainの構築・復元・更新
+
+Product（包含するSkuを@Validで検証）、Brand、ProductCategory、TaxClassification、TaxRate、SkuCostおよび各Value Objectで、@NotNull/@NotBlank（業務上非空白の値）/@Pattern/数値制約等と上記コードポイント長制約を適用する。既存のnullable属性に必須制約を追加しない。共通DomainValidatorはValidatorFactory/Validatorを再利用し、Spring非依存で初期化済みフィールドを明示検証する。recordのcompact constructor内で暗黙代入前のthisを検証せず、明示canonical constructorで代入後に検証する等の方式を採る。直接生成、HTTP登録/更新、Repositoryからの復元、将来のCSV取込も同じ不変条件を通し、不変な新インスタンスの生成又は更新後検証で無効な状態を外部へ返さない。
+
+商品/SKUの所属・参照有効性、稼働SKU件数、コード/JAN/バリエーション一意性、分類循環、期間開始/終了・非重複、廃止・過去版不変などは既存のDomain/集約/ロック/DB制約を維持する。Bean Validationのみで置換しない。Domain違反は既存422（状態・重複競合は409等）に安全に変換し、例外/ログ/エラーには拒否値・原価・actor参照・冪等キー等を露出させない。復元時の不正データは入力エラーと同一視せず、内部整合性障害として扱う。
 
 ## 5. PostgreSQL公開契約
 
-publicationは PRODUCT、SKU、BRAND、PRODUCT_CATEGORY、TAX_CLASSIFICATION、TAX_RATE、REPLICATION_HEARTBEAT の公開テーブル/列を明示し、SKU_COST・監査・冪等記録は絶対に対象外。商品コード、分類、ブランド、SKU/JAN、色サイズ、状態、標準価格（税区分）、税分類と税率版、SKU点制約/版のみ。専用発行/購読運用資格情報・別DB/別ロール、EC runtimeにレプリケーション権限とマスタ接続権を与えない。購読テーブルはEC runtime read-only、EC固有の販売情報と分ける。初回全テーブルready＋heartbeat確認、通常の許容遅延案10秒以内、60秒超/初期未完/必要版なし/同期障害時は新規販売・価格確定を止める（具体閾値は試験でPO確認）。既存成立注文の確定スナップショットを変更しない。DDLはsubscriber先行の段階変更、同一クラスタ内slot作成/初期コピーは実PGで試験。原価テーブルをpublicationへ追加する変更は重要セキュリティレビュー対象。#53の受入として書込拒否、同期停止・再開・初期コピー、列情報漏洩/権限分離を検証。
+publisherとEC subscriberは別DBで、両者の完全修飾名を `product_master.products`、`product_master.skus`、`product_master.brands`、`product_master.product_categories`、`product_master.tax_classifications`、`product_master.tax_rates`、`product_master.replication_heartbeats` に揃える。publicationはこの7表と図中の列だけを明示登録し、FOR ALL TABLES / 全schema公開を使用しない。将来の列追加も自動公開しない。公開列はjan/color/size/parent_id/effective_toのみNULL可、それ以外はNOT NULL。EC物理ERDの列名・型・PKは一致し、購読DDLでも同じNULL条件を採用する。6リソースはid、heartbeatはstreamを同じPKとして双方で用いる（REPLICA IDENTITY DEFAULT、PK列をpublicationに含める）。論理レプリケーションのINSERT/UPDATE/DELETE適用と初期snapshotを隔離試験で確認する（業務廃止の物理DELETEは追加しない）。原価 `sku_costs`、`master_audits`、`idempotency_records` は公開対象外。#129の未承認CSV用staging/監査等も将来公開対象へ含めない。商品コード、分類、ブランド、SKU/JAN、色サイズ、状態、標準価格（税区分）、税分類と税率版、SKU点制約/版、更新時刻とheartbeatのみ。専用発行/購読運用資格情報・別DB/別ロール、EC runtimeにレプリケーション権限とマスタ接続権を与えない。購読テーブルはEC runtime read-only、EC固有の販売情報と分ける。初回全テーブルready＋heartbeat確認、通常の許容遅延案10秒以内、60秒超/初期未完/必要版なし/同期障害時は新規販売・価格確定を止める（具体閾値は試験でPO確認）。既存成立注文の確定スナップショットを変更しない。DDLはsubscriber先行の段階変更、同一クラスタ内slot作成/初期コピーは実PGで試験。原価を公開する変更は本契約では許可しない。#53の受入として書込拒否、同期停止・再開・初期コピー、列情報漏洩/権限分離を検証。
 
 ## 6. 受入・依存
+
+- #142の設計は先にPOレビュー。#50/#51/#53業務実装前にこの契約を確定し、既存業務表が未実装なら当該Issueへ制約を継承する。既存DBに適用する場合は既存値/参照と名前を検査し、切り捨てや適用済みmigration書換えをせず前方migration（publisher/subscriberの段階変更）で対応する。
+- 直接生成/復元/更新、Unicode補助文字・結合文字の上限と上限+1、NULL可否/空、JAN先頭0/桁/チェックディジット、価格/原価/税率/版の境界、DomainとDBの拒否一致、期間/参照/一意制約の並行検査を実施する。実PGで公開7表のschema/table/列型/PK/replica identity、初期コピーと更新・廃止、原価・監査・冪等の非公開、EC runtime書込拒否を検証する。
+- #129のCSV設計候補は既存業務コード/名称/色サイズ長・JAN・金額上限・コードポイント長を共有する。バイト数によるファイル上限とは分離し、独自の長さや正規化/Domain生成経路を設けない。CSV候補の制御文字拒否規則と包含SKU件数（廃止分を含む）の解釈は同じ個別API/Domain制約になるよう#129のPOレビューで確認し、CSV独自の業務制約を追加しない。CSV候補は別IssueでPOレビューし、既存個別APIへの変更や取込専用列・表の追加は本Issueに含めない。
 
 - #50 Product/SKU/Brand/ProductCategory/原価版の集約・Domain不変条件/DB/実並行検査。
 - #51 税分類/税率、改定境界・NULL/報告、重複拒否、過去版固定。

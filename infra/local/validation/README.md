@@ -1,0 +1,155 @@
+# Dot Cloud / Debian 13 ローカル検証ツール
+
+Dotの一時実行環境が再作成された際に、開発用ツールだけを利用者権限で再展開するための補助。対象は **Debian 13 / x86_64、非root**。Docker Compose、CI、AWS、実データ環境を置き換えるものではない。既存の `./smoke.sh`、Harness、差分検査、独立レビュー、CIの品質ゲートは変更しない。
+
+## 再展開
+
+作業ディレクトリと別の、利用者が書込を許可したキャッシュを指定する。ダウンロード・展開で数GB程度を使用する。
+
+```bash
+bash infra/local/validation/bootstrap.sh "$HOME/retail-validation-cache"
+source "$HOME/retail-validation-cache/retail-validation-v1/release/tools/env.sh"
+
+java -version
+mvn --version
+node --version
+LD_LIBRARY_PATH="$RETAIL_PG_LIB" "$RETAIL_PG_BIN/postgres" --version
+"$RETAIL_KAFKA_HOME/bin/kafka-topics.sh" --version
+"$RETAIL_KEYCLOAK_HOME/bin/kc.sh" --version
+"$RETAIL_CHROMIUM_HEADLESS_SHELL" --version
+```
+
+- 前提: Bash、curl、GNU coreutils、findutils、tar/xz/gzip、unzip、dpkg-deb、flock、Python 3、既存OS共有ライブラリ。apt install、root、daemon、システム設定変更は行わない。
+- 固定版の公式配布URLとSHA-256/512は [bootstrap.sh](bootstrap.sh) の `sources.tsv` 定義にある。Temurin 25.0.5.1+2、Maven 3.10.3、Node 26.15.1、Keycloak 26.8.4、Kafka 4.2.2、PostgreSQL 17.12（Debian 13）、Chromium headless shell 156.0.8078.79を展開する。Kafka SHA-512は[Apache公式チェックサム](https://archive.apache.org/dist/kafka/4.2.2/kafka_2.13-4.2.2.tgz.sha512)の固定値。Debianのarchive入替等で固定版が取得不能になった場合は無断で別版に切り替えない。
+- TLS検証付きHTTPSで一時ファイルへダウンロードし、digestが一致した場合だけキャッシュに移す。途中失敗時は自分の作業用一時ディレクトリだけを片付ける。既存ダウンロードのchecksum不一致は上書き・削除せず停止する。
+- 展開・起動バージョン確認・manifest生成が済んだreleaseだけを同じfilesystem内で原子的にrenameする。再実行時は固定ソース・アーカイブdigest・展開ファイルの全digest/一覧/一部mode/シンボリックリンク先・ツールのバージョンを確認する。既存releaseが途中状態・内容変更済みの場合はそのまま残し、別のキャッシュを指定する。強制上書きはない。
+- `release/tools` は固定版の展開物なので、実DB、Kafka log、Keycloak data、ブラウザprofile、Maven repositoryは別の使い捨てディレクトリに置く。Keycloakは起動時に展開物を更新する可能性があるため、起動用のコピーを作る。
+- この環境が再初期化されると利用者キャッシュも失われる場合がある。bootstrapを再実行すれば固定版に復旧できるが、消失したテストログや実行結果を復元したとは扱わない。
+
+## Maven と環境の HTTPS proxy
+
+別の書込可能なMavenキャッシュを指定して、対象サービスのディレクトリで既存の検証を実行する。Gitの完全なcheckout、base/head SHAがない場合はcheck-diffを成功扱いにしない。
+
+```bash
+repo_root="$(git rev-parse --show-toplevel)"
+cd "$repo_root/services/ec"
+bash "$repo_root/infra/local/validation/maven-local.sh" "$HOME/retail-maven-cache" -B -ntp clean verify
+```
+
+Dotの既存HTTPS proxyは呼出ごとにportが変わることがある。`maven-local.sh` は同じinvocationの `HTTPS_PROXY` / `https_proxy` から認証情報を含まない一時Maven settingsを生成し、終了時に削除する。補助スクリプト自体はproxy URLや実際のhost/portを表示しない（Mavenの接続エラーの診断にはhost/portが出ることがある）。認証情報付きproxyは転記せず停止し、別の認可済み設定を用いる。OS導入済みの `/etc/ssl/certs/java/cacerts` をMaven JVMから参照し、TLSの証明書検証は維持する。利用可能な認可済みproxyまたはtruststoreがない場合はCIへ引き継ぎ、TLS無効化や別経路での回避は行わない。
+
+Mockitoの動的attachがDot上で失敗する場合のみ、**そのプロジェクトの宣言済みMockito JAR** の `Premain-Class` を確認して、ローカルSurefire起動時に明示的にagentを指定する。（例: 実測したMockito 5.24.0。バージョンを無断変更しない。）
+
+```bash
+mockito_jar="$HOME/retail-maven-cache/repository/org/mockito/mockito-core/5.24.0/mockito-core-5.24.0.jar"
+unzip -p "$mockito_jar" META-INF/MANIFEST.MF | grep '^Premain-Class: org.mockito.internal.PremainAttach'
+bash "$repo_root/infra/local/validation/maven-local.sh" "$HOME/retail-maven-cache" \
+  -B -ntp "-DargLine=-javaagent:$mockito_jar" clean verify
+```
+
+動的attachを許可するシステム設定の変更、テストのskip、POMの無断変更はしない。このローカル起動時オプションを使用した検証と既存CIコマンドのままの検証は区別して報告する。
+
+## PostgreSQL・Kafka の使い捨てfixture
+
+展開ツールの使用例。プロジェクトの各テストが期待する契約・DB名・marker等は該当テストの手順に従う。下記例は本番や共有DBに接続せず、Composeによる検証を実施したとは扱わない。
+
+同じBashで実行する。3つの未使用loopbackポート候補を取得し、listen前の競合がある場合は起動失敗として中止する。既存プロセスを停止してポートを空けない。
+
+```bash
+set -euo pipefail
+umask 077
+fixture="$(mktemp -d)"
+pg_pid=''
+kafka_pid=''
+cleanup() {
+  if [[ -n "$kafka_pid" ]] && jobs -pr | grep -Fxq "$kafka_pid"; then
+    kill -TERM "$kafka_pid" || true
+    wait "$kafka_pid" || true
+  fi
+  if [[ -n "$pg_pid" ]] && jobs -pr | grep -Fxq "$pg_pid"; then
+    kill -TERM "$pg_pid" || true
+    wait "$pg_pid" || true
+  fi
+  rm -f -- "$fixture/pg-password"
+  # fixture内の実データは合成試験データのみ。ログを確認してからこの一時ディレクトリを削除する。
+  printf 'fixture: %s\n' "$fixture"
+}
+trap cleanup EXIT
+read -r pg_port kafka_port controller_port < <(python3 - <<'PY'
+import socket
+listeners = []
+for _ in range(3):
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listeners.append(listener)
+print(*(listener.getsockname()[1] for listener in listeners))
+for listener in listeners:
+    listener.close()
+PY
+)
+fixture_password="$(openssl rand -hex 24)"
+printf '%s\n' "$fixture_password" > "$fixture/pg-password"
+LD_LIBRARY_PATH="$RETAIL_PG_LIB" "$RETAIL_PG_BIN/initdb" \
+  -L "$RETAIL_PG_SHARE" -D "$fixture/pgdata" -U ec_outbox_fixture \
+  --pwfile="$fixture/pg-password" --auth-host=scram-sha-256 --auth-local=trust \
+  --no-locale --encoding=UTF8
+
+# AF_UNIXを要求しないTCP loopback限定。共有DBやシステムのPostgreSQLを起動しない。
+LD_LIBRARY_PATH="$RETAIL_PG_LIB" "$RETAIL_PG_BIN/postgres" \
+  -D "$fixture/pgdata" -h 127.0.0.1 -p "$pg_port" -k '' > "$fixture/postgres.log" 2>&1 &
+pg_pid=$!
+for attempt in {1..60}; do
+  if LD_LIBRARY_PATH="$RETAIL_PG_LIB" "$RETAIL_PG_BIN/pg_isready" \
+      -h 127.0.0.1 -p "$pg_port" -U ec_outbox_fixture -d postgres; then break; fi
+  kill -0 "$pg_pid"
+  sleep 1
+done
+LD_LIBRARY_PATH="$RETAIL_PG_LIB" PGPASSWORD="$fixture_password" "$RETAIL_PG_BIN/psql" \
+  -h 127.0.0.1 -p "$pg_port" -U ec_outbox_fixture -d postgres -v ON_ERROR_STOP=1 \
+  -c 'CREATE DATABASE ec_outbox_test'
+
+cat > "$fixture/kafka.properties" <<EOF
+process.roles=broker,controller
+node.id=1
+controller.quorum.bootstrap.servers=127.0.0.1:$controller_port
+listeners=PLAINTEXT://127.0.0.1:$kafka_port,CONTROLLER://127.0.0.1:$controller_port
+advertised.listeners=PLAINTEXT://127.0.0.1:$kafka_port
+controller.listener.names=CONTROLLER
+inter.broker.listener.name=PLAINTEXT
+listener.security.protocol.map=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+log.dirs=$fixture/kafka-data
+auto.create.topics.enable=false
+num.partitions=3
+default.replication.factor=1
+min.insync.replicas=1
+offsets.topic.replication.factor=1
+transaction.state.log.replication.factor=1
+transaction.state.log.min.isr=1
+group.initial.rebalance.delay.ms=0
+EOF
+export KAFKA_OPTS=-XX:-UseBASE64Intrinsics
+export KAFKA_HEAP_OPTS="-Xms256m -Xmx512m"
+cluster_id="$("$RETAIL_KAFKA_HOME/bin/kafka-storage.sh" random-uuid)"
+"$RETAIL_KAFKA_HOME/bin/kafka-storage.sh" format --standalone -t "$cluster_id" -c "$fixture/kafka.properties"
+"$RETAIL_KAFKA_HOME/bin/kafka-server-start.sh" "$fixture/kafka.properties" > "$fixture/kafka.log" 2>&1 &
+kafka_pid=$!
+for attempt in {1..12}; do
+  if timeout 10 "$RETAIL_KAFKA_HOME/bin/kafka-topics.sh" --bootstrap-server "127.0.0.1:$kafka_port" --list; then break; fi
+  kill -0 "$kafka_pid"
+  sleep 1
+done
+"$RETAIL_KAFKA_HOME/bin/kafka-topics.sh" --bootstrap-server "127.0.0.1:$kafka_port" \
+  --create --topic retail.ec.order-events.v1 --partitions 3 --replication-factor 1
+# 対象テストのfixture marker、専用資格情報、cluster ID等を渡してそのテストを実行する。
+# exit すれば上記trapがこのshell自身の2つの子PIDだけを停止する。
+```
+
+PGの `initdb -L` はDebianから抽出した共有ファイルを明示し、`postgres -k ''` でローカルUnixソケットを作らない。fixtureの権限や資格情報は本番の認可試験を代替しない。Kafkaは単一ノードPLAINTEXTのローカルfixtureに限定する。実環境のTLS/IAM/ACLや複製は既存設計・CIで別に検証すること。
+
+## Keycloak・SMTP・Chromium
+
+- Keycloakは `cp -a "$RETAIL_KEYCLOAK_HOME" "$fixture/keycloak"` のように専用コピーを作る。合成テスト用realm、認証情報、別の未使用ポートを使い、`start-dev --http-host=127.0.0.1 --http-port=<fixture-port> --hostname=http://127.0.0.1:<fixture-port> --health-enabled=false --metrics-enabled=false` のようにloopback住所を固定する。管理ヘルス/metrics用の別リスナーを無断で公開しない。起動後に対象PIDのlisten先を確認し、loopback以外なら停止する。実ユーザーのIdP・SMTP・DBを接続しない。
+- Keycloakメール検証では `python3 infra/local/validation/smtp_sink.py "$fixture/synthetic-mail"` を使うと、`127.0.0.1` のランダムポートを標準出力に一度表示する。対象realmのSMTP host/portをこのloopback fixtureに設定する。専用の合成宛先・合成本文のみを扱う。SMTP sinkはメッセージをローカルの一時ファイル（最大256KiB/件）に保存し、転送・外部ネットワーク接続・実資格情報を処理しない。停止は自分が起動したプロセスに限り、試験後は合成メールを削除する。本番SMTPのTLS/認証試験の代替ではない。
+- ChromiumはDebianの **headless shell + chromium-common** だけを展開する。Playwright等の対象テストから明示的に `executablePath: process.env.RETAIL_CHROMIUM_HEADLESS_SHELL` を利用し、合成データ・使い捨てprofile・ローカルURLに限定する。フルブラウザやDockerが動くとは主張しない。OSのsandbox/AF_UNIX等が利用できず起動できない場合は、制約を解除するのではなく対応可能なCI/環境で実施する。
+
+この補助はテスト実行の再現性を改善するだけで、実機試験・CIの成功を保証しない。実際に実行した検査、未実施のDocker/Compose検査、環境で阻まれた検査を区別して記録する。

@@ -1,0 +1,244 @@
+package com.netakiryosuke.productmaster.infrastructure.repository;
+
+import com.netakiryosuke.productmaster.domain.entity.Product;
+import com.netakiryosuke.productmaster.domain.entity.Sku;
+import com.netakiryosuke.productmaster.domain.repository.ProductRepository;
+import com.netakiryosuke.productmaster.domain.valueobject.MasterStatus;
+import com.netakiryosuke.productmaster.domain.valueobject.StandardPrice;
+import com.netakiryosuke.productmaster.domain.valueobject.StandardPriceType;
+import jakarta.validation.ConstraintViolationException;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+@Repository
+public class JdbcProductRepository implements ProductRepository {
+    private final NamedParameterJdbcTemplate jdbcTemplate;
+
+    public JdbcProductRepository(NamedParameterJdbcTemplate jdbcTemplate) {
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
+    @Override
+    public Optional<Product> findById(UUID productId) {
+        return jdbcTemplate.query("""
+                SELECT p.id AS product_id, p.code AS product_code, p.name AS product_name,
+                       p.brand_id, p.category_id, p.status AS product_status,
+                       p.version AS product_version, p.updated_at AS product_updated_at,
+                       s.id AS sku_id, s.code AS sku_code, s.jan, s.color, s.size,
+                       s.tax_classification_id, s.standard_price_yen, s.standard_price_type,
+                       s.point_earn_allowed, s.point_redeem_allowed, s.status AS sku_status,
+                       s.version AS sku_version, s.updated_at AS sku_updated_at
+                FROM product_master.products AS p
+                LEFT JOIN product_master.skus AS s ON s.product_id = p.id
+                WHERE p.id = :productId
+                ORDER BY s.id
+                """, Map.of("productId", productId), JdbcProductRepository::mapProduct);
+    }
+
+    @Override
+    public Optional<Product> findByIdForUpdate(UUID productId) {
+        requireTransaction();
+        List<UUID> lockedIds = jdbcTemplate.queryForList("""
+                SELECT id FROM product_master.products WHERE id = :productId FOR UPDATE
+                """, Map.of("productId", productId), UUID.class);
+        return lockedIds.isEmpty() ? Optional.empty() : findById(productId);
+    }
+
+    @Override
+    public boolean hasActiveProductForBrand(UUID brandId) {
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM product_master.products WHERE brand_id = :brandId AND status = 'ACTIVE')
+                """, Map.of("brandId", brandId), Boolean.class));
+    }
+
+    @Override
+    public boolean hasActiveProductForCategory(UUID categoryId) {
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM product_master.products WHERE category_id = :categoryId AND status = 'ACTIVE')
+                """, Map.of("categoryId", categoryId), Boolean.class));
+    }
+
+    @Override
+    public boolean hasActiveSkuForTaxClassification(UUID taxClassificationId) {
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM product_master.skus WHERE tax_classification_id = :taxClassificationId
+                               AND status = 'ACTIVE')
+                """, Map.of("taxClassificationId", taxClassificationId), Boolean.class));
+    }
+
+    @Override
+    public void insert(Product product) {
+        requireTransaction();
+        jdbcTemplate.update("""
+                INSERT INTO product_master.products
+                    (id, code, name, brand_id, category_id, status, version, updated_at)
+                VALUES (:productId, :code, :name, :brandId, :categoryId, :status, :version, :updatedAt)
+                """, productParameters(product));
+        for (Sku sku : product.skus()) {
+            insertSku(sku);
+        }
+    }
+
+    @Override
+    public void update(Product product, long expectedVersion) {
+        requireTransaction();
+        Product current = findByIdForUpdate(product.id())
+                .orElseThrow(() -> new IllegalStateException("Product not found"));
+        if (current.version() != expectedVersion || product.version() != Math.incrementExact(expectedVersion)
+                || !Objects.equals(current.code(), product.code())
+                || current.status() != MasterStatus.ACTIVE) {
+            throw new IllegalStateException("Product identity, state or version conflict");
+        }
+        Map<UUID, Sku> existingSkus = new HashMap<>();
+        current.skus().forEach(sku -> existingSkus.put(sku.id(), sku));
+        List<Sku> addedSkus = new ArrayList<>();
+        Map<Sku, Sku> changedSkus = new HashMap<>();
+        for (Sku sku : product.skus()) {
+            Sku existing = existingSkus.remove(sku.id());
+            if (existing == null) {
+                if (sku.version() != 0 || sku.status() != MasterStatus.ACTIVE) {
+                    throw new IllegalStateException("Invalid new SKU state");
+                }
+                addedSkus.add(sku);
+            } else if (!existing.equals(sku)) {
+                validateSkuUpdate(existing, sku);
+                changedSkus.put(existing, sku);
+            }
+        }
+        if (!existingSkus.isEmpty()) {
+            throw new IllegalStateException("SKU history cannot be removed");
+        }
+        changedSkus.forEach(this::updateSku);
+        addedSkus.forEach(this::insertSku);
+        int updatedRows = jdbcTemplate.update("""
+                UPDATE product_master.products
+                SET name = :name, brand_id = :brandId, category_id = :categoryId,
+                    status = :status, version = :version, updated_at = :updatedAt
+                WHERE id = :productId AND version = :expectedVersion
+                """, productParameters(product).addValue("expectedVersion", expectedVersion));
+        if (updatedRows != 1) {
+            throw new IllegalStateException("Product version conflict");
+        }
+    }
+
+    private void insertSku(Sku sku) {
+        jdbcTemplate.update("""
+                INSERT INTO product_master.skus
+                    (id, product_id, code, jan, color, size, tax_classification_id, standard_price_yen,
+                     standard_price_type, point_earn_allowed, point_redeem_allowed, status, version, updated_at)
+                VALUES (:skuId, :productId, :code, :jan, :color, :size, :taxClassificationId, :standardPriceYen,
+                        :standardPriceType, :pointEarnAllowed, :pointRedeemAllowed, :status, :version, :updatedAt)
+                """, skuParameters(sku));
+    }
+
+    private static void validateSkuUpdate(Sku existing, Sku sku) {
+        if (!Objects.equals(existing.code(), sku.code()) || !existing.productId().equals(sku.productId())
+                || existing.status() != MasterStatus.ACTIVE
+                || sku.version() != Math.incrementExact(existing.version())) {
+            throw new IllegalStateException("SKU identity, state or version conflict");
+        }
+    }
+
+    private void updateSku(Sku existing, Sku sku) {
+        int updatedRows = jdbcTemplate.update("""
+                UPDATE product_master.skus
+                SET jan = :jan, color = :color, size = :size, tax_classification_id = :taxClassificationId,
+                    standard_price_yen = :standardPriceYen, standard_price_type = :standardPriceType,
+                    point_earn_allowed = :pointEarnAllowed, point_redeem_allowed = :pointRedeemAllowed,
+                    status = :status, version = :version, updated_at = :updatedAt
+                WHERE id = :skuId AND product_id = :productId AND version = :expectedVersion
+                """, skuParameters(sku).addValue("expectedVersion", existing.version()));
+        if (updatedRows != 1) {
+            throw new IllegalStateException("SKU version conflict");
+        }
+    }
+
+    private static MapSqlParameterSource productParameters(Product product) {
+        return new MapSqlParameterSource()
+                .addValue("productId", product.id())
+                .addValue("code", product.code())
+                .addValue("name", product.name())
+                .addValue("brandId", product.brandId())
+                .addValue("categoryId", product.categoryId())
+                .addValue("status", product.status().name())
+                .addValue("version", product.version())
+                .addValue("updatedAt", OffsetDateTime.ofInstant(product.updatedAt(), ZoneOffset.UTC));
+    }
+
+    private static MapSqlParameterSource skuParameters(Sku sku) {
+        return new MapSqlParameterSource()
+                .addValue("skuId", sku.id())
+                .addValue("productId", sku.productId())
+                .addValue("code", sku.code())
+                .addValue("jan", sku.jan())
+                .addValue("color", sku.color())
+                .addValue("size", sku.size())
+                .addValue("taxClassificationId", sku.taxClassificationId())
+                .addValue("standardPriceYen", sku.standardPrice().yen())
+                .addValue("standardPriceType", sku.standardPrice().type().name())
+                .addValue("pointEarnAllowed", sku.pointEarnAllowed())
+                .addValue("pointRedeemAllowed", sku.pointRedeemAllowed())
+                .addValue("status", sku.status().name())
+                .addValue("version", sku.version())
+                .addValue("updatedAt", OffsetDateTime.ofInstant(sku.updatedAt(), ZoneOffset.UTC));
+    }
+
+    private static Optional<Product> mapProduct(ResultSet resultSet) throws SQLException {
+        if (!resultSet.next()) {
+            return Optional.empty();
+        }
+        try {
+            UUID productId = resultSet.getObject("product_id", UUID.class);
+            String code = resultSet.getString("product_code");
+            String name = resultSet.getString("product_name");
+            UUID brandId = resultSet.getObject("brand_id", UUID.class);
+            UUID categoryId = resultSet.getObject("category_id", UUID.class);
+            MasterStatus status = MasterStatus.valueOf(resultSet.getString("product_status"));
+            long version = resultSet.getLong("product_version");
+            Instant updatedAt = resultSet.getObject("product_updated_at", OffsetDateTime.class).toInstant();
+            List<Sku> skus = new ArrayList<>();
+            do {
+                UUID skuId = resultSet.getObject("sku_id", UUID.class);
+                if (skuId != null) {
+                    skus.add(mapSku(resultSet, productId, skuId));
+                }
+            } while (resultSet.next());
+            return Optional.of(new Product(productId, code, name, brandId, categoryId,
+                    status, version, updatedAt, skus));
+        } catch (IllegalArgumentException | ConstraintViolationException exception) {
+            throw new IllegalStateException("Stored product aggregate is invalid");
+        }
+    }
+
+    private static Sku mapSku(ResultSet resultSet, UUID productId, UUID skuId) throws SQLException {
+        return new Sku(skuId, productId, resultSet.getString("sku_code"), resultSet.getString("jan"),
+                resultSet.getString("color"), resultSet.getString("size"),
+                resultSet.getObject("tax_classification_id", UUID.class),
+                new StandardPrice(resultSet.getLong("standard_price_yen"),
+                        StandardPriceType.valueOf(resultSet.getString("standard_price_type"))),
+                resultSet.getObject("point_earn_allowed", Boolean.class),
+                resultSet.getObject("point_redeem_allowed", Boolean.class),
+                MasterStatus.valueOf(resultSet.getString("sku_status")), resultSet.getLong("sku_version"),
+                resultSet.getObject("sku_updated_at", OffsetDateTime.class).toInstant());
+    }
+
+    private static void requireTransaction() {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("Product writes require an enclosing transaction");
+        }
+    }
+}

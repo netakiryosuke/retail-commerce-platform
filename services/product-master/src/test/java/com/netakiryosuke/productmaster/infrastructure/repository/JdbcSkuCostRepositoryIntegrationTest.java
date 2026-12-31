@@ -1,0 +1,141 @@
+package com.netakiryosuke.productmaster.infrastructure.repository;
+
+import com.netakiryosuke.productmaster.domain.entity.Product;
+import com.netakiryosuke.productmaster.domain.entity.Sku;
+import com.netakiryosuke.productmaster.domain.entity.SkuCost;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import org.assertj.core.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+
+@EnabledIfEnvironmentVariable(named = "PRODUCT_MASTER_JDBC_TEST_URL", matches = "jdbc:postgresql:.*")
+class JdbcSkuCostRepositoryIntegrationTest {
+    private static final Instant NOW = ProductPersistenceFixture.NOW;
+    private static final Instant FUTURE = Instant.parse("2027-02-01T00:00:00Z");
+
+    private ProductPersistenceFixture fixture;
+    private Product committedProduct;
+
+    @AfterEach
+    @DisplayName("競合検証でコミットしたデータを除去する")
+    void tearDown() {
+        if (committedProduct != null) {
+            fixture.removeFixture(committedProduct);
+        }
+    }
+
+    @Test
+    @DisplayName("実DBで原価期間を接続し、重複を拒否する")
+    void persistsNonOverlappingCostPeriods() {
+        // Given
+        fixture = new ProductPersistenceFixture();
+
+        // When・Then
+        fixture.transactionTemplate.executeWithoutResult(transaction -> {
+            try {
+                Sku sku = fixture.registerProduct().skus().getFirst();
+                SkuCost current = cost(sku.id(), NOW, null);
+                fixture.costRepository.insert(current);
+                fixture.costRepository.update(current.closeForSuccessor(FUTURE, NOW), current.version());
+                SkuCost next = cost(sku.id(), FUTURE, null);
+                fixture.costRepository.insert(next);
+                List<SkuCost> persisted = fixture.costRepository.findBySkuIdForUpdate(sku.id());
+                Assertions.assertThat(persisted).hasSize(2);
+                Assertions.assertThat(persisted.getFirst().effectiveTo()).isEqualTo(FUTURE);
+                Assertions.assertThat(fixture.costRepository.findById(next.id())).contains(next);
+
+                SkuCost overlapping = cost(sku.id(), NOW.plusSeconds(60), FUTURE.plusSeconds(60));
+                Assertions.assertThatThrownBy(() -> fixture.costRepository.insert(overlapping))
+                        .isInstanceOf(IllegalStateException.class);
+            } finally {
+                transaction.setRollbackOnly();
+            }
+        });
+    }
+
+    @Test
+    @DisplayName("同一SKUの原価期間を競合登録しても、先勝ちの1件だけを保存する")
+    void serializesConcurrentCostWrites() throws Exception {
+        // Given
+        fixture = new ProductPersistenceFixture();
+        committedProduct = fixture.transactionTemplate.execute(transaction -> fixture.registerProduct());
+        UUID skuId = committedProduct.skus().getFirst().id();
+        SkuCost first = cost(skuId, NOW, FUTURE);
+        SkuCost second = cost(skuId, NOW.plusSeconds(60), FUTURE.plusSeconds(60));
+
+        // When
+        registerConcurrently(first, second);
+
+        // Then
+        Assertions.assertThat(fixture.costRepository.findById(first.id())).contains(first);
+        Assertions.assertThat(fixture.costRepository.findById(second.id())).isEmpty();
+    }
+
+    private void registerConcurrently(SkuCost first, SkuCost second) throws Exception {
+        CountDownLatch inserted = new CountDownLatch(1);
+        CountDownLatch allowCommit = new CountDownLatch(1);
+        CountDownLatch contenderStarted = new CountDownLatch(1);
+
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<?> winner = executor.submit(() -> fixture.transactionTemplate.executeWithoutResult(transaction -> {
+                fixture.costRepository.insert(first);
+                inserted.countDown();
+                await(allowCommit);
+            }));
+            try {
+                await(inserted);
+                Future<?> contender = executor.submit(() -> fixture.transactionTemplate.executeWithoutResult(transaction -> {
+                    contenderStarted.countDown();
+                    Assertions.assertThatThrownBy(() -> fixture.costRepository.insert(second))
+                            .isInstanceOf(IllegalStateException.class);
+                    transaction.setRollbackOnly();
+                }));
+                await(contenderStarted);
+                awaitBlockedTransaction();
+                allowCommit.countDown();
+                winner.get(15, TimeUnit.SECONDS);
+                contender.get(15, TimeUnit.SECONDS);
+            } finally {
+                allowCommit.countDown();
+            }
+        }
+    }
+
+    private static SkuCost cost(UUID skuId, Instant effectiveFrom, Instant effectiveTo) {
+        return new SkuCost(UUID.randomUUID(), skuId, 700, effectiveFrom, effectiveTo, 0, NOW);
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            Assertions.assertThat(latch.await(10, TimeUnit.SECONDS)).isTrue();
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Test interrupted", exception);
+        }
+    }
+
+    private void awaitBlockedTransaction() throws InterruptedException {
+        for (int attempt = 0; attempt < 100; attempt++) {
+            Boolean blocked = fixture.jdbcTemplate.getJdbcTemplate().queryForObject("""
+                    SELECT EXISTS (
+                        SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
+                        AND usename = current_user AND cardinality(pg_blocking_pids(pid)) > 0
+                    )
+                    """, Boolean.class);
+            if (Boolean.TRUE.equals(blocked)) {
+                return;
+            }
+            TimeUnit.MILLISECONDS.sleep(50);
+        }
+        Assertions.fail("Contending PostgreSQL session did not wait on the lock");
+    }
+}

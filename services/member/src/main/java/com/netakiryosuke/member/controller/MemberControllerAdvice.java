@@ -1,11 +1,16 @@
 package com.netakiryosuke.member.controller;
 
 import com.netakiryosuke.member.application.service.MemberNotFoundException;
+import com.netakiryosuke.member.http.MemberProblemDetails;
 import com.netakiryosuke.member.security.IdentityUnavailableException;
+import java.time.ZonedDateTime;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
@@ -54,14 +59,39 @@ class MemberControllerAdvice extends ResponseEntityExceptionHandler {
             return null;
         }
         HttpHeaders responseHeaders = new HttpHeaders();
-        responseHeaders.putAll(headers);
-        responseHeaders.remove(HttpHeaders.CONTENT_LENGTH);
         responseHeaders.setContentType(MediaType.APPLICATION_PROBLEM_JSON);
         responseHeaders.setCacheControl(CacheControl.noStore());
-        if (status.value() == 401 && !responseHeaders.containsHeader(HttpHeaders.WWW_AUTHENTICATE)) {
+        if (status.value() == 401) {
             responseHeaders.set(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
         }
+        if (status.value() == 405) {
+            Set<HttpMethod> allowed = new LinkedHashSet<>(headers.getAllow());
+            allowed.retainAll(Set.of(HttpMethod.values()));
+            responseHeaders.setAllow(allowed);
+        }
+        if (status.value() == 413 || status.value() == 429 || status.value() == 503) {
+            copyRetryAfter(headers, responseHeaders);
+        }
         return new ResponseEntity<>(MemberProblemDetails.create(status), responseHeaders, status);
+    }
+
+    private void copyRetryAfter(HttpHeaders source, HttpHeaders target) {
+        String retryAfter = source.getFirst(HttpHeaders.RETRY_AFTER);
+        if (retryAfter == null) {
+            return;
+        }
+        if (retryAfter.matches("[0-9]{1,10}")) {
+            target.set(HttpHeaders.RETRY_AFTER, retryAfter);
+        } else if (retryAfter.matches("[A-Z][a-z]{2}, [0-9]{2} [A-Z][a-z]{2} [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT")) {
+            try {
+                ZonedDateTime date = source.getFirstZonedDateTime(HttpHeaders.RETRY_AFTER);
+                if (date != null) {
+                    target.setDate(HttpHeaders.RETRY_AFTER, date.toInstant().toEpochMilli());
+                }
+            } catch (IllegalArgumentException ignored) {
+                // Malformed HTTP dates are not safe response header values.
+            }
+        }
     }
 
     private ResponseEntity<ProblemDetail> error(HttpStatus status) {

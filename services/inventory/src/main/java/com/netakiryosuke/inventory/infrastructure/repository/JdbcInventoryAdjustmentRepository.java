@@ -23,12 +23,23 @@ public class JdbcInventoryAdjustmentRepository implements InventoryAdjustmentRep
 
     @Override
     public Optional<InventoryAdjustment> findById(AdjustmentId adjustmentId) {
-        return jdbcClient.sql("""
-                SELECT id, sku_id, delta, resulting_on_hand, kind, reason_code, actor_ref, occurred_at
-                FROM inventory.inventory_adjustments WHERE id = :adjustmentId
-                """)
+        return jdbcClient
+                .sql("""
+                        SELECT
+                            id,
+                            sku_id,
+                            delta,
+                            resulting_on_hand,
+                            kind,
+                            reason_code,
+                            actor_ref,
+                            occurred_at
+                        FROM inventory.inventory_adjustments
+                        WHERE id = :adjustmentId
+                        """)
                 .param("adjustmentId", adjustmentId.value())
-                .query(JdbcInventoryAdjustmentRepository::mapAdjustment).optional();
+                .query(JdbcInventoryAdjustmentRepository::mapAdjustment)
+                .optional();
     }
 
     private static InventoryAdjustment mapAdjustment(ResultSet row, int rowNumber) throws SQLException {

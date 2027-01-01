@@ -91,6 +91,20 @@ class RegistrationIT {
     }
 
     @Test
+    @DisplayName("読取り専用トランザクションからの更新用照会は拒否する")
+    void lockInReadOnlyTransaction() {
+        // Given
+        Member initial = registrationService.registerProvisional(identity, consent);
+        TransactionTemplate readOnly = new TransactionTemplate(transaction.getTransactionManager());
+        readOnly.setReadOnly(true);
+        // When
+        // Then
+        Assertions.assertThatIllegalStateException().isThrownBy(() ->
+                readOnly.execute(status -> memberRepository.findByIdForUpdate(initial.id())));
+        Assertions.assertThat(memberRepository.findById(initial.id())).contains(initial);
+    }
+
+    @Test
     @DisplayName("更新用照会のロックは別トランザクションを阻止し終了時に解放する")
     void lockContention() {
         // Given

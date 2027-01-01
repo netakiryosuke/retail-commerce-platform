@@ -140,11 +140,12 @@ check_database() {
     SELECT COUNT(*) FROM public.flyway_schema_history
     WHERE ((version = '1' AND script = 'V1__create_service_schema.sql')
         OR (version = '2' AND script = 'V2__create_product_master_tables.sql')
-        OR (version = '3' AND script = 'V3__create_mutation_records.sql'))
+        OR (version = '3' AND script = 'V3__create_mutation_records.sql')
+        OR (version = '4' AND script = 'V4__create_tax_rates.sql'))
       AND success AND installed_by = current_user
       AND current_database() = 'product_master' AND current_schema() = 'product_master'
       AND NOT (SELECT rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls FROM pg_roles WHERE rolname = current_user)
-  " | grep -qx 3
+  " | grep -qx 4
 }
 check_database
 verify_project_ownership
@@ -152,7 +153,7 @@ verify_project_ownership
 "${compose[@]}" exec -T db sh -c 'PGPASSWORD="$PRODUCT_MASTER_OWNER_PASSWORD" psql -X -h 127.0.0.1 -v ON_ERROR_STOP=1 -U product_master_owner -d product_master' < src/test/resources/sql/mutation_acl_owner_seed.sql
 "${compose[@]}" exec -T db sh -c 'PGPASSWORD="$PRODUCT_MASTER_CLEANUP_PASSWORD" psql -X -h 127.0.0.1 -v ON_ERROR_STOP=1 -U product_master_cleanup -d product_master' < src/test/resources/sql/mutation_acl_cleanup.sql
 "${compose[@]}" exec -T db sh -c 'PGPASSWORD="$PRODUCT_MASTER_OWNER_PASSWORD" psql -X -h 127.0.0.1 -v ON_ERROR_STOP=1 -U product_master_owner -d product_master' < src/test/resources/sql/mutation_acl_owner_verify.sql
-echo '商品・SKU・原価の実DB制約を検証する'
+echo '商品・SKU・原価・税率の実DB制約を検証する'
 "${compose[@]}" exec -T db sh -c 'PGPASSWORD="$PRODUCT_MASTER_PASSWORD" psql -X -h 127.0.0.1 -v ON_ERROR_STOP=1 -U product_master_app -d product_master' \
   < src/test/resources/sql/product_master_constraints.sql
 # CIのLinux runnerから隔離Composeネットワークへ接続し、DBをホストへ公開せずJDBCを試験する。

@@ -140,6 +140,70 @@ class InventoryReservationTest {
     }
 
     @Test
+    @DisplayName("正式引当は一時期限を過ぎても固定注文IDで全明細の出荷状態へ遷移し版を増やす")
+    void shipsCommittedReservation() {
+        // Given
+        InventoryReservation committed = reservation(InventoryReservationState.COMMITTED, orderId, null,
+                EXPIRES_AT.plusNanos(1000));
+
+        // When
+        InventoryReservation shipped = committed.ship(orderId);
+
+        // Then
+        Assertions.assertThat(shipped.state()).isEqualTo(InventoryReservationState.SHIPPED);
+        Assertions.assertThat(shipped.evaluatedState()).isEqualTo(InventoryReservationState.SHIPPED);
+        Assertions.assertThat(shipped.holdsStock()).isFalse();
+        Assertions.assertThat(shipped.id()).isEqualTo(committed.id());
+        Assertions.assertThat(shipped.checkoutId()).isEqualTo(committed.checkoutId());
+        Assertions.assertThat(shipped.orderId()).isEqualTo(committed.orderId());
+        Assertions.assertThat(shipped.lines()).containsExactlyElementsOf(committed.lines());
+        Assertions.assertThat(shipped.createdAt()).isEqualTo(committed.createdAt());
+        Assertions.assertThat(shipped.expiresAt()).isEqualTo(committed.expiresAt());
+        Assertions.assertThat(shipped.evaluatedAt()).isEqualTo(committed.evaluatedAt());
+        Assertions.assertThat(shipped.version()).isEqualTo(committed.version() + 1);
+        Assertions.assertThat(shipped.releaseReason()).isNull();
+        Assertions.assertThat(committed.state()).isEqualTo(InventoryReservationState.COMMITTED);
+        Assertions.assertThat(committed.holdsStock()).isTrue();
+    }
+
+    @Test
+    @DisplayName("正式引当以外・異なる注文ID・注文IDなしでは出荷状態に遷移しない")
+    void rejectsInvalidShipmentTransition() {
+        // Given
+        InventoryReservation committed = reservation(InventoryReservationState.COMMITTED, orderId, null, CREATED_AT);
+        InventoryReservation expired = reservation(InventoryReservationState.EXPIRED, null, null, EXPIRES_AT);
+        InventoryReservation released = reservation(InventoryReservationState.RELEASED, orderId,
+                ReleaseReason.ORDER_CANCELLED, CREATED_AT);
+        InventoryReservation shipped = reservation(InventoryReservationState.SHIPPED, orderId, null, CREATED_AT);
+
+        // When・Then
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> held(CREATED_AT).ship(orderId));
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> held(EXPIRES_AT).ship(orderId));
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> expired.ship(orderId));
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> released.ship(orderId));
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> shipped.ship(orderId));
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> committed.ship(new OrderId(UUID.randomUUID())));
+        Assertions.assertThatNullPointerException().isThrownBy(() -> committed.ship(null));
+        Assertions.assertThat(committed.orderId()).isEqualTo(orderId);
+        Assertions.assertThat(committed.version()).isEqualTo(1);
+        Assertions.assertThat(committed.state()).isEqualTo(InventoryReservationState.COMMITTED);
+    }
+
+    @Test
+    @DisplayName("出荷遷移でも在庫予約版の安全整数上限を超えない")
+    void rejectsShipmentVersionOverflow() {
+        // Given
+        InventoryReservation committed = new InventoryReservation(reservationId, checkoutId, orderId,
+                InventoryReservationState.COMMITTED, lines, CREATED_AT, EXPIRES_AT, CREATED_AT, MAX, null);
+
+        // When・Then
+        Assertions.assertThatThrownBy(() -> committed.ship(orderId))
+                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThat(committed.version()).isEqualTo(MAX);
+        Assertions.assertThat(committed.state()).isEqualTo(InventoryReservationState.COMMITTED);
+    }
+
+    @Test
     @DisplayName("解除理由・注文IDは状態と相関し、未成立補償では正式引当前後の保存形を許容する")
     void validatesStateSpecificFields() {
         // Given

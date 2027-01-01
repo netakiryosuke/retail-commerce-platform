@@ -15,15 +15,18 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Repository
 public class JdbcProductCategoryRepository implements ProductCategoryRepository {
     private final NamedParameterJdbcTemplate jdbcTemplate;
+    private final JdbcClient jdbcClient;
 
     public JdbcProductCategoryRepository(NamedParameterJdbcTemplate jdbcTemplate) {
         this.jdbcTemplate = jdbcTemplate;
+        this.jdbcClient = JdbcClient.create(jdbcTemplate);
     }
 
     @Override
@@ -33,6 +36,25 @@ public class JdbcProductCategoryRepository implements ProductCategoryRepository 
                 FROM product_master.product_categories
                 WHERE id = :productCategoryId
                 """, Map.of("productCategoryId", productCategoryId), JdbcProductCategoryRepository::map).stream().findFirst();
+    }
+
+    @Override
+    public Optional<ProductCategory> findByCode(String code) {
+        return jdbcClient.sql("""
+                SELECT
+                    id,
+                    code,
+                    name,
+                    parent_id,
+                    status,
+                    version,
+                    updated_at
+                FROM product_master.product_categories
+                WHERE code = :code
+                """)
+                .param("code", code)
+                .query(JdbcProductCategoryRepository::map)
+                .optional();
     }
 
     @Override

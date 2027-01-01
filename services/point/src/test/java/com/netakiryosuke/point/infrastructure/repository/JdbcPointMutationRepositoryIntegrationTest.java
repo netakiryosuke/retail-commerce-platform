@@ -209,6 +209,42 @@ class JdbcPointMutationRepositoryIntegrationTest {
     }
 
     @Test
+    @DisplayName("初回付与根拠が現在版より未来または処理完了時刻より後であれば通常照会を拒否する")
+    void rejectsCausallyInvalidFirstEarn() {
+        // Given
+        PointPersistenceFixture fixture = new PointPersistenceFixture();
+        UUID memberId = UUID.randomUUID();
+        PointMutationRecord record = record(PointAccount.empty(memberId).earn(10, NOW), PointOperationKind.ORDER_SHIPPED, NOW);
+        commit(fixture, record);
+
+        // When・Then
+        fixture.transactionTemplate.executeWithoutResult(status -> {
+            fixture.jdbcClient.sql("""
+                    UPDATE point.point_accounts SET version = 0
+                    WHERE member_id = :memberId
+                    """)
+                    .param("memberId", memberId)
+                    .update();
+            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findById(memberId))
+                    .isInstanceOf(IllegalStateException.class);
+            status.setRollbackOnly();
+        });
+        fixture.transactionTemplate.executeWithoutResult(status -> {
+            fixture.jdbcClient.sql("""
+                    UPDATE point.point_operations SET completed_at = :completedAt
+                    WHERE operation_key = :operationKey
+                    """)
+                    .param("completedAt", NOW.minusSeconds(1).atOffset(ZoneOffset.UTC))
+                    .param("operationKey", record.operationKey())
+                    .update();
+            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findById(memberId))
+                    .isInstanceOf(IllegalStateException.class);
+            status.setRollbackOnly();
+        });
+        Assertions.assertThat(fixture.accountRepository.findById(memberId)).contains(record.mutation().account());
+    }
+
+    @Test
     @DisplayName("残高合計が一致していても操作内の履歴通番が破損していれば復元しない")
     void rejectsMalformedOperationHistory() {
         // Given

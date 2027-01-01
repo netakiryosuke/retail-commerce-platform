@@ -57,6 +57,7 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
                            point_transactions.balance_delta,
                            point_operations.kind AS operation_kind,
                            point_operations.account_version_after,
+                           point_operations.completed_at,
                            MIN(point_transactions.occurred_at) OVER (
                                PARTITION BY point_transactions.epoch
                            ) AS opened_at,
@@ -101,6 +102,7 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
                        earned.balance_delta AS first_earned_points,
                        earned.operation_kind AS first_earn_operation_kind,
                        earned.account_version_after AS first_earn_version,
+                       earned.completed_at AS first_earn_completed_at,
                        point_reservations.id AS reservation_id,
                        point_reservations.member_id AS reservation_member_id,
                        point_reservations.reservation_key,
@@ -150,10 +152,13 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
                             Long periodEpoch = rows.getObject("period_epoch", Long.class);
                             if (periodEpoch != null) {
                                 Instant openedAt = instant(rows, "opened_at");
+                                Long firstEarnVersion = rows.getObject("first_earn_version", Long.class);
+                                Instant firstEarnCompletedAt = instant(rows, "first_earn_completed_at");
                                 if (openedAt == null || !openedAt.equals(instant(rows, "first_earned_at"))
                                         || rows.getLong("first_earned_points") <= 0
                                         || !Objects.equals(rows.getString("first_earn_operation_kind"), "OrderShipped")
-                                        || rows.getObject("first_earn_version", Long.class) == null) {
+                                        || firstEarnVersion == null || firstEarnVersion.longValue() > version
+                                        || firstEarnCompletedAt == null || openedAt.isAfter(firstEarnCompletedAt)) {
                                     throw new IllegalStateException("Stored validity period differs from its history");
                                 }
                                 periods.add(new PointValidityPeriod(periodEpoch, openedAt,

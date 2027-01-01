@@ -1754,18 +1754,6 @@
       "reason": "#251/#258 現時点で未実装の層のみの一時限定例外。該当層の初回実装PRで必ず撤去する。#259承認済み実測指紋のみ。"
     },
     {
-      "module": "services/ec",
-      "ruleId": "layered.four-layers",
-      "file": "pom.xml",
-      "target": "com.netakiryosuke.ec.presentation",
-      "fingerprint": "1d4b2697c79c8e366957a087ac9b52f0eb2f7bcb5452db728f4c629300951a8e",
-      "disposition": "accepted",
-      "approvedBy": "netakiryosuke",
-      "approvedAt": "2026-12-31T22:50:33Z",
-      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/259#issuecomment-8267355183",
-      "reason": "#251/#258 現時点で未実装の層のみの一時限定例外。該当層の初回実装PRで必ず撤去する。#259承認済み実測指紋のみ。"
-    },
-    {
       "module": "services/inventory",
       "ruleId": "layered.four-layers",
       "file": "pom.xml",

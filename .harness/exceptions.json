@@ -2280,6 +2280,114 @@
       "approvedAt": "2027-01-01T10:35:46Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/289#issuecomment-8279056362",
       "reason": "#74/#288 承認済みM2M認証のためBoot管理OAuth2 Resource Server starterを追加。#289承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": ".github/workflows/ci.yml",
+      "target": ".github/workflows/ci.yml",
+      "fingerprint": "563059550972932c8ce07a0223c5a1fb794c62dc17396f736c6d9e7018f5b09f",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T12:50:38Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/321#issuecomment-8281379202",
+      "reason": "#206/#317 PO承認済みnative paths方式のSpring CI変更。既存品質ゲート維持、#321承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": ".github/workflows/member.yml",
+      "target": ".github/workflows/member.yml",
+      "fingerprint": "5aa4f69394ca5f8dcbaf3fc913eed815998e1cdef124e631bf936ca923f9ffd2",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T12:50:38Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/321#issuecomment-8281379202",
+      "reason": "#206/#317 PO承認済みnative paths方式のSpring CI変更。既存品質ゲート維持、#321承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": ".github/workflows/spring-core.yml",
+      "target": ".github/workflows/spring-core.yml",
+      "fingerprint": "5aeed3a651e3b9f4d6ca5933300c38b36cd3ba67ebb5bb732c7203df61bb6171",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T12:50:38Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/321#issuecomment-8281379202",
+      "reason": "#206/#317 PO承認済みnative paths方式のSpring CI変更。既存品質ゲート維持、#321承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": ".github/workflows/spring-ec.yml",
+      "target": ".github/workflows/spring-ec.yml",
+      "fingerprint": "69580f3e26f500fd90efc8b11f0e8712c94978651aaeac92075ebcad664ff92d",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T12:50:38Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/321#issuecomment-8281379202",
+      "reason": "#206/#317 PO承認済みnative paths方式のSpring CI変更。既存品質ゲート維持、#321承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": ".github/workflows/spring-inventory.yml",
+      "target": ".github/workflows/spring-inventory.yml",
+      "fingerprint": "bda27a43ce6505a4ed7a183b71500d44c3c9e14f9546ba0087c3c40f31901f89",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T12:50:38Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/321#issuecomment-8281379202",
+      "reason": "#206/#317 PO承認済みnative paths方式のSpring CI変更。既存品質ゲート維持、#321承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": ".github/workflows/spring-mock-psp.yml",
+      "target": ".github/workflows/spring-mock-psp.yml",
+      "fingerprint": "40bd4aa28c36557f0eb5ccf71258f814c1e9d11ce43b8de844f2e841699def96",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T12:50:38Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/321#issuecomment-8281379202",
+      "reason": "#206/#317 PO承認済みnative paths方式のSpring CI変更。既存品質ゲート維持、#321承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": ".github/workflows/spring-point.yml",
+      "target": ".github/workflows/spring-point.yml",
+      "fingerprint": "ce860906d749ea1812359ea20a15633874ec1e76660add2b7c792693ee78b046",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T12:50:38Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/321#issuecomment-8281379202",
+      "reason": "#206/#317 PO承認済みnative paths方式のSpring CI変更。既存品質ゲート維持、#321承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": ".github/workflows/spring-product-master.yml",
+      "target": ".github/workflows/spring-product-master.yml",
+      "fingerprint": "a39211c6280df88204319739fa5490fa0196db60ac07abb44cf802830874e50d",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T12:50:38Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/321#issuecomment-8281379202",
+      "reason": "#206/#317 PO承認済みnative paths方式のSpring CI変更。既存品質ゲート維持、#321承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": ".github/workflows/spring-verify.yml",
+      "target": ".github/workflows/spring-verify.yml",
+      "fingerprint": "5793b23a985cd54baad744c52158ca486d34d24b170deb42d49e45afc653dc34",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T12:50:38Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/321#issuecomment-8281379202",
+      "reason": "#206/#317 PO承認済みnative paths方式のSpring CI変更。既存品質ゲート維持、#321承認済み実測指紋のみ。"
     }
   ]
 }

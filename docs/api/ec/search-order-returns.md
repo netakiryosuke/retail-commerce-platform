@@ -59,6 +59,8 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 | `totalElements` | 整数 | 必須、最小0 | 全件数 |
 | `totalPages` | 整数 | 必須、最小0 | 総ページ数 |
 
+contentの各OrderReturnは[返品照会の共通レスポンス](lookup-order-return.md#正常系-responsebody)と同じ。decidedAtと返品自身・元出荷明細参照、固定配賦を含む。未確定配賦はnullであり確定0とは区別する。
+
 ### レスポンスステータス
 
 | HTTPステータス | 発生条件 |
@@ -85,14 +87,24 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
           "originalLineId": "88888888-8888-4888-8888-888888888888",
           "requestedQuantity": 1,
           "approvedQuantity": null,
-          "resellableQuantity": null
+          "resellableQuantity": null,
+          "lineId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          "originalShipmentId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+          "allocatedGrossAmount": null,
+          "allocatedDiscountAmount": null,
+          "allocatedChargeAmount": null,
+          "allocatedTaxAmount": null,
+          "allocatedNetAmount": null,
+          "allocatedUsedPoints": null,
+          "allocatedEarnedPoints": null
         }
       ],
       "reason": "都合による返品",
       "refundAmount": null,
       "inventoryReturnState": "WAITING",
       "version": 1,
-      "requestedAt": "2026-12-30T10:00:00Z"
+      "requestedAt": "2026-12-30T10:00:00Z",
+      "decidedAt": null
     }
   ],
   "number": 0,

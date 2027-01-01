@@ -343,6 +343,7 @@ def main():
     if dict(os.environ) == base_env:
         os.execve(sys.executable, [sys.executable, "-I", "-S", str(Path(__file__).resolve()), *sys.argv[1:]], worker_env)
     require(dict(os.environ) == worker_env, "Unexpected environment; use env -i")
+    sys.dont_write_bytecode = True
     os.umask(0o077)
     root = Path(tempfile.mkdtemp(prefix="heartbeat-rawcursor-", dir=parent))
     fixture = None

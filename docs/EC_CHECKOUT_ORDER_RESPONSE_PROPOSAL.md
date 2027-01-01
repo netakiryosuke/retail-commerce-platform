@@ -50,13 +50,13 @@
 | name/commonCategoryId/categoryName | 現CheckoutLine HTTP name、注文成立時order_linesの固定名/分類 | Checkout物理ERDに名称・共通分類snapshot列がない。現行価格/商品変更後に過去Checkout名を引き直すと見積の意味が変わる。固定済み値をどこに置くか（固定見積保存又は明示的設計差分）要確認。未確定列を実装済みと扱わない |
 | Order.checkoutId/attemptId/lastTradeCompletedAt/earnedRuleVersion | ec_orders列 | 本人/認可スタッフの成立取引参照・最終取引完了日、採用ルール版を追加候補。attemptIdは成立試行IDのみ、PSP参照は含めない。ルール版は明細と一致する同一採用版、重複の扱いはPO確認。未完了時の完了時刻はnull |
 
-checkout_linesには quote tax/net/付与見込があるが、order_lines/ec_ordersには見積税額・税抜額・見込付与数の固定列がない。成立Orderから checkout_id/attempt_id と source_checkout_line_id を辿れば、注文採用のquote_id/versionを持つ凍結済みCheckout見積に照合できる。**推奨：** 成立TXで採用版一致・全明細1対1・所有権を保証したうえで、成立済みCheckoutの非PII固定見積をOrder側参照正本にする（配送PIIは成立TXで必ず消去、復元禁止）。その保持・不変性が正本契約で保証できないなら「注文時見積スナップショット保存」を先に別設計/ERD審査する。現状の物理列に架空のtax/net/earnedを実装したり、現行マスタで再計算、BFFで税を再配賦する案は採らない。
+checkout_linesには quote tax/net/付与見込があるが、order_lines/ec_ordersには見積税額・税抜額・見込付与数の固定列がない。成立Orderから checkout_id/attempt_id と source_checkout_line_id を辿れば、注文採用のquote_id/versionを持つ凍結済みCheckout見積に照合できる。**推奨：** 成立TXで採用版一致・全明細1対1・所有権を保証したうえで、成立済みCheckoutの非PII固定見積をOrder側参照正本にする（配送PIIは成立TXで必ず消去、復元禁止）。その保持・不変性が正本契約で保証できないなら「注文時見積スナップショット保存」を先に別設計/ERD審査する。現状の物理列に架空のtax/net/earnedを実装したり、現行マスタで再計算、BFFで税を再配賦する案は採らない。#16 §7の経過措置判定に必要な販売条件提示日/版・申込/契約変更・販売形態・税区分・課税時期の証跡についても、現物理ERDで必要情報の正本/保持が十分かを確認し、不足する場合は別設計/ERD審査を先行する。経過措置を通常税率に優先し、必要証跡または適用税率が欠損/不明の場合は出荷確定を停止する。出荷操作日時のみから法的譲渡時期を決めつけず、応答やBFFで税率を推測補完しない。
 
 ## 4. 状態別の同一時点スナップショット（POの主要判断）
 
 現行 `amounts.taxAmount/netAmount/earnedPoints` の説明は見積/確定混在、OrderLine.taxAmountは見積と記載されている。出荷後に一方だけ最終値へ切替えると、税・税抜・付与・明細合計が一致しない。税率改定時も顧客の固定請求総額は変更禁止。オーソリ/ポイント予約成功と出荷/売上/ポイント台帳反映は別。
 
-**推奨案 A：** 固定購入額を表す `amounts` は既存grossAmount/pointDiscountAmount/shippingAmount/chargeAmountを保持し、taxAmount/netAmount/earnedPointsを見積版の値として明示する。Checkout/OrderLineに同じ見積のnetAmount/earnedPointsを追加。`taxRateBps`も見積版のまま。Orderは別の nullable `confirmed`（taxAmount/netAmount/earnedPoints＋確定業務日時/出荷参照）と各商品OrderLineの nullable `confirmed`（確定taxRateBps/taxAmount/netAmount/earnedPoints、shipmentLineId対応）を返す候補。商品税込総額/値引/請求/数量を確定部分に重複せず、同じOrderから参照可能。Orderのquote/confirmedを混同せず、出荷後も購入時の提示・採用版を追跡できる。確定集計は出荷単独レスポンスの仕様を先取りせず、同注文のCONFIRMED shipmentと対応する確定商品明細から同一スナップショットで読む。
+**推奨案 A：** 固定購入額を表す `amounts` は既存grossAmount/pointDiscountAmount/shippingAmount/chargeAmountを保持し、taxAmount/netAmount/earnedPointsを見積版の値として明示する。Checkout/OrderLineに同じ見積のnetAmount/earnedPointsを追加。`taxRateBps`も見積版のまま。Orderは別の nullable `confirmed`（taxAmount/netAmount/earnedPoints＋確定業務日時/出荷参照）と各商品OrderLineの nullable `confirmed`（確定taxRateBps/taxAmount/netAmount/earnedPoints）を返す候補。既存OrderLineトップレベルの required-nullable `shipmentLineId` は維持し、確定出荷PRODUCT行への唯一の元参照として使用する。`confirmed` と同じ確定出荷スナップショットから解決し、未確定は両方null、確定時は対応明細から得た既存shipmentLineIdと一致する。参照IDを confirmed 内にも重複追加する必要はない。商品税込総額/値引/請求/数量を確定部分に重複せず、同じOrderから参照可能。Orderのquote/confirmedを混同せず、出荷後も購入時の提示・採用版を追跡できる。確定集計は出荷単独レスポンスの仕様を先取りせず、同注文のCONFIRMED shipmentと対応する確定商品明細から同一スナップショットで読む。
 
 **代替案 B：** `amounts` とlineの税/net/付与項目を同時に「現在の1時点」に切り替え、明示的な `calculationPhase=QUOTE/CONFIRMED` を必須化する。実装は見通しやすいが、出荷前の見積を同じOrder応答から得られず、常に見積と読む既存説明も意味変更となる。Aを推奨する。未実装HTTP契約の意味/型変更は必ずPO合意後に反映する。
 

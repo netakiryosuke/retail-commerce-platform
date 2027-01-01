@@ -409,7 +409,7 @@
       "patch": {
         "operationId": "updateMember",
         "summary": "会員情報更新・本会員昇格",
-        "description": "JSON Merge Patch (RFC 7396)。Controllerは現在の本人Memberの許可表現に適用し、変更候補のMemberへ変換。status=FULL+必須profileは仮→本の昇格、それ以外はプロフィール/販促同意変更のみ。ApplicationServiceは対象、版、状態、生年月日/会員ID/code等の不変項目を再照合。禁止項目・必須項目null・型違いは422。gender:nullは性別未回答として消去。 元bodyのstatus=FULL+必須profileはPROMOTE、他はUPDATE。再送時も元bodyから判別。同一主体・操作・対象・キー・元If-Match・正規化後の完成Memberの全編集可能業務属性（昇格時は必須Profile）が同じなら異なるPATCHでも成功記録7日間は同一再送。現在認可・成功版一致なら再実行なしで200。後の版変更・別業務結果・未削除期限切れ409、認可喪失403。同一成功再送では通常の版照合・昇格前状態検査を先行させず、別キー等の新規操作は通常のIf-Match照合、不一致412。",
+        "description": "JSON Merge Patch (RFC 7396)。Controllerは既存の本人照会lookupで取得した現在のMemberの許可表現に適用し、変更候補のMemberへ変換。対応する操作権限とmember.readを両方要求し、READ不足も403。status=FULL+必須profileは仮→本の昇格、それ以外はプロフィール/販促同意変更のみ。ApplicationServiceは対象、版、状態、生年月日/会員ID/code等の不変項目を再照合。禁止項目・必須項目null・型違いは422。gender:nullは性別未回答として消去。 元bodyのstatus=FULL+必須profileはPROMOTE、他はUPDATE。再送時も元bodyから判別。同一主体・操作・対象・キー・元If-Match・正規化後の完成Memberの全編集可能業務属性（昇格時は必須Profile）が同じなら異なるPATCHでも成功記録7日間は同一再送。現在認可・成功版一致なら再実行なしで200。後の版変更・別業務結果・未削除期限切れ409、認可喪失403。同一成功再送では通常の版照合・昇格前状態検査を先行させず、別キー等の新規操作は通常のIf-Match照合、不一致412。",
         "security": [
           {
             "bearerAuth": []
@@ -419,7 +419,7 @@
           "member-api"
         ],
         "x-required-permissions": [
-          "member.promote（昇格） OR member.edit（編集）"
+          "(member.read AND member.promote)（昇格） OR (member.read AND member.edit)（編集）"
         ],
         "parameters": [
           {

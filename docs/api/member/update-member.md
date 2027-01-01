@@ -8,11 +8,11 @@
 | ステータス | 設計レビュー候補（未実装） |
 | エンドポイント | `PATCH /members/{memberId}` |
 | Audience | `member-api` |
-| 必要権限 | `member.promote（昇格） OR member.edit（編集）` |
+| 必要権限 | `(member.read AND member.promote)（昇格） OR (member.read AND member.edit)（編集）` |
 
 ## 概要
 
-JSON Merge Patch (RFC 7396)。Controllerは現在の本人Memberの許可表現に適用し、変更候補のMemberへ変換。status=FULL+必須profileは仮→本の昇格、それ以外はプロフィール/販促同意変更のみ。ApplicationServiceは対象、版、状態、生年月日/会員ID/code等の不変項目を再照合。禁止項目・必須項目null・型違いは422。gender:nullは性別未回答として消去。
+JSON Merge Patch (RFC 7396)。Controllerは既存の本人照会lookupで取得した現在のMemberの許可表現に適用し、変更候補のMemberへ変換。対応する操作権限とmember.readを両方要求し、READ不足も403。status=FULL+必須profileは仮→本の昇格、それ以外はプロフィール/販促同意変更のみ。ApplicationServiceは対象、版、状態、生年月日/会員ID/code等の不変項目を再照合。禁止項目・必須項目null・型違いは422。gender:nullは性別未回答として消去。
 
 元のbodyに `status: FULL` と必須profileを明示した場合はPROMOTE、それ以外はUPDATE（プロフィール/販促同意）。再送時も元bodyで操作名を判別。昇格では初回同意版/時刻・現在販促同意を維持。同一主体・操作・対象・キー・元If-Match・正規化後の完成Memberの全編集可能業務属性が一致すれば、異なるPATCHでも成功記録の7日間は同一再送とする（昇格は必須Profile）。現在認可と成功時の会員版が一致すれば新たに更新せず200を返す。後の版変更、別業務結果・未削除期限切れ記録409、退会/認可喪失403。同一成功再送では通常のIf-Match照合や昇格前状態検査を先行させない。別キーの新規操作は現在版・候補の基礎版との通常のIf-Match照合、不一致412。元PII本文の複製はしない。
 

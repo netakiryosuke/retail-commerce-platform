@@ -62,8 +62,8 @@ Member 集約が状態遷移・必須値・同意・資格の規則を守る。A
 | 主体 / audience | メソッド・パス | 必要な権限と制約 |
 | --- | --- | --- |
 | C / member-api | POST `/me/registrations` | member.register。種別 PROVISIONAL / FULL と同意・必要項目だけを受け、201 と会員コード・状態を返す |
-| C / member-api | POST `/me/promotion` | member.promote。仮会員のみ。住所を含む必須項目と版を検証 |
-| C / member-api | GET・PATCH `/me` | member.read / member.edit。本人のみ。PATCH は状態別の編集可能項目だけ。ID・状態・生年月日・メール・権限の直接指定は禁止 |
+| C / member-api | POST `/me/promotion` | member.read AND member.promote。仮会員のみ。住所を含む必須項目と版を検証 |
+| C / member-api | GET・PATCH `/me` | GET は member.read、PATCH は member.read AND member.edit。本人のみ。PATCH は状態別の編集可能項目だけ。ID・状態・生年月日・メール・権限の直接指定は禁止 |
 | C / member-api | POST `/me/withdrawals` | member.withdraw。直近のパスワード再認証必須。未完了取引を検査 |
 | S / member-admin-api | POST `/admin/members/search`、GET `/admin/members/{ref}/status`、GET `/admin/members/{ref}` | search / status / detail を分離。会員コード完全一致、最小のマスク済み一覧、詳細は別認可。ref は検索結果の内部参照。件数制限・照会監査 |
 | S / member-admin-api | POST `/admin/members/{ref}/withdrawals` | delegated-withdraw。MFA 再確認、本人確認済み依頼の案件受付番号 と理由必須。同じ退会処理を呼ぶ |

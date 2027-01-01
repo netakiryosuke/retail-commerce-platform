@@ -1237,6 +1237,7 @@
                 "example": [
                   {
                     "id": "55555555-5555-4555-8555-555555555555",
+                    "paymentMethodId": "33333333-3333-4333-8333-333333333333",
                     "merchantAttemptId": "66666666-6666-4666-8666-666666666666",
                     "amount": 1000,
                     "currency": "JPY",
@@ -1362,6 +1363,7 @@
                 },
                 "example": {
                   "id": "55555555-5555-4555-8555-555555555555",
+                  "paymentMethodId": "33333333-3333-4333-8333-333333333333",
                   "merchantAttemptId": "66666666-6666-4666-8666-666666666666",
                   "amount": 1000,
                   "currency": "JPY",
@@ -1507,6 +1509,7 @@
                 },
                 "example": {
                   "id": "55555555-5555-4555-8555-555555555555",
+                  "paymentMethodId": "33333333-3333-4333-8333-333333333333",
                   "merchantAttemptId": "66666666-6666-4666-8666-666666666666",
                   "amount": 1000,
                   "currency": "JPY",
@@ -1887,6 +1890,7 @@
                     "amount": 1000,
                     "currency": "JPY",
                     "state": "SUCCEEDED",
+                    "acceptedAt": "2026-12-30T10:00:00Z",
                     "completedAt": "2026-12-30T10:00:00Z",
                     "failureCode": null
                   }
@@ -2011,6 +2015,7 @@
                   "amount": 1000,
                   "currency": "JPY",
                   "state": "SUCCEEDED",
+                  "acceptedAt": "2026-12-30T10:00:00Z",
                   "completedAt": "2026-12-30T10:00:00Z",
                   "failureCode": null
                 }
@@ -2152,6 +2157,7 @@
                   "amount": 1000,
                   "currency": "JPY",
                   "state": "SUCCEEDED",
+                  "acceptedAt": "2026-12-30T10:00:00Z",
                   "completedAt": "2026-12-30T10:00:00Z",
                   "failureCode": null
                 }
@@ -2728,7 +2734,8 @@
           "brand",
           "lastFour",
           "createdAt"
-        ]
+        ],
+        "description": "認可済み支払手段。固定fixture選択子・実カード情報・確認token/内部digestは返さない。"
       },
       "PaymentMethodVerificationCreate": {
         "type": "object",
@@ -2838,6 +2845,14 @@
             "format": "uuid",
             "description": "オーソリID"
           },
+          "paymentMethodId": {
+            "type": "string",
+            "format": "uuid",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "description": "当該与信に受理時から固定した支払手段ID（不透明な業務参照、別resourceの読取権限は付与しない）"
+          },
           "merchantAttemptId": {
             "type": "string",
             "format": "uuid",
@@ -2908,6 +2923,7 @@
         },
         "required": [
           "id",
+          "paymentMethodId",
           "merchantAttemptId",
           "amount",
           "currency",
@@ -2915,7 +2931,8 @@
           "authorizedAt",
           "expiresAt",
           "failureCode"
-        ]
+        ],
+        "description": "認可済み与信。実効状態と確定済み業務属性のみ。内部予定結果・予定時刻/期限・認可主体・別resourceの取消/captureは返さない。"
       },
       "AuthorizationVoid": {
         "type": "object",
@@ -3029,6 +3046,11 @@
             ],
             "description": "外部取引状態"
           },
+          "acceptedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "初回受理時刻（同一CAPTURE操作の記録時刻、全状態で非NULL・再送不変、予定確定時刻ではない）"
+          },
           "completedAt": {
             "anyOf": [
               {
@@ -3061,9 +3083,11 @@
           "amount",
           "currency",
           "state",
+          "acceptedAt",
           "completedAt",
           "failureCode"
-        ]
+        ],
+        "description": "認可済みcapture。受付時刻は常に実受付の固定値、PENDINGでは予定結果・予定確定時刻・将来失敗コードを返さない。"
       },
       "RefundCreate": {
         "type": "object",

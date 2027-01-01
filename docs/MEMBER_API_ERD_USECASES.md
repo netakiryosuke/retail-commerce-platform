@@ -122,6 +122,15 @@ POSTのRequestBodyは仮登録にProfileなし、本登録に必須Profileあり
 退会ボタン画面で注意喚起・意思確認を行い、DELETEで直接退会処理に入る。論理削除・旧資格遮断・マスクであり物理DELETEではない。別途の申請作成や審査は不要、内部のWithdrawalRequestは分散処理/障害回復・監査・冪等性のために作る。未完了取引があれば409、未確定障害は202/503を区別、完了は204。代理退会は本人確認済み案件と理由、MFAを必須にし、通常の制約を迂回しない。DELETEのBodyは使わない。#14で合意した応答喪失時の受付番号は、最終意思確認前にBFFが暗号学的に安全なUUIDを生成・表示し、DELETEのIdempotency-Key兼requestIdとして使用する。会員基盤は受付時に操作主体/対象に固定し、同一キー別入力・別主体による照会を拒否する。番号だけの匿名照会は設けない。 
 資格は会員IDを識別子とする1:1のMemberEligibility業務モデル（memberId, purchaseAllowed, pointEarnAllowed, pointRedeemAllowed, memberVersion）。会員状態・退会調整・IdP有効/確認状態から都度算出し、別DBテーブルを作らない。仮は購入/付与可・利用不可、本は全可、退会調整中/退会済み/主体無効は全不可。未登録IDは404、依存不通は503。EC/ポイントにはこの非PIIリソースだけを許可し、商品・在庫・残高判定は各基盤の責務。配送先候補はBFFが通常会員照会で住所を取得するため専用住所APIは設けない。注文/販促メール送信ワーカーは初期デモの明示スコープ外とし、通知宛先専用HTTP APIを今回設けない。#32はメール確認・変更と確認済宛先/販促同意を参照するモック試験まで（実送信は後続）。メール変更/再認証はKeycloak、会員APIで生パスワードやメールを変更しない。PII・query・JWTをログに載せない。
 
+### UC08/11 退会処理レスポンスの見直し（#250・PO確認済み）
+
+`WithdrawalStatus` は未実装の退会処理Domain `WithdrawalRequest` のうち、現在の本人または案件照合済みの担当スタッフに開示できる業務状態の認可済みHTTP表現。独立した別業務モデルは作らない。DELETEの202とGETの200に同じ表現を用い、処理状態（会員区分とは別）・依頼ID・依頼版に加え、ERDの所属 `memberId`（認可済みpathの会員IDと一致）、依頼作成時刻 `createdAt`（不変）、最終結果の確定時刻 `decidedAt`、処理の依頼者種別 `requesterType` を返す。memberIdは従来どおりBFF内部で利用し、ブラウザへ露出しない。
+
+PO確認済み：`requesterType` は本人を `SELF`、本人確認済み代理を `DELEGATED` とする（認証済み操作からサーバーが確定）。`decidedAt` はPREPARING/ABORTING（処理未完了）の間はnull、COMMITTED/REJECTEDで最終結果が確定した時刻を一度保存する。COMMITTEDは会員原簿の退会成立TX、REJECTEDは必要なabort確認後の最終却下であり、外部後処理完了時刻ではない。中止決定とabort完了が分かれるため、ABORTING開始時刻とは区別する。現ERDに `updated_at` がなく、作成・決定時刻や後処理の日時は最終更新時刻と同義でないため、`updatedAt` は新HTTP表現から除く。現在の依頼版・ETagを状態変化の照合に利用し、後処理時刻や現在時刻から見かけ上の更新時刻を作らない。別途状態変更時刻が業務上必要ならDomain/DB変更を別途設計・承認する。
+
+既存の任意 `reasonCode` は開示可能な安全な業務理由区分のみ（非該当または開示できなければ省略）。代理退会の入力理由・窓口案件・担当者参照やPIIをそのまま返さず、actorRef/caseRef、本人確認資料、認証主体、生キー/ハッシュ、後処理内部情報は非公開。`expectedMemberVersion` は開始時のIf-Match照合に用いる内部の会員版であり、処理状態の依頼版ではないため返さない。既存の本人資格・対象・案件・用途照合・退会成立後の旧本人アクセス停止、DELETE入力/204無本文/202 Location、GET認可/ETag、UC署名、物理ERD・DBは変更しない。本候補のHTTPレスポンス変更はPO承認後に適用する。
+
+
 ## 5. 物理ERD（現状と追加設計を区別）
 
 ### 5.1 現行 member DB（V2）
@@ -221,8 +230,10 @@ erDiagram
     varchar(64) operation PK
     varchar(64) key_hash PK
     varchar(64) request_digest
+    varchar(32) hash_key_version
     uuid member_id FK
     uuid result_ref
+    bigint result_version
     varchar(32) status
     timestamptz expires_at
   }
@@ -263,7 +274,7 @@ erDiagram
 | marketing_consent_histories | UUID PK、member_id FK、channel enum、granted、changed_at、member_versionは必須。UNIQUE(member_id,channel,member_version)、INDEX(member_id,changed_at)。 |
 | identity_links | issuer/subject PK、member_id UNIQUE/FK。退会時から利用拒否（members.status を根拠）、IdP削除まで拒否専用対応を隔離後に行削除。 |
 | retired_identities | IdP削除確認後、元issuer/subjectの**鍵付きHMAC照合値** UNIQUE、旧対応と削除禁止期間を管理。生subjectの二重保管不可。原子的な登録/退会と照合、少なくとも旧token有効期限・登録リトライ・進行中要求が消えるまで保持。 |
-| idempotency_records | actor_scope_hash/operation/key_hash複合PK、request_digestは鍵付きダイジェスト、status、expires_at非NULL。member_id/result_refは作成前や非成功時Nullable。入力PII/応答本文を保管しない。 |
+| idempotency_records | actor_scope_hash/operation/key_hash複合PK、request_digestは鍵付きダイジェスト、hash_key_version/status/expires_at非NULL。V4のREGISTER/PROMOTE/UPDATEではSUCCEEDEDのみ、member_id=result_ref（会員PK）、result_version>=0を同一TXで必須にする。他操作・非成功状態は将来の別設計で拡張する。入力PII/応答本文を保管しない。 |
 | withdrawal_requests | requestId PK、member_id FK、status PREPARING/ABORTING/REJECTED/COMMITTED、依頼版・DELETE時の対象会員版・操作区分を保持。会員版の照合と退会処理レコード開始を同一TXで行う。ACTIVE状態PREPARING/ABORTINGに会員別部分UNIQUE。DRAFTは作成しない。代理case_ref/reason_code必須、本人はNULL可。元成功は上書きしない。 |
 | withdrawal_actions | UNIQUE(request_id,destination,operation)、attempts>=0、status・next_attempt_at、処理権leaseは両NULLまたは両非NULL。INDEX(status,next_attempt_at)。外部応答・PII/トークンは保存しない。 |
 | member_audits | 追記のみ、member_id FK、actor_ref・operation・outcome・occurred_at NOT NULL、case_refは目的によって必須。INDEX(member_id,occurred_at)、INDEX(case_ref)。本人確認書類/元PII/アクセスtokenを複製しない。 |
@@ -330,6 +341,14 @@ erDiagram
 ```
 
 現行索引 auth_sessions(issuer,subject), (issuer,identity_session)、logout_events(issuer,identity_session), (issuer,subject,issued_at)。hash長64、世代非負、idle<=absolute、刷新claim/deadlineの対、ログアウトイベントはsid/subいずれか必須、gateのsingleton true・epoch>0。各Next.js BFF専用DB/ロール/暗号鍵、Keycloak本体DBと会員DBから独立。セッション参照とトークン暗号化を区別、KeycloakのJWT/ID tokenや生セッション秘密をブラウザ・業務Domainに渡さない。現行ストア#65の試験・#30の実Keycloak試験を接続し、Auth.js v5公開/更新/ログアウト/失効、設定変更時issuer不一致のHTTP送信禁止、iat/exp検証を基準とする。Recoveryの障害復旧ゲートはリセット前世代を再開しない。
+
+### 登録・昇格・プロフィール更新の冪等結果（#31、2027-01-01 PO合意）
+
+- 仮/直接本登録は操作 `REGISTER` を共有し、入力型が異なる同じキーは409。昇格 `PROMOTE`、プロフィール/販促同意の変更 `UPDATE`。PATCHは元リクエストの `status: FULL` と必須profileの明示からPROMOTEを判別し、現在状態が変わった再送でも操作名を変えない。通常更新はstatusなし。元の許可入力・対象・更新時の期待versionから決定的な要求ダイジェストを作る。サーバ生成ID/同意時刻は要求値ではないため含めない。元の部分PATCHと確定後Domainへの変換との対応は実装前に確認し、異なる元の入力を同一扱いしない。
+- 各操作は会員行/認証対応/同意/結果記録を同じDB TXで確定する。V4が扱う状態は `SUCCEEDED`（中間状態や失敗は永続化せずrollback）。`member_id` と `result_ref` は同一会員PK、`result_version` は成功時の楽観ロック用 `Member.version`（非負）。同一主体・操作・キー・入力の再送では再実行せず、現在認可・状態と会員IDを確認する。保存版と現在版が同じなら認可済みDomainから201/200とETag/Locationを再構成（IdPメールは現在確認済み値のみ）。現在版が変化していれば409、最新会員のGETを案内。別入力409、退会中/退会済み・認可喪失403。新規操作の If-Match 不一致412とは区別する。
+- 固定7日（成功確定時から延長しない）。期限境界 `now >= expires_at` の未削除記録は409、期間を過ぎると再送保証なし。期限切れ行だけ限定運用権限で削除し、常駐ジョブは当初設けない。新規操作は新キー。既存の退会依頼ID・非同期回復/保持契約にこの期限を転用しない。
+- 主体・キー・要求の照合値は用途を分離したHMAC-SHA-256、明示的な長さ/区切りを持つ決定的な表現、64桁小文字16進で保存する。環境の秘密から取得する鍵の識別子 `hash_key_version` はVARCHAR(32)非空、キー本体は保管/ログ出力しない。旧再送期間を満了させた後に計画的な鍵ローテーションを行う（無停止の複数世代移行はデモ対象外）、中途の旧鍵喪失時は結果の推測や認可迂回をせず拒否。登録・退会は同一の認証主体DB TXロックを取得し、認可・旧主体拒否記録・会員行/返却結果を照合して確定。既存対応の一意性により同一主体の別キー登録も重複させない。退会側の実装は#33/#34と整合する。
+- 初回登録はサーバー設定の現行受理規約版と一致必須（旧版/未入力422）、既存成功キーの同一入力再送は現行利用資格の再認可と保存結果照合を先に行い、更新された規約版だけを理由に登録をやり直さない。仮→本昇格では初回同意の版・時刻と現在の販促同意を維持する。自然な事実として新規規約版の受理と楽観ロック版を区別する。
 
 ## 6. 実装粒度・レビュー時の見方
 

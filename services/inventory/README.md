@@ -1,6 +1,6 @@
 # 在庫の開発基盤
 
-[設計書](../../docs/PRODUCT_PRICE_TAX_INVENTORY.md) のうち #49 は単体起動までを扱います。業務テーブル・業務 API・他サービス接続はありません。
+[設計書](../../docs/PRODUCT_PRICE_TAX_INVENTORY.md) のうち #49 は単体起動までを扱います。業務 API・他サービス接続はありません。
 
 JDK 25、Python 3、Docker Compose v2、Bash、curl、OpenSSL を用意し、このディレクトリで実行します。
 
@@ -35,3 +35,9 @@ DB はホストに公開しません。専用 DB `inventory` とロール `inven
 現段階ではSpring Security未導入のため、直接のHTTP REQUEST `/error` は既存の安全なfallback（500）、Servlet ERROR dispatchは元statusを返す。認証導入時は通常REQUESTの認可を維持する。SecurityFilterChainがERROR dispatchを拒否して元statusを上書きする場合だけ、DispatcherType.ERRORかつ正確な`/error`に限り例外処理を通す（直接REQUESTや他パスの認可を緩めず、`/error`の全面permitAllやfilter除外はしない）。その際に認証付き実HTTPで直接要求の拒否、正常に認可された経路のERROR dispatch、他のERROR/通常経路の拒否、元status・ヘッダー・機微情報非露出を検証する。本PRではSecurity設定を追加しない。
 
 運用監視のActuator `/actuator/health` は既存の状態応答（200 `{"status":"UP"}`、DB障害時503 `{"status":"DOWN"}`）をそのまま維持する。HTTP結合試験ではテスト専用FilterのsendErrorによる実Servlet ERROR dispatchと、通常MVC例外を区別して確認する。既存health/smokeも維持する。
+
+## #52 在庫残高・調整履歴の永続化前提
+
+[承認済み在庫の物理設計](../../docs/INVENTORY_API_ERD_USECASES.md#3-物理erd候補) に従いV2でSKU残高と調整履歴の二表のみを作成する。V1は変更せず、商品マスタへの外部FKや引当済数・販売可能数の保存列は作成しない。数量、版、調整種別・調整前後の範囲、監査文字数、同一DB内FK・索引を維持する。UC06向けの調整履歴のRepositoryは読取だけで、公開ApplicationServiceやHTTPは未実装。履歴を追記する経路は残高更新・冪等確定の同一TX、調整の有効引当の集計は#56の予約データと同じSKUロックが必要なため本候補から除外する。引当量0を仮定してInventoryを復元する実装は行わない。DB owner権限を使った履歴不変の保証も本候補の範囲外であり、後続の書込み経路と運用権限で確定する。
+
+smoke.shはランダムな専用Compose projectの実名・所有ラベルとDB専用volume/networkを照合する。新規空DBのFlyway履歴・role/schema/IP/portを同一psql接続で確認して試験専用マーカーを設定し、SQL制約試験はその後も接続実体を照合してrollbackする。Linux GitHub ActionsのJDBC試験は同じ使い捨てDBのプライベートIPv4へ接続し、全物理接続でDB・role・schema・実IP/port・Flyway履歴とマーカーを確認する。通常DBや既存ボリュームでこの試験を行わない。

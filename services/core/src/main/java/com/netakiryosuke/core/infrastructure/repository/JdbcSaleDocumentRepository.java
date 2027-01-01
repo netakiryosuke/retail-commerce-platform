@@ -45,6 +45,12 @@ public class JdbcSaleDocumentRepository implements SaleDocumentRepository {
     }
 
     @Override
+    public Optional<SaleDocument> findByOrderIdAndSourceShipmentId(UUID orderId, UUID sourceShipmentId) {
+        return saleDocumentDao.selectIdByOrderIdAndSourceShipmentId(orderId, sourceShipmentId)
+                .flatMap(this::findById);
+    }
+
+    @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public SaleDocument save(SaleDocument document) {
         SalesIdentifier.requireNewId(document.id());

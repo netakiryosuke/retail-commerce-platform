@@ -34,12 +34,14 @@ class InventoryTest {
         Assertions.assertThat(registered.version()).isZero();
         Assertions.assertThat(registered.skuId()).isEqualTo(SKU_ID);
         Assertions.assertThat(registered.updatedAt()).isEqualTo(NOW);
+        Assertions.assertThat(registered.evaluatedAt()).isEqualTo(NOW);
         Assertions.assertThat(received.skuId()).isEqualTo(SKU_ID);
         Assertions.assertThat(received.updatedAt()).isEqualTo(receivedAt);
         Assertions.assertThat(corrected.skuId()).isEqualTo(SKU_ID);
         Assertions.assertThat(corrected.updatedAt()).isEqualTo(correctedAt);
         Assertions.assertThat(increased.skuId()).isEqualTo(SKU_ID);
         Assertions.assertThat(increased.updatedAt()).isEqualTo(increasedAt);
+        Assertions.assertThat(increased.evaluatedAt()).isEqualTo(NOW);
         Assertions.assertThat(increased.onHand()).isEqualTo(9);
         Assertions.assertThat(increased.version()).isEqualTo(3);
         Assertions.assertThat(received.onHand()).isEqualTo(10);
@@ -53,7 +55,7 @@ class InventoryTest {
     @DisplayName("有効引当と同数まで減らせるが、有効引当を消費する調整は拒否する")
     void preservesEffectiveReservations() {
         // Given
-        Inventory inventory = new Inventory(SKU_ID, 10, 7, 0, NOW);
+        Inventory inventory = new Inventory(SKU_ID, 10, 7, 0, NOW, NOW);
 
         // When
         Inventory corrected = inventory.adjust(-3, InventoryAdjustmentKind.CORRECTION, NOW);
@@ -63,7 +65,7 @@ class InventoryTest {
         Assertions.assertThat(corrected.available()).isZero();
         Assertions.assertThatThrownBy(() -> inventory.adjust(-4, InventoryAdjustmentKind.CORRECTION, NOW))
                 .isInstanceOf(IllegalStateException.class);
-        Assertions.assertThatThrownBy(() -> new Inventory(SKU_ID, 1, 2, 0, NOW))
+        Assertions.assertThatThrownBy(() -> new Inventory(SKU_ID, 1, 2, 0, NOW, NOW))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -74,19 +76,21 @@ class InventoryTest {
         long maximum = InventoryLimits.MAX_QUANTITY;
 
         // When・Then
-        Assertions.assertThat(new Inventory(SKU_ID, maximum, maximum, maximum, NOW).available()).isZero();
-        Assertions.assertThatThrownBy(() -> new Inventory(SKU_ID, -1, 0, 0, NOW))
+        Assertions.assertThat(new Inventory(SKU_ID, maximum, maximum, maximum, NOW, NOW).available()).isZero();
+        Assertions.assertThatThrownBy(() -> new Inventory(SKU_ID, -1, 0, 0, NOW, NOW))
                 .isInstanceOf(ConstraintViolationException.class);
-        Assertions.assertThatThrownBy(() -> new Inventory(SKU_ID, 1, -1, 0, NOW))
+        Assertions.assertThatThrownBy(() -> new Inventory(SKU_ID, 1, -1, 0, NOW, NOW))
                 .isInstanceOf(ConstraintViolationException.class);
-        Assertions.assertThatThrownBy(() -> new Inventory(SKU_ID, maximum + 1, 0, 0, NOW))
+        Assertions.assertThatThrownBy(() -> new Inventory(SKU_ID, maximum + 1, 0, 0, NOW, NOW))
                 .isInstanceOf(ConstraintViolationException.class);
-        Assertions.assertThatThrownBy(() -> new Inventory(SKU_ID, 1, 0, -1, NOW))
+        Assertions.assertThatThrownBy(() -> new Inventory(SKU_ID, 1, 0, -1, NOW, NOW))
                 .isInstanceOf(ConstraintViolationException.class);
-        Assertions.assertThatThrownBy(() -> new Inventory(null, 1, 0, 0, NOW))
+        Assertions.assertThatThrownBy(() -> new Inventory(null, 1, 0, 0, NOW, NOW))
                 .isInstanceOf(ConstraintViolationException.class);
         Assertions.assertThatThrownBy(() -> new SkuId(null)).isInstanceOf(ConstraintViolationException.class);
-        Assertions.assertThatThrownBy(() -> new Inventory(SKU_ID, 1, 0, 0, null))
+        Assertions.assertThatThrownBy(() -> new Inventory(SKU_ID, 1, 0, 0, null, NOW))
+                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> new Inventory(SKU_ID, 1, 0, 0, NOW, null))
                 .isInstanceOf(ConstraintViolationException.class);
     }
 
@@ -96,8 +100,8 @@ class InventoryTest {
         // Given
         long maximum = InventoryLimits.MAX_QUANTITY;
         Inventory empty = Inventory.register(SKU_ID, NOW);
-        Inventory full = new Inventory(SKU_ID, maximum, 0, 0, NOW);
-        Inventory versionLimit = new Inventory(SKU_ID, 0, 0, maximum, NOW);
+        Inventory full = new Inventory(SKU_ID, maximum, 0, 0, NOW, NOW);
+        Inventory versionLimit = new Inventory(SKU_ID, 0, 0, maximum, NOW, NOW);
 
         // When・Then
         Assertions.assertThatThrownBy(() -> empty.adjust(0, InventoryAdjustmentKind.RECEIPT, NOW))
@@ -124,16 +128,40 @@ class InventoryTest {
         Instant subMicro = NOW.plusNanos(123_456_789);
 
         // When
-        Inventory restored = new Inventory(SKU_ID, 3, 1, 4, exact);
+        Inventory restored = new Inventory(SKU_ID, 3, 1, 4, exact, exact);
         Inventory registered = Inventory.register(SKU_ID, subMicro);
         Inventory adjusted = restored.adjust(1, InventoryAdjustmentKind.CORRECTION, subMicro);
 
         // Then
         Assertions.assertThat(restored.updatedAt()).isEqualTo(exact);
         Assertions.assertThat(registered.updatedAt()).isEqualTo(exact);
+        Assertions.assertThat(registered.evaluatedAt()).isEqualTo(exact);
         Assertions.assertThat(adjusted.updatedAt()).isEqualTo(exact);
+        Assertions.assertThat(adjusted.evaluatedAt()).isEqualTo(exact);
         Assertions.assertThat(adjusted.skuId()).isEqualTo(SKU_ID);
-        Assertions.assertThatThrownBy(() -> new Inventory(SKU_ID, 3, 1, 4, subMicro))
+        Assertions.assertThatThrownBy(() -> new Inventory(SKU_ID, 3, 1, 4, subMicro, exact))
                 .isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> new Inventory(SKU_ID, 3, 1, 4, exact, subMicro))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+    @Test
+    @DisplayName("照会時の評価時刻は残高更新時刻と独立し同じ評価から販売可能数を返す")
+    void retainsIndependentEvaluationTime() {
+        // Given
+        Instant evaluatedAt = NOW.plusSeconds(30);
+        Instant adjustedAt = evaluatedAt.plusSeconds(1);
+
+        // When
+        Inventory snapshot = new Inventory(SKU_ID, 12, 5, 3, NOW, evaluatedAt);
+        Inventory adjusted = snapshot.adjust(2, InventoryAdjustmentKind.RECEIPT, adjustedAt);
+
+        // Then
+        Assertions.assertThat(snapshot.updatedAt()).isEqualTo(NOW);
+        Assertions.assertThat(snapshot.evaluatedAt()).isEqualTo(evaluatedAt);
+        Assertions.assertThat(snapshot.available()).isEqualTo(7);
+        Assertions.assertThat(snapshot.version()).isEqualTo(3);
+        Assertions.assertThat(adjusted.updatedAt()).isEqualTo(adjustedAt);
+        Assertions.assertThat(adjusted.evaluatedAt()).isEqualTo(evaluatedAt);
+        Assertions.assertThat(adjusted.available()).isEqualTo(9);
     }
 }

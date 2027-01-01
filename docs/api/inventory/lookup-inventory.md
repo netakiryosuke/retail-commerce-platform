@@ -48,9 +48,10 @@
 |---|---|---|---|
 | `skuId` | 文字列 | 必須、uuid | 商品SKU ID |
 | `onHand` | 整数 | 必須、最小0 | 実在庫 |
-| `reserved` | 整数 | 必須、最小0 | 有効引当合計 |
+| `effectiveReserved` | 整数 | 必須、最小0 | 有効引当合計 |
 | `available` | 整数 | 必須、最小0 | 販売可能数 |
 | `version` | 整数 | 必須、最小0 | 在庫版 |
+| `updatedAt` | 文字列 | 必須、date-time | 在庫残高の最終更新時刻 |
 | `evaluatedAt` | 文字列 | 必須、date-time | 評価時刻 |
 
 ### レスポンスステータス
@@ -71,9 +72,10 @@
 {
   "skuId": "11111111-1111-4111-8111-111111111111",
   "onHand": 10,
-  "reserved": 2,
+  "effectiveReserved": 2,
   "available": 8,
   "version": 1,
+  "updatedAt": "2026-12-30T09:59:00Z",
   "evaluatedAt": "2026-12-30T10:00:00Z"
 }
 ```

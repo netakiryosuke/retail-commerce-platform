@@ -73,9 +73,10 @@
                     {
                       "skuId": "11111111-1111-4111-8111-111111111111",
                       "onHand": 10,
-                      "reserved": 2,
+                      "effectiveReserved": 2,
                       "available": 8,
                       "version": 1,
+                      "updatedAt": "2026-12-30T09:59:00Z",
                       "evaluatedAt": "2026-12-30T10:00:00Z"
                     }
                   ],
@@ -201,9 +202,10 @@
                 "example": {
                   "skuId": "11111111-1111-4111-8111-111111111111",
                   "onHand": 0,
-                  "reserved": 0,
+                  "effectiveReserved": 0,
                   "available": 0,
                   "version": 0,
+                  "updatedAt": "2026-12-30T10:00:00Z",
                   "evaluatedAt": "2026-12-30T10:00:00Z"
                 }
               }
@@ -340,9 +342,10 @@
                 "example": {
                   "skuId": "11111111-1111-4111-8111-111111111111",
                   "onHand": 10,
-                  "reserved": 2,
+                  "effectiveReserved": 2,
                   "available": 8,
                   "version": 1,
+                  "updatedAt": "2026-12-30T09:59:00Z",
                   "evaluatedAt": "2026-12-30T10:00:00Z"
                 }
               }
@@ -2407,7 +2410,7 @@
             "maximum": 9007199254740991,
             "description": "実在庫"
           },
-          "reserved": {
+          "effectiveReserved": {
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991,
@@ -2425,6 +2428,11 @@
             "maximum": 9007199254740991,
             "description": "在庫版"
           },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "在庫残高の最終更新時刻"
+          },
           "evaluatedAt": {
             "type": "string",
             "format": "date-time",
@@ -2434,9 +2442,10 @@
         "required": [
           "skuId",
           "onHand",
-          "reserved",
+          "effectiveReserved",
           "available",
           "version",
+          "updatedAt",
           "evaluatedAt"
         ]
       },

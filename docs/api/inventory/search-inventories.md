@@ -48,7 +48,7 @@
 
 | 項目名 | 型 | 必須・書式 | 説明 |
 |---|---|---|---|
-| `content` | Inventory[] | 必須、最小0件、最大100件 |  |
+| `content` | Inventory[] | 必須、最小0件、最大100件 | [在庫照会のInventory全属性](lookup-inventory.md#正常系-responsebody) |
 | `number` | 整数 | 必須、最小0 | ページ番号 |
 | `size` | 整数 | 必須、最小1 | ページサイズ |
 | `totalElements` | 整数 | 必須、最小0 | 全件数 |
@@ -74,9 +74,10 @@
     {
       "skuId": "11111111-1111-4111-8111-111111111111",
       "onHand": 10,
-      "reserved": 2,
+      "effectiveReserved": 2,
       "available": 8,
       "version": 1,
+      "updatedAt": "2026-12-30T09:59:00Z",
       "evaluatedAt": "2026-12-30T10:00:00Z"
     }
   ],

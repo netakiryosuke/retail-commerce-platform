@@ -2460,6 +2460,42 @@
       "approvedAt": "2027-01-01T16:11:54Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/372#issuecomment-8285214489",
       "reason": "#51/#369 承認済みUC25のPage/Pageable型に必要なBoot管理Spring Data Commons依存1件。#372承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.check-scope-change",
+      "file": "services/mock-psp/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/executions/migrations/configuration/files",
+      "fingerprint": "042ca3ca9993b9b321bb84691ab6b44778f1f05bc817ddd30a7c7255146d6540",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T16:59:38Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/383#issuecomment-8286167159",
+      "reason": "#98/#382 承認済み返金V3 migration SQLを既存Harness検査対象に追加。#383承認済み実測指紋のみ。"
+    },
+    {
+      "module": "services/product-master",
+      "ruleId": "java.exception-cause",
+      "file": "src/main/java/com/netakiryosuke/productmaster/infrastructure/csv/ProductImportCsvReader.java",
+      "target": "com.netakiryosuke.productmaster.infrastructure.csv.ProductImportCsvReader#read(java.io.InputStream) @ THROW",
+      "fingerprint": "971331c868db542fe9648cf7a0c4175ec38285f96853d96e46c4a15acb3c9f44",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T17:56:13Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/391#issuecomment-8287300009",
+      "reason": "#183/#390 CSV読込IOExceptionのcauseは入力元等の秘匿情報を含み得るため、固定の安全なIOExceptionに変換し非露出とする。#391承認済み実測指紋のみ。"
+    },
+    {
+      "module": "services/product-master",
+      "ruleId": "java.exception-cause",
+      "file": "src/main/java/com/netakiryosuke/productmaster/infrastructure/csv/ProductImportCsvReader.java",
+      "target": "com.netakiryosuke.productmaster.infrastructure.csv.ProductImportCsvReader#decode(byte[]) @ THROW",
+      "fingerprint": "eb908b59bb783d481dde2ca1805378daf419149d72c68672a49de9a2ad1f6755",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T17:56:13Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/391#issuecomment-8287300009",
+      "reason": "#183/#390 UTF-8変換例外のcauseは生CSV由来の内容を含み得るため、固定の安全な構文例外に変換し非露出とする。#391承認済み実測指紋のみ。"
     }
   ]
 }

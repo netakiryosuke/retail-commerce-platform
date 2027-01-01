@@ -3,12 +3,18 @@ package com.netakiryosuke.productmaster.infrastructure.repository;
 import com.netakiryosuke.productmaster.domain.entity.SkuCost;
 import com.netakiryosuke.productmaster.domain.repository.SkuCostRepository;
 import com.netakiryosuke.productmaster.infrastructure.dao.SkuCostDao;
+import com.netakiryosuke.productmaster.infrastructure.dto.SkuCostSearchRow;
+import jakarta.validation.ConstraintViolationException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -37,6 +43,31 @@ public class JdbcSkuCostRepository implements SkuCostRepository {
     @Override
     public List<SkuCost> findBySkuIdInAndEffectiveAt(List<UUID> skuIds, Instant shipmentOccurredAt) {
         return skuCostDao.selectEffectiveBySkuIds(skuIds, shipmentOccurredAt);
+    }
+
+    @Override
+    public Page<SkuCost> findBySkuIdAndEffectiveAt(UUID skuId, Instant effectiveAt, Pageable pageable) {
+        if (pageable.isUnpaged() || pageable.getSort().isSorted()) {
+            throw new IllegalArgumentException("Cost search requires pagination without custom sort");
+        }
+        List<SkuCostSearchRow> rows = skuCostDao.selectPage(skuId, effectiveAt,
+                pageable.getPageSize(), pageable.getOffset());
+        if (rows.isEmpty()) {
+            throw new IllegalStateException("Cost page count is missing");
+        }
+        List<SkuCost> costs = new ArrayList<>();
+        for (SkuCostSearchRow row : rows) {
+            if (row.id() != null) {
+                try {
+                    costs.add(new SkuCost(row.id(), row.skuId(), row.unitCostYen(), row.effectiveFrom().toInstant(),
+                            row.effectiveTo() == null ? null : row.effectiveTo().toInstant(), row.version(),
+                            row.updatedAt().toInstant()));
+                } catch (IllegalArgumentException | ConstraintViolationException | NullPointerException exception) {
+                    throw new IllegalStateException("Stored cost version is invalid", exception);
+                }
+            }
+        }
+        return new PageImpl<>(costs, pageable, rows.getFirst().totalElements());
     }
 
     @Override

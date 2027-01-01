@@ -1373,7 +1373,23 @@
             "format": "uuid",
             "minLength": 36,
             "maxLength": 36,
-            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "description": "基幹自身の売上明細IDまたは赤伝明細ID（Domain id）"
+          },
+          "sourceLineId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "minLength": 36,
+                "maxLength": 36,
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "SALE: EC元売上明細ID（SaleLine.sourceLineId）、RETURN: null"
           },
           "originalLineId": {
             "anyOf": [
@@ -1387,7 +1403,23 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "RETURN: EC元返品対象明細ID（ReturnLine.originalLineId）、SALE: null"
+          },
+          "saleLineId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "minLength": 36,
+                "maxLength": 36,
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "RETURN: 基幹元売上明細ID（ReturnLine.saleLineId）、SALE: null"
           },
           "lineType": {
             "enum": [
@@ -1463,7 +1495,8 @@
             "type": "integer",
             "format": "int64",
             "minimum": -9007199254740991,
-            "maximum": 9007199254740991
+            "maximum": 9007199254740991,
+            "description": "SALE: usedPointsと同値、RETURN: -usedPointsReturnedと同値。円換算の符号付き値引額"
           },
           "chargeAmount": {
             "type": "integer",
@@ -1487,11 +1520,55 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 10000
+          },
+          "earnedPoints": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "SALE: 出荷時の確定付与数（送料は0）、RETURN: null"
+          },
+          "earnedPointsRevoked": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "RETURN: 元付与の取消数（非負、送料は0）、SALE: null"
+          },
+          "resellableQuantity": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "RETURN: 再販可能数量（0〜-quantity、送料は0）、SALE: null"
           }
         },
         "required": [
           "lineId",
+          "sourceLineId",
           "originalLineId",
+          "saleLineId",
           "lineType",
           "skuId",
           "skuName",
@@ -1503,9 +1580,48 @@
           "chargeAmount",
           "taxAmount",
           "netSalesAmount",
-          "taxRateBasisPoints"
+          "taxRateBasisPoints",
+          "earnedPoints",
+          "earnedPointsRevoked",
+          "resellableQuantity"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "lineType": {
+                  "const": "SHIPPING"
+                }
+              },
+              "required": [
+                "lineType"
+              ]
+            },
+            "then": {
+              "properties": {
+                "earnedPoints": {
+                  "enum": [
+                    0,
+                    null
+                  ]
+                },
+                "earnedPointsRevoked": {
+                  "enum": [
+                    0,
+                    null
+                  ]
+                },
+                "resellableQuantity": {
+                  "enum": [
+                    0,
+                    null
+                  ]
+                }
+              }
+            }
+          }
+        ]
       },
       "SalesDocument": {
         "type": "object",
@@ -1535,7 +1651,8 @@
             "format": "uuid",
             "minLength": 36,
             "maxLength": 36,
-            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "description": "SALE: EC出荷ID（SaleDocument.sourceShipmentId）、RETURN: EC返品ID（ReturnDocument.sourceReturnId）"
           },
           "originalDocumentId": {
             "anyOf": [
@@ -1549,7 +1666,24 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "RETURN: 基幹元売上伝票ID（ReturnDocument.saleDocumentId）、SALE: null"
+          },
+          "originalShipmentId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "minLength": 36,
+                "maxLength": 36,
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "description": "基幹自身の売上明細IDまたは赤伝明細ID（Domain id）"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "RETURN: 元EC出荷ID（ReturnDocument.originalShipmentId）、SALE: null（sourceIdが出荷ID）"
           },
           "eventId": {
             "type": "string",
@@ -1617,6 +1751,7 @@
           "orderId",
           "sourceId",
           "originalDocumentId",
+          "originalShipmentId",
           "eventId",
           "businessDate",
           "occurredAt",
@@ -1629,7 +1764,107 @@
           "netSalesAmount",
           "lines"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "SALE"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            "then": {
+              "properties": {
+                "originalDocumentId": {
+                  "type": "null"
+                },
+                "originalShipmentId": {
+                  "type": "null"
+                },
+                "lines": {
+                  "items": {
+                    "properties": {
+                      "sourceLineId": {
+                        "type": "string"
+                      },
+                      "originalLineId": {
+                        "type": "null"
+                      },
+                      "saleLineId": {
+                        "type": "null"
+                      },
+                      "quantity": {
+                        "minimum": 1
+                      },
+                      "earnedPoints": {
+                        "type": "integer"
+                      },
+                      "earnedPointsRevoked": {
+                        "type": "null"
+                      },
+                      "resellableQuantity": {
+                        "type": "null"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "RETURN"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            "then": {
+              "properties": {
+                "originalDocumentId": {
+                  "type": "string"
+                },
+                "originalShipmentId": {
+                  "type": "string"
+                },
+                "lines": {
+                  "items": {
+                    "properties": {
+                      "sourceLineId": {
+                        "type": "null"
+                      },
+                      "originalLineId": {
+                        "type": "string"
+                      },
+                      "saleLineId": {
+                        "type": "string"
+                      },
+                      "quantity": {
+                        "maximum": -1
+                      },
+                      "earnedPoints": {
+                        "type": "null"
+                      },
+                      "earnedPointsRevoked": {
+                        "type": "integer"
+                      },
+                      "resellableQuantity": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
       },
       "FailedEvent": {
         "type": "object",

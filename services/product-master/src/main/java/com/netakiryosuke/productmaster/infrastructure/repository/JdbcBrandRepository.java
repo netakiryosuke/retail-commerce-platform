@@ -13,15 +13,18 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Repository
 public class JdbcBrandRepository implements BrandRepository {
     private final NamedParameterJdbcTemplate jdbcTemplate;
+    private final JdbcClient jdbcClient;
 
     public JdbcBrandRepository(NamedParameterJdbcTemplate jdbcTemplate) {
         this.jdbcTemplate = jdbcTemplate;
+        this.jdbcClient = JdbcClient.create(jdbcTemplate);
     }
 
     @Override
@@ -31,6 +34,24 @@ public class JdbcBrandRepository implements BrandRepository {
                 FROM product_master.brands
                 WHERE id = :brandId
                 """, Map.of("brandId", brandId), JdbcBrandRepository::map).stream().findFirst();
+    }
+
+    @Override
+    public Optional<Brand> findByCode(String code) {
+        return jdbcClient.sql("""
+                SELECT
+                    id,
+                    code,
+                    name,
+                    status,
+                    version,
+                    updated_at
+                FROM product_master.brands
+                WHERE code = :code
+                """)
+                .param("code", code)
+                .query(JdbcBrandRepository::map)
+                .optional();
     }
 
     @Override

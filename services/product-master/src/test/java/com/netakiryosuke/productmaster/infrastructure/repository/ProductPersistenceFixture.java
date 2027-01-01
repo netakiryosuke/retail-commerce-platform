@@ -9,6 +9,7 @@ import com.netakiryosuke.productmaster.domain.valueobject.MasterStatus;
 import com.netakiryosuke.productmaster.domain.valueobject.StandardPrice;
 import com.netakiryosuke.productmaster.domain.valueobject.StandardPriceType;
 import com.netakiryosuke.productmaster.infrastructure.dao.SkuCostDao;
+import com.netakiryosuke.productmaster.infrastructure.dao.TaxRateDao;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -36,6 +37,7 @@ final class ProductPersistenceFixture {
     final JdbcProductCategoryRepository categoryRepository;
     final JdbcTaxClassificationRepository taxClassificationRepository;
     final JdbcSkuCostRepository costRepository;
+    final JdbcTaxRateRepository taxRateRepository;
     final TransactionTemplate transactionTemplate;
 
     ProductPersistenceFixture() {
@@ -59,6 +61,7 @@ final class ProductPersistenceFixture {
         categoryRepository = new JdbcProductCategoryRepository(jdbcTemplate);
         taxClassificationRepository = new JdbcTaxClassificationRepository(jdbcTemplate);
         costRepository = new JdbcSkuCostRepository(jdbcTemplate, new SkuCostDao(JdbcClient.create(dataSource)));
+        taxRateRepository = new JdbcTaxRateRepository(new TaxRateDao(JdbcClient.create(dataSource)));
         transactionTemplate = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
         transactionTemplate.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         transactionTemplate.setTimeout(20);

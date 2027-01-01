@@ -6,7 +6,6 @@ import com.netakiryosuke.mockpsp.domain.repository.AuthorizationRepository;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationId;
 import com.netakiryosuke.mockpsp.domain.valueobject.MerchantAttemptId;
 import java.time.Clock;
-import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Objects;
@@ -29,11 +28,12 @@ public class AuthorizationApplicationService {
         this.clock = clock;
     }
 
-    @PreAuthorize("isAuthenticated() and authentication instanceof T(com.netakiryosuke.mockpsp.configuration.PspAuthentication)"
-            + " and hasAuthority('SCOPE_psp.authorization.read')")
+    @PreAuthorize("""
+            isAuthenticated() and authentication instanceof T(com.netakiryosuke.mockpsp.configuration.PspAuthentication) \
+            and hasAuthority('SCOPE_psp.authorization.read')""")
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<Authorization> search(MerchantAttemptId merchantAttemptId) {
-        String merchantId = currentMerchant();
+        String merchantId = currentMerchantId();
         Optional<Authorization> observed = authorizationRepository.findByMerchantIdAndMerchantAttemptId(
                 merchantId, merchantAttemptId);
         if (observed.isEmpty()) {
@@ -43,28 +43,24 @@ public class AuthorizationApplicationService {
         if (!Objects.equals(merchantId, candidate.merchantId()) || !merchantAttemptId.equals(candidate.merchantAttemptId())) {
             throw new IllegalStateException("Stored authorization scope mismatch");
         }
-        return List.of(resolve(candidate));
+        return List.of(candidate.resolve(clock.instant().truncatedTo(ChronoUnit.MICROS)));
     }
 
-    @PreAuthorize("isAuthenticated() and authentication instanceof T(com.netakiryosuke.mockpsp.configuration.PspAuthentication)"
-            + " and hasAuthority('SCOPE_psp.authorization.read')")
+    @PreAuthorize("""
+            isAuthenticated() and authentication instanceof T(com.netakiryosuke.mockpsp.configuration.PspAuthentication) \
+            and hasAuthority('SCOPE_psp.authorization.read')""")
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Authorization lookup(AuthorizationId authorizationId) {
-        String merchantId = currentMerchant();
+        String merchantId = currentMerchantId();
         Authorization authorization = authorizationRepository.findByMerchantIdAndId(merchantId, authorizationId)
                 .orElseThrow(AuthorizationNotFoundException::new);
         if (!Objects.equals(merchantId, authorization.merchantId()) || !authorizationId.equals(authorization.id())) {
             throw new IllegalStateException("Stored authorization scope mismatch");
         }
-        return resolve(authorization);
+        return authorization.resolve(clock.instant().truncatedTo(ChronoUnit.MICROS));
     }
 
-    private Authorization resolve(Authorization authorization) {
-        Instant observedAt = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        return authorization.resolve(observedAt);
-    }
-
-    private static String currentMerchant() {
+    private static String currentMerchantId() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (!(authentication instanceof PspAuthentication psp) || !psp.isAuthenticated()) {
             throw new AccessDeniedException("PSP authentication is required");

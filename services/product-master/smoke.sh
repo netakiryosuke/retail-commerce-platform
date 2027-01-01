@@ -109,7 +109,31 @@ verify_project_ownership
 url="http://$("${compose[@]}" port product-master 8080)"
 echo '専用DBへの接続と初回マイグレーションが成功し、状態だけを返す'
 test "$(curl -fsS "$url/actuator/health")" = '{"status":"UP"}'
-test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/actuator/env")" = 404
+python3 - "$url/actuator/env" <<'PY'
+import json
+import sys
+import uuid
+from urllib.error import HTTPError
+from urllib.request import urlopen
+
+try:
+    with urlopen(sys.argv[1], timeout=10):
+        raise SystemExit("環境情報の公開を検出しました")
+except HTTPError as error:
+    assert error.code == 401
+    assert error.headers.get_content_type() == "application/problem+json"
+    assert error.headers.get("WWW-Authenticate") == "Bearer"
+    assert "no-store" in error.headers.get("Cache-Control", "")
+    problem = json.load(error)
+
+assert set(problem) == {"type", "title", "status", "detail", "instance", "code", "correlationId"}
+assert problem["type"] == "about:blank" and problem["status"] == 401
+assert problem["title"] == "Unauthorized" and problem["code"] == "UNAUTHORIZED"
+assert problem["detail"] == "Authentication is required."
+instance = uuid.UUID(problem["instance"].removeprefix("urn:uuid:"))
+assert problem["instance"] == "urn:uuid:" + str(instance) and instance.version == 4
+assert uuid.UUID(problem["correlationId"]).version == 4
+PY
 test "$(docker inspect -f '{{len .HostConfig.PortBindings}}' "$("${compose[@]}" ps -q db)")" = 0
 check_database() {
   "${compose[@]}" exec -T db sh -c 'PGPASSWORD="$PRODUCT_MASTER_OWNER_PASSWORD" psql -X -h 127.0.0.1 -U product_master_owner -d product_master -Atc "$1"' check "

@@ -45,7 +45,7 @@ public class RegistrationService {
 
     private Consent accept(Consent consent) {
         Instant acceptedAt = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        return new Consent(consent.termsVersion(), acceptedAt, consent.newsletter(), consent.directMail());
+        return consent.acceptAt(acceptedAt);
     }
 
     private Member register(AuthenticatedIdentity identity, Instant registeredAt,

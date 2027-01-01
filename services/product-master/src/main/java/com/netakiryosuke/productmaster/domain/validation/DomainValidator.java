@@ -13,6 +13,10 @@ public final class DomainValidator {
     private DomainValidator() {
     }
 
+    public static <T> boolean isValidValue(Class<T> type, String propertyName, Object value) {
+        return VALIDATOR.validateValue(type, propertyName, value).isEmpty();
+    }
+
     public static <T> void validate(T target) {
         if (!VALIDATOR.validate(target).isEmpty()) {
             throw new ConstraintViolationException("Invalid domain state", Set.of());

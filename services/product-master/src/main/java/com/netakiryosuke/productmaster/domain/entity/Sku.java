@@ -2,6 +2,7 @@ package com.netakiryosuke.productmaster.domain.entity;
 
 import com.netakiryosuke.productmaster.domain.validation.CodePointLength;
 import com.netakiryosuke.productmaster.domain.validation.DomainValidator;
+import com.netakiryosuke.productmaster.domain.validation.JanCheckDigit;
 import com.netakiryosuke.productmaster.domain.validation.NoControlCharacters;
 import com.netakiryosuke.productmaster.domain.valueobject.MasterStatus;
 import com.netakiryosuke.productmaster.domain.valueobject.StandardPrice;
@@ -64,19 +65,9 @@ public record Sku(
         this.version = version;
         this.updatedAt = updatedAt;
         DomainValidator.validate(this);
-        if (jan != null && !hasValidJanCheckDigit(jan)) {
+        if (jan != null && !JanCheckDigit.matches(jan)) {
             throw new IllegalArgumentException("Invalid JAN check digit");
         }
-    }
-
-    private static boolean hasValidJanCheckDigit(String jan) {
-        int sum = 0;
-        int weight = 3;
-        for (int index = jan.length() - 2; index >= 0; index--) {
-            sum += (jan.charAt(index) - '0') * weight;
-            weight = 4 - weight;
-        }
-        return (10 - sum % 10) % 10 == jan.charAt(jan.length() - 1) - '0';
     }
 
     Sku update(Sku candidate, Instant now) {

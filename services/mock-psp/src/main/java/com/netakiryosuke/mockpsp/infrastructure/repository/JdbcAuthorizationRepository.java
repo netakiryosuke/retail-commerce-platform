@@ -159,7 +159,6 @@ public class JdbcAuthorizationRepository implements AuthorizationRepository {
         long versionAdvance = replacement.version() - current.version();
         boolean newCapture = current.capture() == null && replacement.capture() != null;
         boolean newVoid = current.authorizationVoid() == null && replacement.authorizationVoid() != null;
-        // Domainのresolveは1版、resolveに続くcapture/void開始は最大2版進む。業務遷移の可否はDomainが判断する。
         if ((newCapture && newVoid) || (versionAdvance != 1 && (versionAdvance != 2 || newCapture == newVoid))) {
             throw new IllegalStateException("Authorization version conflict");
         }

@@ -68,7 +68,6 @@ public record ReturnDocument(
     }
 
     private void validateDerivedTotals() {
-        // 集約の導出値が許容範囲を超える伝票を生成時点で拒否する。
         costAmount();
         returnLoss();
         usedPointsReturned();
@@ -111,7 +110,6 @@ public record ReturnDocument(
         Set<UUID> documentIds = new HashSet<>();
         Set<UUID> returnLineIds = new HashSet<>();
         eventIds.add(original.eventId());
-        // 永続化済み返品は金融イベントの確定順で渡す。時刻やUUID大小を順序の代わりにしない。
         List<ReturnDocument> ordered = new ArrayList<>(previousReturns);
         ordered.add(this);
         for (ReturnDocument document : ordered) {

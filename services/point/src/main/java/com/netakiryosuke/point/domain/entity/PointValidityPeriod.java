@@ -13,7 +13,6 @@ public record PointValidityPeriod(
         @Positive
         @Max(PointAmounts.MAX)
         long epoch,
-        // 復元時は世代の最初のEARN履歴から取得する。延長時の最終獲得日では代用しない。
         @NotNull
         Instant openedAt,
         @NotNull

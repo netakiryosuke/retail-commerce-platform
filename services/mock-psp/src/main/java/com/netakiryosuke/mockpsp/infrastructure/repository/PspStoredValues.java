@@ -16,7 +16,6 @@ final class PspStoredValues {
                 return allowed;
             }
         }
-        // Enum.valueOfの例外は拒否値を含むため、原因として保持できる固定メッセージにする。
         throw new IllegalArgumentException("Invalid persisted PSP enum");
     }
 

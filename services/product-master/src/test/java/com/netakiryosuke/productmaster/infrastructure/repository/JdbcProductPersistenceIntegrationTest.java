@@ -1,5 +1,6 @@
 package com.netakiryosuke.productmaster.infrastructure.repository;
 
+import com.netakiryosuke.productmaster.domain.entity.Brand;
 import com.netakiryosuke.productmaster.domain.entity.Product;
 import com.netakiryosuke.productmaster.domain.entity.Sku;
 import com.netakiryosuke.productmaster.domain.entity.TaxClassification;
@@ -143,6 +144,37 @@ class JdbcProductPersistenceIntegrationTest {
                 Assertions.assertThat(fixture.taxClassificationRepository.findByCode(another.code())).contains(another);
                 Assertions.assertThat(fixture.taxClassificationRepository.findByCode(spaced.code())).contains(spaced);
                 Assertions.assertThat(fixture.taxClassificationRepository.findByCode(prefix)).isEmpty();
+            } finally {
+                transaction.setRollbackOnly();
+            }
+        });
+    }
+    @Test
+    @DisplayName("実DBでブランドの一意業務コードを変換せず照会し廃止・欠損を区別する")
+    void findsBrandByExactCode() {
+        // Given
+        ProductPersistenceFixture fixture = new ProductPersistenceFixture();
+        String prefix = "B-" + UUID.randomUUID();
+        Brand active = new Brand(UUID.randomUUID(), prefix + "-A",
+                "ブランド", MasterStatus.ACTIVE, 0, NOW);
+        Brand another = new Brand(UUID.randomUUID(), prefix + "-a",
+                "別のブランド", MasterStatus.ACTIVE, 0, NOW);
+        Brand spaced = new Brand(UUID.randomUUID(), prefix + "-A ",
+                "ブランド末尾空白", MasterStatus.ACTIVE, 0, NOW);
+
+        // When・Then
+        fixture.transactionTemplate.executeWithoutResult(transaction -> {
+            try {
+                fixture.brandRepository.save(active);
+                fixture.brandRepository.save(another);
+                fixture.brandRepository.save(spaced);
+                Brand retired = active.retire(NOW.plusSeconds(1));
+                fixture.brandRepository.save(retired);
+
+                Assertions.assertThat(fixture.brandRepository.findByCode(active.code())).contains(retired);
+                Assertions.assertThat(fixture.brandRepository.findByCode(another.code())).contains(another);
+                Assertions.assertThat(fixture.brandRepository.findByCode(spaced.code())).contains(spaced);
+                Assertions.assertThat(fixture.brandRepository.findByCode(prefix)).isEmpty();
             } finally {
                 transaction.setRollbackOnly();
             }

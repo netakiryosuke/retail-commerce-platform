@@ -74,11 +74,12 @@ public final class GuardedInventoryFixtureDataSource extends AbstractDataSource 
                         AND inet_server_addr() = CAST(? AS inet) AND inet_server_port() = 5432
                         AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname = current_user AND
                             NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls))
-                        AND (SELECT COUNT(*) FROM public.flyway_schema_history) = 3
+                        AND (SELECT COUNT(*) FROM public.flyway_schema_history) = 4
                         AND (SELECT COUNT(*) FROM public.flyway_schema_history WHERE success AND installed_by = current_user
                             AND ((version = '1' AND script = 'V1__create_service_schema.sql')
                                 OR (version = '2' AND script = 'V2__create_inventory_balance_tables.sql')
-                                OR (version = '3' AND script = 'V3__create_inventory_reservation_tables.sql'))) = 3
+                                OR (version = '3' AND script = 'V3__create_inventory_reservation_tables.sql')
+                                OR (version = '4' AND script = 'V4__create_inventory_shipment_tables.sql'))) = 4
                         AND (SELECT COUNT(*) FROM inventory.inventory_ci_fixture_guard) = 1
                         AND EXISTS (SELECT 1 FROM inventory.inventory_ci_fixture_guard WHERE marker = ?)
                     """)) {

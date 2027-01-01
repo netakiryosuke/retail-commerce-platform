@@ -69,6 +69,8 @@ flowchart LR
 
 UC01〜03の `Inventory` は `skuId`, `onHand`, `effectiveReserved`, `version`, `updatedAt`, `evaluatedAt` を持つ在庫スナップショットとし、`available()` は同じ評価から計算する。`updatedAt` は `inventory_balances.updated_at`（残高更新時刻）、`evaluatedAt` は有効引当を集計するサーバーの単一評価時刻。後者は永続列を設けず、同一読取スナップショットの全行で共通、登録時はサーバー採時が両者に一致する。単なる照会や引当の評価では残高の更新時刻を変更しない。HTTPで有効引当合計は `effectiveReserved` とし、Domain全属性と派生 `available` を返す。通常の画面整形はBFFで行い、在庫専用レスポンスDTOを増やさない。UC04の販売可能数は用途限定の `InventoryAvailability`、UC05〜07の調整履歴は `InventoryAdjustment` の全属性を返す。
 
+UC01〜04の在庫評価もDomainで実施する（#52 PO合意）。通常の `InventoryRepository.findById(SkuId)` / `findByIds(List<SkuId>)` はSKU残高の保存属性を未評価Entityとして復元し、有効引当数・評価時刻は未確定（永続列なし）。ApplicationServiceは対象SKU群の予約を一括取得し、残高と予約は同一読取スナップショット、サーバーClockの評価時刻は1回・全SKU共通とする。Domainの `Inventory.evaluate(reservations, now)` は各予約の `evaluate(now)` / `holdsStock()` を使い、対象SKUの明細数量を正確に集計して新しい評価済みEntityを返す。重複予約、欠損・矛盾した在庫数、上限超過を成功として扱わない。未評価では有効引当数・販売可能数・調整を使用できない。登録時だけ初期在庫のゼロ引当を同時確定する。評価は元Entity・残高更新時刻・版を変更せず、調整時はSKUロック後の最新評価を使い、評価時刻と残高更新時刻の既存区別を維持する。既存の公開ApplicationService署名・HTTP属性は変更しない。
+
 UC08/09/10/13/14の `InventoryReservation` は同じEntityで保存状態と評価済み状態を扱う（#395 PO合意）。RepositoryはIDで保存済みEntityをそのまま復元し、`evaluatedAt` は未評価（null、永続列なし）。ApplicationServiceは信頼できるサーバーClockのマイクロ秒精度の時刻を1回取得し、`reservation.evaluate(now)` で評価済みEntityを生成する。期限に達したHELDは新しいEntityのstateをEXPIREDとし、元Entity・版・明細は変更しない。評価時刻は初回確保時刻より前または直前の評価より前にはできず、EXPIREDは再評価してもHELDに戻らない。応答は必ず評価済みEntityを返すため、既存の公開ApplicationService署名とHTTPのstate/evaluatedAtの契約は変更しない。未評価Entityでの有効状態判定・延長・正式引当・出荷は禁止する。
 
 GETでは評価済みEntityを保存しない。更新は既存のSKUロック→予約再読取後に同一のサーバー時刻で評価し、延長・正式引当などの成功した業務遷移だけを保存する。読取で導出したEXPIREDはそれだけでDB状態や版を変更する指示ではない。後続の失効確定・解除の永続化は承認済み状態遷移と未決事項の解決に従い、保存版・保存状態の照合を省略しない。

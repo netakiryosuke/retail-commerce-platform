@@ -452,6 +452,28 @@ class InventoryReservationTest {
                         lines, CREATED_AT, EXPIRES_AT, EXPIRES_AT, 1, null));
     }
 
+    @Test
+    @DisplayName("評価済み予約が対象SKUの有効引当数を返し未評価状態では判定しない")
+    void resolvesEffectiveQuantityForSku() {
+        // Given
+        SkuId otherSkuId = new SkuId(UUID.randomUUID());
+        InventoryReservation raw = new InventoryReservation(reservationId, checkoutId, null,
+                InventoryReservationState.HELD, lines, CREATED_AT, EXPIRES_AT, 1, null);
+
+        // When
+        InventoryReservation held = raw.evaluate(EXPIRES_AT.minusNanos(1000));
+        InventoryReservation expired = held.evaluate(EXPIRES_AT);
+        InventoryReservation committed = held.commit(orderId).evaluate(EXPIRES_AT);
+
+        // Then
+        Assertions.assertThat(held.effectiveReservedQuantity(line.skuId())).isEqualTo(line.quantity());
+        Assertions.assertThat(held.effectiveReservedQuantity(otherSkuId)).isZero();
+        Assertions.assertThat(expired.effectiveReservedQuantity(line.skuId())).isZero();
+        Assertions.assertThat(committed.effectiveReservedQuantity(line.skuId())).isEqualTo(line.quantity());
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> raw.effectiveReservedQuantity(line.skuId()));
+        Assertions.assertThatNullPointerException().isThrownBy(() -> held.effectiveReservedQuantity(null));
+    }
+
     private InventoryReservation held(Instant evaluatedAt) {
         return snapshot(lines, EXPIRES_AT, evaluatedAt, 1);
     }

@@ -72,3 +72,9 @@ curl -fsS http://127.0.0.1:8080/actuator/health
 - 本候補でPOST/PATCHや既存RegistrationServiceの外部公開は行わない。登録/直接本登録/昇格の認可・承認済み冪等記録・サーバー規約同意時刻、プロフィール/販促同意履歴と版付きDB更新、失敗時の原子性と退会競合は後続sliceで実装する。#31全体の受入とはしない。
 - POM候補: Spring Boot管理の `spring-boot-starter-security-oauth2-resource-server` 新規依存のみ。check-diffの正確なfingerprintと必要なPO承認が得られるまでマージしない。既存台帳・CI・V1〜V3は変更していない。
 - `MemberRestControllerTest` は組み立てた実RSA署名token、loopback専用JWK/UserInfo fixture、プロキシ化されたApplicationServiceと既存Repository境界を通常のJUnitで確認する。DBの実永続化・実Keycloakの統合試験は後続の検証に必要。
+
+## V4：登録・昇格・更新の成功結果記録（#31/#299）
+
+V4で成功結果だけの `idempotency_records` を追加する。既存 V1–V3 は不変。主体・操作・キーの照合値で保存済み結果を取得し、会員の書込みTX内で一度だけ記録する。新規記録の有効期間は確定時刻から7日固定、会員ID・成功時版・鍵版・入力照合値を保持し、PII本文は保存しない。HMAC供給、現在認可・再送判断、PATCH原入力の束縛、期限切れ限定運用権限での削除は後続のUC/運用実装で扱う。この差分は公開APIを追加しない。
+
+CIの使い捨てCompose DBで接続先・役割・V1–V4・ランダム目印を全接続で照合した上で、成功記録の復元・重複・ロールバック・DB制約を検証する。専用目印のない通常DBでは試験を実行しない。

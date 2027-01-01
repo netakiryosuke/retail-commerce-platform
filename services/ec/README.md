@@ -44,7 +44,7 @@ Spring KafkaはBoot管理の `org.springframework.kafka:spring-kafka` を候補�
 
 本差分のテストは実際の `OrderEventRepository`、`JdbcOrderEventRepository`、`OutboxDeliveryDao`、`OrderEventKafkaPublisher`、`OutboxDeliveryJob` を専用のSpring TXプロキシで使用する。test resourceにだけ最小の `ec_orders(id,member_id)` と外部キー付きOutboxを準備する。#76の業務表・業務TX、実認可/監査、元集約・返金配賦の実照合を代替しない。
 
-1. Java 25 + Maven wrapperで `./mvnw -B -ntp clean verify` と既存 `./smoke.sh` を実行。共有v1正例6件に対し実エンコーダでwireの全項目を比較し、新規v7・既存v4参照、Unicode 200 codepoints、点数/金額境界を検査する。本番Flywayのmigration対象はV1のまま。
+1. Java 25 + Maven wrapperで `./mvnw -B -ntp clean verify` と既存 `./smoke.sh` を実行。共有v1正例6件に対し実エンコーダでwireの全項目を比較し、新規v7・既存v4参照、Unicode 200 codepoints、点数/金額境界を検査する。本番Outboxのmigrationは引き続き未登録。
 2. 完全履歴のCI環境で、既存check-diffコマンドを候補の実HEADとmainのmerge-baseで実行する。追加提案はDomain検証用のBoot管理Validation starter、Boot管理Spring Kafka（テスト専用Kafka clientの直接依存を置換）、独立fixture SQL検査execution、#68の一時除外削除。fingerprintを取得し、必要なPO承認まで台帳・本番依存を変更しない。
 3. `bash outbox-validation.sh` を同じJDK25/Docker実行環境で実行し、専用loopback PostgreSQLとKafkaコンテナに対して実際の型付き書込/並行処理/ACK喪失・再送/独立group offsetを確認する。環境変数だけで通常のアプリに入り込まない。テスト用のDB識別子とKafka cluster IDを照合してから移行・送信する。専用DBのwrong marker時はmigration履歴が作られないことを確認する。
 4. 実結合試験は専用の実KafkaTemplate/DefaultKafkaProducerFactoryを使用し、ACK待機上限・offset・idempotence・acks=allを検証する。デフォルトのLoggingProducerListenerを無効化し、専用producerを必ず解放する。Spring Kafkaの本番スコープ依存追加は別の正確なPOM差分/fingerprintの承認対象。実用Beanは#76の正本スキーマと必要認可・業務TXが整うまで有効にしない。#106の検証は候補のCIで明示実行し、既存CI定義の変更は別承認とする。
@@ -65,3 +65,11 @@ bash outbox-validation-local.sh "$trusted_main/infra/local/validation/maven-loca
 ```
 
 専用のランダムな3ポート、PG SCRAM資格情報・fixture marker、Kafka KRaft cluster IDを生成し、ループバック限定で自分の子プロセスだけを起動する。DB作成・marker挿入の各psql接続で実data directory・認証主体・DB名・listen先を照合し、Kafkaは実cluster IDをtopic作成直前にも確認する。Java結合試験のDataSourceは各物理接続ごとに読み取り専用TXでDB名・session/current user・server address/port・current schema・marker表の所有者・必要時data directory・一回限りのmarkerを照合し、一致後だけFlyway/JdbcClientに接続を渡す。Kafkaも実cluster IDを照合してから配信する。Docker版では専用コンテナIDから得た内部addressと固定PGDATAを照合対象にする。port競合・identity不一致・readiness timeoutは失敗として中止し、既存serviceを停止しない。Mavenは明示したツール・private HOME・fixture設定だけを継承するclean envとofflineの既存宣言依存で指定2テストを実行する。実行後は親PID・開始時刻・専用process groupを再照合して停止を有限時間待つ。Kafkaの強制停止も同一groupを再確認した場合だけ、PostgreSQLは別groupの子を残し得る強制停止を行わない。停止を確認できない場合は該当dataを残して失敗とし、他processを止めない。私有HOMEに今回の合成試験ログを残す。資格情報・markerをログ/コマンド出力に表示しない。Docker/Compose試験、TLS/ACL、実注文業務TXや本番認可を実施したとは扱わない。
+
+## #271 カート永続化の内部前提
+
+[EC物理設計](../../docs/EC_DATA_MODEL.md)の carts/cart_items/cart_claims を本番V2で追加する。適用済V1は不変。Cart/CartClaimの既存Domainを返す読取Repositoryのみを用意し、親と明細は単一SELECTから復元する。数量・版は安全整数範囲、状態・ハッシュと鍵版の物理型は承認済み範囲、PK/FK/UKを適用。明細数・明細版と親版はDomainで検証する。ハッシュの失効後保持・再送・再発行・鍵運用、所有者照合・排他・冪等・書込、公開AS/HTTP、#31/#54依存は後続の#72。DB制約で未承認の保持期限を固定しない。所有証明と作成/更新時刻は照会Domainに複製しない。
+
+既存のOutbox専用試験SQLは内容を変えずにtest resourceのV3へ移動し、実隔離DBはV1（schema）・V2（cart）・V3（Outbox試験fixture）を適用する。V3を本番migrationに登録しない。#76の実注文/Outboxテーブルができるまでfixtureを正本とみなさない。
+
+smoke.shは128bit乱数projectと実名/所有ラベルを照合し、破棄前にも確認する。専用Compose DBの所有container/volume/network、role/schema、Flyway履歴、実IPv4/port、空のカート表を同一psql接続で確認して試験専用markerを設定する。SQL試験は同一接続でmarkerを再確認しrollback、Linux GitHub ActionsのJDBC試験は各物理接続の同一性を確認してから利用する。DBのホスト公開は行わず、既存DB/volume・他サービスの資格情報を使わない。既存Outboxの専用fixture及びguardは別に維持する。

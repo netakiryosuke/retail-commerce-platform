@@ -1995,6 +1995,30 @@
     },
     {
       "module": ".",
+      "ruleId": "maven.check-scope-change",
+      "file": "services/ec/pom.xml",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T08:15:34Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/276#issuecomment-8276778683",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/executions/migrations/configuration/files",
+      "fingerprint": "a15623d45d65626db4f9a568f437b83da582209b26922234f9585e8a3ef4c76e",
+      "reason": "#271 本番V2カート3表を既存migration検査対象に追加。#276 PO承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.check-scope-change",
+      "file": "services/ec/pom.xml",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T08:15:34Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/276#issuecomment-8276778683",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/executions/typed-outbox-validation-migration/configuration/files",
+      "fingerprint": "1c27cc36bed768192ed25c6f6ccfcfe5370fab06cc2104d66b40038a59fa031c",
+      "reason": "#271 本番V2との版衝突回避でOutbox test-only fixtureを同一blobのV3に移動し検査対象パスを更新。#276 PO承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
       "ruleId": "maven.direct-dependency-change",
       "file": "services/inventory/pom.xml",
       "target": "org.springframework.boot:spring-boot-starter-validation:jar: (追加前) → (managed)",

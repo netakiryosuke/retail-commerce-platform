@@ -51,7 +51,6 @@ public record Inventory(
         return onHand - effectiveReserved;
     }
 
-    // effectiveReserved は同じSKUロック・評価時刻の予約明細の集計値。永続残高の独立カウンタではない。
     public Inventory adjust(long quantityDelta, InventoryAdjustmentKind adjustmentKind, Instant now) {
         Objects.requireNonNull(adjustmentKind).validateDelta(quantityDelta);
         long resultingOnHand = Math.addExact(onHand, quantityDelta);

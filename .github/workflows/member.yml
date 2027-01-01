@@ -2,9 +2,6 @@ name: Spring CI
 on:
   pull_request:
     branches: [main]
-    paths:
-      - '**'
-      - '!apps/**'
   push:
     branches: [main]
 permissions:
@@ -16,36 +13,93 @@ jobs:
     timeout-minutes: 5
     outputs:
       targets: ${{ steps.select.outputs.targets }}
+      has_targets: ${{ steps.select.outputs.has_targets }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - id: select
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          known=(member product-master inventory ec mock-psp point core)
-          targets=(member)
-          folders=$(git ls-tree -d --name-only "$BASE_SHA:services" && git ls-tree -d --name-only HEAD:services)
-          while IFS= read -r name; do
-            for known_target in "${known[@]}"; do
-              if [[ "$name" == "$known_target" ]]; then
-                continue 2
-              fi
-            done
-            echo "::error::Unknown services directory; update the CI matrix."
-            exit 1
-          done <<< "$folders"
-          for name in "${known[@]:1}"; do
-            if [[ -d services/$name ]] || git cat-file -e "$BASE_SHA:services/$name" 2>/dev/null; then
-              targets+=("$name")
-            fi
-          done
-          printf 'targets=%s\n' "$(jq -cn --args '$ARGS.positional' "${targets[@]}")" >> "$GITHUB_OUTPUT"
+          node --input-type=module <<'JS'
+          import { execFileSync } from 'node:child_process';
+          import { appendFileSync } from 'node:fs';
+
+          const known = ['member', 'product-master', 'inventory', 'ec', 'mock-psp', 'point', 'core'];
+          const isSha = value => typeof value === 'string' && value.length === 40 && /^[0-9a-f]{40}$/.test(value);
+          const { BASE_SHA: base, HEAD_SHA: head, GITHUB_SHA: checkout, GITHUB_EVENT_NAME: event, GITHUB_OUTPUT: output } = process.env;
+          const git = (...args) => execFileSync('git', args, {
+            maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'],
+          });
+          const gitText = (...args) => git(...args).toString('utf8').trim();
+          const requireCommit = sha => {
+            if (!isSha(sha) || gitText('cat-file', '-t', sha) !== 'commit') {
+              throw new Error('Expected commit unavailable');
+            }
+          };
+          function requireInventory(sha) {
+            requireCommit(sha);
+            const raw = git('ls-tree', '-z', sha + ':services');
+            if (!raw.length || raw[raw.length - 1] !== 0) throw new Error('Missing service inventory');
+            const records = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(raw).slice(0, -1).split('\0');
+            const names = records.map(record => {
+              const match = /^040000 tree [a-f0-9]{40}\t([^\0]+)$/.exec(record);
+              if (!match || !known.includes(match[1])) throw new Error('Unexpected service entry; update CI matrix');
+              return match[1];
+            });
+            if (names.length !== known.length || new Set(names).size !== known.length
+                || known.some(name => !names.includes(name))) {
+              throw new Error('Missing or deleted service; update CI matrix');
+            }
+          }
+          function validatedSpring(result) {
+            const targets = result?.spring;
+            if (!Array.isArray(targets) || targets.some(target => !known.includes(target))
+                || new Set(targets).size !== targets.length) throw new Error('Invalid classifier result');
+            return targets;
+          }
+
+          requireCommit(checkout);
+          if (gitText('rev-parse', 'HEAD') !== checkout) throw new Error('Unexpected tested checkout');
+          requireInventory(checkout);
+
+          let targets = known;
+          let reason = 'full';
+          if (event === 'pull_request') {
+            requireInventory(base);
+            requireInventory(head);
+            const parents = gitText('rev-list', '--parents', '-n', '1', checkout).split(' ');
+            if (parents.length === 3 && parents[0] === checkout && parents[1] === base && parents[2] === head) {
+              try {
+                // Use the reviewed base classifier, never executable classifier code changed by this PR.
+                const classifier = git('show', base + ':.github/ci-targets.mjs');
+                const { selectTargets } = await import('data:text/javascript;base64,' + classifier.toString('base64'));
+                const pr = validatedSpring(selectTargets({ event, base, head, cwd: process.cwd() }));
+                const merged = validatedSpring(selectTargets({ event, base, head: checkout, cwd: process.cwd() }));
+                targets = known.filter(name => pr.includes(name) || merged.includes(name));
+                reason = targets.length === known.length ? 'full' : targets.length ? 'targeted' : 'empty';
+              } catch {
+                targets = known;
+              }
+            }
+          } else if (event === 'push') {
+            if (head !== checkout) throw new Error('Unexpected push checkout');
+            if (base !== '0'.repeat(40)) requireInventory(base);
+          } else {
+            throw new Error('Unsupported workflow event');
+          }
+          console.log('Spring selection: ' + reason);
+          appendFileSync(output, 'targets=' + JSON.stringify(targets) + '\n'
+            + 'has_targets=' + String(targets.length > 0) + '\n');
+          JS
 
   verify:
     needs: discover
+    if: ${{ needs.discover.outputs.has_targets == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -58,8 +112,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Require tested checkout
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - name: Install Temurin 25.0.5.1+2
         run: |
           jdk=$(mktemp -d)
@@ -92,6 +149,18 @@ jobs:
         env:
           DISCOVER_RESULT: ${{ needs.discover.result }}
           VERIFY_RESULT: ${{ needs.verify.result }}
+          TARGETS: ${{ needs.discover.outputs.targets }}
+          HAS_TARGETS: ${{ needs.discover.outputs.has_targets }}
+          WORKFLOW_CANCELLED: ${{ cancelled() }}
         run: |
+          test "$WORKFLOW_CANCELLED" = false
           test "$DISCOVER_RESULT" = success
-          test "$VERIFY_RESULT" = success
+          count=$(jq -er 'if type == "array" and all(.[]; . == "member" or . == "product-master" or . == "inventory" or . == "ec" or . == "mock-psp" or . == "point" or . == "core") and length == (unique | length) then length else error("Invalid targets") end' <<< "$TARGETS")
+          if (( count == 0 )); then
+            test "$HAS_TARGETS" = false
+            test "$VERIFY_RESULT" = skipped
+            echo "No Spring targets; verification skipped by selection."
+          else
+            test "$HAS_TARGETS" = true
+            test "$VERIFY_RESULT" = success
+          fi

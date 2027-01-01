@@ -1,0 +1,37 @@
+name: Spring CI (point)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      # 未知・横断変更はすべての基盤。不関係と確認済みの経路のみ除外する。
+      - '**'
+      - '!apps/storefront/**'
+      - '!apps/member-admin/**'
+      - '!apps/admin/**'
+      - '!apps/core-admin/**'
+      - '!services/member/**'
+      - '!services/product-master/**'
+      - '!services/inventory/**'
+      - '!services/ec/**'
+      - '!services/mock-psp/**'
+      - '!services/core/**'
+      - '!README.md'
+      - '!docs/ROADMAP.md'
+      - 'services/point/**'
+      - 'services/*/pom.xml'
+      - 'services/*/.mvn'
+      - 'services/*/.mvn/**'
+      - 'services/*/mvnw'
+      - 'services/*/mvnw.cmd'
+      - 'services/*/src/main/openapi'
+      - 'services/*/src/main/openapi/**'
+  push:
+    branches: [main]
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    uses: ./.github/workflows/spring-verify.yml
+    with:
+      service: point

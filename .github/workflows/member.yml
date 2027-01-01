@@ -1,97 +1,38 @@
-name: Spring CI
+name: Spring CI (member)
 on:
   pull_request:
     branches: [main]
     paths:
+      # 未知・横断変更はすべての基盤。不関係と確認済みの経路のみ除外する。
       - '**'
-      - '!apps/**'
+      - '!apps/storefront/**'
+      - '!apps/member-admin/**'
+      - '!apps/admin/**'
+      - '!apps/core-admin/**'
+      - '!services/product-master/**'
+      - '!services/inventory/**'
+      - '!services/ec/**'
+      - '!services/mock-psp/**'
+      - '!services/point/**'
+      - '!services/core/**'
+      - '!README.md'
+      - '!docs/ROADMAP.md'
+      - '!infra/local/kafka/**'
+      - 'services/member/**'
+      - 'services/*/pom.xml'
+      - 'services/*/.mvn'
+      - 'services/*/.mvn/**'
+      - 'services/*/mvnw'
+      - 'services/*/mvnw.cmd'
+      - 'services/*/src/main/openapi'
+      - 'services/*/src/main/openapi/**'
   push:
     branches: [main]
 permissions:
   contents: read
 
 jobs:
-  discover:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      targets: ${{ steps.select.outputs.targets }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - id: select
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          known=(member product-master inventory ec mock-psp point core)
-          targets=(member)
-          folders=$(git ls-tree -d --name-only "$BASE_SHA:services" && git ls-tree -d --name-only HEAD:services)
-          while IFS= read -r name; do
-            for known_target in "${known[@]}"; do
-              if [[ "$name" == "$known_target" ]]; then
-                continue 2
-              fi
-            done
-            echo "::error::Unknown services directory; update the CI matrix."
-            exit 1
-          done <<< "$folders"
-          for name in "${known[@]:1}"; do
-            if [[ -d services/$name ]] || git cat-file -e "$BASE_SHA:services/$name" 2>/dev/null; then
-              targets+=("$name")
-            fi
-          done
-          printf 'targets=%s\n' "$(jq -cn --args '$ARGS.positional' "${targets[@]}")" >> "$GITHUB_OUTPUT"
-
   verify:
-    needs: discover
-    strategy:
-      fail-fast: false
-      matrix:
-        service: ${{ fromJSON(needs.discover.outputs.targets) }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: services/${{ matrix.service }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Install Temurin 25.0.5.1+2
-        run: |
-          jdk=$(mktemp -d)
-          curl -fsSL --retry 2 'https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz' -o "$jdk/jdk.tar.gz"
-          echo "760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0  $jdk/jdk.tar.gz" | sha256sum -c
-          tar xzf "$jdk/jdk.tar.gz" -C "$jdk" --strip-components=1
-          echo "JAVA_HOME=$jdk" >> "$GITHUB_ENV"
-          echo "$jdk/bin" >> "$GITHUB_PATH"
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: hashFiles(format('services/{0}/src/main/openapi/**', matrix.service)) != ''
-        with:
-          node-version: '26.15.1'
-          package-manager-cache: false
-      - name: Prepare Spectral for OpenAPI
-        if: hashFiles(format('services/{0}/src/main/openapi/**', matrix.service)) != ''
-        run: |
-          npm install --prefix "$RUNNER_TEMP/spectral" --ignore-scripts @stoplight/spectral-cli@6.17.1
-          echo "MAVEN_ARGS=-Dharness.spectralPackage=$RUNNER_TEMP/spectral/node_modules/@stoplight/spectral-cli/package.json" >> "$GITHUB_ENV"
-      - name: Verify Java, Maven build, SQL and API contracts
-        run: ./mvnw -B -ntp clean verify
-      - run: ./smoke.sh
-
-  gate:
-    if: ${{ always() }}
-    needs: [discover, verify]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: Require all Spring checks
-        env:
-          DISCOVER_RESULT: ${{ needs.discover.result }}
-          VERIFY_RESULT: ${{ needs.verify.result }}
-        run: |
-          test "$DISCOVER_RESULT" = success
-          test "$VERIFY_RESULT" = success
+    uses: ./.github/workflows/spring-verify.yml
+    with:
+      service: member

@@ -2,6 +2,7 @@ package com.netakiryosuke.productmaster.domain.entity;
 
 import com.netakiryosuke.productmaster.domain.validation.CodePointLength;
 import com.netakiryosuke.productmaster.domain.validation.DomainValidator;
+import com.netakiryosuke.productmaster.domain.validation.NoControlCharacters;
 import com.netakiryosuke.productmaster.domain.valueobject.MasterStatus;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -14,9 +15,11 @@ public record Brand(
         UUID id,
         @NotBlank
         @CodePointLength(max = 64)
+        @NoControlCharacters
         String code,
         @NotBlank
         @CodePointLength(max = 100)
+        @NoControlCharacters
         String name,
         @NotNull
         MasterStatus status,

@@ -56,8 +56,8 @@
 | 2 | `content[].id` | 文字列 | サーバー生成内部ID、必須、uuid |
 | 3 | `content[].version` | 整数 | リソース版、必須、int64、0以上 |
 | 4 | `content[].updatedAt` | 文字列 | サーバー更新時刻、必須、date-time |
-| 5 | `content[].code` | 文字列 | 業務コード（不変）、必須、最小1文字、最大64文字 |
-| 6 | `content[].name` | 文字列 | 名称、必須、最小1文字、最大100文字 |
+| 5 | `content[].code` | 文字列 | 業務コード（不変）、必須、最小1文字、最大64文字、Unicode Cc不可 |
+| 6 | `content[].name` | 文字列 | 名称、必須、最小1文字、最大100文字、Unicode Cc不可 |
 | 7 | `content[].status` | 文字列 | 状態、必須、`ACTIVE` / `RETIRED` |
 | 8 | `page` | 整数 | 0始まりページ、必須、0以上 |
 | 9 | `size` | 整数 | ページサイズ、必須、1以上、100以下 |

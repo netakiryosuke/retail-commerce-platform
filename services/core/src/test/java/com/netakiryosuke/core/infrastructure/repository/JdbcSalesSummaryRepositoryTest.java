@@ -31,7 +31,7 @@ class JdbcSalesSummaryRepositoryTest {
         Mockito.when(salesSummaryDao.selectByMonth(businessDateFrom, businessDateTo)).thenReturn(List.of(row));
 
         // When
-        List<SalesSummary> summaries = repository.summarizeByMonth(businessDateFrom, businessDateTo);
+        List<SalesSummary> summaries = repository.findMonthlySummariesByBusinessDateBetween(businessDateFrom, businessDateTo);
 
         // Then
         Assertions.assertThat(summaries).containsExactly(new SalesSummary(
@@ -54,8 +54,8 @@ class JdbcSalesSummaryRepositoryTest {
 
         // When・Then
         Assertions.assertThatExceptionOfType(ArithmeticException.class)
-                .isThrownBy(() -> repository.summarizeByMonth(businessDateFrom, businessDateTo));
+                .isThrownBy(() -> repository.findMonthlySummariesByBusinessDateBetween(businessDateFrom, businessDateTo));
         Assertions.assertThatExceptionOfType(ArithmeticException.class)
-                .isThrownBy(() -> repository.summarizeByMonth(businessDateFrom, businessDateTo));
+                .isThrownBy(() -> repository.findMonthlySummariesByBusinessDateBetween(businessDateFrom, businessDateTo));
     }
 }

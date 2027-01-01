@@ -5,5 +5,5 @@ import java.time.LocalDate;
 import java.util.List;
 
 public interface SalesSummaryRepository {
-    List<SalesSummary> summarizeByMonth(LocalDate businessDateFrom, LocalDate businessDateTo);
+    List<SalesSummary> findMonthlySummariesByBusinessDateBetween(LocalDate businessDateFrom, LocalDate businessDateTo);
 }

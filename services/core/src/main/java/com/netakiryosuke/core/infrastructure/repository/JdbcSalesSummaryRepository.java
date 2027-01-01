@@ -23,7 +23,7 @@ public class JdbcSalesSummaryRepository implements SalesSummaryRepository {
     }
 
     @Override
-    public List<SalesSummary> summarizeByMonth(LocalDate businessDateFrom, LocalDate businessDateTo) {
+    public List<SalesSummary> findMonthlySummariesByBusinessDateBetween(LocalDate businessDateFrom, LocalDate businessDateTo) {
         Objects.requireNonNull(businessDateFrom);
         Objects.requireNonNull(businessDateTo);
         if (businessDateFrom.isAfter(businessDateTo)) {

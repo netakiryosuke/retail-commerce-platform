@@ -329,17 +329,17 @@ class JdbcReturnDocumentRepositoryIntegrationTest {
             try {
                 storeSale(fixture, sale);
                 storeReturn(fixture, sale, returned, 3);
-                Assertions.assertThat(summaries.summarizeByMonth(firstDay, secondDay))
+                Assertions.assertThat(summaries.findMonthlySummariesByBusinessDateBetween(firstDay, secondDay))
                         .containsExactly(december, january);
-                Assertions.assertThat(summaries.summarizeByMonth(firstDay, firstDay)).containsExactly(december);
-                Assertions.assertThat(summaries.summarizeByMonth(secondDay, secondDay)).containsExactly(january);
-                Assertions.assertThat(summaries.summarizeByMonth(firstDay.minusDays(1), firstDay.minusDays(1)))
+                Assertions.assertThat(summaries.findMonthlySummariesByBusinessDateBetween(firstDay, firstDay)).containsExactly(december);
+                Assertions.assertThat(summaries.findMonthlySummariesByBusinessDateBetween(secondDay, secondDay)).containsExactly(january);
+                Assertions.assertThat(summaries.findMonthlySummariesByBusinessDateBetween(firstDay.minusDays(1), firstDay.minusDays(1)))
                         .isEmpty();
             } finally {
                 status.setRollbackOnly();
             }
         });
-        Assertions.assertThat(summaries.summarizeByMonth(firstDay, secondDay)).isEmpty();
+        Assertions.assertThat(summaries.findMonthlySummariesByBusinessDateBetween(firstDay, secondDay)).isEmpty();
     }
 
     private static void await(CountDownLatch latch) {

@@ -176,7 +176,7 @@ SQL
     PRODUCT_MASTER_JDBC_TEST_USER=product_master_app \
     PRODUCT_MASTER_JDBC_TEST_PASSWORD="$PRODUCT_MASTER_PASSWORD" \
     PRODUCT_MASTER_JDBC_TEST_MARKER="$db_marker" \
-    ./mvnw -B -ntp -Dtest=JdbcProductPersistenceIntegrationTest,JdbcSkuCostRepositoryIntegrationTest,JdbcProductCategoryRepositoryIntegrationTest,ProductPersistenceFixtureIntegrationTest,JdbcMutationRecordStoreIntegrationTest test
+    ./mvnw -B -ntp -Dtest=JdbcProductPersistenceIntegrationTest,JdbcSkuCostRepositoryIntegrationTest,JdbcTaxRateRepositoryIntegrationTest,JdbcProductCategoryRepositoryIntegrationTest,ProductPersistenceFixtureIntegrationTest,JdbcMutationRecordStoreIntegrationTest test
 fi
 "${compose[@]}" restart product-master
 "${compose[@]}" up -d --wait --wait-timeout 180

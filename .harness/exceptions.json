@@ -2436,6 +2436,18 @@
       "approvedAt": "2027-01-01T14:39:57Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/356#issuecomment-8283401157",
       "reason": "#51/#354 承認済み税率マスタV4 migration SQLを既存Harness検査対象に追加。#356承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.check-scope-change",
+      "file": "services/product-master/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/executions/migrations/configuration/files",
+      "fingerprint": "ef63ca4a118204855f4ea942b7d03c67ca4a7ecc077cf38d2a3b68f57e149071",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T15:30:27Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/367#issuecomment-8284383095",
+      "reason": "#53/#366 承認済みheartbeat V5 migration SQLを既存Harness検査対象に追加。#367承認済み実測指紋のみ。"
     }
   ]
 }

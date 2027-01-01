@@ -1,16 +1,21 @@
 package com.netakiryosuke.mockpsp.configuration;
 
+import com.netakiryosuke.mockpsp.application.exception.MockVerificationNotFoundException;
 import com.netakiryosuke.mockpsp.application.exception.PaymentCustomerNotFoundException;
 import com.netakiryosuke.mockpsp.application.exception.PaymentMethodNotFoundException;
 import com.netakiryosuke.mockpsp.application.service.PaymentCustomerApplicationService;
+import com.netakiryosuke.mockpsp.domain.entity.MockVerification;
 import com.netakiryosuke.mockpsp.domain.entity.PaymentCustomer;
 import com.netakiryosuke.mockpsp.domain.entity.PaymentMethod;
+import com.netakiryosuke.mockpsp.domain.repository.MockVerificationRepository;
 import com.netakiryosuke.mockpsp.domain.repository.PaymentCustomerRepository;
 import com.netakiryosuke.mockpsp.domain.valueobject.MerchantCustomerReference;
 import com.netakiryosuke.mockpsp.domain.valueobject.MockInstrumentCode;
+import com.netakiryosuke.mockpsp.domain.valueobject.OperationDigest;
 import com.netakiryosuke.mockpsp.domain.valueobject.PaymentCustomerId;
 import com.netakiryosuke.mockpsp.domain.valueobject.PaymentMethodId;
 import com.netakiryosuke.mockpsp.domain.valueobject.PaymentMethodState;
+import com.netakiryosuke.mockpsp.domain.valueobject.VerificationId;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -57,11 +62,14 @@ class PaymentCustomerMethodSecurityTest {
     private PaymentCustomerRepository repository;
 
     @Autowired
+    private MockVerificationRepository mockVerificationRepository;
+
+    @Autowired
     private PlatformTransactionManager transactionManager;
 
     @BeforeEach
     void prepare() {
-        Mockito.reset(repository, transactionManager);
+        Mockito.reset(repository, mockVerificationRepository, transactionManager);
         Mockito.when(transactionManager.getTransaction(ArgumentMatchers.any(TransactionDefinition.class)))
                 .thenReturn(new SimpleTransactionStatus());
     }
@@ -277,6 +285,92 @@ class PaymentCustomerMethodSecurityTest {
         Mockito.verifyNoInteractions(repository, transactionManager);
     }
 
+    @Test
+    @DisplayName("確認状態照会は専用scopeと認証商店に限定し未使用・使用済みDomainを読取専用TXで返す")
+    void returnsOwnedVerification() {
+        // Given
+        authenticate("psp.method.verify");
+        VerificationId id = new VerificationId(UUID.fromString("00000000-0000-7000-8000-000000000004"));
+        PaymentMethodId methodId = new PaymentMethodId(UUID.fromString("00000000-0000-7000-8000-000000000003"));
+        MockVerification unused = MockVerification.issue(id, new OperationDigest("a".repeat(64)), "fixture-key", methodId, NOW);
+        MockVerification used = unused.consume(methodId, NOW);
+        Mockito.when(mockVerificationRepository.findByMerchantIdAndId(MERCHANT, id)).thenReturn(Optional.of(unused), Optional.of(used));
+        // When
+        MockVerification observedUnused = service.lookupVerification(id);
+        MockVerification observedUsed = service.lookupVerification(id);
+        // Then
+        Assertions.assertThat(observedUnused).isEqualTo(unused);
+        Assertions.assertThat(observedUnused.usedAt()).isNull();
+        Assertions.assertThat(observedUsed).isEqualTo(used);
+        Assertions.assertThat(observedUsed.usedAt()).isEqualTo(NOW);
+        Mockito.verify(mockVerificationRepository, Mockito.times(2)).findByMerchantIdAndId(MERCHANT, id);
+        Mockito.verifyNoMoreInteractions(mockVerificationRepository);
+        Mockito.verifyNoInteractions(repository);
+        Mockito.verify(transactionManager, Mockito.times(2)).getTransaction(ArgumentMatchers.argThat(
+                definition -> definition.isReadOnly()
+                        && definition.getIsolationLevel() == TransactionDefinition.ISOLATION_REPEATABLE_READ));
+    }
+
+    @Test
+    @DisplayName("確認状態照会は商店内に存在しないIDを固定の未観測例外で拒否する")
+    void rejectsUnobservedVerification() {
+        // Given
+        authenticate("psp.method.verify");
+        VerificationId id = new VerificationId(UUID.fromString("00000000-0000-7000-8000-000000000004"));
+        Mockito.when(mockVerificationRepository.findByMerchantIdAndId(MERCHANT, id)).thenReturn(Optional.empty());
+        // When
+        Throwable missing = Assertions.catchThrowable(() -> service.lookupVerification(id));
+        // Then
+        Assertions.assertThat(missing).isExactlyInstanceOf(MockVerificationNotFoundException.class)
+                .hasMessage("Mock verification not found");
+        Mockito.verify(mockVerificationRepository).findByMerchantIdAndId(MERCHANT, id);
+        Mockito.verifyNoMoreInteractions(mockVerificationRepository);
+        Mockito.verifyNoInteractions(repository);
+    }
+
+    @Test
+    @DisplayName("確認状態照会は指定IDと異なるRepository結果を拒否する")
+    void rejectsMismatchedVerificationId() {
+        // Given
+        authenticate("psp.method.verify");
+        VerificationId id = new VerificationId(UUID.fromString("00000000-0000-7000-8000-000000000004"));
+        VerificationId otherId = new VerificationId(UUID.fromString("00000000-0000-7000-8000-000000000005"));
+        PaymentMethodId methodId = new PaymentMethodId(UUID.fromString("00000000-0000-7000-8000-000000000003"));
+        MockVerification other = MockVerification.issue(otherId, new OperationDigest("a".repeat(64)), "fixture-key", methodId, NOW);
+        Mockito.when(mockVerificationRepository.findByMerchantIdAndId(MERCHANT, id)).thenReturn(Optional.of(other));
+        // When
+        Throwable failure = Assertions.catchThrowable(() -> service.lookupVerification(id));
+        // Then
+        Assertions.assertThat(failure).isExactlyInstanceOf(IllegalStateException.class)
+                .hasMessage("Stored verification scope mismatch");
+        Mockito.verify(mockVerificationRepository).findByMerchantIdAndId(MERCHANT, id);
+        Mockito.verifyNoMoreInteractions(mockVerificationRepository);
+        Mockito.verifyNoInteractions(repository);
+    }
+
+    @Test
+    @DisplayName("確認状態照会は未認証・手段照会・登録scope・別認証型をTX前に拒否する")
+    void deniesVerificationLookupBeforeTransaction() {
+        // Given
+        VerificationId id = new VerificationId(UUID.fromString("00000000-0000-7000-8000-000000000004"));
+        // When
+        Throwable unauthenticated = Assertions.catchThrowable(() -> service.lookupVerification(id));
+        authenticate("psp.method.read");
+        Throwable methodRead = Assertions.catchThrowable(() -> service.lookupVerification(id));
+        authenticate("psp.method.write");
+        Throwable methodWrite = Assertions.catchThrowable(() -> service.lookupVerification(id));
+        Jwt token = Jwt.withTokenValue("fixture-token").header("alg", "RS256").subject("fixture-sub").build();
+        SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(token,
+                List.of(new SimpleGrantedAuthority("SCOPE_psp.method.verify"))));
+        Throwable wrongType = Assertions.catchThrowable(() -> service.lookupVerification(id));
+        // Then
+        Assertions.assertThat(unauthenticated).isInstanceOf(AuthenticationException.class);
+        Assertions.assertThat(methodRead).isInstanceOf(AccessDeniedException.class);
+        Assertions.assertThat(methodWrite).isInstanceOf(AccessDeniedException.class);
+        Assertions.assertThat(wrongType).isInstanceOf(AccessDeniedException.class);
+        Mockito.verifyNoInteractions(mockVerificationRepository, repository, transactionManager);
+    }
+
     private static void authenticate(String scope) {
         PspTokenPolicy policy = new PspTokenPolicy(new PspSecurityProperties(true, ISSUER,
                 ISSUER + "/protocol/openid-connect/certs", "fixture-sub", MERCHANT), Clock.fixed(NOW, ZoneOffset.UTC));
@@ -297,13 +391,19 @@ class PaymentCustomerMethodSecurityTest {
         }
 
         @Bean
+        MockVerificationRepository mockVerificationRepository() {
+            return Mockito.mock(MockVerificationRepository.class);
+        }
+
+        @Bean
         PlatformTransactionManager transactionManager() {
             return Mockito.mock(PlatformTransactionManager.class);
         }
 
         @Bean
-        PaymentCustomerApplicationService service(PaymentCustomerRepository repository) {
-            return new PaymentCustomerApplicationService(repository);
+        PaymentCustomerApplicationService service(PaymentCustomerRepository repository,
+                MockVerificationRepository mockVerificationRepository) {
+            return new PaymentCustomerApplicationService(repository, mockVerificationRepository);
         }
     }
 }

@@ -1,6 +1,6 @@
 package com.netakiryosuke.mockpsp.infrastructure.security;
 
-import com.netakiryosuke.mockpsp.application.port.PspOperationDigestPort;
+import com.netakiryosuke.mockpsp.application.port.PspOperationDigester;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationId;
 import com.netakiryosuke.mockpsp.domain.valueobject.IdempotencyKey;
 import com.netakiryosuke.mockpsp.domain.valueobject.OperationDigest;
@@ -16,7 +16,7 @@ import java.util.UUID;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
-public final class HmacPspOperationDigester implements PspOperationDigestPort {
+public final class HmacPspOperationDigester implements PspOperationDigester {
     private static final String ALGORITHM = "HmacSHA256";
     private static final String FORMAT = "psp-operation/v1";
     private final SecretKeySpec secretKey;

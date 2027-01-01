@@ -2,6 +2,7 @@ package com.netakiryosuke.productmaster.infrastructure.dao;
 
 import com.netakiryosuke.productmaster.domain.entity.TaxRate;
 import com.netakiryosuke.productmaster.domain.valueobject.SalesForm;
+import com.netakiryosuke.productmaster.infrastructure.dto.TaxRateSearchRow;
 import jakarta.validation.ConstraintViolationException;
 import java.sql.Connection;
 import java.sql.ResultSet;
@@ -67,6 +68,67 @@ public class TaxRateDao {
                 .param("taxClassificationId", taxClassificationId)
                 .param("salesForm", salesForm.name())
                 .query(this::mapRate)
+                .list();
+    }
+
+    public List<TaxRateSearchRow> selectPage(UUID taxClassificationId, SalesForm salesForm,
+            LocalDate effectiveOn, int limit, long offset) {
+        return jdbcClient.sql("""
+                WITH matching AS (
+                    SELECT
+                        id,
+                        tax_classification_id,
+                        sales_form,
+                        rate_bps,
+                        effective_from,
+                        effective_to,
+                        version,
+                        updated_at
+                    FROM product_master.tax_rates
+                    WHERE (CAST(:taxClassificationId AS uuid) IS NULL
+                        OR tax_classification_id = CAST(:taxClassificationId AS uuid))
+                        AND (CAST(:salesForm AS varchar) IS NULL
+                            OR sales_form = CAST(:salesForm AS varchar))
+                        AND (CAST(:effectiveOn AS date) IS NULL
+                            OR (effective_from <= CAST(:effectiveOn AS date)
+                                AND (effective_to IS NULL OR effective_to > CAST(:effectiveOn AS date))))
+                ), totals AS (
+                    SELECT COUNT(*) AS total_elements
+                    FROM matching
+                ), page_rows AS (
+                    SELECT
+                        id,
+                        tax_classification_id,
+                        sales_form,
+                        rate_bps,
+                        effective_from,
+                        effective_to,
+                        version,
+                        updated_at
+                    FROM matching
+                    ORDER BY effective_from, id
+                    LIMIT :limit OFFSET :offset
+                )
+                SELECT
+                    totals.total_elements,
+                    page_rows.id,
+                    page_rows.tax_classification_id,
+                    page_rows.sales_form,
+                    page_rows.rate_bps,
+                    page_rows.effective_from,
+                    page_rows.effective_to,
+                    page_rows.version,
+                    page_rows.updated_at
+                FROM totals
+                LEFT JOIN page_rows ON TRUE
+                ORDER BY page_rows.effective_from, page_rows.id
+                """)
+                .param("taxClassificationId", taxClassificationId)
+                .param("salesForm", salesForm == null ? null : salesForm.name())
+                .param("effectiveOn", effectiveOn)
+                .param("limit", limit)
+                .param("offset", offset)
+                .query(TaxRateSearchRow.class)
                 .list();
     }
 

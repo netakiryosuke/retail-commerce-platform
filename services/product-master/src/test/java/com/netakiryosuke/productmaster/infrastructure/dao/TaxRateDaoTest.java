@@ -2,6 +2,7 @@ package com.netakiryosuke.productmaster.infrastructure.dao;
 
 import com.netakiryosuke.productmaster.domain.entity.TaxRate;
 import com.netakiryosuke.productmaster.domain.valueobject.SalesForm;
+import com.netakiryosuke.productmaster.infrastructure.dto.TaxRateSearchRow;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -107,6 +108,29 @@ class TaxRateDaoTest {
         Assertions.assertThat(insertFailure).isInstanceOf(IllegalStateException.class);
         Assertions.assertThat(updateFailure).isInstanceOf(IllegalStateException.class);
         Mockito.verifyNoInteractions(jdbcClient);
+    }
+
+    @Test
+    @DisplayName("未指定条件をNULLで束縛し空ページの総件数行を保持する")
+    void selectsPageCountWithoutRows() {
+        // Given
+        TaxRateSearchRow countRow = new TaxRateSearchRow(3L, null, null, null, null, null, null, null, null);
+        JdbcClient.MappedQuerySpec<TaxRateSearchRow> query = Mockito.mock();
+        Mockito.when(jdbcClient.sql(Mockito.anyString())).thenReturn(statement);
+        Mockito.when(statement.query(TaxRateSearchRow.class)).thenReturn(query);
+        Mockito.when(query.list()).thenReturn(List.of(countRow));
+
+        // When
+        List<TaxRateSearchRow> rows = taxRateDao.selectPage(null, null, null, 2, 4L);
+
+        // Then
+        Assertions.assertThat(rows).containsExactly(countRow);
+        Mockito.verify(statement).param("taxClassificationId", null);
+        Mockito.verify(statement).param("salesForm", null);
+        Mockito.verify(statement).param("effectiveOn", null);
+        Mockito.verify(statement).param("limit", 2);
+        Mockito.verify(statement).param("offset", 4L);
+        Mockito.verify(jdbcClient).sql(Mockito.contains("LEFT JOIN page_rows ON TRUE"));
     }
 
     private ResultSet storedRow() throws SQLException {

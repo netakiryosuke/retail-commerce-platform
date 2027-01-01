@@ -33,6 +33,22 @@ VALUES ('00000000-0000-4000-8000-000000000021', '00000000-0000-4000-8000-0000000
        ('00000000-0000-4000-8000-000000000022', '00000000-0000-4000-8000-000000000011', 9007199254740991,
         '2027-02-01T00:00:00Z', NULL, 0, now());
 
+INSERT INTO product_master.tax_classifications (id, code, name, status, version, updated_at)
+VALUES ('00000000-0000-4000-8000-000000000031', 'T2', '別税分類', 'ACTIVE', 0, now());
+
+INSERT INTO product_master.tax_rates (id, tax_classification_id, sales_form, rate_bps, effective_from,
+                                      effective_to, version, updated_at)
+VALUES ('00000000-0000-4000-8000-000000000041', '00000000-0000-4000-8000-000000000003',
+        'DELIVERY', 800, '2027-01-01', '2027-04-01', 0, now()),
+       ('00000000-0000-4000-8000-000000000042', '00000000-0000-4000-8000-000000000003',
+        'DELIVERY', 100, '2027-04-01', NULL, 0, now()),
+       ('00000000-0000-4000-8000-000000000043', '00000000-0000-4000-8000-000000000003',
+        'TAKEOUT', 0, '2027-04-01', NULL, 0, now()),
+       ('00000000-0000-4000-8000-000000000044', '00000000-0000-4000-8000-000000000003',
+        'DINE_IN', 10000, '2027-04-01', NULL, 0, now()),
+       ('00000000-0000-4000-8000-000000000045', '00000000-0000-4000-8000-000000000031',
+        'DELIVERY', 1000, '2027-04-01', NULL, 0, now());
+
 DO $$
 BEGIN
     IF (SELECT count(*) FROM product_master.skus) <> 7 THEN
@@ -100,6 +116,124 @@ BEGIN
         RAISE EXCEPTION 'Empty cost period was accepted';
     EXCEPTION WHEN check_violation THEN NULL;
     END;
+    IF (SELECT array_agg(attname::TEXT ORDER BY attnum) FROM pg_attribute
+        WHERE attrelid = 'product_master.tax_rates'::regclass AND attnum > 0 AND NOT attisdropped)
+        IS DISTINCT FROM ARRAY['id', 'tax_classification_id', 'sales_form', 'rate_bps', 'effective_from',
+                               'effective_to', 'version', 'updated_at']
+        OR (SELECT array_agg(format_type(atttypid, atttypmod) ORDER BY attnum) FROM pg_attribute
+        WHERE attrelid = 'product_master.tax_rates'::regclass AND attnum > 0 AND NOT attisdropped)
+        IS DISTINCT FROM ARRAY['uuid', 'uuid', 'character varying(16)', 'integer', 'date',
+                               'date', 'bigint', 'timestamp with time zone']
+        OR (SELECT array_agg(attname::TEXT ORDER BY attnum) FROM pg_attribute
+        WHERE attrelid = 'product_master.tax_rates'::regclass AND attnum > 0 AND NOT attisdropped AND NOT attnotnull)
+        IS DISTINCT FROM ARRAY['effective_to']
+        OR NOT EXISTS (
+            SELECT 1 FROM pg_constraint WHERE conrelid = 'product_master.tax_rates'::regclass
+                AND contype = 'p' AND conkey = ARRAY[1]::SMALLINT[]
+        ) THEN
+        RAISE EXCEPTION 'Published tax rate columns, types, nullability or primary key are inconsistent';
+    END IF;
+    IF (SELECT count(*) FROM product_master.tax_rates) <> 5 THEN
+        RAISE EXCEPTION 'Independent tax rate versions were not preserved';
+    END IF;
+    IF (SELECT rate_bps FROM product_master.tax_rates
+        WHERE tax_classification_id = '00000000-0000-4000-8000-000000000003'
+            AND sales_form = 'DELIVERY' AND effective_from <= DATE '2027-03-31'
+            AND (effective_to IS NULL OR effective_to > DATE '2027-03-31')) IS DISTINCT FROM 800
+        OR (SELECT rate_bps FROM product_master.tax_rates
+        WHERE tax_classification_id = '00000000-0000-4000-8000-000000000003'
+            AND sales_form = 'DELIVERY' AND effective_from <= DATE '2027-04-01'
+            AND (effective_to IS NULL OR effective_to > DATE '2027-04-01')) IS DISTINCT FROM 100 THEN
+        RAISE EXCEPTION 'Adjacent tax version boundary is inconsistent';
+    END IF;
+    UPDATE product_master.tax_rates SET rate_bps = 200, version = 1
+    WHERE id = '00000000-0000-4000-8000-000000000042';
+    IF (SELECT count(*) FROM product_master.tax_rates WHERE rate_bps = 200 AND version = 1) <> 1 THEN
+        RAISE EXCEPTION 'Tax rate runtime update was not preserved';
+    END IF;
+    BEGIN
+        UPDATE product_master.tax_rates SET effective_to = NULL
+        WHERE id = '00000000-0000-4000-8000-000000000041';
+        RAISE EXCEPTION 'Two open tax rate versions were accepted';
+    EXCEPTION WHEN unique_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE product_master.tax_rates SET effective_from = DATE '2027-01-01'
+        WHERE id = '00000000-0000-4000-8000-000000000042';
+        RAISE EXCEPTION 'Duplicate start for tax rate versions was accepted';
+    EXCEPTION WHEN unique_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE product_master.tax_rates SET effective_to = effective_from
+        WHERE id = '00000000-0000-4000-8000-000000000041';
+        RAISE EXCEPTION 'Empty tax rate period was accepted';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE product_master.tax_rates SET effective_to = DATE '2026-12-31'
+        WHERE id = '00000000-0000-4000-8000-000000000041';
+        RAISE EXCEPTION 'Reversed tax rate period was accepted';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE product_master.tax_rates SET rate_bps = -1
+        WHERE id = '00000000-0000-4000-8000-000000000041';
+        RAISE EXCEPTION 'Negative tax rate was accepted';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE product_master.tax_rates SET rate_bps = 10001
+        WHERE id = '00000000-0000-4000-8000-000000000041';
+        RAISE EXCEPTION 'Excessive tax rate was accepted';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE product_master.tax_rates SET tax_classification_id = '00000000-0000-4000-8000-000000000099'
+        WHERE id = '00000000-0000-4000-8000-000000000041';
+        RAISE EXCEPTION 'Unknown tax classification was accepted';
+    EXCEPTION WHEN foreign_key_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE product_master.tax_rates SET sales_form = 'UNKNOWN'
+        WHERE id = '00000000-0000-4000-8000-000000000041';
+        RAISE EXCEPTION 'Unknown sales form was accepted';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE product_master.tax_rates SET version = -1
+        WHERE id = '00000000-0000-4000-8000-000000000041';
+        RAISE EXCEPTION 'Negative tax rate version was accepted';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE product_master.tax_rates SET rate_bps = NULL
+        WHERE id = '00000000-0000-4000-8000-000000000041';
+        RAISE EXCEPTION 'Missing tax rate was accepted';
+    EXCEPTION WHEN not_null_violation THEN NULL;
+    END;
+    BEGIN
+        DELETE FROM product_master.tax_rates WHERE id = '00000000-0000-4000-8000-000000000041';
+        RAISE EXCEPTION 'Runtime tax rate deletion was accepted';
+    EXCEPTION WHEN insufficient_privilege THEN NULL;
+    END;
+    BEGIN
+        TRUNCATE product_master.tax_rates;
+        RAISE EXCEPTION 'Runtime tax rate truncation was accepted';
+    EXCEPTION WHEN insufficient_privilege THEN NULL;
+    END;
+    IF EXISTS (
+        SELECT 1
+        FROM pg_class relation
+        CROSS JOIN LATERAL aclexplode(coalesce(relation.relacl, acldefault('r', relation.relowner))) privilege
+        WHERE relation.oid = 'product_master.tax_rates'::regclass AND privilege.grantee = 0
+    ) OR has_table_privilege('product_master_cleanup', 'product_master.tax_rates', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
+        OR NOT EXISTS (
+            SELECT 1 FROM pg_class relation JOIN pg_roles owner_role ON owner_role.oid = relation.relowner
+            WHERE relation.oid = 'product_master.tax_rates'::regclass
+                AND owner_role.rolname = 'product_master_owner' AND relation.relreplident = 'd'
+        ) THEN
+        RAISE EXCEPTION 'Tax rate ACL, ownership or replication identity is inconsistent';
+    END IF;
     IF EXISTS (
         SELECT 1
         FROM pg_class relation

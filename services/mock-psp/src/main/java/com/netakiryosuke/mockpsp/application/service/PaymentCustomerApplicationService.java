@@ -1,0 +1,68 @@
+package com.netakiryosuke.mockpsp.application.service;
+
+import com.netakiryosuke.mockpsp.application.exception.PaymentCustomerNotFoundException;
+import com.netakiryosuke.mockpsp.configuration.PspAuthentication;
+import com.netakiryosuke.mockpsp.domain.entity.PaymentCustomer;
+import com.netakiryosuke.mockpsp.domain.repository.PaymentCustomerRepository;
+import com.netakiryosuke.mockpsp.domain.valueobject.MerchantCustomerReference;
+import com.netakiryosuke.mockpsp.domain.valueobject.PaymentCustomerId;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class PaymentCustomerApplicationService {
+    private final PaymentCustomerRepository paymentCustomerRepository;
+
+    public PaymentCustomerApplicationService(PaymentCustomerRepository paymentCustomerRepository) {
+        this.paymentCustomerRepository = paymentCustomerRepository;
+    }
+
+    @PreAuthorize("""
+            isAuthenticated() and authentication instanceof T(com.netakiryosuke.mockpsp.configuration.PspAuthentication) \
+            and hasAuthority('SCOPE_psp.customer.read')""")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public List<PaymentCustomer> search(MerchantCustomerReference merchantCustomerReference) {
+        String merchantId = currentMerchantId();
+        Optional<PaymentCustomer> observed = paymentCustomerRepository.findByMerchantIdAndMerchantCustomerReference(
+                merchantId, merchantCustomerReference);
+        if (observed.isEmpty()) {
+            return List.of();
+        }
+        PaymentCustomer customer = observed.orElseThrow();
+        if (!Objects.equals(merchantId, customer.merchantId())
+                || !merchantCustomerReference.equals(customer.merchantCustomerReference())) {
+            throw new IllegalStateException("Stored payment customer scope mismatch");
+        }
+        return List.of(customer);
+    }
+
+    @PreAuthorize("""
+            isAuthenticated() and authentication instanceof T(com.netakiryosuke.mockpsp.configuration.PspAuthentication) \
+            and hasAuthority('SCOPE_psp.customer.read')""")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public PaymentCustomer lookup(PaymentCustomerId paymentCustomerId) {
+        String merchantId = currentMerchantId();
+        PaymentCustomer customer = paymentCustomerRepository.findByMerchantIdAndId(merchantId, paymentCustomerId)
+                .orElseThrow(PaymentCustomerNotFoundException::new);
+        if (!Objects.equals(merchantId, customer.merchantId()) || !paymentCustomerId.equals(customer.id())) {
+            throw new IllegalStateException("Stored payment customer scope mismatch");
+        }
+        return customer;
+    }
+
+    private static String currentMerchantId() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (!(authentication instanceof PspAuthentication psp) || !psp.isAuthenticated()) {
+            throw new AccessDeniedException("PSP authentication is required");
+        }
+        return psp.getPrincipal();
+    }
+}

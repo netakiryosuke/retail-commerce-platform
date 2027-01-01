@@ -69,10 +69,10 @@ check_unauthorized /
 check_database() {
   docker compose exec -T db psql -U mock_psp_app -d mock_psp -Atc "
     SELECT COUNT(*) FROM public.flyway_schema_history
-    WHERE version IN ('1', '2') AND success AND installed_by = current_user
+    WHERE version IN ('1', '2', '3') AND success AND installed_by = current_user
       AND current_database() = 'mock_psp' AND current_schema() = 'mock_psp'
       AND NOT (SELECT rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls FROM pg_roles WHERE rolname = current_user)
-  " | grep -qx 2
+  " | grep -qx 3
 }
 check_database
 

@@ -2256,6 +2256,18 @@
       "approvedAt": "2027-01-01T10:44:39Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/291#issuecomment-8279198804",
       "reason": "#264 Binderのorigin/valueをSpring Boot failure analyzerに渡さない設定値秘匿。#291承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.check-scope-change",
+      "file": "services/inventory/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/executions/migrations/configuration/files",
+      "fingerprint": "ea06c22bb917f5a0998b5f29dd58bbb3ebeb4c3a1bc3d2a4706e375b78d0766f",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T11:26:33Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/279#issuecomment-8279945780",
+      "reason": "#52/#278 在庫残高・調整履歴V2 migration SQLを既存Harness検査対象に追加。#279承認済み実測指紋のみ。"
     }
   ]
 }

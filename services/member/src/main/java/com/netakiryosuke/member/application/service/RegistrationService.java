@@ -1,5 +1,6 @@
 package com.netakiryosuke.member.application.service;
 
+import com.github.f4b6a3.uuid.UuidCreator;
 import com.netakiryosuke.member.domain.entity.Member;
 import com.netakiryosuke.member.domain.entity.MemberIdentityLink;
 import com.netakiryosuke.member.domain.exception.MemberCodeConflictException;
@@ -8,6 +9,9 @@ import com.netakiryosuke.member.domain.repository.MemberRepository;
 import com.netakiryosuke.member.domain.valueobject.Consent;
 import com.netakiryosuke.member.domain.valueobject.Profile;
 import com.netakiryosuke.member.security.AuthenticatedIdentity;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.BiFunction;
@@ -16,28 +20,33 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class RegistrationService {
+    private final Clock clock;
     private final MemberRepository memberRepository;
     private final MemberIdentityLinkRepository memberIdentityLinkRepository;
 
-    public RegistrationService(MemberRepository memberRepository, MemberIdentityLinkRepository memberIdentityLinkRepository) {
+    public RegistrationService(MemberRepository memberRepository,
+                               MemberIdentityLinkRepository memberIdentityLinkRepository, Clock clock) {
+        this.clock = clock;
         this.memberRepository = memberRepository;
         this.memberIdentityLinkRepository = memberIdentityLinkRepository;
     }
 
     @Transactional
     public Member registerProvisional(AuthenticatedIdentity identity, Consent consent) {
-        return register(identity, (id, code) -> new Member.Provisional(id, code, 0, consent));
+        Consent accepted = consent.acceptAt(clock.instant().truncatedTo(ChronoUnit.MICROS));
+        return register(identity, accepted.acceptedAt(), (id, code) -> new Member.Provisional(id, code, 0, accepted));
     }
 
     @Transactional
     public Member registerFull(AuthenticatedIdentity identity, Consent consent, Profile profile) {
-        return register(identity, (id, code) -> new Member.Full(id, code, 0, consent, profile));
+        Consent accepted = consent.acceptAt(clock.instant().truncatedTo(ChronoUnit.MICROS));
+        return register(identity, accepted.acceptedAt(), (id, code) -> new Member.Full(id, code, 0, accepted, profile));
     }
 
-    private Member register(AuthenticatedIdentity identity,
+    private Member register(AuthenticatedIdentity identity, Instant registeredAt,
                             BiFunction<UUID, UUID, Member> factory) {
         Objects.requireNonNull(identity);
-        UUID memberId = UUID.randomUUID();
+        UUID memberId = UuidCreator.getTimeOrderedEpoch(registeredAt);
         for (int attempt = 1; ; attempt++) {
             Member savedMember;
             try {

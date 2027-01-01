@@ -4,6 +4,7 @@ import com.netakiryosuke.point.support.PointPersistenceFixture;
 import java.sql.SQLException;
 import java.sql.Types;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.UUID;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
@@ -75,6 +76,20 @@ class EarnRuleSchemaIntegrationTest {
     }
 
     @Test
+    @DisplayName("UTCとJSTで同じ瞬間を指定した期間も重複として拒否する")
+    void rejectsOverlapWithDifferentOffsets() {
+        // Given
+        OffsetDateTime japanStart = START.withOffsetSameInstant(ZoneOffset.ofHours(9));
+        OffsetDateTime japanEnd = NEXT.withOffsetSameInstant(ZoneOffset.ofHours(9));
+
+        // When・Then
+        reject("23P01", () -> {
+            insert(UUID.randomUUID(), key(), 0, 100, 1, START, NEXT, "fixture", "fixture");
+            insert(UUID.randomUUID(), key(), 0, 100, 1, japanStart, japanEnd, "fixture", "fixture");
+        });
+    }
+
+    @Test
     @DisplayName("採用済み版と将来版の期間重複を更新時にも拒否する")
     void rejectsOverlappingUpdate() {
         // Given
@@ -127,6 +142,32 @@ class EarnRuleSchemaIntegrationTest {
         reject("22001", () -> insert(id, key(), 0, 100, 1, START, NEXT, "𠮷".repeat(129), "fixture"));
         reject("23514", () -> insert(id, key(), 0, 100, 1, START, NEXT, "fixture", ""));
         reject("22001", () -> insert(id, key(), 0, 100, 1, START, NEXT, "fixture", "𠮷".repeat(65)));
+    }
+
+    @Test
+    @DisplayName("開始・終了にPostgreSQLの無限時刻を許さず終了未定はNULLで表す")
+    void rejectsInfiniteTimestamps() {
+        // Given
+        String finiteTime = "2031-01-01T00:00:00Z";
+
+        // When・Then
+        reject("23514", () -> insertTextPeriod("-infinity", finiteTime));
+        reject("23514", () -> insertTextPeriod(finiteTime, "infinity"));
+        reject("23514", () -> insertTextPeriod("infinity", null));
+    }
+
+    private void insertTextPeriod(String effectiveFrom, String effectiveTo) {
+        fixture.jdbcClient.sql("""
+                INSERT INTO point.earn_rules
+                    (id, version_code, revision, unit_yen, points, effective_from, effective_to, actor_ref, reason)
+                VALUES (:id, :versionCode, 0, 100, 1,
+                        CAST(:effectiveFrom AS TIMESTAMPTZ), CAST(:effectiveTo AS TIMESTAMPTZ), 'fixture', 'fixture')
+                """)
+                .param("id", UUID.randomUUID())
+                .param("versionCode", key())
+                .param("effectiveFrom", effectiveFrom)
+                .param("effectiveTo", effectiveTo, Types.VARCHAR)
+                .update();
     }
 
     private void reject(String sqlState, Runnable action) {

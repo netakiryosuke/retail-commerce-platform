@@ -1,0 +1,54 @@
+name: Spring service verification
+on:
+  workflow_call:
+    inputs:
+      service:
+        required: true
+        type: string
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: services/${{ inputs.service }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require known service and exact checkout
+        working-directory: .
+        env:
+          SERVICE: ${{ inputs.service }}
+        run: |
+          case "$SERVICE" in
+            member|product-master|inventory|ec|mock-psp|point|core) ;;
+            *) exit 1 ;;
+          esac
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Install Temurin 25.0.5.1+2
+        run: |
+          jdk=$(mktemp -d)
+          curl -fsSL --retry 2 'https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz' -o "$jdk/jdk.tar.gz"
+          echo "760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0  $jdk/jdk.tar.gz" | sha256sum -c
+          tar xzf "$jdk/jdk.tar.gz" -C "$jdk" --strip-components=1
+          echo "JAVA_HOME=$jdk" >> "$GITHUB_ENV"
+          echo "$jdk/bin" >> "$GITHUB_PATH"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: hashFiles(format('services/{0}/src/main/openapi/**', inputs.service)) != ''
+        with:
+          node-version: '26.15.1'
+          package-manager-cache: false
+      - name: Prepare Spectral for OpenAPI
+        if: hashFiles(format('services/{0}/src/main/openapi/**', inputs.service)) != ''
+        run: |
+          npm install --prefix "$RUNNER_TEMP/spectral" --ignore-scripts @stoplight/spectral-cli@6.17.1
+          echo "MAVEN_ARGS=-Dharness.spectralPackage=$RUNNER_TEMP/spectral/node_modules/@stoplight/spectral-cli/package.json" >> "$GITHUB_ENV"
+      - name: Verify Java, Maven build, SQL and API contracts
+        run: ./mvnw -B -ntp clean verify
+      - run: ./smoke.sh

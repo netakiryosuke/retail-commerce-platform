@@ -14,7 +14,7 @@
 
 同じPOST /membersに異なるRequestBodyの型（仮：同意のみ、本：同意＋プロフィール）。一つのControllerがbodyをoneOfで識別し、MemberRegistrationApplicationService.registerのオーバーロードへ。認証主体はApplicationService内で取得する。
 
-仮/直接本登録は同じREGISTER名前空間。新規登録時に現行受理規約版を検証し、同意時刻はサーバー確定。同一キー・入力の成功結果は初回成功から7日間、現在認可と会員版が一致すれば201・同じ会員ID/版・Location/ETagを返す。後の版変更・別入力・未削除期限切れ記録は409、退会/認可喪失403。元PII本文の複製はしない。
+仮/直接本登録は同じREGISTER名前空間。新規登録時に現行受理規約版を検証し、同意時刻はサーバー確定。同一キー・正規化済み登録業務入力（仮/本種別・規約版・販促同意・本登録Profile）の成功結果は初回成功から7日間、現在認可と会員版が一致すれば201・同じ会員ID/版・Location/ETagを返す。後の版変更・別業務入力・未削除期限切れ記録は409、退会/認可喪失403。元PII本文の複製はしない。
 
 閉域API。認可はApplicationServiceのMethod Security、画面表示に不要な情報はBFFで整形し、権限のない個人情報はAPI側で出力しない。[会員詳細設計](../../MEMBER_API_ERD_USECASES.md)
 
@@ -25,7 +25,7 @@
 | | 項目名 | 型 | 必須・書式 | 説明 |
 | --- | --- | --- | --- | --- |
 | 1 | `Authorization` | 文字列 | 必須、Bearer access token | 検証済みOAuth2アクセストークン |
-| 2 | `Idempotency-Key` | 文字列 | 必須、最小16文字、最大128文字 | 同一主体・操作に対して一意。同じpayloadのみ再送可 |
+| 2 | `Idempotency-Key` | 文字列 | 必須、最小16文字、最大128文字 | 同一主体・操作に対して一意。同じ正規化済み業務入力のみ再送可 |
 | 3 | `Content-Type` | 文字列 | 必須、application/json | リクエスト形式 |
 
 ### PathParameters

@@ -30,6 +30,9 @@ jobs:
       - name: Test App requests with a mock API
         run: node --test .github/app.test.mjs .github/roadmap.test.mjs
 
+      - name: Test native Spring filters and safety guards
+        run: node --test .github/ci-native-spring.test.mjs
+
   check-diff:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -73,6 +76,31 @@ jobs:
               (.properties.status == "PASS" or .properties.status == "WAIVED") and
               (.invocations | length == 1) and .invocations[0].executionSuccessful == true)
           ' "$report" > /dev/null
+      - name: Require complete known Spring inventory
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          known=(core ec inventory member mock-psp point product-master)
+          expected=$(mktemp)
+          actual=$(mktemp)
+          trap 'rm -f "$expected" "$actual"' EXIT
+          printf '%s\0' "${known[@]}" > "$expected"
+          for sha in "$BASE_SHA" "$HEAD_SHA" "$GITHUB_SHA"; do
+            [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+            git cat-file -e "$sha^{commit}"
+            git ls-tree --name-only -z "$sha:services" | LC_ALL=C sort -z > "$actual"
+            if ! cmp -s "$expected" "$actual"; then
+              echo "::error::Unexpected or deleted Spring service; update known inventory and workflow definitions."
+              exit 1
+            fi
+            for service in "${known[@]}"; do
+              test "$(git cat-file -t "$sha:services/$service")" = tree
+            done
+          done
       - name: Validate pull request size and rename boundaries
         if: ${{ github.event_name == 'pull_request' && !cancelled() }}
         shell: bash
@@ -90,14 +118,18 @@ jobs:
 
           # A rename can hide its old path from native filters. Reject moves across CI boundaries.
           ci_scope() {
-            local path=$1 service
+            local path=$1 service rest
             case "$path" in
-              apps/*) printf '%s\n' apps ;;
+              README.md|docs/ROADMAP.md) printf '%s\n' documentation ;;
+              infra/local/kafka/*) printf '%s\n' kafka ;;
+              apps/storefront/*|apps/member-admin/*|apps/admin/*|apps/core-admin/*) printf '%s\n' apps ;;
+              apps/*) printf '%s\n' unknown-app ;;
               services/*/*)
-                service=${path#services/}
-                service=${service%%/*}
-                case "$path" in
-                  services/*/src/main/openapi/*) printf 'services/%s/openapi\n' "$service" ;;
+                rest=${path#services/}
+                service=${rest%%/*}
+                case "${rest#*/}" in
+                  src/main/openapi|src/main/openapi/*) printf 'services/%s/openapi\n' "$service" ;;
+                  pom.xml|mvnw|mvnw.cmd|.mvn|.mvn/*) printf 'services/%s/build\n' "$service" ;;
                   *) printf 'services/%s\n' "$service" ;;
                 esac
                 ;;

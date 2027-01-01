@@ -2,6 +2,7 @@ package com.netakiryosuke.productmaster.domain.entity;
 
 import com.netakiryosuke.productmaster.domain.validation.CodePointLength;
 import com.netakiryosuke.productmaster.domain.validation.DomainValidator;
+import com.netakiryosuke.productmaster.domain.validation.NoControlCharacters;
 import com.netakiryosuke.productmaster.domain.valueobject.MasterStatus;
 import com.netakiryosuke.productmaster.domain.valueobject.StandardPrice;
 import jakarta.validation.Valid;
@@ -20,12 +21,15 @@ public record Sku(
         UUID productId,
         @NotBlank
         @CodePointLength(max = 64)
+        @NoControlCharacters
         String code,
         @Pattern(regexp = "(?:[0-9]{8}|[0-9]{13})")
         String jan,
         @CodePointLength(max = 64)
+        @NoControlCharacters
         String color,
         @CodePointLength(max = 64)
+        @NoControlCharacters
         String size,
         @NotNull
         UUID taxClassificationId,

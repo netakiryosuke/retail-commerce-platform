@@ -4,6 +4,8 @@ import com.netakiryosuke.core.domain.entity.SaleDocument;
 import com.netakiryosuke.core.domain.entity.SaleLine;
 import com.netakiryosuke.core.domain.valueobject.CostSnapshot;
 import com.netakiryosuke.core.domain.valueobject.ProductSnapshot;
+import com.netakiryosuke.core.infrastructure.dto.SaleDocumentRow;
+import com.netakiryosuke.core.infrastructure.dto.SaleLineRow;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -22,20 +24,6 @@ public class SaleDocumentDao {
 
     public SaleDocumentDao(JdbcClient jdbcClient) {
         this.jdbcClient = jdbcClient;
-    }
-
-    public record SaleDocumentRow(
-            UUID id, UUID orderId, UUID sourceShipmentId, UUID eventId,
-            LocalDate businessDate, OffsetDateTime occurredAt, OffsetDateTime postedAt,
-            long grossAmount, long discountAmount, long netAmount, long taxAmount, long cardAmount,
-            List<SaleLineRow> lines) {
-    }
-
-    public record SaleLineRow(
-            UUID id, UUID sourceLineId, String lineType, UUID skuId, UUID commonCategoryId,
-            String categoryName, String skuName, long quantity, long grossAmount, long discountAmount,
-            long netAmount, long taxAmount, long chargeAmount, long usedPoints, long earnedPoints,
-            int taxRateBasisPoints, long unitCost, UUID costVersionId, Long costVersion) {
     }
 
     public Optional<SaleDocumentRow> selectById(UUID id) {

@@ -2,9 +2,17 @@ package com.netakiryosuke.core.infrastructure.repository;
 
 import com.netakiryosuke.core.domain.entity.SaleDocument;
 import com.netakiryosuke.core.domain.entity.SaleLine;
+import com.netakiryosuke.core.domain.valueobject.CostSnapshot;
+import com.netakiryosuke.core.domain.valueobject.LedgerAmounts;
+import com.netakiryosuke.core.domain.valueobject.PostingTime;
+import com.netakiryosuke.core.domain.valueobject.ProductSnapshot;
+import com.netakiryosuke.core.domain.valueobject.SaleLineType;
 import com.netakiryosuke.core.infrastructure.dao.SaleDocumentDao;
-import com.netakiryosuke.core.support.SaleDocumentTestData;
+import com.netakiryosuke.core.infrastructure.dto.SaleDocumentRow;
+import com.netakiryosuke.core.infrastructure.dto.SaleLineRow;
 import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.assertj.core.api.Assertions;
@@ -22,8 +30,22 @@ class JdbcSaleDocumentRepositoryTest {
     @DisplayName("固定原価と明細を含む物理行から売上伝票集約を復元する")
     void restoresDomain() {
         // Given
-        SaleDocument expected = SaleDocumentTestData.document(NOW);
-        Mockito.when(saleDocumentDao.selectById(expected.id())).thenReturn(Optional.of(SaleDocumentTestData.row(expected)));
+        LedgerAmounts amounts = new LedgerAmounts(2200, 1, 1999, 200, 2199);
+        SaleLine line = new SaleLine(id(), UUID.randomUUID(), SaleLineType.PRODUCT,
+                new ProductSnapshot(UUID.randomUUID(), UUID.randomUUID(), "試験商品", "分類"), 2,
+                amounts, 1, 3, 1000, new CostSnapshot(UUID.randomUUID(), 7, 600));
+        SaleDocument expected = SaleDocument.post(id(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                PostingTime.recorded(NOW, NOW), amounts, List.of(line));
+        SaleDocumentRow row = new SaleDocumentRow(
+                expected.id(), expected.orderId(), expected.sourceShipmentId(), expected.eventId(),
+                expected.postingTime().businessDate(), NOW.atOffset(ZoneOffset.UTC), NOW.atOffset(ZoneOffset.UTC),
+                2200, 1, 1999, 200, 2199,
+                List.of(new SaleLineRow(
+                        line.id(), line.sourceLineId(), "PRODUCT", line.product().skuId(),
+                        line.product().commonCategoryId(), "分類", "試験商品", 2,
+                        2200, 1, 1999, 200, 2199, 1, 3, 1000, 600,
+                        line.cost().costVersionId(), 7L)));
+        Mockito.when(saleDocumentDao.selectById(expected.id())).thenReturn(Optional.of(row));
 
         // When
         Optional<SaleDocument> result = repository.findById(expected.id());
@@ -50,9 +72,22 @@ class JdbcSaleDocumentRepositoryTest {
     @DisplayName("伝票・明細を順に保存して読み直した集約を返す")
     void savesAndReloads() {
         // Given
-        SaleDocument document = SaleDocumentTestData.document(NOW);
-        SaleLine line = document.lines().getFirst();
-        Mockito.when(saleDocumentDao.selectById(document.id())).thenReturn(Optional.of(SaleDocumentTestData.row(document)));
+        LedgerAmounts amounts = new LedgerAmounts(2200, 1, 1999, 200, 2199);
+        SaleLine line = new SaleLine(id(), UUID.randomUUID(), SaleLineType.PRODUCT,
+                new ProductSnapshot(UUID.randomUUID(), UUID.randomUUID(), "試験商品", "分類"), 2,
+                amounts, 1, 3, 1000, new CostSnapshot(UUID.randomUUID(), 7, 600));
+        SaleDocument document = SaleDocument.post(id(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                PostingTime.recorded(NOW, NOW), amounts, List.of(line));
+        SaleDocumentRow row = new SaleDocumentRow(
+                document.id(), document.orderId(), document.sourceShipmentId(), document.eventId(),
+                document.postingTime().businessDate(), NOW.atOffset(ZoneOffset.UTC), NOW.atOffset(ZoneOffset.UTC),
+                2200, 1, 1999, 200, 2199,
+                List.of(new SaleLineRow(
+                        line.id(), line.sourceLineId(), "PRODUCT", line.product().skuId(),
+                        line.product().commonCategoryId(), "分類", "試験商品", 2,
+                        2200, 1, 1999, 200, 2199, 1, 3, 1000, 600,
+                        line.cost().costVersionId(), 7L)));
+        Mockito.when(saleDocumentDao.selectById(document.id())).thenReturn(Optional.of(row));
 
         // When
         SaleDocument saved = repository.save(document);
@@ -69,7 +104,12 @@ class JdbcSaleDocumentRepositoryTest {
     @DisplayName("伝票の追加が失敗した場合は明細追加と再取得を行わない")
     void rejectsFailedDocumentInsert() {
         // Given
-        SaleDocument document = SaleDocumentTestData.document(NOW);
+        LedgerAmounts amounts = new LedgerAmounts(2200, 1, 1999, 200, 2199);
+        SaleLine line = new SaleLine(id(), UUID.randomUUID(), SaleLineType.PRODUCT,
+                new ProductSnapshot(UUID.randomUUID(), UUID.randomUUID(), "試験商品", "分類"), 2,
+                amounts, 1, 3, 1000, new CostSnapshot(UUID.randomUUID(), 7, 600));
+        SaleDocument document = SaleDocument.post(id(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                PostingTime.recorded(NOW, NOW), amounts, List.of(line));
         Mockito.doThrow(new IllegalStateException("fixture conflict")).when(saleDocumentDao).insertDocument(document);
 
         // When・Then
@@ -82,7 +122,12 @@ class JdbcSaleDocumentRepositoryTest {
     @DisplayName("明細の追加が失敗した場合は成功結果を再取得しない")
     void rejectsFailedLineInsert() {
         // Given
-        SaleDocument document = SaleDocumentTestData.document(NOW);
+        LedgerAmounts amounts = new LedgerAmounts(2200, 1, 1999, 200, 2199);
+        SaleLine line = new SaleLine(id(), UUID.randomUUID(), SaleLineType.PRODUCT,
+                new ProductSnapshot(UUID.randomUUID(), UUID.randomUUID(), "試験商品", "分類"), 2,
+                amounts, 1, 3, 1000, new CostSnapshot(UUID.randomUUID(), 7, 600));
+        SaleDocument document = SaleDocument.post(id(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                PostingTime.recorded(NOW, NOW), amounts, List.of(line));
         Mockito.doThrow(new IllegalStateException("fixture conflict")).when(saleDocumentDao)
                 .insertLine(document.id(), document.lines().getFirst());
 
@@ -95,12 +140,21 @@ class JdbcSaleDocumentRepositoryTest {
     @DisplayName("新規売上伝票の正本IDが不正なら永続化を開始しない")
     void rejectsInvalidGeneratedId() {
         // Given
-        SaleDocument original = SaleDocumentTestData.document(NOW);
+        LedgerAmounts amounts = new LedgerAmounts(2200, 1, 1999, 200, 2199);
+        SaleLine line = new SaleLine(id(), UUID.randomUUID(), SaleLineType.PRODUCT,
+                new ProductSnapshot(UUID.randomUUID(), UUID.randomUUID(), "試験商品", "分類"), 2,
+                amounts, 1, 3, 1000, new CostSnapshot(UUID.randomUUID(), 7, 600));
+        SaleDocument original = SaleDocument.post(id(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                PostingTime.recorded(NOW, NOW), amounts, List.of(line));
         SaleDocument invalid = new SaleDocument(UUID.randomUUID(), original.orderId(), original.sourceShipmentId(),
                 original.eventId(), original.postingTime(), original.amounts(), original.lines());
 
         // When・Then
         Assertions.assertThatIllegalArgumentException().isThrownBy(() -> repository.save(invalid));
         Mockito.verifyNoInteractions(saleDocumentDao);
+    }
+
+    private static UUID id() {
+        return new UUID(0x0195f8ab12347000L, UUID.randomUUID().getLeastSignificantBits());
     }
 }

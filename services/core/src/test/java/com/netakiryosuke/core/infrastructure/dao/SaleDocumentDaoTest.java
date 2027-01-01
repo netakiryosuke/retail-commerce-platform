@@ -2,13 +2,19 @@ package com.netakiryosuke.core.infrastructure.dao;
 
 import com.netakiryosuke.core.domain.entity.SaleDocument;
 import com.netakiryosuke.core.domain.entity.SaleLine;
-import com.netakiryosuke.core.infrastructure.dao.SaleDocumentDao.SaleDocumentRow;
-import com.netakiryosuke.core.support.SaleDocumentTestData;
+import com.netakiryosuke.core.domain.valueobject.CostSnapshot;
+import com.netakiryosuke.core.domain.valueobject.LedgerAmounts;
+import com.netakiryosuke.core.domain.valueobject.PostingTime;
+import com.netakiryosuke.core.domain.valueobject.ProductSnapshot;
+import com.netakiryosuke.core.domain.valueobject.SaleLineType;
+import com.netakiryosuke.core.infrastructure.dto.SaleDocumentRow;
+import com.netakiryosuke.core.infrastructure.dto.SaleLineRow;
 import java.sql.ResultSet;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.assertj.core.api.Assertions;
@@ -30,8 +36,12 @@ class SaleDocumentDaoTest {
     @DisplayName("固定原価・税・ポイントを含む物理行を読み取る")
     void readsJoinedRows() throws Exception {
         // Given
-        SaleDocument expected = SaleDocumentTestData.document(NOW);
-        SaleLine line = expected.lines().getFirst();
+        LedgerAmounts amounts = new LedgerAmounts(2200, 1, 1999, 200, 2199);
+        SaleLine line = new SaleLine(id(), UUID.randomUUID(), SaleLineType.PRODUCT,
+                new ProductSnapshot(UUID.randomUUID(), UUID.randomUUID(), "試験商品", "分類"), 2,
+                amounts, 1, 3, 1000, new CostSnapshot(UUID.randomUUID(), 7, 600));
+        SaleDocument expected = SaleDocument.post(id(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                PostingTime.recorded(NOW, NOW), amounts, List.of(line));
         ResultSet rows = Mockito.mock(ResultSet.class);
         Mockito.when(rows.next()).thenReturn(true, false);
         Mockito.when(rows.getObject("document_id", UUID.class)).thenReturn(expected.id());
@@ -71,12 +81,21 @@ class SaleDocumentDaoTest {
                     ResultSetExtractor<Optional<SaleDocumentRow>> mapper = invocation.getArgument(0);
                     return mapper.extractData(rows);
                 });
+        SaleDocumentRow expectedRow = new SaleDocumentRow(
+                expected.id(), expected.orderId(), expected.sourceShipmentId(), expected.eventId(),
+                expected.postingTime().businessDate(), NOW.atOffset(ZoneOffset.UTC), NOW.atOffset(ZoneOffset.UTC),
+                2200, 1, 1999, 200, 2199,
+                List.of(new SaleLineRow(
+                        line.id(), line.sourceLineId(), "PRODUCT", line.product().skuId(),
+                        line.product().commonCategoryId(), "分類", "試験商品", 2,
+                        2200, 1, 1999, 200, 2199, 1, 3, 1000, 600,
+                        line.cost().costVersionId(), 7L)));
 
         // When
         Optional<SaleDocumentRow> result = saleDocumentDao.selectById(expected.id());
 
         // Then
-        Assertions.assertThat(result).contains(SaleDocumentTestData.row(expected));
+        Assertions.assertThat(result).contains(expectedRow);
         Mockito.verify(select).param("id", expected.id());
     }
 
@@ -105,8 +124,12 @@ class SaleDocumentDaoTest {
     @DisplayName("元受信照合と固定原価を束縛し伝票・明細を一件ずつ追加する")
     void insertsDocumentAndLine() {
         // Given
-        SaleDocument document = SaleDocumentTestData.document(NOW);
-        SaleLine line = document.lines().getFirst();
+        LedgerAmounts amounts = new LedgerAmounts(2200, 1, 1999, 200, 2199);
+        SaleLine line = new SaleLine(id(), UUID.randomUUID(), SaleLineType.PRODUCT,
+                new ProductSnapshot(UUID.randomUUID(), UUID.randomUUID(), "試験商品", "分類"), 2,
+                amounts, 1, 3, 1000, new CostSnapshot(UUID.randomUUID(), 7, 600));
+        SaleDocument document = SaleDocument.post(id(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                PostingTime.recorded(NOW, NOW), amounts, List.of(line));
         Mockito.when(jdbcClient.sql(Mockito.contains("INSERT INTO core.sale_documents"))).thenReturn(insertDocument);
         Mockito.when(jdbcClient.sql(Mockito.contains("INSERT INTO core.sale_lines"))).thenReturn(insertLine);
         Mockito.when(insertDocument.update()).thenReturn(1);
@@ -134,7 +157,12 @@ class SaleDocumentDaoTest {
     @DisplayName("同一注文の出荷受信がなく伝票追加がゼロ件なら拒否する")
     void rejectsNoDocumentInserted() {
         // Given
-        SaleDocument document = SaleDocumentTestData.document(NOW);
+        LedgerAmounts amounts = new LedgerAmounts(2200, 1, 1999, 200, 2199);
+        SaleLine line = new SaleLine(id(), UUID.randomUUID(), SaleLineType.PRODUCT,
+                new ProductSnapshot(UUID.randomUUID(), UUID.randomUUID(), "試験商品", "分類"), 2,
+                amounts, 1, 3, 1000, new CostSnapshot(UUID.randomUUID(), 7, 600));
+        SaleDocument document = SaleDocument.post(id(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                PostingTime.recorded(NOW, NOW), amounts, List.of(line));
         Mockito.when(jdbcClient.sql(Mockito.contains("INSERT INTO core.sale_documents"))).thenReturn(insertDocument);
         Mockito.when(insertDocument.update()).thenReturn(0);
 
@@ -147,7 +175,12 @@ class SaleDocumentDaoTest {
     @DisplayName("明細の更新件数が一件でなければ成功扱いしない")
     void rejectsUnexpectedLineCount() {
         // Given
-        SaleDocument document = SaleDocumentTestData.document(NOW);
+        LedgerAmounts amounts = new LedgerAmounts(2200, 1, 1999, 200, 2199);
+        SaleLine line = new SaleLine(id(), UUID.randomUUID(), SaleLineType.PRODUCT,
+                new ProductSnapshot(UUID.randomUUID(), UUID.randomUUID(), "試験商品", "分類"), 2,
+                amounts, 1, 3, 1000, new CostSnapshot(UUID.randomUUID(), 7, 600));
+        SaleDocument document = SaleDocument.post(id(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                PostingTime.recorded(NOW, NOW), amounts, List.of(line));
         Mockito.when(jdbcClient.sql(Mockito.contains("INSERT INTO core.sale_lines"))).thenReturn(insertLine);
         Mockito.when(insertLine.update()).thenReturn(0);
 
@@ -160,7 +193,12 @@ class SaleDocumentDaoTest {
     @DisplayName("DBの時刻精度を超える値を黙って丸めない")
     void rejectsTimestampPrecision() {
         // Given
-        SaleDocument document = SaleDocumentTestData.document(NOW.plusNanos(1));
+        LedgerAmounts amounts = new LedgerAmounts(2200, 1, 1999, 200, 2199);
+        SaleLine line = new SaleLine(id(), UUID.randomUUID(), SaleLineType.PRODUCT,
+                new ProductSnapshot(UUID.randomUUID(), UUID.randomUUID(), "試験商品", "分類"), 2,
+                amounts, 1, 3, 1000, new CostSnapshot(UUID.randomUUID(), 7, 600));
+        SaleDocument document = SaleDocument.post(id(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                PostingTime.recorded(NOW.plusNanos(1), NOW.plusNanos(1)), amounts, List.of(line));
         Mockito.when(jdbcClient.sql(Mockito.contains("INSERT INTO core.sale_documents"))).thenReturn(insertDocument);
 
         // When・Then
@@ -168,4 +206,7 @@ class SaleDocumentDaoTest {
         Mockito.verify(insertDocument, Mockito.never()).update();
     }
 
+    private static UUID id() {
+        return new UUID(0x0195f8ab12347000L, UUID.randomUUID().getLeastSignificantBits());
+    }
 }

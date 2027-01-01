@@ -1,0 +1,86 @@
+package com.netakiryosuke.ec.infrastructure.repository;
+
+import com.netakiryosuke.ec.domain.entity.Cart;
+import com.netakiryosuke.ec.domain.entity.CartItem;
+import com.netakiryosuke.ec.domain.valueobject.CartState;
+import com.netakiryosuke.ec.test.support.GuardedCartFixtureDataSource;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.assertj.core.api.Assertions;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+@EnabledIfEnvironmentVariable(named = "EC_CART_JDBC_TEST_ISOLATED", matches = "true")
+class JdbcCartRepositoryIntegrationTest {
+    private static final OffsetDateTime NOW = OffsetDateTime.parse("2027-01-01T00:00:00.123456Z");
+    private final GuardedCartFixtureDataSource dataSource = GuardedCartFixtureDataSource.create(
+            System.getenv("EC_CART_JDBC_TEST_URL"), System.getenv("EC_CART_JDBC_TEST_USER"),
+            System.getenv("EC_CART_JDBC_TEST_PASSWORD"), System.getenv("EC_CART_JDBC_TEST_MARKER"));
+    private final JdbcClient jdbcClient = JdbcClient.create(dataSource);
+    private final JdbcCartRepository repository = new JdbcCartRepository(jdbcClient);
+    private final TransactionTemplate transaction = new TransactionTemplate(new JdbcTransactionManager(dataSource));
+
+    @Test
+    @DisplayName("一つの実DB照会で親と明細の数量・版を落とさず復元する")
+    void restoresCartSnapshot() {
+        // Given
+        UUID cartId = UUID.randomUUID();
+        UUID memberId = UUID.randomUUID();
+        UUID first = UUID.fromString("018f0000-0000-7000-8000-000000000001");
+        UUID second = UUID.fromString("018f0000-0000-7000-8000-000000000002");
+        Cart expected = new Cart(cartId, memberId, CartState.CLAIMED, 4,
+                List.of(new CartItem(first, 2, 1), new CartItem(second, 9007199254740991L, 4)));
+
+        // When
+        Optional<Cart> result = transaction.execute(status -> {
+            // 試験行の作成と照会を同一TXに閉じ、試験結果に関わらずロールバックする。
+            status.setRollbackOnly();
+            Assertions.assertThat(jdbcClient.sql("""
+                    INSERT INTO ec.carts (id, owner_member_id, version, created_at, updated_at, state)
+                    VALUES (:id, :memberId, :version, :now, :now, 'CLAIMED')
+                    """).param("id", cartId).param("memberId", memberId).param("version", expected.version())
+                    .param("now", NOW).update()).isEqualTo(1);
+            for (CartItem item : expected.items().reversed()) {
+                Assertions.assertThat(jdbcClient.sql("""
+                        INSERT INTO ec.cart_items (cart_id, sku_id, quantity, line_version)
+                        VALUES (:cartId, :skuId, :quantity, :lineVersion)
+                        """).param("cartId", cartId).param("skuId", item.skuId())
+                        .param("quantity", item.quantity()).param("lineVersion", item.lineVersion()).update()).isEqualTo(1);
+            }
+
+            return repository.findById(cartId);
+        });
+
+        // Then
+        Assertions.assertThat(result).contains(expected);
+    }
+
+    @Test
+    @DisplayName("所有証明を持つ匿名カートの明細なし状態を復元し証明そのものを返さない")
+    void restoresAnonymousEmptyCart() {
+        // Given
+        UUID cartId = UUID.randomUUID();
+        Cart expected = new Cart(cartId, null, CartState.ACTIVE, 0, List.of());
+
+        // When
+        List<Optional<Cart>> results = transaction.execute(status -> {
+            status.setRollbackOnly();
+            Assertions.assertThat(jdbcClient.sql("""
+                    INSERT INTO ec.carts (id, capability_hash, capability_key_version, version, created_at, updated_at, state)
+                    VALUES (:id, :digest, :keyVersion, 0, :now, :now, 'ACTIVE')
+                    """).param("id", cartId).param("digest", "a".repeat(64)).param("keyVersion", "fixture")
+                    .param("now", NOW).update()).isEqualTo(1);
+
+            return List.of(repository.findById(cartId), repository.findById(UUID.randomUUID()));
+        });
+
+        // Then
+        Assertions.assertThat(results).containsExactly(Optional.of(expected), Optional.empty());
+    }
+}

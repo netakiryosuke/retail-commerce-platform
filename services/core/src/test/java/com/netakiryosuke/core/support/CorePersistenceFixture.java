@@ -1,5 +1,6 @@
 package com.netakiryosuke.core.support;
 
+import com.netakiryosuke.core.infrastructure.dao.SaleDocumentDao;
 import com.netakiryosuke.core.infrastructure.repository.JdbcSaleDocumentRepository;
 import javax.sql.DataSource;
 import org.springframework.aop.framework.ProxyFactory;
@@ -20,7 +21,7 @@ public final class CorePersistenceFixture {
                 System.getenv("CORE_JDBC_TEST_USER"), System.getenv("CORE_JDBC_TEST_PASSWORD"), marker);
         jdbcClient = JdbcClient.create(dataSource);
         DataSourceTransactionManager transactionManager = new DataSourceTransactionManager(dataSource);
-        ProxyFactory proxyFactory = new ProxyFactory(new JdbcSaleDocumentRepository(jdbcClient));
+        ProxyFactory proxyFactory = new ProxyFactory(new JdbcSaleDocumentRepository(new SaleDocumentDao(jdbcClient)));
         proxyFactory.setProxyTargetClass(true);
         proxyFactory.addAdvice(new TransactionInterceptor(transactionManager, new AnnotationTransactionAttributeSource()));
         repository = (JdbcSaleDocumentRepository) proxyFactory.getProxy();

@@ -1,7 +1,9 @@
 package com.netakiryosuke.member.configuration;
 
 import com.netakiryosuke.member.presentation.MemberProblemDetails;
+import com.netakiryosuke.member.security.CustomerCurrentnessFilter;
 import com.netakiryosuke.member.security.CustomerJwt;
+import com.netakiryosuke.member.security.KeycloakCustomerIdentityProvider;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
@@ -19,6 +21,9 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import tools.jackson.databind.json.JsonMapper;
 
 @Configuration(proxyBeanMethods = false)
@@ -27,8 +32,10 @@ class SecurityConfiguration {
     @Bean
     @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
     SecurityFilterChain memberSecurityFilterChain(HttpSecurity http,
-            @CustomerJwt ObjectProvider<JwtDecoder> jwtDecoders, JsonMapper jsonMapper)
+            @CustomerJwt ObjectProvider<JwtDecoder> jwtDecoders,
+            ObjectProvider<KeycloakCustomerIdentityProvider> identityProviders, JsonMapper jsonMapper)
             throws Exception {
+        RequestMatcher memberRead = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/members/{memberid}");
         http.csrf(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
@@ -42,7 +49,7 @@ class SecurityConfiguration {
                                 reject(request, response, HttpStatus.FORBIDDEN, jsonMapper)))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/members/{memberid}").hasAuthority("SCOPE_member.read")
+                        .requestMatchers(memberRead).hasAuthority("SCOPE_member.read")
                         .anyRequest().denyAll());
         JwtDecoder decoder = jwtDecoders.getIfAvailable();
         if (decoder != null) {
@@ -52,6 +59,9 @@ class SecurityConfiguration {
                             reject(request, response, HttpStatus.UNAUTHORIZED, jsonMapper))
                     .accessDeniedHandler((request, response, exception) ->
                             reject(request, response, HttpStatus.FORBIDDEN, jsonMapper)));
+            http.addFilterAfter(new CustomerCurrentnessFilter(memberRead, identityProviders.getObject(),
+                    (request, response, exception) -> reject(request, response, HttpStatus.SERVICE_UNAVAILABLE, jsonMapper)),
+                    AuthorizationFilter.class);
         }
         return http.build();
     }

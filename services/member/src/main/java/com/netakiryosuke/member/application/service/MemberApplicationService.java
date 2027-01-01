@@ -13,9 +13,8 @@ import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
-import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @ConditionalOnProperty(prefix = "member.security.customer", name = "issuer")
@@ -23,39 +22,29 @@ public class MemberApplicationService {
     private final AuthenticatedIdentityProvider authenticatedIdentityProvider;
     private final MemberIdentityLinkRepository memberIdentityLinkRepository;
     private final MemberRepository memberRepository;
-    private final TransactionTemplate readTransaction;
 
     public MemberApplicationService(AuthenticatedIdentityProvider authenticatedIdentityProvider,
-            MemberIdentityLinkRepository memberIdentityLinkRepository, MemberRepository memberRepository,
-            PlatformTransactionManager transactionManager) {
+            MemberIdentityLinkRepository memberIdentityLinkRepository, MemberRepository memberRepository) {
         this.authenticatedIdentityProvider = authenticatedIdentityProvider;
         this.memberIdentityLinkRepository = memberIdentityLinkRepository;
         this.memberRepository = memberRepository;
-        this.readTransaction = new TransactionTemplate(transactionManager);
-        readTransaction.setReadOnly(true);
-        readTransaction.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
     }
 
-    @PreAuthorize("hasAuthority('SCOPE_member.read')")
+    @PreAuthorize("hasAuthority('SCOPE_member.read')"
+            + " and authentication instanceof T(com.netakiryosuke.member.security.VerifiedCustomerAuthentication)")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Member lookup(UUID memberId) {
         AuthenticatedIdentityProvider.VerifiedCustomer customer = authenticatedIdentityProvider.current();
-        return readOwnedMember(customer.identity(), memberId);
+        return lookupOwnedMember(customer.identity(), memberId);
     }
 
-    @PreAuthorize("hasAuthority('SCOPE_member.read')")
+    @PreAuthorize("hasAuthority('SCOPE_member.read')"
+            + " and authentication instanceof T(com.netakiryosuke.member.security.VerifiedCustomerAuthentication)")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Optional<VerifiedEmail> lookupVerifiedEmail(UUID memberId) {
         AuthenticatedIdentityProvider.VerifiedCustomer customer = authenticatedIdentityProvider.current();
-        readOwnedMember(customer.identity(), memberId);
+        lookupOwnedMember(customer.identity(), memberId);
         return Optional.of(customer.verifiedEmail());
-    }
-
-    private Member readOwnedMember(AuthenticatedIdentity identity, UUID memberId) {
-        // IdPへの通信中にDB接続を保持しないため、現在資格確認の後でトランザクションを開始する。
-        Member member = readTransaction.execute(status -> lookupOwnedMember(identity, memberId));
-        if (member == null) {
-            throw new IdentityUnavailableException();
-        }
-        return member;
     }
 
     private Member lookupOwnedMember(AuthenticatedIdentity identity, UUID memberId) {

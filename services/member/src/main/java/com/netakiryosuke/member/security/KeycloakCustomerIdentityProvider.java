@@ -28,7 +28,14 @@ public final class KeycloakCustomerIdentityProvider implements AuthenticatedIden
     @Override
     public VerifiedCustomer current() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (!(authentication instanceof JwtAuthenticationToken jwtAuthentication) || !authentication.isAuthenticated()) {
+        if (!(authentication instanceof VerifiedCustomerAuthentication verified) || !verified.isAuthenticated()) {
+            throw new AccessDeniedException("認証主体を確認できません");
+        }
+        return verified.customer();
+    }
+
+    public VerifiedCustomer verify(JwtAuthenticationToken jwtAuthentication) {
+        if (!jwtAuthentication.isAuthenticated()) {
             throw new AccessDeniedException("認証主体を確認できません");
         }
         String issuer = jwtAuthentication.getToken().getClaimAsString("iss");

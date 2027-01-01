@@ -48,6 +48,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -55,6 +56,8 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionStatus;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -111,6 +114,11 @@ class MemberRestControllerTest {
         CURRENT_EMAIL.set("fixture@example.test");
         MALFORMED.set(false);
         REDIRECT_HITS.set(0);
+        TransactionStatus transactionStatus = Mockito.mock(TransactionStatus.class);
+        Mockito.when(transactionManager.getTransaction(Mockito.any(TransactionDefinition.class))).thenAnswer(invocation -> {
+            Assertions.assertThat(USERINFO_CALLS.get()).isPositive();
+            return transactionStatus;
+        });
         Mockito.when(identityRepository.findByIssuerAndSubject(ISSUER, SUBJECT))
                 .thenReturn(Optional.of(new MemberIdentityLink(ISSUER, SUBJECT, MEMBER_ID)));
         Mockito.when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(
@@ -149,9 +157,16 @@ class MemberRestControllerTest {
                 }
                 """));
         Assertions.assertThat(response.body()).doesNotContain(SUBJECT, token);
-        Assertions.assertThat(USERINFO_CALLS.get()).isEqualTo(2);
+        Assertions.assertThat(USERINFO_CALLS.get()).isEqualTo(1);
         Mockito.verify(identityRepository, Mockito.times(2)).findByIssuerAndSubject(ISSUER, SUBJECT);
         Mockito.verify(memberRepository, Mockito.times(2)).findById(MEMBER_ID);
+        ArgumentCaptor<TransactionDefinition> definitions = ArgumentCaptor.forClass(TransactionDefinition.class);
+        Mockito.verify(transactionManager, Mockito.times(2)).getTransaction(definitions.capture());
+        Assertions.assertThat(definitions.getAllValues()).allSatisfy(definition -> {
+            Assertions.assertThat(definition.isReadOnly()).isTrue();
+            Assertions.assertThat(definition.getIsolationLevel()).isEqualTo(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        });
+        Mockito.verify(transactionManager, Mockito.times(2)).commit(Mockito.any(TransactionStatus.class));
     }
 
     @Test
@@ -197,47 +212,62 @@ class MemberRestControllerTest {
                 }
                 """));
         Assertions.assertThat(response.body()).doesNotContain(SUBJECT, token);
-        Assertions.assertThat(USERINFO_CALLS.get()).isEqualTo(2);
+        Assertions.assertThat(USERINFO_CALLS.get()).isEqualTo(1);
         Mockito.verify(identityRepository, Mockito.times(2)).findByIssuerAndSubject(ISSUER, SUBJECT);
         Mockito.verify(memberRepository, Mockito.times(2)).findById(MEMBER_ID);
     }
 
     @Test
-    @DisplayName("次のHTTPリクエストでは以前の現在資格確認を再利用しない")
+    @DisplayName("次のHTTPリクエストでメールが変更されていれば以前の確認済み値を再利用しない")
     void separateRequestsReverifyCurrentIdentity() throws Exception {
         // Given
         String token = accessToken("member-api", "storefront", "openid email member.read");
-        Assertions.assertThat(request(MEMBER_ID, token).statusCode()).isEqualTo(200);
-        USERINFO_STATUS.set(401);
+        HttpResponse<String> first = request(MEMBER_ID, token);
+        CURRENT_EMAIL.set("next@example.test");
+
         // When
-        HttpResponse<String> response = request(MEMBER_ID, token);
+        HttpResponse<String> second = request(MEMBER_ID, token);
+
         // Then
-        assertProblem(response, 403, "FORBIDDEN", "Forbidden", "The requested operation is not permitted.");
-        Assertions.assertThat(USERINFO_CALLS.get()).isEqualTo(3);
-        Mockito.verify(memberRepository, Mockito.times(2)).findById(MEMBER_ID);
+        Assertions.assertThat(first.statusCode()).isEqualTo(200);
+        Assertions.assertThat(second.statusCode()).isEqualTo(200);
+        Assertions.assertThat(JSON_MAPPER.readTree(first.body()).path("verifiedEmail").asString())
+                .isEqualTo("fixture@example.test");
+        Assertions.assertThat(JSON_MAPPER.readTree(second.body()).path("verifiedEmail").asString())
+                .isEqualTo("next@example.test");
+        Assertions.assertThat(USERINFO_CALLS.get()).isEqualTo(2);
+        Mockito.verify(memberRepository, Mockito.times(4)).findById(MEMBER_ID);
     }
 
     @Test
-    @DisplayName("会員照会後に現在資格を失った場合はメールも会員情報も返さない")
-    void currentnessFailureBeforeEmailDiscardsResponse() throws Exception {
+    @DisplayName("認証時点に有効なリクエストは一度だけ照会しその後の失効は次のリクエストで拒否する")
+    void revocationAfterCurrentnessCheckRejectsNextRequest() throws Exception {
         // Given
         String token = accessToken("member-api", "storefront", "openid email member.read");
         USERINFO_REJECT_AFTER.set(1);
 
         // When
-        HttpResponse<String> response = request(MEMBER_ID, token);
+        HttpResponse<String> first = request(MEMBER_ID, token);
+        HttpResponse<String> second = request(MEMBER_ID, token);
 
         // Then
-        assertProblem(response, 403, "FORBIDDEN", "Forbidden", "The requested operation is not permitted.");
+        Assertions.assertThat(first.statusCode()).isEqualTo(200);
+        Assertions.assertThat(JSON_MAPPER.readTree(first.body()).path("verifiedEmail").asString())
+                .isEqualTo("fixture@example.test");
+        assertProblem(second, 403, "FORBIDDEN", "Forbidden", "The requested operation is not permitted.");
         Assertions.assertThat(USERINFO_CALLS.get()).isEqualTo(2);
-        Mockito.verify(identityRepository).findByIssuerAndSubject(ISSUER, SUBJECT);
-        Mockito.verify(memberRepository).findById(MEMBER_ID);
+        Mockito.verify(identityRepository, Mockito.times(2)).findByIssuerAndSubject(ISSUER, SUBJECT);
+        Mockito.verify(memberRepository, Mockito.times(2)).findById(MEMBER_ID);
+        Mockito.verify(transactionManager, Mockito.times(2)).getTransaction(Mockito.any(TransactionDefinition.class));
     }
 
     @Test
-    @DisplayName("未認証・別audience/client・権限なし・改ざん署名をIdP照会前に拒否する")
+    @DisplayName("未認証・期限切れ・別audience/client・権限なし・改ざん署名をIdP照会前に拒否する")
     void rejectedTokensNeverLookup() throws Exception {
         // Given
+        Instant now = Clock.systemUTC().instant();
+        String expired = accessToken("member-api", "storefront", "openid email member.read",
+                now.minusSeconds(120), now.minusSeconds(60));
         String wrongAudience = accessToken("member-admin-api", "storefront", "openid email member.read");
         String wrongClient = accessToken("member-api", "member-admin", "openid email member.read");
         String noRead = accessToken("member-api", "storefront", "openid email");
@@ -245,10 +275,10 @@ class MemberRestControllerTest {
         String tampered = signed.substring(0, signed.lastIndexOf('.') + 1) + "AA";
         // When
         List<HttpResponse<String>> responses = List.of(request(MEMBER_ID, null),
-                request(MEMBER_ID, wrongAudience), request(MEMBER_ID, wrongClient),
+                request(MEMBER_ID, expired), request(MEMBER_ID, wrongAudience), request(MEMBER_ID, wrongClient),
                 request(MEMBER_ID, noRead), request(MEMBER_ID, tampered));
         // Then
-        Assertions.assertThat(responses.stream().map(HttpResponse::statusCode)).containsExactly(401, 401, 401, 403, 401);
+        Assertions.assertThat(responses.stream().map(HttpResponse::statusCode)).containsExactly(401, 401, 401, 401, 403, 401);
         for (HttpResponse<String> response : responses) {
             if (response.statusCode() == 401) {
                 assertProblem(response, 401, "UNAUTHORIZED", "Unauthorized", "Authentication is required.");
@@ -256,10 +286,10 @@ class MemberRestControllerTest {
             } else {
                 assertProblem(response, 403, "FORBIDDEN", "Forbidden", "The requested operation is not permitted.");
             }
-            Assertions.assertThat(response.body()).doesNotContain(wrongAudience, wrongClient, noRead, tampered);
+            Assertions.assertThat(response.body()).doesNotContain(expired, wrongAudience, wrongClient, noRead, tampered);
         }
         Assertions.assertThat(USERINFO_CALLS.get()).isZero();
-        Mockito.verifyNoInteractions(identityRepository, memberRepository);
+        Mockito.verifyNoInteractions(transactionManager, identityRepository, memberRepository);
     }
 
     @Test
@@ -302,7 +332,8 @@ class MemberRestControllerTest {
         assertProblem(unverified, 403, "FORBIDDEN", "Forbidden", "The requested operation is not permitted.");
         assertProblem(mismatched, 503, "DEPENDENCY_UNAVAILABLE", "Service Unavailable", "A required service is unavailable.");
         assertProblem(unavailable, 503, "DEPENDENCY_UNAVAILABLE", "Service Unavailable", "A required service is unavailable.");
-        Mockito.verifyNoInteractions(identityRepository, memberRepository);
+        Assertions.assertThat(USERINFO_CALLS.get()).isEqualTo(4);
+        Mockito.verifyNoInteractions(transactionManager, identityRepository, memberRepository);
     }
 
     @Test
@@ -328,6 +359,29 @@ class MemberRestControllerTest {
         Assertions.assertThat(emailFailure).isInstanceOf(AccessDeniedException.class);
         Assertions.assertThat(USERINFO_CALLS.get()).isZero();
         Mockito.verifyNoInteractions(identityRepository, memberRepository);
+    }
+
+    @Test
+    @DisplayName("scopeのみ持つ未確認の認証コンテキストでは直接サービスを呼んでもDBやIdPを使わない")
+    void methodSecurityRejectsUnverifiedCurrentness() {
+        // Given
+        SecurityContext context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
+                "fixture", "synthetic", List.of(new SimpleGrantedAuthority("SCOPE_member.read"))));
+        SecurityContextHolder.setContext(context);
+
+        // When
+        Throwable failure;
+        try {
+            failure = Assertions.catchThrowable(() -> memberApplicationService.lookup(MEMBER_ID));
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+
+        // Then
+        Assertions.assertThat(failure).isInstanceOf(AccessDeniedException.class);
+        Assertions.assertThat(USERINFO_CALLS.get()).isZero();
+        Mockito.verifyNoInteractions(transactionManager, identityRepository, memberRepository);
     }
 
     @Test
@@ -444,10 +498,15 @@ class MemberRestControllerTest {
 
     private static String accessToken(String audience, String client, String scope) throws Exception {
         Instant now = Clock.systemUTC().instant();
+        return accessToken(audience, client, scope, now.minusSeconds(1), now.plusSeconds(120));
+    }
+
+    private static String accessToken(String audience, String client, String scope, Instant issuedAt, Instant expiresAt)
+            throws Exception {
         String header = encoded(JSON_MAPPER.writeValueAsBytes(Map.of("alg", "RS256", "typ", "JWT", "kid", "fixture")));
         String claims = encoded(JSON_MAPPER.writeValueAsBytes(Map.of(
                 "iss", ISSUER, "sub", SUBJECT, "aud", List.of(audience), "azp", client, "typ", "Bearer",
-                "scope", scope, "sid", "fixture-session", "iat", now.minusSeconds(1).getEpochSecond(), "exp", now.plusSeconds(120).getEpochSecond())));
+                "scope", scope, "sid", "fixture-session", "iat", issuedAt.getEpochSecond(), "exp", expiresAt.getEpochSecond())));
         String signed = header + "." + claims;
         Signature signature = Signature.getInstance("SHA256withRSA");
         signature.initSign(KEY_PAIR.getPrivate());

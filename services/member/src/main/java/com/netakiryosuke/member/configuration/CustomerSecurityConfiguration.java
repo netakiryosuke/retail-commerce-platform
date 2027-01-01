@@ -1,6 +1,5 @@
 package com.netakiryosuke.member.configuration;
 
-import com.netakiryosuke.member.security.AuthenticatedIdentityProvider;
 import com.netakiryosuke.member.security.CustomerJwt;
 import com.netakiryosuke.member.security.CustomerJwtValidator;
 import com.netakiryosuke.member.security.KeycloakCustomerIdentityProvider;
@@ -34,7 +33,7 @@ class CustomerSecurityConfiguration {
     }
 
     @Bean
-    AuthenticatedIdentityProvider authenticatedIdentityProvider(CustomerIssuerProperties properties) {
+    KeycloakCustomerIdentityProvider authenticatedIdentityProvider(CustomerIssuerProperties properties) {
         RestClient client = RestClient.builder().requestFactory(requestFactory()).build();
         return new KeycloakCustomerIdentityProvider(properties.issuer(), properties.userInfoUri(), client);
     }

@@ -108,4 +108,66 @@ class EcPriceTest {
         Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
                 new EcPrice(priceId, ecProductId, skuId, 100, PriceType.INCLUSIVE, FROM, TO, MAX + 1));
     }
+
+    @Test
+    @DisplayName("内税価格は通常配送の税率が変わっても保存済み税込額を維持する")
+    void retainsInclusiveReferenceAmount() {
+        // Given
+        EcPrice ecPrice = new EcPrice(priceId, ecProductId, skuId, 1080, PriceType.INCLUSIVE, FROM, TO, 0);
+
+        // When
+        // Then
+        Assertions.assertThat(ecPrice.unroundedReferenceTaxIncludedYen(800)).isEqualByComparingTo("1080");
+        Assertions.assertThat(ecPrice.unroundedReferenceTaxIncludedYen(100)).isEqualByComparingTo("1080");
+        Assertions.assertThat(ecPrice.amount()).isEqualTo(1080);
+    }
+
+    @Test
+    @DisplayName("外税価格は税抜額を維持して通常配送税率を正確に加算する")
+    void calculatesExclusiveReferenceAmount() {
+        // Given
+        EcPrice ecPrice = new EcPrice(priceId, ecProductId, skuId, 1000, PriceType.EXCLUSIVE, FROM, TO, 0);
+
+        // When
+        // Then
+        Assertions.assertThat(ecPrice.unroundedReferenceTaxIncludedYen(800)).isEqualByComparingTo("1080");
+        Assertions.assertThat(ecPrice.unroundedReferenceTaxIncludedYen(100)).isEqualByComparingTo("1010");
+        Assertions.assertThat(ecPrice.amount()).isEqualTo(1000);
+    }
+
+    @Test
+    @DisplayName("参考計算の外税端数を勝手に丸めず、税率ゼロと最大税率でも正確な中間値を保持する")
+    void retainsExactUnroundedAmount() {
+        // Given
+        EcPrice fractional = new EcPrice(priceId, ecProductId, skuId, 101, PriceType.EXCLUSIVE, FROM, TO, 0);
+        EcPrice maximum = new EcPrice(priceId, ecProductId, skuId, MAX, PriceType.EXCLUSIVE, FROM, TO, 0);
+        EcPrice free = new EcPrice(priceId, ecProductId, skuId, 0, PriceType.EXCLUSIVE, FROM, TO, 0);
+
+        // When
+        // Then
+        Assertions.assertThat(fractional.unroundedReferenceTaxIncludedYen(800)).isEqualByComparingTo("109.08");
+        Assertions.assertThat(fractional.unroundedReferenceTaxIncludedYen(0)).isEqualByComparingTo("101");
+        Assertions.assertThat(maximum.unroundedReferenceTaxIncludedYen(10000))
+                .isEqualByComparingTo("18014398509481982");
+        Assertions.assertThat(free.unroundedReferenceTaxIncludedYen(10000)).isEqualByComparingTo("0");
+    }
+
+    @Test
+    @DisplayName("通常配送の採用税率が許容範囲外なら内税・外税とも計算を拒否する")
+    void rejectsInvalidReferenceTaxRate() {
+        // Given
+        EcPrice inclusive = new EcPrice(priceId, ecProductId, skuId, 100, PriceType.INCLUSIVE, FROM, TO, 0);
+        EcPrice exclusive = new EcPrice(priceId, ecProductId, skuId, 100, PriceType.EXCLUSIVE, FROM, TO, 0);
+
+        // When
+        // Then
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                inclusive.unroundedReferenceTaxIncludedYen(-1));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                inclusive.unroundedReferenceTaxIncludedYen(10001));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                exclusive.unroundedReferenceTaxIncludedYen(-1));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                exclusive.unroundedReferenceTaxIncludedYen(10001));
+    }
 }

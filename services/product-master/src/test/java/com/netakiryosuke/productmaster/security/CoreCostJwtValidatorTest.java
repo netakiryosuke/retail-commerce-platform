@@ -1,0 +1,91 @@
+package com.netakiryosuke.productmaster.security;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+import org.springframework.security.oauth2.jwt.Jwt;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class CoreCostJwtValidatorTest {
+    private static final String ISSUER = "https://idp.example.invalid/realms/m2m";
+    private static final Instant NOW = Instant.parse("2027-01-01T00:00:00Z");
+    private final CoreCostJwtValidator validator =
+            new CoreCostJwtValidator(ISSUER, Set.of("fixture-service-account"), Clock.fixed(NOW, ZoneOffset.UTC));
+
+    @Test
+    void acceptsExactServiceAccountAndScope() {
+        // Given
+        Jwt jwt = token(Map.of());
+
+        // When
+        var result = validator.validate(jwt);
+
+        // Then
+        assertThat(result.hasErrors()).isFalse();
+    }
+
+    @Test
+    void rejectsForeignClaimsAndMixedAudience() {
+        // Given
+        List<Map<String, Object>> invalidClaims = List.of(
+                Map.of("iss", "https://idp.example.invalid/realms/staff"),
+                Map.of("iss", "https://idp.example.invalid/realms/customer"),
+                Map.of("azp", "ec-psp"),
+                Map.of("sub", "another-account"),
+                Map.of("aud", List.of("product-api")),
+                Map.of("aud", List.of("product-internal", "product-api")),
+                Map.of("scope", "core.cost.read product.cost.read"),
+                Map.of("scope", "core.cost.read.other"),
+                Map.of("scope", List.of("core.cost.read")),
+                Map.of("typ", "ID"));
+
+        // When
+        var results = invalidClaims.stream().map(claims -> validator.validate(token(claims))).toList();
+
+        // Then
+        assertThat(results).allMatch(result -> result.hasErrors());
+    }
+
+    @Test
+    void rejectsTemporalViolationsWithoutSkew() {
+        // Given
+        List<Map<String, Object>> invalidClaims = List.of(
+                Map.of("iat", NOW.plusSeconds(1)),
+                Map.of("exp", NOW),
+                Map.of("exp", NOW.plusSeconds(300)),
+                Map.of("nbf", NOW.plusSeconds(1)));
+
+        // When
+        var results = invalidClaims.stream().map(claims -> validator.validate(token(claims))).toList();
+
+        // Then
+        assertThat(results).allMatch(result -> result.hasErrors());
+    }
+
+    @Test
+    void rejectsPreviouslyValidTokenAfterAllowlistRemoval() {
+        // Given
+        CoreCostJwtValidator revoked = new CoreCostJwtValidator(ISSUER, Set.of(), Clock.fixed(NOW, ZoneOffset.UTC));
+
+        // When
+        var result = revoked.validate(token(Map.of()));
+
+        // Then
+        assertThat(result.hasErrors()).isTrue();
+    }
+
+    private Jwt token(Map<String, Object> overrides) {
+        return Jwt.withTokenValue("fixture").header("alg", "RS256")
+                .issuer(ISSUER).subject("fixture-service-account")
+                .audience(List.of("product-internal"))
+                .issuedAt(NOW.minusSeconds(1)).expiresAt(NOW.plusSeconds(299))
+                .claim("typ", "Bearer").claim("azp", "core-product-cost")
+                .claim("scope", "core.cost.read")
+                .claims(claims -> claims.putAll(overrides)).build();
+    }
+}

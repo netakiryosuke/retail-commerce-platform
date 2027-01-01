@@ -1,0 +1,73 @@
+package com.netakiryosuke.productmaster.configuration;
+
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.net.URI;
+import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.web.SecurityFilterChain;
+import tools.jackson.databind.json.JsonMapper;
+
+@Configuration(proxyBeanMethods = false)
+@EnableMethodSecurity
+class SecurityConfiguration {
+    @Bean
+    @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+    SecurityFilterChain productSecurityFilterChain(HttpSecurity http, ObjectProvider<JwtDecoder> jwtDecoders,
+            JsonMapper jsonMapper) throws Exception {
+        http.csrf(AbstractHttpConfigurer::disable)
+                .formLogin(AbstractHttpConfigurer::disable)
+                .httpBasic(AbstractHttpConfigurer::disable)
+                .logout(AbstractHttpConfigurer::disable)
+                .requestCache(AbstractHttpConfigurer::disable)
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .exceptionHandling(errors -> errors
+                        .authenticationEntryPoint((request, response, exception) ->
+                                reject(response, HttpStatus.UNAUTHORIZED, jsonMapper))
+                        .accessDeniedHandler((request, response, exception) ->
+                                reject(response, HttpStatus.FORBIDDEN, jsonMapper)))
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
+                        .anyRequest().denyAll());
+        JwtDecoder decoder = jwtDecoders.getIfAvailable();
+        if (decoder != null) {
+            http.oauth2ResourceServer(resource -> resource
+                    .jwt(jwt -> jwt.decoder(decoder))
+                    .authenticationEntryPoint((request, response, exception) ->
+                            reject(response, HttpStatus.UNAUTHORIZED, jsonMapper))
+                    .accessDeniedHandler((request, response, exception) ->
+                            reject(response, HttpStatus.FORBIDDEN, jsonMapper)));
+        }
+        return http.build();
+    }
+
+    private void reject(HttpServletResponse response, HttpStatus status, JsonMapper jsonMapper) throws IOException {
+        response.setStatus(status.value());
+        if (status == HttpStatus.UNAUTHORIZED) {
+            response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
+        }
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+        response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, status == HttpStatus.UNAUTHORIZED
+                ? "Authentication is required." : "The requested operation is not permitted.");
+        problem.setType(URI.create("about:blank"));
+        problem.setTitle(status.getReasonPhrase());
+        problem.setInstance(URI.create("urn:uuid:" + UUID.randomUUID()));
+        problem.setProperty("code", status.name());
+        problem.setProperty("correlationId", UUID.randomUUID().toString());
+        jsonMapper.writeValue(response.getOutputStream(), problem);
+    }
+}

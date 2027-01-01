@@ -2280,6 +2280,18 @@
       "approvedAt": "2027-01-01T10:35:46Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/289#issuecomment-8279056362",
       "reason": "#74/#288 承認済みM2M認証のためBoot管理OAuth2 Resource Server starterを追加。#289承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.check-scope-change",
+      "file": "services/point/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/executions/migrations/configuration/files",
+      "fingerprint": "5ed7fa8491c8ba767765491a43cb05d6cae7a09fc71498cc6270773caa9c149f",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T13:06:52Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/325#issuecomment-8281659350",
+      "reason": "#86/#324 承認済み予約・原資履歴V3 migration SQLを既存Harness検査対象へ追加。#325承認済み実測指紋のみ。"
     }
   ]
 }

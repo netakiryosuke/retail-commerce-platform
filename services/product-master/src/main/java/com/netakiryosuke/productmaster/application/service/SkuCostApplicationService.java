@@ -24,7 +24,7 @@ public class SkuCostApplicationService {
         this.skuCostRepository = skuCostRepository;
     }
 
-    @PreAuthorize("@coreCostMethodAuthorization.canLookup(authentication)")
+    @PreAuthorize("@coreCostMethodAuthorization.canLookup()")
     @Transactional(readOnly = true)
     public List<SkuCost> lookupEffectiveCosts(List<SkuId> skuIds, Instant shipmentOccurredAt) {
         if (skuIds == null || skuIds.isEmpty() || skuIds.size() > MAX_BATCH_SIZE

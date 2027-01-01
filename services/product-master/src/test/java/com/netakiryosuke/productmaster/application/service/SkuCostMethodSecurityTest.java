@@ -140,11 +140,24 @@ class SkuCostMethodSecurityTest {
         CoreCostMethodAuthorization missingIssuer = new CoreCostMethodAuthorization(new MockEnvironment());
         CoreCostMethodAuthorization emptyAllowlist = new CoreCostMethodAuthorization(new MockEnvironment()
                 .withProperty("product.security.core-cost.issuer", ISSUER));
-        JwtAuthenticationToken authentication = token(Map.of(), AUTHORITY);
+        authenticate(token(Map.of(), AUTHORITY));
 
         // When・Then
-        Assertions.assertThat(missingIssuer.canLookup(authentication)).isFalse();
-        Assertions.assertThat(emptyAllowlist.canLookup(authentication)).isFalse();
+        Assertions.assertThat(missingIssuer.canLookup()).isFalse();
+        Assertions.assertThat(emptyAllowlist.canLookup()).isFalse();
+    }
+
+    @Test
+    @DisplayName("信頼設定があってもSecurityContextに認証がなければ明示拒否する")
+    void deniesEmptySecurityContext() {
+        // Given
+        SecurityContextHolder.clearContext();
+        CoreCostMethodAuthorization authorization = new CoreCostMethodAuthorization(new MockEnvironment()
+                .withProperty("product.security.core-cost.issuer", ISSUER)
+                .withProperty("product.security.core-cost.subjects[0]", SUBJECT));
+
+        // When・Then
+        Assertions.assertThat(authorization.canLookup()).isFalse();
     }
 
     private void assertDenied() {

@@ -5,6 +5,7 @@ import java.time.Clock;
 import java.util.Objects;
 import org.springframework.core.env.Environment;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Component;
 
@@ -21,7 +22,8 @@ public class CoreCostMethodAuthorization {
         }
     }
 
-    public boolean canLookup(Authentication authentication) {
+    public boolean canLookup() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         return validator != null && authentication instanceof JwtAuthenticationToken token
                 && token.isAuthenticated()
                 && token.getAuthorities().stream().anyMatch(authority ->

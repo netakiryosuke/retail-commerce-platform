@@ -18,6 +18,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.BadJwtException;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -64,8 +65,14 @@ class StaffCostJwtDecoderTest {
 
         // When
         // Then
-        assertThat(decoder.decode(read).getSubject()).isEqualTo("fixture-subject");
-        assertThat(decoder.decode(write).getAudience()).containsExactly("product-api");
+        Jwt readToken = decoder.decode(read);
+        Jwt writeToken = decoder.decode(write);
+        assertThat(readToken.getSubject()).isEqualTo("fixture-subject");
+        assertThat(writeToken.getAudience()).containsExactly("product-api");
+        assertThat(StaffCostClaim.READ.matches(readToken, ISSUER)).isTrue();
+        assertThat(StaffCostClaim.WRITE.matches(readToken, ISSUER)).isFalse();
+        assertThat(StaffCostClaim.WRITE.matches(writeToken, ISSUER)).isTrue();
+        assertThat(StaffCostClaim.READ.matches(writeToken, ISSUER)).isFalse();
     }
 
     @Test

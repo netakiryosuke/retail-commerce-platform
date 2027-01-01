@@ -35,10 +35,37 @@ docker compose up -d --wait --wait-timeout 180
 url="http://$(docker compose port mock-psp 8080)"
 echo '専用DBへの接続と初回マイグレーションが成功し、状態だけを返す'
 test "$(curl -fsS "$url/actuator/health")" = '{"status":"UP"}'
-test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/actuator/env")" = 404
+check_unauthorized() {
+  curl -sS -i "$url$1" | python3 -c '
+import json
+import sys
+import uuid
+
+head, separator, body = sys.stdin.read().replace("\r\n", "\n").partition("\n\n")
+assert separator
+status, *header_lines = head.splitlines()
+assert status.split()[1] == "401"
+headers = dict((name.lower(), value.strip()) for name, value in
+               (line.split(":", 1) for line in header_lines))
+assert headers["content-type"].split(";", 1)[0] == "application/problem+json"
+assert headers["www-authenticate"] == "Bearer"
+assert headers["cache-control"] == "no-store"
+problem = json.loads(body)
+assert set(problem) == {"type", "title", "status", "detail", "instance", "code", "correlationId"}
+assert problem["type"] == "about:blank"
+assert problem["title"] == "Unauthorized"
+assert problem["status"] == 401
+assert problem["detail"] == "Authentication is required."
+assert problem["code"] == "UNAUTHORIZED"
+assert problem["instance"].startswith("urn:uuid:")
+assert uuid.UUID(problem["instance"].removeprefix("urn:uuid:")).version == 4
+assert uuid.UUID(problem["correlationId"]).version == 4
+'
+}
+check_unauthorized /actuator/env
 test "$(docker inspect -f '{{len .HostConfig.PortBindings}}' "$(docker compose ps -q db)")" = 0
 test "$(docker inspect -f '{{range index .HostConfig.PortBindings "8080/tcp"}}{{.HostIp}}{{end}}' "$(docker compose ps -q mock-psp)")" = 127.0.0.1
-test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/")" = 404
+check_unauthorized /
 check_database() {
   docker compose exec -T db psql -U mock_psp_app -d mock_psp -Atc "
     SELECT COUNT(*) FROM public.flyway_schema_history

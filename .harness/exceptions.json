@@ -1781,18 +1781,6 @@
       "module": "services/mock-psp",
       "ruleId": "layered.four-layers",
       "file": "pom.xml",
-      "target": "com.netakiryosuke.mockpsp.application",
-      "fingerprint": "f0ddf05e25d589b350d6b6b001234f42138e5479022aa839ce87e39ef763b8e0",
-      "disposition": "accepted",
-      "approvedBy": "netakiryosuke",
-      "approvedAt": "2026-12-31T22:50:33Z",
-      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/259#issuecomment-8267355183",
-      "reason": "#251/#258 現時点で未実装の層のみの一時限定例外。該当層の初回実装PRで必ず撤去する。#259承認済み実測指紋のみ。"
-    },
-    {
-      "module": "services/mock-psp",
-      "ruleId": "layered.four-layers",
-      "file": "pom.xml",
       "target": "com.netakiryosuke.mockpsp.presentation",
       "fingerprint": "1f4992ae33f955b2e39085a60757eb95d28959c79cf1a79287ca2470ea9331ae",
       "disposition": "accepted",
@@ -2280,6 +2268,18 @@
       "approvedAt": "2027-01-01T12:30:02Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/314#issuecomment-8281016302",
       "reason": "#31/#299 V4冪等成功記録migration SQLを既存Harness検査対象に追加。#314承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.direct-dependency-change",
+      "file": "services/mock-psp/pom.xml",
+      "target": "org.springframework.boot:spring-boot-starter-security-oauth2-resource-server:jar: (追加前) → (managed)",
+      "fingerprint": "a647a9d9e3d56bd24c766a41c8a8164c8c40e8d495c31c3f7247e9c08234cf14",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T10:35:46Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/289#issuecomment-8279056362",
+      "reason": "#74/#288 承認済みM2M認証のためBoot管理OAuth2 Resource Server starterを追加。#289承認済み実測指紋のみ。"
     }
   ]
 }

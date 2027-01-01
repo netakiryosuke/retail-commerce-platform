@@ -29,3 +29,9 @@ docker compose down
 DB はホストに公開しません。Compose のプロジェクト固有ネットワーク・ボリュームと専用 DB `mock_psp`、非スーパーユーザーロール `mock_psp_app` を使用し、Flyway が専用スキーマを作成します。初期化後に既存ボリュームを再利用する際は初回と同じパスワードが必要です。資格情報はローカル専用であり他サービスや外部 PSP のものを使用しません。
 
 HTTP 公開ポートの既定値はループバックの 8084、コンテナ内は 8080 で、状態のみのヘルスを返します。業務 API やその他のアクチュエータエンドポイントは公開しません。smoke.sh は別の一時 Compose プロジェクトで Flyway の適用履歴、専用 DB/ロール、権限、再起動、非公開範囲を確認して試験用ボリュームを片付けます。
+
+## M2M認可・オーソリ照会（UC09/10）
+
+既定では機械認証を無効化し、GETヘルス以外のHTTPパスを拒否する。業務HTTP APIは未実装。承認済み [M2M契約](../../docs/PSP_M2M_SECURITY_PROPOSAL.md) に従い、実環境の認証設定は `PSP_SECURITY_ENABLED`、`PSP_SECURITY_ISSUER`、`PSP_SECURITY_JWK_SET_URI`、`PSP_SECURITY_SUBJECT`、`PSP_SECURITY_MERCHANT_ID` で環境から管理する。issuerは `/realms/m2m` の信頼済み正確なURLとし、HTTPSを使用する（隔離されたループバック試験だけHTTP可）。登録無効化は全インスタンスの設定を無効化して再起動し、既発行tokenが拒否されることを確認する。
+
+UC09/10は認証済み商店、操作scope、exact検索を強制する。参照時刻から実効状態を計算するだけで、DBや確認tokenを変更しない。実Keycloakでの発行token種別・claim・mapper・鍵rotation・失効検証は有効化前に必要。

@@ -15,6 +15,7 @@ SOURCE = ROOT / "services/product-master"
 CATALOG = HERE.parent / "replica-contract"
 SUB_DB = "ec_subscriber_contract_fixture"
 SUB_OWNER = "ec_subscriber_fixture_owner"
+SUB_OPERATOR = "ec_subscriber_fixture_operator"
 RUNTIME = "ec_replica_fixture_runtime"
 REPL = "product_fixture_replicator"
 ADMIN = "fixture_admin"
@@ -55,7 +56,7 @@ class Fixture:
         self.log = self.root / "postgres.log"
         self.passwords = {name: secrets.token_hex(24) for name in
                           (ADMIN, "product_master_owner", "product_master_app", "product_master_cleanup",
-                           SUB_OWNER, RUNTIME, REPL)}
+                           SUB_OWNER, SUB_OPERATOR, RUNTIME, REPL)}
         self.markers = {db: secrets.token_hex(32) for db in ("product_master", SUB_DB)}
         self.slot = "dot53_" + secrets.token_hex(12)
         self.pub = "fixture_public_seven"
@@ -138,7 +139,7 @@ class Fixture:
         self.psql("product_master", owner, (p / "V3__create_mutation_records.sql").read_text())
         self.psql("product_master", owner, (p / "V4__create_tax_rates.sql").read_text())
         self.psql("product_master", owner, (p / "V5__create_replication_heartbeats.sql").read_text())
-        for role in (SUB_OWNER, RUNTIME, REPL):
+        for role in (SUB_OWNER, SUB_OPERATOR, RUNTIME, REPL):
             repl = "REPLICATION" if role == REPL else "NOREPLICATION"
             self.psql("postgres", ADMIN, f"CREATE ROLE {role} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE "
                       f"{repl} NOBYPASSRLS PASSWORD '{self.passwords[role]}';")
@@ -146,12 +147,22 @@ class Fixture:
         for db, marker in self.markers.items():
             self.psql("postgres", ADMIN, f"ALTER DATABASE {db} SET replica_contract.fixture_marker TO '{marker}';")
         self.psql(SUB_DB, ADMIN, f"REVOKE ALL ON DATABASE {SUB_DB} FROM PUBLIC; "
-                  f"GRANT CONNECT ON DATABASE {SUB_DB} TO {RUNTIME}; REVOKE ALL ON SCHEMA public FROM PUBLIC;")
+                  f"GRANT CONNECT ON DATABASE {SUB_DB} TO {RUNTIME}, {SUB_OPERATOR}; "
+                  "REVOKE ALL ON SCHEMA public FROM PUBLIC;")
         marker = self.markers[SUB_DB]
         self.psql(SUB_DB, SUB_OWNER, f"SET replica_contract.expected_marker='{marker}';\n"
                   + (CATALOG / "subscriber-schema.sql").read_text())
         self.catalog("product_master", owner, "source")
         self.catalog(SUB_DB, SUB_OWNER, "subscriber")
+        # The catalog fixture initially needs its DB owner. After schema verification,
+        # separate the DB owner from the replicated-table owner for the capability proof.
+        self.psql(SUB_DB, ADMIN, f"ALTER DATABASE {SUB_DB} OWNER TO {ADMIN}; "
+                  f"GRANT CONNECT ON DATABASE {SUB_DB} TO {SUB_OWNER};")
+        require(self.psql(SUB_DB, ADMIN,
+                  f"SELECT NOT has_database_privilege('{SUB_OWNER}', '{SUB_DB}', 'CREATE') "
+                  f"AND (SELECT datdba = (SELECT oid FROM pg_roles WHERE rolname='{ADMIN}') "
+                  f"FROM pg_database WHERE datname='{SUB_DB}');").stdout.strip() == "t",
+                "Replicated-table owner retained database ownership or CREATE")
         for table in ("tax_rates", "replication_heartbeats"):
             require(self.psql("product_master", owner, f"SELECT to_regclass('product_master.{table}') IS NOT NULL;")
                     .stdout.strip() == "t", "Expected source migration table missing")
@@ -188,9 +199,72 @@ class Fixture:
         conn = (f"host=127.0.0.1 port={self.port} dbname=product_master user={REPL} "
                 f"password={self.passwords[REPL]} connect_timeout=5")
         require(not self.ready(1, 0, observed_second=0, max_age=5), "Absent subscription accepted")
-        self.psql(SUB_DB, ADMIN, f"CREATE SUBSCRIPTION {self.sub} CONNECTION '{conn}' PUBLICATION {self.pub} "
-                  f"WITH (create_slot=false, slot_name='{self.slot}', copy_data=true);")
+        self.verify_operator_prerequisites(conn)
+        self.psql(SUB_DB, SUB_OPERATOR, f"CREATE SUBSCRIPTION {self.sub} CONNECTION '{conn}' PUBLICATION {self.pub} "
+                  f"WITH (create_slot=false, slot_name='{self.slot}', copy_data=true, run_as_owner=false);")
         self.subscription_created = True
+        require(self.psql(SUB_DB, ADMIN,
+                f"SELECT subowner = (SELECT oid FROM pg_roles WHERE rolname='{SUB_OPERATOR}') "
+                f"AND NOT subrunasowner AND subpasswordrequired FROM pg_subscription "
+                f"WHERE subname='{self.sub}';").stdout.strip() == "t",
+                "Unexpected subscription owner or security options")
+
+    def grant_replica_owner_set_role(self):
+        self.psql(SUB_DB, ADMIN,
+                  f"GRANT {SUB_OWNER} TO {SUB_OPERATOR} WITH INHERIT FALSE, SET TRUE, ADMIN FALSE;")
+
+    def verify_operator_prerequisites(self, conn):
+        # A disabled, connection-free CREATE cannot contact the publisher.
+        probe = (f"CREATE SUBSCRIPTION {self.sub} CONNECTION '{conn}' PUBLICATION {self.pub} "
+                 "WITH (connect=false, enabled=false, create_slot=false, slot_name=NONE);")
+        for grant in (None, f"GRANT pg_create_subscription TO {SUB_OPERATOR};"):
+            if grant is not None:
+                self.psql(SUB_DB, ADMIN, grant)
+            result = self.psql(SUB_DB, SUB_OPERATOR, probe, allow_failure=True)
+            if result.returncode == 0:
+                self.subscription_created = True
+            require(result.returncode != 0 and "permission denied" in result.stderr.lower(),
+                    "CREATE SUBSCRIPTION unexpectedly allowed before required privileges")
+        self.psql(SUB_DB, ADMIN, f"GRANT CREATE ON DATABASE {SUB_DB} TO {SUB_OPERATOR};")
+        self.psql(SUB_DB, SUB_OWNER, f"GRANT USAGE ON SCHEMA product_master TO {SUB_OPERATOR};")
+        self.denied(SUB_DB, SUB_OPERATOR, f"SET ROLE {SUB_OWNER};")
+        self.grant_replica_owner_set_role()
+        require(self.psql(SUB_DB, SUB_OPERATOR,
+                  f"SET ROLE {SUB_OWNER}; SELECT current_user='{SUB_OWNER}'; RESET ROLE;").stdout.strip() == "t",
+                "Required SET ROLE capability missing")
+        require(self.psql(SUB_DB, ADMIN,
+                  f"SELECT NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls) "
+                  f"FROM pg_roles WHERE rolname='{SUB_OPERATOR}';").stdout.strip() == "t",
+                "Subscription operator is overprivileged")
+        require(self.psql(SUB_DB, ADMIN,
+                  f"SELECT count(*)=2 AND count(*) FILTER (WHERE r.rolname='pg_create_subscription')=1 "
+                  f"AND count(*) FILTER (WHERE r.rolname='{SUB_OWNER}' AND set_option AND NOT inherit_option "
+                  f"AND NOT admin_option)=1 FROM pg_auth_members m "
+                  f"JOIN pg_roles r ON r.oid=m.roleid JOIN pg_roles member ON member.oid=m.member "
+                  f"WHERE member.rolname='{SUB_OPERATOR}';").stdout.strip() == "t",
+                "Subscription operator role memberships differ")
+        self.denied("product_master", SUB_OPERATOR, "SELECT 1;")
+        self.denied(SUB_DB, SUB_OPERATOR, "SELECT * FROM product_master.brands;")
+        print("Non-superuser subscription creation prerequisites and SET ROLE separation: PASS")
+
+    def verify_operator_apply(self):
+        # Removing exactly the test-only SET membership must stop apply, even though the subscription remains enabled.
+        before = self.snapshot(SUB_DB, SUB_OWNER)
+        count_sql = (f"SELECT apply_error_count FROM pg_stat_subscription_stats "
+                     f"WHERE subname='{self.sub}';")
+        errors = int(self.psql(SUB_DB, ADMIN, count_sql).stdout.strip())
+        self.psql(SUB_DB, ADMIN, f"REVOKE {SUB_OWNER} FROM {SUB_OPERATOR};")
+        self.denied(SUB_DB, SUB_OPERATOR, f"SET ROLE {SUB_OWNER};")
+        self.psql("product_master", "product_master_owner", update(1))
+        self.source_rows({1: 3})
+        self.wait(lambda: int(self.psql(SUB_DB, ADMIN, count_sql).stdout.strip()) > errors,
+                  "Apply error without SET ROLE capability")
+        require(before == self.snapshot(SUB_DB, SUB_OWNER) and not self.matched(),
+                "Apply succeeded without required SET ROLE")
+        self.grant_replica_owner_set_role()
+        self.wait(self.matched, "Apply recovered after SET ROLE capability restored")
+        require(self.ready(1, 3, observed_second=3, max_age=5), "Restored non-superuser apply not ready")
+        print("No superuser subscription/apply role required; role-loss failure closed and recovered: PASS")
 
     def snapshot(self, db, user):
         entries = ", ".join(f"'{table}', (SELECT jsonb_agg(to_jsonb(t) ORDER BY "
@@ -286,7 +360,7 @@ class Fixture:
         self.psql("product_master", source, delete(2))
         self.source_rows({1: 0})
         self.wait(self.matched, "DELETE propagation")
-        self.psql(SUB_DB, ADMIN, f"ALTER SUBSCRIPTION {self.sub} DISABLE;")
+        self.psql(SUB_DB, SUB_OPERATOR, f"ALTER SUBSCRIPTION {self.sub} DISABLE;")
         self.wait(lambda: self.psql(SUB_DB, ADMIN,
                   f"SELECT NOT EXISTS (SELECT 1 FROM pg_stat_subscription WHERE subname='{self.sub}' AND pid IS NOT NULL);")
                   .stdout.strip() == "t", "Subscription stopped")
@@ -297,7 +371,7 @@ class Fixture:
         require(not self.ready(1, 0, observed_second=0, max_age=5),
                 "Disabled subscription accepted despite fresh heartbeat and matching versions")
         require(not self.ready(1, 1, observed_second=1, max_age=5), "Unreplicated required version accepted")
-        self.psql(SUB_DB, ADMIN, f"ALTER SUBSCRIPTION {self.sub} ENABLE;")
+        self.psql(SUB_DB, SUB_OPERATOR, f"ALTER SUBSCRIPTION {self.sub} ENABLE;")
         self.wait(self.matched, "Subscription restarted and caught up")
         require(self.ready(1, 1, observed_second=1, max_age=5), "Caught-up subscription rejected")
         self.check_owner()
@@ -320,12 +394,12 @@ class Fixture:
         print("Disabled/unsynced, recovery and missing heartbeat readiness checks: PASS")
         self.psql("product_master", source,
                   f"ALTER PUBLICATION {self.pub} DROP TABLE product_master.brands;")
-        self.psql(SUB_DB, ADMIN, f"ALTER SUBSCRIPTION {self.sub} REFRESH PUBLICATION WITH (copy_data=false);")
+        self.psql(SUB_DB, SUB_OPERATOR, f"ALTER SUBSCRIPTION {self.sub} REFRESH PUBLICATION WITH (copy_data=false);")
         require(self.matched() and not self.ready(1, 2, observed_second=2, max_age=5),
                 "Six registered tables accepted despite matching data and heartbeat")
         self.psql("product_master", source,
                   f"ALTER PUBLICATION {self.pub} ADD TABLE product_master.brands ({PUBLIC['brands']});")
-        self.psql(SUB_DB, ADMIN, f"ALTER SUBSCRIPTION {self.sub} REFRESH PUBLICATION WITH (copy_data=false);")
+        self.psql(SUB_DB, SUB_OPERATOR, f"ALTER SUBSCRIPTION {self.sub} REFRESH PUBLICATION WITH (copy_data=false);")
         self.wait(lambda: self.ready(1, 2, observed_second=2, max_age=5),
                   "All seven registered relations restored")
 
@@ -364,6 +438,13 @@ class Fixture:
                           "CREATE TABLE product_master.forbidden_fixture (id INTEGER);"):
             self.denied(SUB_DB, RUNTIME, statement)
         print("Private source tables not replicated; runtime read-only/source connect denied: PASS")
+        require(self.psql(SUB_DB, RUNTIME,
+                  f"SELECT subenabled AND NOT subrunasowner FROM pg_subscription WHERE subname='{self.sub}';")
+                .stdout.strip() == "t", "Runtime cannot see non-secret subscription status")
+        self.denied(SUB_DB, RUNTIME, f"SELECT subconninfo FROM pg_subscription WHERE subname='{self.sub}';")
+        self.denied(SUB_DB, SUB_OPERATOR, f"SELECT subconninfo FROM pg_subscription WHERE subname='{self.sub}';")
+        print("Non-secret catalog status visible; connection information denied: PASS")
+        self.verify_operator_apply()
         print("Tax rate and synthetic heartbeat rows replicated; no operational heartbeat policy implemented")
 
     def denied(self, db, user, sql):
@@ -377,12 +458,12 @@ class Fixture:
         self.check_owner()
         try:
             if self.subscription_created:
-                self.psql(SUB_DB, ADMIN, f"ALTER SUBSCRIPTION {self.sub} DISABLE;")
+                self.psql(SUB_DB, SUB_OPERATOR, f"ALTER SUBSCRIPTION {self.sub} DISABLE;")
                 self.wait(lambda: self.psql("product_master", ADMIN,
                     f"SELECT NOT active FROM pg_replication_slots WHERE slot_name='{self.slot}';").stdout.strip()
                     == "t", "Fixture slot inactive")
-                self.psql(SUB_DB, ADMIN, f"ALTER SUBSCRIPTION {self.sub} SET (slot_name=NONE);")
-                self.psql(SUB_DB, ADMIN, f"DROP SUBSCRIPTION {self.sub};")
+                self.psql(SUB_DB, SUB_OPERATOR, f"ALTER SUBSCRIPTION {self.sub} SET (slot_name=NONE);")
+                self.psql(SUB_DB, SUB_OPERATOR, f"DROP SUBSCRIPTION {self.sub};")
             if self.slot_created:
                 self.psql("product_master", ADMIN, f"SELECT pg_drop_replication_slot('{self.slot}');")
                 require(self.psql("product_master", ADMIN, f"SELECT count(*) FROM pg_replication_slots "

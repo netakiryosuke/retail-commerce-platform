@@ -16,4 +16,8 @@ tax_ratesとreplication_heartbeatsは現在mainの実V4/V5を使用し、他5表
 
 同じ隔離クラスタで、購読IDに紐づく承認済み7表すべての `pg_subscription_rel` がready、購読が有効、合成heartbeatが存在して試験時刻・試験閾値の範囲内、要求した合成ID/版が揃う場合だけ試験のready判定が成立することを確認する。購読なし、6表のみ登録（値が揃っていても）、購読停止、未同期版、heartbeat欠損、試験閾値超過を拒否し、復旧後に再び成立することを実PGで検査する。時刻・閾値・stream・要求版はfixture内の合成入力であり、本番の監視、鮮度閾値、heartbeat周期・生成、版選択の実装契約ではない。試験管理者がカタログを参照するが、EC runtimeへの権限追加や実業務API・注文受付への接続は行わない。
 
+## 非superuserの購読運用権限（試験専用）
+
+既存カタログ検証後、同じ使い捨てDBの所有者をfixture管理者に移し、購読表所有者をDB所有者から分離する。別の合成購読運用roleに `pg_create_subscription`、購読DBのCREATE、購読schemaのUSAGE、表所有者に対するSET ROLEのみを付与する（表所有者roleのINHERIT/ADMINなし、購読運用roleに直接SELECTなし）。実subscriptionは `run_as_owner=false` でその運用roleが作成・停止・再開・refresh・削除する。必須のCREATE権限/roleがない場合の作成拒否とSET ROLE拒否、実apply中のSET ROLE剥奪による更新停止・エラー増加、復付与後の追いつきを確認する。通常EC runtimeと購読運用roleのsource接続拒否、runtimeの非秘密catalog状態読取、両者の接続文字列読取拒否を確認する。sourceの専用replicatorと購読運用roleは別であり、既存公開7表以外への付与はしない。これらはPG17の動作検証であり、実運用roleの採用・秘密配送・既存DB権限変更を決定するものではない。
+
 終了時は試験専用subscriptionとslotを外し、新規クラスタだけ停止・破棄する。所有情報が一致しない場合は削除せず失敗する。通常DBや既存クラスタの接続先を指定しない。

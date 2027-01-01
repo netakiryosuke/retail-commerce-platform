@@ -8,8 +8,10 @@ import com.netakiryosuke.member.domain.repository.MemberRepository;
 import com.netakiryosuke.member.domain.valueobject.Consent;
 import com.netakiryosuke.member.domain.valueobject.Profile;
 import com.netakiryosuke.member.security.AuthenticatedIdentity;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.UUID;
@@ -20,14 +22,27 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 class RegistrationServiceTest {
+    private final Clock clock = Clock.fixed(Instant.parse("2026-12-31T12:34:56.123456Z"), ZoneOffset.UTC);
     private final MemberRepository memberRepository = Mockito.mock(MemberRepository.class);
     private final MemberIdentityLinkRepository memberIdentityLinkRepository =
             Mockito.mock(MemberIdentityLinkRepository.class);
     private final RegistrationService registrationService =
-            new RegistrationService(memberRepository, memberIdentityLinkRepository);
+            new RegistrationService(memberRepository, memberIdentityLinkRepository, clock);
     private final AuthenticatedIdentity identity = new AuthenticatedIdentity("customer", "subject");
-    private final Consent consent = new Consent("v1", Instant.EPOCH);
+    private final Consent consent = new Consent("v1", Instant.EPOCH, false, true);
     private final Profile profile = new Profile("氏名", "カナ", LocalDate.of(2000, 1, 1), "000", "住所", null);
+
+    private void assertRegistration(Member result) {
+        Assertions.assertThat(result.id().version()).isEqualTo(7);
+        Assertions.assertThat(result.id().variant()).isEqualTo(2);
+        Assertions.assertThat(result.code().version()).isEqualTo(4);
+        Consent accepted = result.registrationConsent();
+        Assertions.assertThat(accepted.acceptedAt()).isEqualTo(clock.instant());
+        Assertions.assertThat(result.id().getMostSignificantBits() >>> 16).isEqualTo(accepted.acceptedAt().toEpochMilli());
+        Assertions.assertThat(accepted.termsVersion()).isEqualTo(consent.termsVersion());
+        Assertions.assertThat(accepted.newsletter()).isEqualTo(consent.newsletter());
+        Assertions.assertThat(accepted.directMail()).isEqualTo(consent.directMail());
+    }
 
     @Test
     @DisplayName("仮登録した会員を認証主体と紐付ける")
@@ -39,7 +54,7 @@ class RegistrationServiceTest {
         // Then
         Assertions.assertThat(result).isInstanceOf(Member.Provisional.class);
         Assertions.assertThat(result.version()).isZero();
-        Assertions.assertThat(result.registrationConsent()).isEqualTo(consent);
+        assertRegistration(result);
         Assertions.assertThat(result.id()).isNotEqualTo(result.code());
         Mockito.verify(memberIdentityLinkRepository)
                 .save(new MemberIdentityLink(identity.issuer(), identity.subject(), result.id()));
@@ -55,7 +70,7 @@ class RegistrationServiceTest {
         // Then
         Assertions.assertThat(result).isInstanceOf(Member.Full.class);
         Assertions.assertThat(((Member.Full) result).profile()).isEqualTo(profile);
-        Assertions.assertThat(result.registrationConsent()).isEqualTo(consent);
+        assertRegistration(result);
         Mockito.verify(memberIdentityLinkRepository)
                 .save(new MemberIdentityLink(identity.issuer(), identity.subject(), result.id()));
     }
@@ -72,6 +87,7 @@ class RegistrationServiceTest {
         // Then
         Mockito.verify(memberRepository, Mockito.times(2)).save(attempts.capture());
         Assertions.assertThat(attempts.getAllValues().getFirst().id()).isEqualTo(result.id());
+        Assertions.assertThat(attempts.getAllValues().getFirst().registrationConsent()).isEqualTo(result.registrationConsent());
         Assertions.assertThat(attempts.getAllValues().getFirst().code()).isNotEqualTo(result.code());
         Mockito.verify(memberIdentityLinkRepository)
                 .save(new MemberIdentityLink(identity.issuer(), identity.subject(), result.id()));

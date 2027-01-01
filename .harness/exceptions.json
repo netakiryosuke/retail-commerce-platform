@@ -2076,6 +2076,18 @@
       "approvedAt": "2026-12-31T19:11:46Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/218#issuecomment-8263168169",
       "reason": "#31 本人照会のJWT Resource Server依存をBoot管理版で追加。#218承認済み実測指紋のみ。"
+    },
+    {
+      "module": "services/member",
+      "ruleId": "spring.rest-domain-contract",
+      "file": "src/main/java/com/netakiryosuke/member/presentation/MemberRestController.java",
+      "target": "com.netakiryosuke.member.presentation.MemberRestController#get(java.lang.String) @ PARAMETERIZED_TYPE",
+      "fingerprint": "63bf3ce7d2679440785710b61cbf9e4dd630addd483981ffd80c88ec7c2a135e",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T08:57:04Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/281#issuecomment-8277443937",
+      "reason": "#215 PO指摘によるMemberRestControllerへの改名。#257で承認済みの本人照会HTTP表現と現在認可済みIdPメールの最小presentation投影を維持し、#250で再評価する。#281承認済み実測指紋のみ。"
     }
   ]
 }

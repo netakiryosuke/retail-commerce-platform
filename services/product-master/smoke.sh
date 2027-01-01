@@ -141,11 +141,12 @@ check_database() {
     WHERE ((version = '1' AND script = 'V1__create_service_schema.sql')
         OR (version = '2' AND script = 'V2__create_product_master_tables.sql')
         OR (version = '3' AND script = 'V3__create_mutation_records.sql')
-        OR (version = '4' AND script = 'V4__create_tax_rates.sql'))
+        OR (version = '4' AND script = 'V4__create_tax_rates.sql')
+        OR (version = '5' AND script = 'V5__create_replication_heartbeats.sql'))
       AND success AND installed_by = current_user
       AND current_database() = 'product_master' AND current_schema() = 'product_master'
       AND NOT (SELECT rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls FROM pg_roles WHERE rolname = current_user)
-  " | grep -qx 4
+  " | grep -qx 5
 }
 check_database
 verify_project_ownership

@@ -3,6 +3,7 @@ package com.netakiryosuke.core.domain.entity;
 import com.netakiryosuke.core.domain.validation.DomainValidator;
 import com.netakiryosuke.core.domain.valueobject.LedgerAmounts;
 import com.netakiryosuke.core.domain.valueobject.PostingTime;
+import com.netakiryosuke.core.domain.valueobject.SaleLineType;
 import com.netakiryosuke.core.domain.shared.SalesIdentifier;
 import com.netakiryosuke.core.domain.shared.SalesNumbers;
 import jakarta.validation.Valid;
@@ -55,9 +56,16 @@ public record ReturnDocument(
         Set<UUID> ids = new HashSet<>();
         Set<UUID> sourceIds = new HashSet<>();
         LedgerAmounts sum = LedgerAmounts.zero();
+        boolean shippingLineSeen = false;
         for (ReturnLine line : this.lines) {
             if (!ids.add(line.id()) || !sourceIds.add(line.saleLineId())) {
                 throw new IllegalArgumentException("Duplicate return line");
+            }
+            if (line.lineType() == SaleLineType.SHIPPING) {
+                if (shippingLineSeen) {
+                    throw new IllegalArgumentException("Duplicate shipping line");
+                }
+                shippingLineSeen = true;
             }
             sum = sum.plus(line.signedAmounts());
         }

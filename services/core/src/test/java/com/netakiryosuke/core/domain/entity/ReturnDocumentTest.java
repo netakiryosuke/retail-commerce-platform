@@ -72,6 +72,41 @@ class ReturnDocumentTest {
     }
 
     @Test
+    @DisplayName("赤伝は一つの送料明細を復元でき、異なるIDの複数送料は合計一致でも拒否する")
+    void rejectsMultipleShippingLinesDuringConstruction() {
+        // Given
+        SaleDocument productSale = SalesLedgerFixture.twoUnits();
+        LedgerAmounts shippingAmount = new LedgerAmounts(100, 0, 100, 0, 100);
+        SaleLine shipping = new SaleLine(SalesLedgerFixture.id(10), SalesLedgerFixture.SHIPPING_LINE_ID,
+                SaleLineType.SHIPPING, null, 1, shippingAmount, 0, 0, 0, null);
+        SaleDocument original = SaleDocument.post(productSale.id(), productSale.orderId(),
+                productSale.sourceShipmentId(), productSale.eventId(), productSale.postingTime(),
+                productSale.amounts().plus(shippingAmount), List.of(productSale.lines().getFirst(), shipping));
+        ReturnLine first = ReturnLine.reverse(SalesLedgerFixture.id(20), shipping, 1, 0, shippingAmount, 0, 0);
+        ReturnLine second = new ReturnLine(SalesLedgerFixture.id(21), SalesLedgerFixture.id(11),
+                SalesLedgerFixture.id(12), SaleLineType.SHIPPING, -1, 0,
+                shippingAmount.reverse(), 0, 0, 0, 0, 0);
+        ReturnDocument posted = postReturn(original, SalesLedgerFixture.id(30), first, List.of());
+        LedgerAmounts totals = first.signedAmounts().plus(second.signedAmounts());
+
+        // When
+        ReturnDocument restored = new ReturnDocument(posted.id(), posted.saleDocumentId(), posted.orderId(),
+                posted.originalShipmentId(), posted.sourceReturnId(), posted.eventId(), posted.postingTime(),
+                posted.signedAmounts(), posted.lines());
+
+        // Then
+        Assertions.assertThat(restored).isEqualTo(posted);
+        Assertions.assertThatThrownBy(() -> new ReturnDocument(
+                posted.id(), posted.saleDocumentId(), posted.orderId(), posted.originalShipmentId(),
+                posted.sourceReturnId(), posted.eventId(), posted.postingTime(), totals, List.of(first, second)))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("Duplicate shipping line");
+        Assertions.assertThatThrownBy(() -> ReturnDocument.post(
+                posted.id(), posted.saleDocumentId(), posted.orderId(), posted.originalShipmentId(),
+                posted.sourceReturnId(), posted.eventId(), posted.postingTime(), totals, List.of(first, second),
+                original, List.of())).isInstanceOf(IllegalArgumentException.class).hasMessage("Duplicate shipping line");
+    }
+
+    @Test
     @DisplayName("元受注明細・出荷ID・税率・原価版不一致の返品を拒否する")
     void rejectsUnmatchedOriginal() {
         // Given

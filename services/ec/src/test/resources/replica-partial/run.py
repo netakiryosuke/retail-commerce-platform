@@ -1,4 +1,4 @@
-"""Disposable PG17 logical-replication test for the implemented five public tables."""
+"""Disposable PG17 logical-replication test for the all seven approved public tables."""
 import json
 from pathlib import Path
 import secrets
@@ -26,9 +26,11 @@ PUBLIC = {
     "products": "id,code,name,brand_id,category_id,status,version,updated_at",
     "skus": "id,product_id,code,jan,color,size,tax_classification_id,standard_price_yen,"
             "standard_price_type,point_earn_allowed,point_redeem_allowed,status,version,updated_at",
+    "tax_rates": "id,tax_classification_id,sales_form,rate_bps,effective_from,effective_to,version,updated_at",
+    "replication_heartbeats": "stream,watermark,published_at",
 }
 PRIVATE = ("sku_costs", "master_audits", "idempotency_records")
-PENDING = ("tax_rates", "replication_heartbeats")
+UUID_TABLES = tuple(table for table in PUBLIC if table != "replication_heartbeats")
 
 
 def require(condition, message):
@@ -56,8 +58,8 @@ class Fixture:
                            SUB_OWNER, RUNTIME, REPL)}
         self.markers = {db: secrets.token_hex(32) for db in ("product_master", SUB_DB)}
         self.slot = "dot53_" + secrets.token_hex(12)
-        self.pub = "partial_public_five"
-        self.sub = "partial_subscriber"
+        self.pub = "fixture_public_seven"
+        self.sub = "fixture_subscriber"
         self.subscription_created = False
         self.slot_created = False
 
@@ -134,6 +136,8 @@ class Fixture:
         self.psql("product_master", owner, (p / "V2__create_product_master_tables.sql").read_text())
         self.psql("product_master", owner, "CREATE TABLE public.flyway_schema_history (version VARCHAR(50));")
         self.psql("product_master", owner, (p / "V3__create_mutation_records.sql").read_text())
+        self.psql("product_master", owner, (p / "V4__create_tax_rates.sql").read_text())
+        self.psql("product_master", owner, (p / "V5__create_replication_heartbeats.sql").read_text())
         for role in (SUB_OWNER, RUNTIME, REPL):
             repl = "REPLICATION" if role == REPL else "NOREPLICATION"
             self.psql("postgres", ADMIN, f"CREATE ROLE {role} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE "
@@ -148,9 +152,12 @@ class Fixture:
                   + (CATALOG / "subscriber-schema.sql").read_text())
         self.catalog("product_master", owner, "source")
         self.catalog(SUB_DB, SUB_OWNER, "subscriber")
-        for table in PENDING:
-            require(self.psql("product_master", owner, f"SELECT to_regclass('product_master.{table}') IS NULL;")
-                    .stdout.strip() == "t", "Unexpected source pending table; update this partial fixture separately")
+        for table in ("tax_rates", "replication_heartbeats"):
+            require(self.psql("product_master", owner, f"SELECT to_regclass('product_master.{table}') IS NOT NULL;")
+                    .stdout.strip() == "t", "Expected source migration table missing")
+        self.denied("product_master", "product_master_app", "SELECT * FROM product_master.replication_heartbeats;")
+        self.denied("product_master", "product_master_app",
+                    "INSERT INTO product_master.replication_heartbeats VALUES ('forbidden-fixture', 1, now());")
         tables = ", ".join(f"product_master.{table}" for table in PUBLIC)
         self.psql("product_master", owner,
                   f"GRANT CONNECT ON DATABASE product_master TO {REPL}; "
@@ -185,7 +192,8 @@ class Fixture:
         self.subscription_created = True
 
     def snapshot(self, db, user):
-        entries = ", ".join(f"'{table}', (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) "
+        entries = ", ".join(f"'{table}', (SELECT jsonb_agg(to_jsonb(t) ORDER BY "
+                            f"{'stream' if table == 'replication_heartbeats' else 'id'}) "
                             f"FROM product_master.{table} t)" for table in PUBLIC)
         return self.psql(db, user, f"SET TIME ZONE 'UTC'; SELECT jsonb_build_object({entries})::text;").stdout.strip()
 
@@ -203,7 +211,7 @@ class Fixture:
 
     def source_rows(self, expected_versions):
         rows = json.loads(self.snapshot("product_master", "product_master_owner"))
-        for group, table in enumerate(PUBLIC, 1):
+        for group, table in enumerate(UUID_TABLES, 1):
             expected = {identifier(group, ordinal): version for ordinal, version in expected_versions.items()}
             actual = {row["id"]: row["version"] for row in (rows[table] or [])}
             require(actual == expected, f"Source fixture mutation differs: {table}")
@@ -211,12 +219,24 @@ class Fixture:
             require(row["point_earn_allowed"] == (row["version"] % 2 == 0)
                     and row["point_redeem_allowed"] == (row["version"] % 2 == 1),
                     "Source point flags differ")
+        for row in rows["tax_rates"]:
+            ordinal = int(row["id"][-8:], 16)
+            require(row["tax_classification_id"] == identifier(3, ordinal) and row["sales_form"] == "DELIVERY"
+                    and row["rate_bps"] == 800 + expected_versions[ordinal]
+                    and row["effective_from"] == "2027-01-01" and row["effective_to"] is None,
+                    "Source tax rate fixture differs")
+        expected = {fixture_stream(ordinal): (ordinal * 100 + version,
+                    f"2027-01-01T00:00:{version:02d}+00:00")
+                    for ordinal, version in expected_versions.items()}
+        actual = {row["stream"]: (row["watermark"], row["published_at"])
+                  for row in (rows["replication_heartbeats"] or [])}
+        require(actual == expected, "Source synthetic heartbeat fixture differs")
 
     def verification(self):
         self.source_rows({1: 0})
         self.wait(lambda: self.psql(SUB_DB, ADMIN,
-                  "SELECT count(*)=5 AND bool_and(srsubstate='r') FROM pg_subscription_rel;").stdout.strip() == "t"
-                  and self.matched(), "Initial copy of five tables")
+                  "SELECT count(*)=7 AND bool_and(srsubstate='r') FROM pg_subscription_rel;").stdout.strip() == "t"
+                  and self.matched(), "Initial copy of seven tables")
         source = "product_master_owner"
         self.psql("product_master", source, seed(2))
         self.source_rows({1: 0, 2: 0})
@@ -249,19 +269,36 @@ class Fixture:
             require(self.psql(SUB_DB, SUB_OWNER, f"SELECT to_regclass('product_master.{table}') IS NULL;")
                     .stdout.strip() == "t", "Private relation leaked")
             self.denied("product_master", REPL, f"SELECT * FROM product_master.{table};")
-        for table in PENDING:
-            require(self.psql(SUB_DB, SUB_OWNER, f"SELECT count(*) FROM product_master.{table};").stdout.strip() == "0",
-                    "Pending table unexpectedly has rows")
+        for table in PUBLIC:
+            qualified = f"product_master.{table}"
+            require(self.psql("product_master", source,
+                    f"SELECT has_table_privilege('{REPL}', '{qualified}', 'SELECT') "
+                    f"AND NOT has_table_privilege('{REPL}', '{qualified}', "
+                    "'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN');").stdout.strip() == "t",
+                    "Publisher fixture replicator privilege differs")
+            require(self.psql(SUB_DB, SUB_OWNER,
+                    f"SELECT has_table_privilege('{RUNTIME}', '{qualified}', 'SELECT') "
+                    f"AND NOT has_table_privilege('{RUNTIME}', '{qualified}', "
+                    "'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN');").stdout.strip() == "t",
+                    "Subscriber fixture runtime privilege differs")
+        self.denied("product_master", REPL,
+                    "UPDATE product_master.tax_rates SET rate_bps=rate_bps WHERE FALSE;")
+        self.denied("product_master", REPL,
+                    "INSERT INTO product_master.replication_heartbeats VALUES ('forbidden-fixture', 1, now());")
         self.denied("product_master", RUNTIME, "SELECT 1;")
         require(self.snapshot(SUB_DB, RUNTIME) == self.snapshot(SUB_DB, SUB_OWNER), "Runtime read mismatch")
         for statement in ("INSERT INTO product_master.brands VALUES (NULL,NULL,NULL,NULL,NULL,NULL);",
                           "UPDATE product_master.skus SET version=version WHERE FALSE;",
                           "DELETE FROM product_master.products WHERE FALSE;",
                           "TRUNCATE product_master.tax_classifications;",
+                          "UPDATE product_master.tax_rates SET rate_bps=rate_bps WHERE FALSE;",
+                          "INSERT INTO product_master.replication_heartbeats VALUES ('forbidden-fixture', 1, now());",
+                          "DELETE FROM product_master.replication_heartbeats WHERE FALSE;",
+                          "TRUNCATE product_master.replication_heartbeats;",
                           "CREATE TABLE product_master.forbidden_fixture (id INTEGER);"):
             self.denied(SUB_DB, RUNTIME, statement)
         print("Private source tables not replicated; runtime read-only/source connect denied: PASS")
-        print("PENDING (source not implemented): tax_rates, replication_heartbeats")
+        print("Tax rate and synthetic heartbeat rows replicated; no operational heartbeat policy implemented")
 
     def denied(self, db, user, sql):
         result = self.psql(db, user, sql, allow_failure=True)
@@ -295,8 +332,12 @@ def identifier(group, ordinal):
     return f"00000000-0000-7000-8000-{group:04x}{ordinal:08x}"
 
 
+def fixture_stream(n):
+    return f"synthetic-fixture-{n}"
+
+
 def seed(n):
-    b, c, t, p, s = (identifier(group, n) for group in range(1, 6))
+    b, c, t, p, s, rate = (identifier(group, n) for group in range(1, 7))
     return f"""
     BEGIN;
     INSERT INTO product_master.brands VALUES ('{b}','B{n}','brand','ACTIVE',0,now());
@@ -306,6 +347,11 @@ def seed(n):
     INSERT INTO product_master.skus (id,product_id,code,jan,color,size,tax_classification_id,standard_price_yen,
             standard_price_type,point_earn_allowed,point_redeem_allowed,status,version,updated_at)
     VALUES ('{s}','{p}','S{n}',NULL,NULL,NULL,'{t}',100,'INCLUSIVE',TRUE,FALSE,'ACTIVE',0,now());
+    INSERT INTO product_master.tax_rates (id,tax_classification_id,sales_form,rate_bps,effective_from,effective_to,
+            version,updated_at)
+    VALUES ('{rate}','{t}','DELIVERY',800,DATE '2027-01-01',NULL,0,now());
+    INSERT INTO product_master.replication_heartbeats (stream,watermark,published_at)
+    VALUES ('{fixture_stream(n)}',{n * 100},TIMESTAMPTZ '2027-01-01T00:00:00Z');
     COMMIT;
     """
 
@@ -313,15 +359,19 @@ def seed(n):
 def update(n):
     updates = [f"UPDATE product_master.{table} SET version=version+1,updated_at=now() "
                f"WHERE id='{identifier(group,n)}';"
-               for group, table in enumerate(PUBLIC, 1)]
+               for group, table in enumerate(UUID_TABLES, 1)]
     updates.append(f"UPDATE product_master.skus SET point_earn_allowed=NOT point_earn_allowed,"
                    f"point_redeem_allowed=NOT point_redeem_allowed WHERE id='{identifier(5,n)}';")
+    updates.append(f"UPDATE product_master.tax_rates SET rate_bps=rate_bps+1 WHERE id='{identifier(6,n)}';")
+    updates.append("UPDATE product_master.replication_heartbeats SET watermark=watermark+1,"
+                   f"published_at=published_at+INTERVAL '1 second' WHERE stream='{fixture_stream(n)}';")
     return "BEGIN;" + "".join(updates) + "COMMIT;"
 
 
 def delete(n):
-    return "BEGIN;" + "".join(f"DELETE FROM product_master.{table} WHERE id='{identifier(group,n)}';"
-                              for group, table in reversed(list(enumerate(PUBLIC, 1)))) + "COMMIT;"
+    return ("BEGIN;" + "".join(f"DELETE FROM product_master.{table} WHERE id='{identifier(group,n)}';"
+                               for group, table in reversed(list(enumerate(UUID_TABLES, 1))))
+            + f"DELETE FROM product_master.replication_heartbeats WHERE stream='{fixture_stream(n)}';COMMIT;")
 
 
 def private_seed():

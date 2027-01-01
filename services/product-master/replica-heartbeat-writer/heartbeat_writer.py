@@ -46,8 +46,9 @@ def run(transaction_factory: Callable[[], AbstractContextManager[Transaction]],
         stop: StopSignal, clock: Callable[[], float] = monotonic) -> None:
     deadline = clock()
     while not stop.is_set():
+        started = clock()
         advance(transaction_factory)
-        deadline += INTERVAL_SECONDS
+        deadline = max(deadline + INTERVAL_SECONDS, started + INTERVAL_SECONDS)
         finished = clock()
         if finished > deadline:
             deadline += (floor((finished - deadline) / INTERVAL_SECONDS) + 1) * INTERVAL_SECONDS

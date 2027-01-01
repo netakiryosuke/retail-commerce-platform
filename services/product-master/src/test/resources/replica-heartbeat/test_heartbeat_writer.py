@@ -39,10 +39,11 @@ class TransactionFixture:
 
 
 class ClockFixture:
-    def __init__(self, stop_after):
+    def __init__(self, stop_after, oversleeps=()):
         self.time = 0
         self.waits = []
         self.stop_after = stop_after
+        self.oversleeps = iter(oversleeps)
 
     def clock(self):
         return self.time
@@ -52,7 +53,7 @@ class ClockFixture:
 
     def wait(self, timeout):
         self.waits.append(timeout)
-        self.time += timeout
+        self.time += timeout + next(self.oversleeps, 0)
         return self.is_set()
 
 
@@ -123,6 +124,23 @@ class HeartbeatWriterTest(unittest.TestCase):
         run(transaction_factory, clock, clock.clock)
         self.assertEqual([0, 5, 15, 20], starts)
         self.assertEqual([4, 3, 5, 5], clock.waits)
+
+    def test_oversleep_does_not_shorten_next_start_interval(self):
+        """待機の超過後も実更新開始時刻から5秒以上空ける"""
+        clock = ClockFixture(4, oversleeps=(4.9,))
+        starts = []
+
+        @contextlib.contextmanager
+        def transaction_factory():
+            starts.append(clock.clock())
+            yield TransactionFixture()
+
+        run(transaction_factory, clock, clock.clock)
+        self.assertEqual(4, len(starts))
+        for actual, expected in zip(starts, [0, 9.9, 14.9, 19.9]):
+            self.assertAlmostEqual(expected, actual)
+        for wait in clock.waits:
+            self.assertAlmostEqual(5, wait)
 
     def test_stop_before_start_runs_nothing(self):
         """停止要求済みなら更新を開始しない"""

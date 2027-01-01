@@ -46,6 +46,7 @@ public record InventoryReservation(
         ReleaseReason releaseReason
 ) {
     private static final Duration MAX_HOLD = Duration.ofMinutes(20);
+    private static final Duration MIN_PAYMENT_HOLD = Duration.ofMinutes(5);
 
     public InventoryReservation(ReservationId id, CheckoutId checkoutId, OrderId orderId,
             InventoryReservationState state, List<InventoryReservationLine> lines, Instant createdAt,
@@ -99,12 +100,38 @@ public record InventoryReservation(
         return evaluatedState == InventoryReservationState.HELD || evaluatedState == InventoryReservationState.COMMITTED;
     }
 
+    public InventoryReservation extend() {
+        if (evaluatedState() != InventoryReservationState.HELD) {
+            throw new IllegalStateException("Only an effective held inventory reservation may be extended");
+        }
+        if (Duration.between(evaluatedAt, expiresAt).compareTo(MIN_PAYMENT_HOLD) >= 0) {
+            return this;
+        }
+        if (Duration.between(createdAt, evaluatedAt).plus(MIN_PAYMENT_HOLD).compareTo(MAX_HOLD) > 0) {
+            throw new IllegalStateException("Inventory reservation cannot secure the required payment time");
+        }
+        return new InventoryReservation(id, checkoutId, orderId, state, lines, createdAt,
+                evaluatedAt.plus(MIN_PAYMENT_HOLD), evaluatedAt, Math.incrementExact(version), releaseReason);
+    }
+
     public InventoryReservation commit(OrderId committedOrderId) {
         Objects.requireNonNull(committedOrderId);
         if (evaluatedState() != InventoryReservationState.HELD) {
             throw new IllegalStateException("Only an effective held inventory reservation may be committed");
         }
         return new InventoryReservation(id, checkoutId, committedOrderId, InventoryReservationState.COMMITTED,
+                lines, createdAt, expiresAt, evaluatedAt, Math.incrementExact(version), null);
+    }
+
+    public InventoryReservation ship(OrderId shippedOrderId) {
+        Objects.requireNonNull(shippedOrderId);
+        if (state != InventoryReservationState.COMMITTED) {
+            throw new IllegalStateException("Only a committed inventory reservation may be shipped");
+        }
+        if (!orderId.equals(shippedOrderId)) {
+            throw new IllegalStateException("Inventory reservation order does not match");
+        }
+        return new InventoryReservation(id, checkoutId, orderId, InventoryReservationState.SHIPPED,
                 lines, createdAt, expiresAt, evaluatedAt, Math.incrementExact(version), null);
     }
 }

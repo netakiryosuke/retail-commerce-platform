@@ -2448,6 +2448,18 @@
       "approvedAt": "2027-01-01T15:30:27Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/367#issuecomment-8284383095",
       "reason": "#53/#366 承認済みheartbeat V5 migration SQLを既存Harness検査対象に追加。#367承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.direct-dependency-change",
+      "file": "services/product-master/pom.xml",
+      "target": "org.springframework.data:spring-data-commons:jar: (追加前) → (managed)",
+      "fingerprint": "f01881d5639cc1fe40196da4a226b1700e5dec24fd88c0d2837f0c45a6976b91",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T16:11:54Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/372#issuecomment-8285214489",
+      "reason": "#51/#369 承認済みUC25のPage/Pageable型に必要なBoot管理Spring Data Commons依存1件。#372承認済み実測指紋のみ。"
     }
   ]
 }

@@ -25,8 +25,8 @@ class JdbcPointMutationRepositoryTest {
     void insertsFirstEarn() {
         // Given
         PointMutationRecord record = PointMutationTestData.earned(PointAccount.empty(memberId));
-        Mockito.when(accountRepository.findByIdForUpdate(memberId)).thenReturn(Optional.empty());
-        Mockito.when(accountRepository.findById(memberId)).thenReturn(Optional.of(record.mutation().account()));
+        Mockito.when(accountRepository.findByIdForUpdate(memberId))
+                .thenReturn(Optional.empty(), Optional.of(record.mutation().account()));
         // When
         repository.save(record);
         // Then
@@ -37,7 +37,7 @@ class JdbcPointMutationRepositoryTest {
         inOrder.verify(pointMutationDao).insertPeriod(memberId, record.mutation().account().validityPeriods().getFirst());
         inOrder.verify(pointMutationDao).insertTransaction(record, 0);
         inOrder.verify(pointMutationDao).updateAccount(record.mutation().account(), 0L);
-        inOrder.verify(accountRepository).findById(memberId);
+        inOrder.verify(accountRepository).findByIdForUpdate(memberId);
     }
 
     @Test
@@ -46,8 +46,8 @@ class JdbcPointMutationRepositoryTest {
         // Given
         PointAccount before = PointAccount.empty(memberId).earn(10, PointMutationTestData.NOW).account();
         PointMutationRecord record = PointMutationTestData.earned(before);
-        Mockito.when(accountRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(before));
-        Mockito.when(accountRepository.findById(memberId)).thenReturn(Optional.of(record.mutation().account()));
+        Mockito.when(accountRepository.findByIdForUpdate(memberId))
+                .thenReturn(Optional.of(before), Optional.of(record.mutation().account()));
         // When
         repository.save(record);
         // Then

@@ -50,6 +50,8 @@ VALUES ('00000000-0000-4000-8000-000000000041', '00000000-0000-4000-8000-0000000
         'DELIVERY', 1000, '2027-04-01', NULL, 0, now());
 
 DO $$
+DECLARE
+    rejected_constraint TEXT;
 BEGIN
     IF (SELECT count(*) FROM product_master.skus) <> 7 THEN
         RAISE EXCEPTION 'Exact variation fixtures were not preserved';
@@ -63,6 +65,15 @@ BEGIN
         UPDATE product_master.products SET name = U&'\0009\2000' WHERE code = 'P';
         RAISE EXCEPTION 'Blank product name was accepted';
     EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE product_master.products SET name = U&'\0020\2000' WHERE code = 'P';
+        RAISE EXCEPTION 'Cc-free blank product name was accepted';
+    EXCEPTION WHEN check_violation THEN
+        GET STACKED DIAGNOSTICS rejected_constraint = CONSTRAINT_NAME;
+        IF rejected_constraint IS DISTINCT FROM 'products_name_check' THEN
+            RAISE EXCEPTION 'Cc-free blank product name rejected by unexpected constraint';
+        END IF;
     END;
     BEGIN
         UPDATE product_master.skus SET color = '赤' WHERE code = 'S2';

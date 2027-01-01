@@ -74,4 +74,72 @@ WHERE id = '0195f8ab-1234-7000-8000-000000000002';
 UPDATE mock_psp.authorizations SET state = 'AUTHORIZED', expires_at = planned_expires_at, version = 1
 WHERE merchant_id = 'fixture-merchant';
 
+INSERT INTO mock_psp.captures (id, authorization_id, amount, currency, state, final_outcome, effective_at)
+VALUES ('0195f8ab-1234-7000-8000-000000000005', '0195f8ab-1234-7000-8000-000000000003',
+        9007199254740991, 'JPY', 'SUCCEEDED', 'SUCCEEDED', '2027-01-01T00:00:20Z');
+UPDATE mock_psp.authorizations SET state = 'CAPTURED', version = 2
+WHERE merchant_id = 'fixture-merchant';
+INSERT INTO mock_psp.refunds
+    (id, capture_id, merchant_id, merchant_refund_reference, amount, currency, state, final_outcome, effective_at, failure_code)
+VALUES
+    ('0195f8ab-1234-7000-8000-000000000006', '0195f8ab-1234-7000-8000-000000000005',
+    'fixture-merchant', '0195f8ab-1234-7000-8000-000000000007', 100, 'JPY',
+    'PENDING', 'SUCCEEDED', '2027-01-01T00:00:30Z', NULL),
+    ('0195f8ab-1234-7000-8000-000000000008', '0195f8ab-1234-7000-8000-000000000005',
+    'fixture-merchant', '0195f8ab-1234-7000-8000-000000000009', 200, 'JPY',
+    'FAILED', 'FAILED', '2027-01-01T00:00:31Z', 'OPERATION_FAILED');
+
+DO $refund_contract$
+BEGIN
+    BEGIN
+        UPDATE mock_psp.refunds SET merchant_refund_reference = '0195f8ab-1234-7000-8000-000000000007'
+        WHERE id = '0195f8ab-1234-7000-8000-000000000008';
+        RAISE EXCEPTION 'Duplicate merchant refund reference was accepted';
+    EXCEPTION WHEN unique_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE mock_psp.refunds SET capture_id = '0195f8ab-1234-7000-8000-000000000010'
+        WHERE id = '0195f8ab-1234-7000-8000-000000000006';
+        RAISE EXCEPTION 'Missing capture reference was accepted';
+    EXCEPTION WHEN foreign_key_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE mock_psp.refunds SET amount = 0;
+        RAISE EXCEPTION 'Zero refund amount was accepted';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE mock_psp.refunds SET amount = 9007199254740992;
+        RAISE EXCEPTION 'Over-limit refund amount was accepted';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE mock_psp.refunds SET currency = 'USD';
+        RAISE EXCEPTION 'Non-JPY refund currency was accepted';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE mock_psp.refunds SET state = 'FAILED'
+        WHERE id = '0195f8ab-1234-7000-8000-000000000006';
+        RAISE EXCEPTION 'Refund state inconsistent with outcome was accepted';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE mock_psp.refunds SET failure_code = NULL
+        WHERE id = '0195f8ab-1234-7000-8000-000000000008';
+        RAISE EXCEPTION 'Missing failed refund code was accepted';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE mock_psp.refunds SET failure_code = 'OPERATION_FAILED'
+        WHERE id = '0195f8ab-1234-7000-8000-000000000006';
+        RAISE EXCEPTION 'Success outcome with failure code was accepted';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+END;
+$refund_contract$;
+
+UPDATE mock_psp.refunds SET state = 'SUCCEEDED'
+WHERE id = '0195f8ab-1234-7000-8000-000000000006';
+
 ROLLBACK;

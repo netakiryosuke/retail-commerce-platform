@@ -6,6 +6,7 @@ import com.netakiryosuke.mockpsp.domain.entity.AuthorizationVoid;
 import com.netakiryosuke.mockpsp.domain.entity.Capture;
 import com.netakiryosuke.mockpsp.domain.repository.AuthorizationRepository;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationId;
+import com.netakiryosuke.mockpsp.domain.valueobject.CaptureId;
 import com.netakiryosuke.mockpsp.domain.valueobject.MerchantAttemptId;
 import java.time.Clock;
 import java.time.temporal.ChronoUnit;
@@ -71,6 +72,21 @@ public class AuthorizationApplicationService {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<Capture> searchCaptures(AuthorizationId authorizationId) {
         return findAuthorization(authorizationId).map(Authorization::capture).stream().toList();
+    }
+
+    @PreAuthorize("""
+            isAuthenticated() and authentication instanceof T(com.netakiryosuke.mockpsp.configuration.PspAuthentication) \
+            and hasAuthority('SCOPE_psp.capture.read')""")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Capture lookupCapture(CaptureId captureId) {
+        String merchantId = currentMerchantId();
+        Authorization authorization = authorizationRepository.findByMerchantIdAndCaptureId(merchantId, captureId)
+                .orElseThrow(CaptureNotFoundException::new);
+        if (!Objects.equals(merchantId, authorization.merchantId()) || authorization.capture() == null
+                || !captureId.equals(authorization.capture().id())) {
+            throw new IllegalStateException("Stored capture scope mismatch");
+        }
+        return authorization.resolve(clock.instant().truncatedTo(ChronoUnit.MICROS)).capture();
     }
 
     private Optional<Authorization> findAuthorization(AuthorizationId authorizationId) {

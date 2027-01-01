@@ -99,17 +99,31 @@
                       "imageIds": [
                         "66666666-6666-4666-8666-666666666666"
                       ],
+                      "imageLinks": [
+                        {
+                          "imageId": "66666666-6666-4666-8666-666666666666",
+                          "position": 0
+                        }
+                      ],
                       "status": "PUBLISHED",
                       "publishedFrom": "2026-12-30T10:00:00Z",
                       "publishedTo": null,
                       "skus": [
                         {
                           "skuId": "22222222-2222-4222-8222-222222222222",
+                          "ecProductId": "11111111-1111-4111-8111-111111111111",
+                          "state": "ACTIVE",
                           "sellEnabled": true,
                           "pointEarnAllowed": true,
                           "pointRedeemAllowed": true,
                           "imageIds": [
                             "66666666-6666-4666-8666-666666666666"
+                          ],
+                          "imageLinks": [
+                            {
+                              "imageId": "66666666-6666-4666-8666-666666666666",
+                              "position": 0
+                            }
                           ],
                           "referenceTaxIncludedYen": 1000,
                           "available": 8,
@@ -259,6 +273,12 @@
                   ],
                   "imageIds": [
                     "66666666-6666-4666-8666-666666666666"
+                  ],
+                  "imageLinks": [
+                    {
+                      "imageId": "66666666-6666-4666-8666-666666666666",
+                      "position": 0
+                    }
                   ],
                   "status": "DRAFT",
                   "publishedFrom": null,
@@ -428,36 +448,130 @@
                 "schema": {
                   "$ref": "#/components/schemas/EcProduct"
                 },
-                "example": {
-                  "id": "11111111-1111-4111-8111-111111111111",
-                  "masterProductId": "33333333-3333-4333-8333-333333333333",
-                  "title": "デモ商品",
-                  "description": "サンプル説明",
-                  "representativeSkuId": "22222222-2222-4222-8222-222222222222",
-                  "categoryIds": [
-                    "44444444-4444-4444-8444-444444444444"
-                  ],
-                  "imageIds": [
-                    "66666666-6666-4666-8666-666666666666"
-                  ],
-                  "status": "PUBLISHED",
-                  "publishedFrom": "2026-12-30T10:00:00Z",
-                  "publishedTo": null,
-                  "skus": [
-                    {
-                      "skuId": "22222222-2222-4222-8222-222222222222",
-                      "sellEnabled": true,
-                      "pointEarnAllowed": true,
-                      "pointRedeemAllowed": true,
-                      "imageIds": [
-                        "66666666-6666-4666-8666-666666666666"
+                "examples": {
+                  "management": {
+                    "summary": "認可済み管理スタッフ（保存位置を含む）",
+                    "value": {
+                      "id": "11111111-1111-4111-8111-111111111111",
+                      "masterProductId": "33333333-3333-4333-8333-333333333333",
+                      "title": "デモ商品",
+                      "description": "サンプル説明",
+                      "representativeSkuId": "22222222-2222-4222-8222-222222222222",
+                      "categoryIds": [
+                        "44444444-4444-4444-8444-444444444444"
                       ],
-                      "referenceTaxIncludedYen": 1000,
-                      "available": 8,
-                      "version": 1
+                      "imageIds": [
+                        "66666666-6666-4666-8666-666666666666",
+                        "77777777-7777-4777-8777-777777777777",
+                        "88888888-8888-4888-8888-888888888888"
+                      ],
+                      "imageLinks": [
+                        {
+                          "imageId": "66666666-6666-4666-8666-666666666666",
+                          "position": 0
+                        },
+                        {
+                          "imageId": "77777777-7777-4777-8777-777777777777",
+                          "position": 1
+                        },
+                        {
+                          "imageId": "88888888-8888-4888-8888-888888888888",
+                          "position": 2
+                        }
+                      ],
+                      "status": "PUBLISHED",
+                      "publishedFrom": "2026-12-30T10:00:00Z",
+                      "publishedTo": null,
+                      "skus": [
+                        {
+                          "skuId": "22222222-2222-4222-8222-222222222222",
+                          "ecProductId": "11111111-1111-4111-8111-111111111111",
+                          "state": "ACTIVE",
+                          "sellEnabled": true,
+                          "pointEarnAllowed": true,
+                          "pointRedeemAllowed": true,
+                          "imageIds": [
+                            "66666666-6666-4666-8666-666666666666"
+                          ],
+                          "imageLinks": [
+                            {
+                              "imageId": "66666666-6666-4666-8666-666666666666",
+                              "position": 0
+                            }
+                          ],
+                          "referenceTaxIncludedYen": 1000,
+                          "available": 8,
+                          "version": 1,
+                          "publicImages": [
+                            {
+                              "imageId": "66666666-6666-4666-8666-666666666666",
+                              "url": "https://catalog.example.invalid/images/66666666-6666-4666-8666-666666666666"
+                            }
+                          ]
+                        }
+                      ],
+                      "version": 1,
+                      "publicImages": [
+                        {
+                          "imageId": "66666666-6666-4666-8666-666666666666",
+                          "url": "https://catalog.example.invalid/images/66666666-6666-4666-8666-666666666666"
+                        },
+                        {
+                          "imageId": "88888888-8888-4888-8888-888888888888",
+                          "url": "https://catalog.example.invalid/images/88888888-8888-4888-8888-888888888888"
+                        }
+                      ]
                     }
-                  ],
-                  "version": 1
+                  },
+                  "publicFiltered": {
+                    "summary": "顧客/匿名（公開可画像のみ、非公開ID・保存位置なし）",
+                    "value": {
+                      "id": "11111111-1111-4111-8111-111111111111",
+                      "title": "デモ商品",
+                      "description": "サンプル説明",
+                      "representativeSkuId": "22222222-2222-4222-8222-222222222222",
+                      "categoryIds": [
+                        "44444444-4444-4444-8444-444444444444"
+                      ],
+                      "imageIds": [
+                        "66666666-6666-4666-8666-666666666666",
+                        "88888888-8888-4888-8888-888888888888"
+                      ],
+                      "status": "PUBLISHED",
+                      "skus": [
+                        {
+                          "skuId": "22222222-2222-4222-8222-222222222222",
+                          "ecProductId": "11111111-1111-4111-8111-111111111111",
+                          "state": "ACTIVE",
+                          "sellEnabled": true,
+                          "pointEarnAllowed": true,
+                          "pointRedeemAllowed": true,
+                          "imageIds": [
+                            "66666666-6666-4666-8666-666666666666"
+                          ],
+                          "referenceTaxIncludedYen": 1000,
+                          "available": 8,
+                          "version": 1,
+                          "publicImages": [
+                            {
+                              "imageId": "66666666-6666-4666-8666-666666666666",
+                              "url": "https://catalog.example.invalid/images/66666666-6666-4666-8666-666666666666"
+                            }
+                          ]
+                        }
+                      ],
+                      "publicImages": [
+                        {
+                          "imageId": "66666666-6666-4666-8666-666666666666",
+                          "url": "https://catalog.example.invalid/images/66666666-6666-4666-8666-666666666666"
+                        },
+                        {
+                          "imageId": "88888888-8888-4888-8888-888888888888",
+                          "url": "https://catalog.example.invalid/images/88888888-8888-4888-8888-888888888888"
+                        }
+                      ]
+                    }
+                  }
                 }
               }
             }
@@ -612,17 +726,31 @@
                   "imageIds": [
                     "66666666-6666-4666-8666-666666666666"
                   ],
+                  "imageLinks": [
+                    {
+                      "imageId": "66666666-6666-4666-8666-666666666666",
+                      "position": 0
+                    }
+                  ],
                   "status": "PUBLISHED",
                   "publishedFrom": "2026-12-30T10:00:00Z",
                   "publishedTo": null,
                   "skus": [
                     {
                       "skuId": "22222222-2222-4222-8222-222222222222",
+                      "ecProductId": "11111111-1111-4111-8111-111111111111",
+                      "state": "ACTIVE",
                       "sellEnabled": true,
                       "pointEarnAllowed": true,
                       "pointRedeemAllowed": true,
                       "imageIds": [
                         "66666666-6666-4666-8666-666666666666"
+                      ],
+                      "imageLinks": [
+                        {
+                          "imageId": "66666666-6666-4666-8666-666666666666",
+                          "position": 0
+                        }
                       ],
                       "referenceTaxIncludedYen": 1000,
                       "available": 8,
@@ -807,11 +935,19 @@
                 },
                 "example": {
                   "skuId": "22222222-2222-4222-8222-222222222222",
+                  "ecProductId": "11111111-1111-4111-8111-111111111111",
+                  "state": "ACTIVE",
                   "sellEnabled": true,
                   "pointEarnAllowed": true,
                   "pointRedeemAllowed": true,
                   "imageIds": [
                     "66666666-6666-4666-8666-666666666666"
+                  ],
+                  "imageLinks": [
+                    {
+                      "imageId": "66666666-6666-4666-8666-666666666666",
+                      "position": 0
+                    }
                   ],
                   "referenceTaxIncludedYen": 1000,
                   "available": 8,
@@ -993,11 +1129,19 @@
                 },
                 "example": {
                   "skuId": "22222222-2222-4222-8222-222222222222",
+                  "ecProductId": "11111111-1111-4111-8111-111111111111",
+                  "state": "ACTIVE",
                   "sellEnabled": true,
                   "pointEarnAllowed": true,
                   "pointRedeemAllowed": true,
                   "imageIds": [
                     "66666666-6666-4666-8666-666666666666"
+                  ],
+                  "imageLinks": [
+                    {
+                      "imageId": "66666666-6666-4666-8666-666666666666",
+                      "position": 0
+                    }
                   ],
                   "referenceTaxIncludedYen": 1000,
                   "available": 8,
@@ -1160,11 +1304,19 @@
                 },
                 "example": {
                   "skuId": "22222222-2222-4222-8222-222222222222",
+                  "ecProductId": "11111111-1111-4111-8111-111111111111",
+                  "state": "ACTIVE",
                   "sellEnabled": true,
                   "pointEarnAllowed": true,
                   "pointRedeemAllowed": true,
                   "imageIds": [
                     "66666666-6666-4666-8666-666666666666"
+                  ],
+                  "imageLinks": [
+                    {
+                      "imageId": "66666666-6666-4666-8666-666666666666",
+                      "position": 0
+                    }
                   ],
                   "referenceTaxIncludedYen": 1000,
                   "available": 8,
@@ -3021,6 +3173,7 @@
                   "mimeType": "image/png",
                   "sizeBytes": 1024,
                   "state": "READY",
+                  "createdAt": "2026-12-30T09:59:00Z",
                   "publicUrl": null
                 }
               }
@@ -3171,6 +3324,7 @@
                   "mimeType": "image/png",
                   "sizeBytes": 1024,
                   "state": "READY",
+                  "createdAt": "2026-12-30T09:59:00Z",
                   "publicUrl": null
                 }
               }
@@ -10847,6 +11001,22 @@
             "maxLength": 36,
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
+          "ecProductId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "所属EC商品ID（当該リソースの親ID）",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "RETIRED"
+            ],
+            "description": "EC SKUの存続状態（設計候補）、sellEnabledとは別。顧客/匿名には公開条件を満たすACTIVEのみ。"
+          },
           "sellEnabled": {
             "type": "boolean",
             "description": "EC販売可"
@@ -10870,7 +11040,17 @@
               "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "minItems": 0,
-            "maxItems": 100
+            "maxItems": 100,
+            "description": "認可済みの画像リンクIDをposition昇順で返す。顧客/匿名は公開許可済みREADY画像だけ。"
+          },
+          "imageLinks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EcImageLink"
+            },
+            "minItems": 0,
+            "maxItems": 100,
+            "description": "対象の画像リンクと保存位置。権限ある管理スタッフの応答で必須、顧客/匿名には返さない。親またはSKU内のposition昇順。"
           },
           "referenceTaxIncludedYen": {
             "anyOf": [
@@ -10930,11 +11110,13 @@
               ]
             },
             "maxItems": 100,
-            "description": "公開許可済みの画像URL（未公開素材は返さない）"
+            "description": "公開許可済みREADY画像のID・配信URLをposition昇順で返す。未公開素材や保存位置を漏らさない。"
           }
         },
         "required": [
           "skuId",
+          "ecProductId",
+          "state",
           "sellEnabled",
           "pointEarnAllowed",
           "pointRedeemAllowed",
@@ -10942,7 +11124,8 @@
           "referenceTaxIncludedYen",
           "available",
           "version"
-        ]
+        ],
+        "description": "EC固有SKU属性。顧客/匿名は既存公開条件を満たすSKUだけ、管理スタッフは認可対象の状態・画像リンクを取得。参考価格・在庫は既存派生値、未公開素材は漏らさない。"
       },
       "EcProduct": {
         "type": "object",
@@ -10959,7 +11142,7 @@
           "masterProductId": {
             "type": "string",
             "format": "uuid",
-            "description": "商品マスタID",
+            "description": "商品マスタID。対象を管理する権限あるスタッフの応答で必須。顧客/匿名の既存任意扱いは維持。",
             "minLength": 36,
             "maxLength": 36,
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
@@ -11015,7 +11198,17 @@
               "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "minItems": 0,
-            "maxItems": 100
+            "maxItems": 100,
+            "description": "認可済みの画像リンクIDをposition昇順で返す。顧客/匿名は公開許可済みREADY画像だけ。"
+          },
+          "imageLinks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EcImageLink"
+            },
+            "minItems": 0,
+            "maxItems": 100,
+            "description": "対象の画像リンクと保存位置。権限ある管理スタッフの応答で必須、顧客/匿名には返さない。親またはSKU内のposition昇順。"
           },
           "status": {
             "type": "string",
@@ -11037,7 +11230,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "権限ある管理スタッフの応答で必須（未設定はnull）。顧客/匿名の既存任意扱いは維持し非公開予定を漏らさない。"
           },
           "publishedTo": {
             "anyOf": [
@@ -11049,7 +11243,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "権限ある管理スタッフの応答で必須（未設定はnull）。顧客/匿名の既存任意扱いは維持し非公開予定を漏らさない。"
           },
           "skus": {
             "type": "array",
@@ -11063,7 +11258,7 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991,
-            "description": "状態版"
+            "description": "状態版。対象を管理する権限あるスタッフの応答で必須。顧客/匿名の既存任意扱いは維持。"
           },
           "publicImages": {
             "type": "array",
@@ -11091,7 +11286,7 @@
               ]
             },
             "maxItems": 100,
-            "description": "公開許可済みの画像URL（未公開素材は返さない）"
+            "description": "公開許可済みREADY画像のID・配信URLをposition昇順で返す。未公開素材や保存位置を漏らさない。"
           }
         },
         "required": [
@@ -11103,7 +11298,8 @@
           "imageIds",
           "status",
           "skus"
-        ]
+        ],
+        "description": "顧客/匿名は既存の公開条件・対象認可を満たす商品/SKU/画像のみ。管理スタッフは認可対象の保存属性・画像リンクを取得。権限外素材や原価・内部キー/ハッシュは返さない。"
       },
       "EcPriceCreate": {
         "type": "object",
@@ -11472,6 +11668,11 @@
             ],
             "description": "保管状態"
           },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "サーバー確定の画像登録時刻、非NULL・同一IDで不変"
+          },
           "publicUrl": {
             "anyOf": [
               {
@@ -11490,8 +11691,10 @@
           "mimeType",
           "sizeBytes",
           "state",
+          "createdAt",
           "publicUrl"
-        ]
+        ],
+        "description": "既存の画像管理UCの認可済み応答。保存キー・sha256・未公開素材URLは返さない。公開配信条件を満たさないpublicUrlはnull。"
       },
       "CartItemCreate": {
         "type": "object",
@@ -14102,6 +14305,31 @@
           "pointRedeemAllowed",
           "shipmentLineId"
         ]
+      },
+      "EcImageLink": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "imageId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "認可されたリンク先画像ID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647,
+            "description": "同一商品またはSKU内の0起点保存位置（設計候補）"
+          }
+        },
+        "required": [
+          "imageId",
+          "position"
+        ],
+        "description": "画像本体とは別の掲載リンク属性。ストレージキーや配信URLを含めない。"
       }
     }
   }

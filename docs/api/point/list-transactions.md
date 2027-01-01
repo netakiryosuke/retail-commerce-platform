@@ -59,16 +59,20 @@
 | 4 | `content[].kind` | 文字列 | 履歴または調整種別、必須、`RESERVE` / `RELEASE` / `EARN` / `CONSUME` / `RETURN` / `REVOKE` / `EXPIRE` / `ADJUST` / `WITHDRAW_SETTLE` |
 | 5 | `content[].balanceDelta` | 整数 | 残高増減、必須、int64、-9007199254740991以上、9007199254740991以下 |
 | 6 | `content[].reservedDelta` | 整数 | 予約増減、必須、int64、-9007199254740991以上、9007199254740991以下 |
-| 7 | `content[].resultingBalance` | 整数 | 操作後総残高、必須、int64、-9007199254740991以上、9007199254740991以下 |
-| 8 | `content[].resultingReserved` | 整数 | 操作後予約合計、必須、int64、0以上、9007199254740991以下 |
-| 9 | `content[].occurredAt` | 文字列 | 処理時刻、必須、date-time |
-| 10 | `content[].operationRef` | 文字列 | 元業務参照、必須、最小1文字、最大128文字 |
-| 11 | `content[].reasonCode` | 文字列 | 運用理由コード、任意、最小1文字、最大64文字 |
-| 12 | `content[].actorRef` | 文字列 | 操作者参照（許可スタッフのみ）、任意、最小1文字、最大128文字 |
-| 13 | `page` | 整数 | 0始まりのページ番号、必須、0以上 |
-| 14 | `size` | 整数 | ページサイズ、必須、1以上、100以下 |
-| 15 | `totalElements` | 整数 | 総件数、必須、int64、0以上、9007199254740991以下 |
-| 16 | `totalPages` | 整数 | 総ページ数、必須、int64、0以上、9007199254740991以下 |
+| 7 | `content[].availablePrincipalDelta` | 整数 | 未予約原資Aの増減、必須、int64、-9007199254740991以上、9007199254740991以下 |
+| 8 | `content[].realizedDebtDelta` | 整数 | 確定債務Dの増減、必須、int64、-9007199254740991以上、9007199254740991以下 |
+| 9 | `content[].resultingBalance` | 整数 | 操作後総残高、必須、int64、-9007199254740991以上、9007199254740991以下 |
+| 10 | `content[].resultingReserved` | 整数 | 操作後予約合計、必須、int64、0以上、9007199254740991以下 |
+| 11 | `content[].epoch` | 整数 / null | 該当期限世代、必須、非null時int64、1以上、9007199254740991以下、世代なしはnull |
+| 12 | `content[].occurredAt` | 文字列 | 処理時刻、必須、date-time |
+| 13 | `content[].operationRef` | 文字列 | 同じ業務操作の不透明外部参照（sequence=1の履歴ID、PO確認待ち）、必須、標準uuid（小文字ハイフン付き36字） |
+| 14 | `content[].sequence` | 整数 | 同一業務操作内の順番（注文イベントsequenceとは別）、必須、int32、1以上、2147483647以下 |
+| 15 | `content[].reasonCode` | 文字列 | 運用理由コード（監査情報の開示権限を持つスタッフのみ必要時）、任意、最小1文字、最大64文字 |
+| 16 | `content[].actorRef` | 文字列 | 不透明な操作者参照（監査情報の開示権限を持つスタッフのみ必要時）、任意、最小1文字、最大128文字 |
+| 17 | `page` | 整数 | 0始まりのページ番号、必須、0以上 |
+| 18 | `size` | 整数 | ページサイズ、必須、1以上、100以下 |
+| 19 | `totalElements` | 整数 | 総件数、必須、int64、0以上、9007199254740991以下 |
+| 20 | `totalPages` | 整数 | 総ページ数、必須、int64、0以上、9007199254740991以下 |
 
 ### レスポンスステータス
 
@@ -89,15 +93,19 @@
 {
   "content": [
     {
-      "id": "11111111-1111-4111-8111-111111111111",
+      "id": "11111111-1111-7111-8111-111111111111",
       "memberId": "22222222-2222-4222-8222-222222222222",
       "kind": "EARN",
       "balanceDelta": 100,
       "reservedDelta": 0,
+      "availablePrincipalDelta": 100,
+      "realizedDebtDelta": 0,
       "resultingBalance": 1000,
       "resultingReserved": 100,
+      "epoch": 1,
       "occurredAt": "2026-12-30T10:00:00Z",
-      "operationRef": "operation-example"
+      "operationRef": "11111111-1111-7111-8111-111111111111",
+      "sequence": 1
     }
   ],
   "page": 0,

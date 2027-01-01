@@ -75,20 +75,21 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 | 項目名 | 型 | 必須・書式 | 説明 |
 |---|---|---|---|
 | `id` | 文字列 | 必須、uuid | リソースID |
-| `masterProductId` | 文字列 | 任意、uuid | 商品マスタID |
+| `masterProductId` | 文字列 | 管理スタッフは必須、顧客/匿名は任意、uuid | 商品マスタID |
 | `title` | 文字列 | 必須 | EC名称 |
 | `description` | 文字列 | 必須 | EC説明 |
 | `representativeSkuId` | 文字列 / null | 必須 |  |
 | `categoryIds` | 文字列[] | 必須、最小0件、最大100件 |  |
 | `publicImages` | 画像参照[] | 任意 | 公開可のimageId・配信URL |
-| `imageIds` | 文字列[] | 必須、最小0件、最大100件 |  |
+| `imageIds` | 文字列[] | 必須、最小0件、最大100件 | 認可済み画像ID、position昇順 |
+| `imageLinks` | 画像リンク[] | 管理スタッフは必須、0〜100件。顧客/匿名は非返却 | 各imageId（uuid）・position（0〜2147483647、設計候補） |
 | `status` | 文字列 | 必須、`DRAFT` / `PUBLISHED` / `SUSPENDED` / `RETIRED` | EC掲載状態 |
-| `publishedFrom` | 文字列 / null | 任意 |  |
-| `publishedTo` | 文字列 / null | 任意 |  |
-| `skus` | EcSku[] | 必須、最小0件、最大100件 |  |
-| `version` | 整数 | 任意、最小0 | 状態版 |
+| `publishedFrom` | 文字列 / null | 管理スタッフは必須、顧客/匿名は任意 | 公開開始、未設定null |
+| `publishedTo` | 文字列 / null | 管理スタッフは必須、顧客/匿名は任意 | 公開終了、未設定null |
+| `skus` | EcSku[] | 必須、最小0件、最大100件 | [SKU応答](lookup-ec-sku.md)と同じ認可済み属性 |
+| `version` | 整数 | 管理スタッフは必須、顧客/匿名は任意、最小0 | 状態版 |
 
-公開商品/SKUのレスポンスは任意フィールド `publicImages`（imageId と公開許可済み配信URLの配列）を含む。未公開画像やストレージ内部キーは返さない。
+管理権限のある対象のスタッフ応答では `imageLinks`（imageId・保存position）を必須とし、既存imageIdsと同じリンクをposition昇順で返す。公開商品/SKUでは顧客/匿名にimageLinksや未公開画像のID・位置・URLを返さず、imageIds/publicImagesは公開許可済みREADY画像だけをposition昇順で返す。公開不可の配信URL・ストレージ内部キー・ハッシュは返さない。`EcSku` には所属 `ecProductId` と独立した `state`（候補ACTIVE/RETIRED）を含み、公開応答はACTIVEに限る。
 
 ### レスポンスステータス
 
@@ -106,6 +107,8 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 
 ### 201 正常例
 
+認可済み管理スタッフの例。
+
 ```json
 {
   "id": "11111111-1111-4111-8111-111111111111",
@@ -118,6 +121,12 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
   ],
   "imageIds": [
     "66666666-6666-4666-8666-666666666666"
+  ],
+  "imageLinks": [
+    {
+      "imageId": "66666666-6666-4666-8666-666666666666",
+      "position": 0
+    }
   ],
   "status": "DRAFT",
   "publishedFrom": null,

@@ -7920,7 +7920,7 @@
                   "$ref": "#/components/schemas/Shipment"
                 },
                 "example": {
-                  "id": "88888888-8888-4888-8888-888888888888",
+                  "id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
                   "orderId": "77777777-7777-4777-8777-777777777777",
                   "state": "PENDING",
                   "shippedAt": null,
@@ -7932,7 +7932,10 @@
                     "taxAmount": 109,
                     "netAmount": 1091,
                     "earnedPoints": 8
-                  }
+                  },
+                  "operationalDate": null,
+                  "version": 0,
+                  "lines": []
                 }
               }
             }
@@ -7951,6 +7954,24 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Shipment"
+                },
+                "example": {
+                  "id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+                  "orderId": "77777777-7777-4777-8777-777777777777",
+                  "state": "CAPTURED",
+                  "shippedAt": null,
+                  "amounts": {
+                    "grossAmount": 1000,
+                    "pointDiscountAmount": 100,
+                    "shippingAmount": 300,
+                    "chargeAmount": 1200,
+                    "taxAmount": 109,
+                    "netAmount": 1091,
+                    "earnedPoints": 8
+                  },
+                  "operationalDate": null,
+                  "version": 1,
+                  "lines": []
                 }
               }
             }
@@ -8110,10 +8131,10 @@
                   "$ref": "#/components/schemas/Shipment"
                 },
                 "example": {
-                  "id": "88888888-8888-4888-8888-888888888888",
+                  "id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
                   "orderId": "77777777-7777-4777-8777-777777777777",
-                  "state": "PENDING",
-                  "shippedAt": null,
+                  "state": "CONFIRMED",
+                  "shippedAt": "2026-12-29T10:00:00Z",
                   "amounts": {
                     "grossAmount": 1000,
                     "pointDiscountAmount": 100,
@@ -8122,7 +8143,49 @@
                     "taxAmount": 109,
                     "netAmount": 1091,
                     "earnedPoints": 8
-                  }
+                  },
+                  "operationalDate": "2026-12-29",
+                  "version": 2,
+                  "lines": [
+                    {
+                      "lineId": "88888888-8888-4888-8888-888888888888",
+                      "sourceOrderLineId": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+                      "lineType": "PRODUCT",
+                      "skuId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+                      "commonCategoryId": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+                      "skuName": "商品A",
+                      "categoryName": "カテゴリA",
+                      "quantity": 1,
+                      "grossAmount": 1000,
+                      "pointDiscountAmount": 100,
+                      "chargeAmount": 900,
+                      "taxAmount": 82,
+                      "netAmount": 818,
+                      "taxRateBps": 1000,
+                      "usedPoints": 100,
+                      "earnedPoints": 8,
+                      "earnRuleVersion": "rule-1"
+                    },
+                    {
+                      "lineId": "ffffffff-ffff-4fff-8fff-ffffffffffff",
+                      "sourceOrderLineId": null,
+                      "lineType": "SHIPPING",
+                      "skuId": null,
+                      "commonCategoryId": null,
+                      "skuName": null,
+                      "categoryName": null,
+                      "quantity": 1,
+                      "grossAmount": 300,
+                      "pointDiscountAmount": 0,
+                      "chargeAmount": 300,
+                      "taxAmount": 27,
+                      "netAmount": 273,
+                      "taxRateBps": 1000,
+                      "usedPoints": 0,
+                      "earnedPoints": 0,
+                      "earnRuleVersion": null
+                    }
+                  ]
                 }
               }
             }
@@ -8295,14 +8358,24 @@
                           "originalLineId": "88888888-8888-4888-8888-888888888888",
                           "requestedQuantity": 1,
                           "approvedQuantity": null,
-                          "resellableQuantity": null
+                          "resellableQuantity": null,
+                          "lineId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                          "originalShipmentId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+                          "allocatedGrossAmount": null,
+                          "allocatedDiscountAmount": null,
+                          "allocatedChargeAmount": null,
+                          "allocatedTaxAmount": null,
+                          "allocatedNetAmount": null,
+                          "allocatedUsedPoints": null,
+                          "allocatedEarnedPoints": null
                         }
                       ],
                       "reason": "都合による返品",
                       "refundAmount": null,
                       "inventoryReturnState": "WAITING",
                       "version": 1,
-                      "requestedAt": "2026-12-30T10:00:00Z"
+                      "requestedAt": "2026-12-30T10:00:00Z",
+                      "decidedAt": null
                     }
                   ],
                   "number": 0,
@@ -8454,14 +8527,24 @@
                       "originalLineId": "88888888-8888-4888-8888-888888888888",
                       "requestedQuantity": 1,
                       "approvedQuantity": null,
-                      "resellableQuantity": null
+                      "resellableQuantity": null,
+                      "lineId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                      "originalShipmentId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+                      "allocatedGrossAmount": null,
+                      "allocatedDiscountAmount": null,
+                      "allocatedChargeAmount": null,
+                      "allocatedTaxAmount": null,
+                      "allocatedNetAmount": null,
+                      "allocatedUsedPoints": null,
+                      "allocatedEarnedPoints": null
                     }
                   ],
                   "reason": "都合による返品",
                   "refundAmount": null,
                   "inventoryReturnState": "WAITING",
                   "version": 1,
-                  "requestedAt": "2026-12-30T10:00:00Z"
+                  "requestedAt": "2026-12-30T10:00:00Z",
+                  "decidedAt": null
                 }
               }
             }
@@ -8644,14 +8727,24 @@
                       "originalLineId": "88888888-8888-4888-8888-888888888888",
                       "requestedQuantity": 1,
                       "approvedQuantity": null,
-                      "resellableQuantity": null
+                      "resellableQuantity": null,
+                      "lineId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                      "originalShipmentId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+                      "allocatedGrossAmount": null,
+                      "allocatedDiscountAmount": null,
+                      "allocatedChargeAmount": null,
+                      "allocatedTaxAmount": null,
+                      "allocatedNetAmount": null,
+                      "allocatedUsedPoints": null,
+                      "allocatedEarnedPoints": null
                     }
                   ],
                   "reason": "都合による返品",
                   "refundAmount": null,
                   "inventoryReturnState": "WAITING",
                   "version": 1,
-                  "requestedAt": "2026-12-30T10:00:00Z"
+                  "requestedAt": "2026-12-30T10:00:00Z",
+                  "decidedAt": null
                 }
               }
             }
@@ -8814,15 +8907,25 @@
                     {
                       "originalLineId": "88888888-8888-4888-8888-888888888888",
                       "requestedQuantity": 1,
-                      "approvedQuantity": null,
-                      "resellableQuantity": null
+                      "approvedQuantity": 1,
+                      "resellableQuantity": 1,
+                      "lineId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                      "originalShipmentId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+                      "allocatedGrossAmount": null,
+                      "allocatedDiscountAmount": null,
+                      "allocatedChargeAmount": null,
+                      "allocatedTaxAmount": null,
+                      "allocatedNetAmount": null,
+                      "allocatedUsedPoints": null,
+                      "allocatedEarnedPoints": null
                     }
                   ],
                   "reason": "都合による返品",
                   "refundAmount": null,
                   "inventoryReturnState": "WAITING",
                   "version": 2,
-                  "requestedAt": "2026-12-30T10:00:00Z"
+                  "requestedAt": "2026-12-30T10:00:00Z",
+                  "decidedAt": "2026-12-31T10:00:00Z"
                 }
               }
             }
@@ -12837,10 +12940,11 @@
             "type": "string",
             "enum": [
               "PENDING",
+              "CAPTURED",
               "CONFIRMED",
               "PAYMENT_ATTENTION"
             ],
-            "description": "出荷取引状態"
+            "description": "CAPTUREDは決済成功後の出荷未確定、CONFIRMEDとは区別"
           },
           "shippedAt": {
             "anyOf": [
@@ -12910,6 +13014,33 @@
               "netAmount",
               "earnedPoints"
             ]
+          },
+          "operationalDate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date",
+                "description": "出荷確定業務日。未確定はnull"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "出荷自身の版（親Order版ではない）"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShipmentLine"
+            },
+            "minItems": 0,
+            "maxItems": 101,
+            "description": "確定出荷明細（商品最大100、送料最大1）。未確定は空配列"
           }
         },
         "required": [
@@ -12917,7 +13048,10 @@
           "orderId",
           "state",
           "shippedAt",
-          "amounts"
+          "amounts",
+          "operationalDate",
+          "version",
+          "lines"
         ]
       },
       "OrderReturnLineCreate": {
@@ -13120,13 +13254,129 @@
                 "type": "null"
               }
             ]
+          },
+          "lineId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "返品自身の永続明細ID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "originalShipmentId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "元の確定出荷ID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "allocatedGrossAmount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "固定元税込額（未確定null）"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "allocatedDiscountAmount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "固定元値引額（未確定null）"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "allocatedChargeAmount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "固定元請求額（未確定null）"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "allocatedTaxAmount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "固定元税額（未確定null）"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "allocatedNetAmount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "固定元税抜額（未確定null）"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "allocatedUsedPoints": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "固定元使用pt返還予定（未確定null）"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "allocatedEarnedPoints": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "固定元付与pt取消予定（未確定null）"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "originalLineId",
           "requestedQuantity",
           "approvedQuantity",
-          "resellableQuantity"
+          "resellableQuantity",
+          "lineId",
+          "originalShipmentId",
+          "allocatedGrossAmount",
+          "allocatedDiscountAmount",
+          "allocatedChargeAmount",
+          "allocatedTaxAmount",
+          "allocatedNetAmount",
+          "allocatedUsedPoints",
+          "allocatedEarnedPoints"
         ]
       },
       "OrderReturn": {
@@ -13210,6 +13460,18 @@
             "type": "string",
             "format": "date-time",
             "description": "受付時刻"
+          },
+          "decidedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "保存済み検品判断時刻。未判断はnull。取消時刻の扱いは別途確認"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -13221,7 +13483,8 @@
           "refundAmount",
           "inventoryReturnState",
           "version",
-          "requestedAt"
+          "requestedAt",
+          "decidedAt"
         ]
       },
       "TransactionDocument": {
@@ -14330,6 +14593,184 @@
           "position"
         ],
         "description": "画像本体とは別の掲載リンク属性。ストレージキーや配信URLを含めない。"
+      },
+      "ShipmentLine": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "lineId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "出荷自身の明細ID（親出荷IDと組で同定）",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "sourceOrderLineId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "description": "元注文明細ID、送料はnull",
+                "minLength": 36,
+                "maxLength": 36,
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lineType": {
+            "type": "string",
+            "enum": [
+              "PRODUCT",
+              "SHIPPING"
+            ]
+          },
+          "skuId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "description": "確定商品SKU、送料はnull",
+                "minLength": 36,
+                "maxLength": 36,
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "commonCategoryId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "description": "確定商品分類、送料はnull",
+                "minLength": 36,
+                "maxLength": 36,
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "skuName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "確定商品名、送料はnull"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "categoryName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "確定分類名、送料はnull"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "確定数量、送料は1"
+          },
+          "grossAmount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "明細税込額"
+          },
+          "pointDiscountAmount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "固定ポイント値引額"
+          },
+          "chargeAmount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "固定請求額"
+          },
+          "taxAmount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "確定税額"
+          },
+          "netAmount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "確定税抜額"
+          },
+          "taxRateBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000,
+            "description": "確定税率bps"
+          },
+          "usedPoints": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "固定利用pt"
+          },
+          "earnedPoints": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "固定付与pt"
+          },
+          "earnRuleVersion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "保存済み採用ルール版、非適用時の扱いは別途決定"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "lineId",
+          "sourceOrderLineId",
+          "lineType",
+          "skuId",
+          "commonCategoryId",
+          "skuName",
+          "categoryName",
+          "quantity",
+          "grossAmount",
+          "pointDiscountAmount",
+          "chargeAmount",
+          "taxAmount",
+          "netAmount",
+          "taxRateBps",
+          "usedPoints",
+          "earnedPoints",
+          "earnRuleVersion"
+        ]
       }
     }
   }

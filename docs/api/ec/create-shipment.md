@@ -65,9 +65,29 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 |---|---|---|---|
 | `id` | 文字列 | 必須、uuid | リソースID |
 | `orderId` | 文字列 | 必須、uuid | 注文ID |
-| `state` | 文字列 | 必須、`PENDING` / `CONFIRMED` / `PAYMENT_ATTENTION` | 出荷取引状態 |
+| `state` | 文字列 | 必須、`PENDING` / `CAPTURED` / `CONFIRMED` / `PAYMENT_ATTENTION` | 出荷取引状態 |
 | `shippedAt` | 文字列 / null | 必須 |  |
 | `amounts` | オブジェクト | 必須 |  |
+| `operationalDate` | 文字列 / null | 必須、date | 確定出荷業務日。未確定null |
+| `version` | 整数 | 必須、0〜9007199254740991 | 出荷自身の版 |
+| `lines` | ShipmentLine[] | 必須、0〜101件 | 確定出荷明細。未確定は空配列 |
+
+ShipmentLineの各項目（全項目必須、整数は0〜9007199254740991。ただしquantityは1以上、taxRateBpsは0〜10000）。
+
+| 項目名 | 型 | 説明 |
+|---|---|---|
+| `lineId` | uuid | 出荷自身の明細ID |
+| `sourceOrderLineId` | uuid / null | 元注文明細ID、送料はnull |
+| `lineType` | 文字列 | PRODUCT / SHIPPING |
+| `skuId`, `commonCategoryId` | uuid / null | 確定商品・分類ID。送料はnull |
+| `skuName`, `categoryName` | 文字列 / null | 確定snapshot（各1〜200文字）、送料はnull |
+| `quantity` | 整数 | 確定数量（送料は1） |
+| `grossAmount`, `pointDiscountAmount`, `chargeAmount` | 整数 | 固定税込額・値引・請求額 |
+| `taxAmount`, `netAmount`, `taxRateBps` | 整数 | 確定税額・税抜額・税率 |
+| `usedPoints`, `earnedPoints` | 整数 | 固定使用/付与pt、送料は0 |
+| `earnRuleVersion` | 文字列 / null | 保存済み採用版（1〜200文字）、非適用表現は別途確認 |
+
+確定前のshippedAt/operationalDateはnull、linesは空配列。CAPTUREDとCONFIRMEDを区別し、既存amountsは税込商品総額・送料別の意味を維持する。
 
 ### レスポンスステータス
 
@@ -88,7 +108,7 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 
 ```json
 {
-  "id": "88888888-8888-4888-8888-888888888888",
+  "id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
   "orderId": "77777777-7777-4777-8777-777777777777",
   "state": "PENDING",
   "shippedAt": null,
@@ -100,7 +120,33 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
     "taxAmount": 109,
     "netAmount": 1091,
     "earnedPoints": 8
-  }
+  },
+  "operationalDate": null,
+  "version": 0,
+  "lines": []
+}
+```
+
+### 202 正常例（決済済み・出荷未確定）
+
+```json
+{
+  "id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  "orderId": "77777777-7777-4777-8777-777777777777",
+  "state": "CAPTURED",
+  "shippedAt": null,
+  "amounts": {
+    "grossAmount": 1000,
+    "pointDiscountAmount": 100,
+    "shippingAmount": 300,
+    "chargeAmount": 1200,
+    "taxAmount": 109,
+    "netAmount": 1091,
+    "earnedPoints": 8
+  },
+  "operationalDate": null,
+  "version": 1,
+  "lines": []
 }
 ```
 

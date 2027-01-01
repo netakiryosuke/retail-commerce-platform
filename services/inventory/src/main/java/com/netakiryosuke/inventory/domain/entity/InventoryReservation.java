@@ -107,4 +107,16 @@ public record InventoryReservation(
         return new InventoryReservation(id, checkoutId, committedOrderId, InventoryReservationState.COMMITTED,
                 lines, createdAt, expiresAt, evaluatedAt, Math.incrementExact(version), null);
     }
+
+    public InventoryReservation ship(OrderId shippedOrderId) {
+        Objects.requireNonNull(shippedOrderId);
+        if (state != InventoryReservationState.COMMITTED) {
+            throw new IllegalStateException("Only a committed inventory reservation may be shipped");
+        }
+        if (!orderId.equals(shippedOrderId)) {
+            throw new IllegalStateException("Inventory reservation order does not match");
+        }
+        return new InventoryReservation(id, checkoutId, orderId, InventoryReservationState.SHIPPED,
+                lines, createdAt, expiresAt, evaluatedAt, Math.incrementExact(version), null);
+    }
 }

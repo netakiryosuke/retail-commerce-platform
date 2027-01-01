@@ -7,11 +7,17 @@ import com.netakiryosuke.productmaster.domain.valueobject.SalesForm;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.Comparator;
+import java.util.List;
 import java.util.UUID;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -125,6 +131,91 @@ class JdbcTaxRateRepositoryIntegrationTest {
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessage("Tax rate writes require an enclosing write transaction");
         });
+    }
+
+    @Test
+    @DisplayName("任意条件・半開区間・同日安定順で検索し空ページにも総件数を保持する")
+    void searchesTaxRatePages() {
+        // Given
+        ProductPersistenceFixture fixture = new ProductPersistenceFixture();
+
+        // When・Then
+        fixture.transactionTemplate.executeWithoutResult(transaction -> {
+            try {
+                PageRequest oneRow = PageRequest.of(0, 1);
+                long previousTotal = fixture.taxRateRepository.findByTaxClassificationIdAndSalesFormAndEffectiveOn(
+                        null, null, null, oneRow).getTotalElements();
+                long previousDeliveryTotal = fixture.taxRateRepository.findByTaxClassificationIdAndSalesFormAndEffectiveOn(
+                        null, SalesForm.DELIVERY, null, oneRow).getTotalElements();
+                long previousChangeDayTotal = fixture.taxRateRepository.findByTaxClassificationIdAndSalesFormAndEffectiveOn(
+                        null, null, CHANGE_DAY, oneRow).getTotalElements();
+
+                UUID classificationId = registerClassification(fixture);
+                UUID otherClassificationId = registerClassification(fixture);
+                TaxRate first = taxRate(classificationId, SalesForm.DELIVERY, 800, FIRST_DAY, CHANGE_DAY, 2);
+                TaxRate takeout = taxRate(classificationId, SalesForm.TAKEOUT, 10000, FIRST_DAY, null, 1);
+                TaxRate successor = taxRate(classificationId, SalesForm.DELIVERY, 100, CHANGE_DAY, null, 0);
+                TaxRate other = taxRate(otherClassificationId, SalesForm.DINE_IN, 0, FIRST_DAY, null, 0);
+                insert(fixture, successor);
+                insert(fixture, other);
+                insert(fixture, first);
+                insert(fixture, takeout);
+
+                Page<TaxRate> firstPage = fixture.taxRateRepository.findByTaxClassificationIdAndSalesFormAndEffectiveOn(
+                        classificationId, null, null, PageRequest.of(0, 2));
+                List<TaxRate> firstTwo = List.of(first, takeout).stream()
+                        .sorted(Comparator.comparing(taxRate -> taxRate.id().toString())).toList();
+                Assertions.assertThat(firstPage.getContent()).containsExactlyElementsOf(firstTwo);
+                Assertions.assertThat(firstPage.getTotalElements()).isEqualTo(3);
+                Assertions.assertThat(firstPage.getTotalPages()).isEqualTo(2);
+
+                Page<TaxRate> laterPage = fixture.taxRateRepository.findByTaxClassificationIdAndSalesFormAndEffectiveOn(
+                        classificationId, null, null, PageRequest.of(1, 2));
+                Assertions.assertThat(laterPage.getContent()).containsExactly(successor);
+                Assertions.assertThat(laterPage.getTotalElements()).isEqualTo(3);
+                Page<TaxRate> outsidePage = fixture.taxRateRepository.findByTaxClassificationIdAndSalesFormAndEffectiveOn(
+                        classificationId, null, null, PageRequest.of(2, 2));
+                Assertions.assertThat(outsidePage.getContent()).isEmpty();
+                Assertions.assertThat(outsidePage.getTotalElements()).isEqualTo(3);
+                Assertions.assertThat(outsidePage.getTotalPages()).isEqualTo(2);
+
+                Assertions.assertThat(fixture.taxRateRepository.findByTaxClassificationIdAndSalesFormAndEffectiveOn(
+                        classificationId, SalesForm.DELIVERY, FIRST_DAY, oneRow).getContent()).containsExactly(first);
+                Assertions.assertThat(fixture.taxRateRepository.findByTaxClassificationIdAndSalesFormAndEffectiveOn(
+                        classificationId, SalesForm.DELIVERY, CHANGE_DAY.minusDays(1), oneRow).getContent())
+                        .containsExactly(first);
+                Assertions.assertThat(fixture.taxRateRepository.findByTaxClassificationIdAndSalesFormAndEffectiveOn(
+                        classificationId, SalesForm.DELIVERY, CHANGE_DAY, oneRow).getContent()).containsExactly(successor);
+                Assertions.assertThat(fixture.taxRateRepository.findByTaxClassificationIdAndSalesFormAndEffectiveOn(
+                        classificationId, SalesForm.DELIVERY, LATER_DAY, oneRow).getContent()).containsExactly(successor);
+                Page<TaxRate> noMatches = fixture.taxRateRepository.findByTaxClassificationIdAndSalesFormAndEffectiveOn(
+                        UUID.randomUUID(), null, null, oneRow);
+                Assertions.assertThat(noMatches.getContent()).isEmpty();
+                Assertions.assertThat(noMatches.getTotalElements()).isZero();
+                Assertions.assertThat(fixture.taxRateRepository.findByTaxClassificationIdAndSalesFormAndEffectiveOn(
+                        null, null, null, oneRow).getTotalElements()).isEqualTo(previousTotal + 4);
+                Assertions.assertThat(fixture.taxRateRepository.findByTaxClassificationIdAndSalesFormAndEffectiveOn(
+                        null, SalesForm.DELIVERY, null, oneRow).getTotalElements()).isEqualTo(previousDeliveryTotal + 2);
+                Assertions.assertThat(fixture.taxRateRepository.findByTaxClassificationIdAndSalesFormAndEffectiveOn(
+                        null, null, CHANGE_DAY, oneRow).getTotalElements()).isEqualTo(previousChangeDayTotal + 3);
+            } finally {
+                transaction.setRollbackOnly();
+            }
+        });
+    }
+
+    @Test
+    @DisplayName("未定義のソート指定・ページなしを黙って無視しない")
+    void rejectsUnsupportedPageRequests() {
+        // Given
+        ProductPersistenceFixture fixture = new ProductPersistenceFixture();
+        PageRequest sorted = PageRequest.of(0, 2, Sort.by("rateBps"));
+
+        // When・Then
+        Assertions.assertThatThrownBy(() -> fixture.taxRateRepository.findByTaxClassificationIdAndSalesFormAndEffectiveOn(
+                null, null, null, sorted)).isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> fixture.taxRateRepository.findByTaxClassificationIdAndSalesFormAndEffectiveOn(
+                null, null, null, Pageable.unpaged())).isInstanceOf(IllegalArgumentException.class);
     }
 
     private UUID registerClassification(ProductPersistenceFixture fixture) {

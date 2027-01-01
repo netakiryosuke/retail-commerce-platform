@@ -70,6 +70,76 @@ public class TaxRateDao {
                 .list();
     }
 
+    public List<TaxRateSearchRow> selectPage(UUID taxClassificationId, SalesForm salesForm,
+            LocalDate effectiveOn, int limit, long offset) {
+        return jdbcClient.sql("""
+                WITH matching AS (
+                    SELECT
+                        id,
+                        tax_classification_id,
+                        sales_form,
+                        rate_bps,
+                        effective_from,
+                        effective_to,
+                        version,
+                        updated_at
+                    FROM product_master.tax_rates
+                    WHERE (CAST(:taxClassificationId AS uuid) IS NULL
+                        OR tax_classification_id = CAST(:taxClassificationId AS uuid))
+                        AND (CAST(:salesForm AS varchar) IS NULL
+                            OR sales_form = CAST(:salesForm AS varchar))
+                        AND (CAST(:effectiveOn AS date) IS NULL
+                            OR (effective_from <= CAST(:effectiveOn AS date)
+                                AND (effective_to IS NULL OR effective_to > CAST(:effectiveOn AS date))))
+                ), totals AS (
+                    SELECT COUNT(*) AS total_elements
+                    FROM matching
+                ), page_rows AS (
+                    SELECT
+                        id,
+                        tax_classification_id,
+                        sales_form,
+                        rate_bps,
+                        effective_from,
+                        effective_to,
+                        version,
+                        updated_at
+                    FROM matching
+                    ORDER BY effective_from, id
+                    LIMIT :limit OFFSET :offset
+                )
+                SELECT
+                    totals.total_elements,
+                    page_rows.id,
+                    page_rows.tax_classification_id,
+                    page_rows.sales_form,
+                    page_rows.rate_bps,
+                    page_rows.effective_from,
+                    page_rows.effective_to,
+                    page_rows.version,
+                    page_rows.updated_at
+                FROM totals
+                LEFT JOIN page_rows ON TRUE
+                ORDER BY page_rows.effective_from, page_rows.id
+                """)
+                .param("taxClassificationId", taxClassificationId)
+                .param("salesForm", salesForm == null ? null : salesForm.name())
+                .param("effectiveOn", effectiveOn)
+                .param("limit", limit)
+                .param("offset", offset)
+                .query((resultSet, rowNumber) -> new TaxRateSearchRow(
+                        resultSet.getLong("total_elements"),
+                        resultSet.getObject("id", UUID.class),
+                        resultSet.getObject("tax_classification_id", UUID.class),
+                        resultSet.getString("sales_form"),
+                        resultSet.getObject("rate_bps", Integer.class),
+                        resultSet.getObject("effective_from", LocalDate.class),
+                        resultSet.getObject("effective_to", LocalDate.class),
+                        resultSet.getObject("version", Long.class),
+                        resultSet.getObject("updated_at", OffsetDateTime.class)))
+                .list();
+    }
+
     public void insert(TaxRate taxRate) {
         requireWriteTransaction();
         int insertedRows = jdbcClient.sql("""

@@ -39,6 +39,8 @@
 | `skuId` | 文字列 | 必須、uuid | 登録対象SKU ID |
 | `productId` | 文字列 | 必須、uuid | SKU所属商品ID（所属確認用） |
 
+残高・有効引当・版・時刻はサーバーで確定する。`productId` は所属照合専用のため完成済み Inventory とは異なる入力とする。
+
 #### リクエスト例
 
 ```json
@@ -62,9 +64,10 @@
 |---|---|---|---|
 | `skuId` | 文字列 | 必須、uuid | 商品SKU ID |
 | `onHand` | 整数 | 必須、最小0 | 実在庫 |
-| `reserved` | 整数 | 必須、最小0 | 有効引当合計 |
+| `effectiveReserved` | 整数 | 必須、最小0 | 有効引当合計 |
 | `available` | 整数 | 必須、最小0 | 販売可能数 |
 | `version` | 整数 | 必須、最小0 | 在庫版 |
+| `updatedAt` | 文字列 | 必須、date-time | 在庫残高の最終更新時刻 |
 | `evaluatedAt` | 文字列 | 必須、date-time | 評価時刻 |
 
 ### レスポンスステータス
@@ -86,9 +89,10 @@
 {
   "skuId": "11111111-1111-4111-8111-111111111111",
   "onHand": 0,
-  "reserved": 0,
+  "effectiveReserved": 0,
   "available": 0,
   "version": 0,
+  "updatedAt": "2026-12-30T10:00:00Z",
   "evaluatedAt": "2026-12-30T10:00:00Z"
 }
 ```

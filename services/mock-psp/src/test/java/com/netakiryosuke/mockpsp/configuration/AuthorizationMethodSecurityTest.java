@@ -2,12 +2,17 @@ package com.netakiryosuke.mockpsp.configuration;
 
 import com.netakiryosuke.mockpsp.application.service.AuthorizationApplicationService;
 import com.netakiryosuke.mockpsp.domain.entity.Authorization;
+import com.netakiryosuke.mockpsp.domain.entity.AuthorizationVoid;
 import com.netakiryosuke.mockpsp.domain.repository.AuthorizationRepository;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationDecision;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationId;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationState;
 import com.netakiryosuke.mockpsp.domain.valueobject.MerchantAttemptId;
 import com.netakiryosuke.mockpsp.domain.valueobject.Money;
+import com.netakiryosuke.mockpsp.domain.valueobject.FailureCode;
+import com.netakiryosuke.mockpsp.domain.valueobject.OperationDecision;
+import com.netakiryosuke.mockpsp.domain.valueobject.OperationOutcome;
+import com.netakiryosuke.mockpsp.domain.valueobject.OperationState;
 import com.netakiryosuke.mockpsp.domain.valueobject.PaymentMethodId;
 import java.time.Clock;
 import java.time.Duration;
@@ -192,6 +197,99 @@ class AuthorizationMethodSecurityTest {
         Assertions.assertThat(searchAttemptFailure).hasMessage("Stored authorization scope mismatch");
         Assertions.assertThat(lookupMerchantFailure).hasMessage("Stored authorization scope mismatch");
         Assertions.assertThat(lookupIdFailure).hasMessage("Stored authorization scope mismatch");
+    }
+
+    @Test
+    @DisplayName("取消結果照会は予定結果を保存せず実効時刻の取消Domainを返す")
+    void lookupVoidResolvesEffectiveTime() {
+        // Given
+        authenticate("psp.authorization.read");
+        Authorization authorized = pending(MERCHANT, NOW.minusSeconds(120), NOW.plusSeconds(60))
+                .resolve(NOW.minusSeconds(60));
+        Authorization future = authorized.beginVoid(new OperationDecision(OperationOutcome.SUCCEEDED,
+                NOW.plusSeconds(1), null), NOW.minusSeconds(30));
+        Authorization ready = authorized.beginVoid(new OperationDecision(OperationOutcome.SUCCEEDED,
+                NOW, null), NOW.minusSeconds(30));
+        Authorization failed = authorized.beginVoid(new OperationDecision(OperationOutcome.FAILED,
+                NOW, FailureCode.OPERATION_FAILED), NOW.minusSeconds(30));
+        Mockito.when(repository.findByMerchantIdAndId(MERCHANT, authorized.id()))
+                .thenReturn(Optional.of(future), Optional.of(ready), Optional.of(failed));
+        // When
+        AuthorizationVoid pendingVoid = service.lookupVoid(authorized.id());
+        AuthorizationVoid resolvedVoid = service.lookupVoid(authorized.id());
+        AuthorizationVoid failedVoid = service.lookupVoid(authorized.id());
+        // Then
+        Assertions.assertThat(pendingVoid.state()).isEqualTo(OperationState.PENDING);
+        Assertions.assertThat(pendingVoid.completedAt()).isNull();
+        Assertions.assertThat(pendingVoid.failureCode()).isNull();
+        Assertions.assertThat(resolvedVoid).isEqualTo(ready.resolve(NOW).authorizationVoid());
+        Assertions.assertThat(resolvedVoid.state()).isEqualTo(OperationState.SUCCEEDED);
+        Assertions.assertThat(resolvedVoid.completedAt()).isEqualTo(NOW);
+        Assertions.assertThat(failedVoid.state()).isEqualTo(OperationState.FAILED);
+        Assertions.assertThat(failedVoid.failureCode()).isEqualTo(FailureCode.OPERATION_FAILED);
+        Assertions.assertThat(ready.authorizationVoid().state()).isEqualTo(OperationState.PENDING);
+        Mockito.verify(repository, Mockito.times(3)).findByMerchantIdAndId(MERCHANT, authorized.id());
+        Mockito.verifyNoMoreInteractions(repository);
+        Mockito.verify(transactionManager, Mockito.times(3)).getTransaction(ArgumentMatchers.argThat(
+                definition -> definition.isReadOnly()
+                        && definition.getIsolationLevel() == TransactionDefinition.ISOLATION_REPEATABLE_READ));
+    }
+
+    @Test
+    @DisplayName("取消未観測と商店範囲に存在しない与信は同じ非公開結果")
+    void lookupVoidNotObserved() {
+        // Given
+        authenticate("psp.authorization.read");
+        Authorization authorized = pending(MERCHANT, NOW.minusSeconds(120), NOW.plusSeconds(60)).resolve(NOW);
+        Mockito.when(repository.findByMerchantIdAndId(MERCHANT, authorized.id()))
+                .thenReturn(Optional.empty(), Optional.of(authorized));
+        // When
+        Throwable missingAuthorization = Assertions.catchThrowable(() -> service.lookupVoid(authorized.id()));
+        Throwable missingVoid = Assertions.catchThrowable(() -> service.lookupVoid(authorized.id()));
+        // Then
+        Assertions.assertThat(missingAuthorization).hasMessage("Authorization void not found");
+        Assertions.assertThat(missingVoid).isExactlyInstanceOf(missingAuthorization.getClass())
+                .hasMessage("Authorization void not found");
+        Mockito.verify(repository, Mockito.times(2)).findByMerchantIdAndId(MERCHANT, authorized.id());
+        Mockito.verifyNoMoreInteractions(repository);
+    }
+
+    @Test
+    @DisplayName("取消結果照会は別商店や別の与信IDのRepository結果を拒否する")
+    void lookupVoidRejectsMismatchedResults() {
+        // Given
+        authenticate("psp.authorization.read");
+        Authorization own = pending(MERCHANT, NOW, NOW.plusSeconds(60));
+        Authorization other = pending("other-merchant", NOW, NOW.plusSeconds(60));
+        AuthorizationId otherId = new AuthorizationId(UUID.fromString("00000000-0000-7000-8000-000000000008"));
+        Mockito.when(repository.findByMerchantIdAndId(MERCHANT, own.id())).thenReturn(Optional.of(other));
+        Mockito.when(repository.findByMerchantIdAndId(MERCHANT, otherId)).thenReturn(Optional.of(own));
+        // When
+        Throwable merchantFailure = Assertions.catchThrowable(() -> service.lookupVoid(own.id()));
+        Throwable idFailure = Assertions.catchThrowable(() -> service.lookupVoid(otherId));
+        // Then
+        Assertions.assertThat(merchantFailure).hasMessage("Stored authorization scope mismatch");
+        Assertions.assertThat(idFailure).hasMessage("Stored authorization scope mismatch");
+    }
+
+    @Test
+    @DisplayName("取消結果照会は未認証・取消のみscope・PSP以外の認証型をTX前に拒否する")
+    void lookupVoidDeniedBeforeTransaction() {
+        // Given
+        AuthorizationId id = new AuthorizationId(UUID.fromString("00000000-0000-7000-8000-000000000001"));
+        // When
+        Throwable unauthenticated = Assertions.catchThrowable(() -> service.lookupVoid(id));
+        authenticate("psp.void");
+        Throwable wrongScope = Assertions.catchThrowable(() -> service.lookupVoid(id));
+        Jwt token = Jwt.withTokenValue("fixture-token").header("alg", "RS256").subject("fixture-sub").build();
+        SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(token,
+                List.of(new SimpleGrantedAuthority("SCOPE_psp.authorization.read"))));
+        Throwable wrongType = Assertions.catchThrowable(() -> service.lookupVoid(id));
+        // Then
+        Assertions.assertThat(unauthenticated).isInstanceOf(AuthenticationException.class);
+        Assertions.assertThat(wrongScope).isInstanceOf(AccessDeniedException.class);
+        Assertions.assertThat(wrongType).isInstanceOf(AccessDeniedException.class);
+        Mockito.verifyNoInteractions(repository, transactionManager);
     }
 
     private static Authorization pending(String merchant, Instant effectiveAt, Instant expiresAt) {

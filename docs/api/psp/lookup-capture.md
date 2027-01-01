@@ -46,6 +46,8 @@ EC backend M2M限定・商店/対象所属を検証。実カード情報・実�
 
 ### 正常系 ResponseBody
 
+`acceptedAt` は初回の実受付時刻であり、予定確定時刻ではない。冪等再送・状態の実効化で変えない。PENDINGでは `completedAt` と `failureCode` はNULLのまま、内部の予定outcome/時刻/将来失敗コードは返さない。確定済みの場合は `acceptedAt <= completedAt`。
+
 | 項目名 | 型 | 必須・書式 | 説明 |
 |---|---|---|---|
 | `id` | 文字列 | 必須、uuid | capture ID |
@@ -53,6 +55,7 @@ EC backend M2M限定・商店/対象所属を検証。実カード情報・実�
 | `amount` | 整数 | 必須、1〜9007199254740991 | capture額 |
 | `currency` | 固定値 | 必須、`JPY` | 通貨 |
 | `state` | 文字列 | 必須、`PENDING` / `SUCCEEDED` / `FAILED` | 外部取引状態 |
+| `acceptedAt` | 文字列 | 必須、date-time | 初回受理時刻（全状態で非NULL） |
 | `completedAt` | 文字列 / null | 必須 |  |
 | `failureCode` | 文字列 / null | 必須、非NULL時1〜128 Unicodeコードポイント | 許可された失敗コード |
 
@@ -77,6 +80,7 @@ EC backend M2M限定・商店/対象所属を検証。実カード情報・実�
   "amount": 1000,
   "currency": "JPY",
   "state": "SUCCEEDED",
+  "acceptedAt": "2026-12-30T10:00:00Z",
   "completedAt": "2026-12-30T10:00:00Z",
   "failureCode": null
 }

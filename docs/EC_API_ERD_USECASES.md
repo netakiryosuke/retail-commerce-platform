@@ -73,6 +73,24 @@ flowchart LR
 | 18 | CatalogImageApplicationService | CatalogImage register(ImageUpload imageUpload, IdempotencyKey idempotencyKey) | MIME/実データ/サイズ検証、ランダムID、永続storage。 |
 | 19 | CatalogImageApplicationService | CatalogImage lookup(ImageId catalogImageId) | 画像管理と登録結果、未公開画像非公開。 |
 
+#### EC商品・SKU・画像レスポンスのDomain対応（#250・PO確認済み）
+
+EC商品/SKU/画像のDomainと物理実装は未完成。既存UC01〜08、18/19と [EC_DATA_MODEL.md](EC_DATA_MODEL.md)・[EC_PHYSICAL_ERD.md](EC_PHYSICAL_ERD.md) の業務属性を正本として、応答のみの差分を提案する。承認前にPresentationを確定しない。request、認可scope/actor、UC署名、物理ERD、DDL、商品公開・販売可否・価格・画像更新の業務ルールは変更しない。
+
+| 属性 | 対応と提案 |
+|---|---|
+| EcSku.ecProductId | `ec_skus.ec_product_id` は親商品参照。親埋込/個別照会・追加・更新の応答で必須canonical UUID。親/子所属は既存の認可・業務検査を維持。 |
+| EcSku.state | `ec_skus.state` は `sell_enabled` と別。許可値はACTIVE/RETIRED（EC掲載存続/論理廃止の二値）。ACTIVEでも販売停止可能、RETIREDをsellEnabled=falseだけで表さず、単なる販売再開で復活させない。許可値の二値化はPO確認済み。 |
+| imageLinks（商品/SKU別） | `ec_image_links.image_id/position` の認可済み業務属性。管理スタッフの対象商品/SKU応答で `[{imageId,position}]` 必須、position昇順。既存のimageIdsも互換維持・同じ対象/順序。positionは親又はSKU単位で一意の保存位置（画像本体の属性ではない）、新しいリンク順は既存request imageIdsの配列順で0起点。読取で保存位置を詰めない。保存位置の起点・既存配列順の意味づけはPO確認済み、requestの形は変更しない。 |
+| CatalogImage.createdAt | `catalog_images.created_at` に対応し、既存の認可済み画像管理（UC18/19）の登録・照会応答に必須date-time。同一画像IDで不変。画像本体にpositionは追加しない。 |
+| EcProduct.masterProductId/版/公開期間 | 現行schemaの任意属性は、対象の管理権限を持つスタッフの登録・検索・照会・更新応答では必須（公開期間は未設定ならnull）とする。共通schemaの任意扱いは顧客/匿名の境界を維持するため残す。 |
+
+顧客・匿名へは既存の公開・販売状態、期間、マスタ稼働/鮮度、対象SKU・カテゴリの認可を通過したものだけを返す。非公開・停止・廃止商品/SKU、公開条件を満たさない画像のID・URL・件数/保存位置の空きを露出しない。顧客/匿名のimageIds/publicImagesは許可済みの公開商品/SKUに使用中のREADY画像だけを選び、position昇順で表示する（生の保存位置を含むimageLinksは返さない）。顧客/匿名のSKU状態は認可済みACTIVEに限る。スタッフの管理応答は対象管理権限を検査し、認可対象の商品/SKUの保存リンクをimageLinksで返すが、未公開素材を公開配信可能にはしない。publicImages/publicUrlは既存の公開許可があるURLだけ、未公開URLは非返却/null。画像管理UC19を顧客/匿名の一般素材検索に拡張しない。
+
+参考税込価格・参考販売可能数・公開配信URLは価格/在庫/配信を評価した既存の派生値で、表示用の重複Domainや新しい保存列を作らない。秘密原価、object_key、sha256、ストレージ内部パス・資格情報、公開不可の画像を返さないのはAPIの秘匿・操作別認可のためであり、画面都合での投影ではない。ApplicationService/Repositoryには既存のDomainと意味ある値を返させる。検証候補は親ID一致、販売停止と論理廃止の差、スタッフの保存版・位置、公開時の画像ID/URL/位置ギャップ非開示、別actor・範囲外対象・未公開素材の拒否、既存request/認可/ETag不変。Markdown/OpenAPI全該当応答を同期する。
+
+実装時の役割別負例：同一の認可対象で管理スタッフに保存位置0/1/2のリンクがあり、1だけ公開条件を満たさないfixtureを使用。顧客・匿名の検索/照会および埋込SKUでは公開許可済みREADYの0/2だけを順に取得し、1のID・URL・元位置・除外件数を含めず、`imageLinks` 自体がJSONにないことをAPIテストで確認する（BFFによる削除ではない）。管理スタッフの対象認可・既存権限なしでは保存リンク/非公開属性を取得できないこと、顧客・匿名の画像管理UC19への直接要求と非公開/別対象画像の取得を拒否すること、通常の検索結果でもRETIRED/非公開SKUや未公開URL・object_key・sha256を返さないことを正負例で検証する。認可済み管理応答はすべての対象保存リンク位置（0/1/2）と同順のimageIdsを保つ。
+
 ### 2. カート・配送先・保存支払手段・購入受付・決済
 
 ```mermaid

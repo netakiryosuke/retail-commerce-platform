@@ -53,7 +53,10 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 | `mimeType` | 文字列 | 必須、`image/jpeg` / `image/png` / `image/webp` | 画像MIME |
 | `sizeBytes` | 整数 | 必須、最小1 | サイズ |
 | `state` | 文字列 | 必須、`PENDING` / `READY` / `FAILED` | 保管状態 |
-| `publicUrl` | 文字列 / null | 必須 |  |
+| `createdAt` | 文字列 | 必須、date-time | サーバー確定の不変の画像登録時刻 |
+| `publicUrl` | 文字列 / null | 必須 | 公開許可済み配信URLのみ。未公開はnull |
+
+既存の画像管理権限と対象認可を維持し、ストレージ内部キー・sha256や未公開URLは返さない。positionは画像本体ではなく商品/SKUのリンク属性。
 
 ### レスポンスステータス
 
@@ -69,12 +72,15 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 
 ### 200 正常例
 
+認可済み管理スタッフの例。
+
 ```json
 {
   "id": "66666666-6666-4666-8666-666666666666",
   "mimeType": "image/png",
   "sizeBytes": 1024,
   "state": "READY",
+  "createdAt": "2026-12-30T09:59:00Z",
   "publicUrl": null
 }
 ```

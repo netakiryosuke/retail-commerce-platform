@@ -42,7 +42,7 @@ class JdbcIdempotencyRecordRepositoryIntegrationTest {
             insertMember(memberId);
             repository.save(original);
         });
-        IdempotencyRecord duplicate = IdempotencyRecord.succeeded(original.key(), hash(), "v2", memberId, 1, NOW.plusSeconds(1));
+        IdempotencyRecord duplicate = IdempotencyRecord.succeeded(original.key(), hash(), "v2", memberId, 0, NOW.plusSeconds(1));
 
         // When
         Optional<IdempotencyRecord> restored = repository.findById(original.key());

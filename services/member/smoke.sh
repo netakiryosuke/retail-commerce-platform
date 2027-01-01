@@ -64,11 +64,18 @@ verify_project_ownership() {
   fi
 }
 cleanup() {
+  local original_status=$? cleanup_status=0
+  trap - EXIT
   if ! verify_project_ownership; then
     echo 'Compose所有ラベルを確認できないため、破棄を中止します。' >&2
-    return 1
+    cleanup_status=1
+  elif ! docker compose down -v; then
+    cleanup_status=1
   fi
-  docker compose down -v
+  if (( original_status != 0 )); then
+    exit "$original_status"
+  fi
+  exit "$cleanup_status"
 }
 trap cleanup EXIT
 docker compose up -d --wait --wait-timeout 180

@@ -12,4 +12,8 @@ sourceの承認済み公開7表のみ、列を明示したpublicationを作り�
 
 tax_ratesとreplication_heartbeatsは現在mainの実V4/V5を使用し、他5表と同様に初期copy・I/U/D・停止復旧を照合する。heartbeatのstream・watermark・時刻更新は任意の合成試験値のみ（運用job、周期、生成方式、鮮度閾値ではない）。replication_heartbeatsは既定でsource app/cleanup権限なし、試験専用replicatorに必要なSELECTのみ付与して検査する。運用DDL・実資格情報・運用権限、AWS/RDS、既存DB/role/volume/ネットワーク、CI/POM/台帳は対象外。この実試験だけで#53の完了とはしない。互換性のため旧ディレクトリ名 replica-partial は維持する。
 
+## 鮮度・初期同期の失敗閉塞（試験専用）
+
+同じ隔離クラスタで、購読IDに紐づく承認済み7表すべての `pg_subscription_rel` がready、購読が有効、合成heartbeatが存在して試験時刻・試験閾値の範囲内、要求した合成ID/版が揃う場合だけ試験のready判定が成立することを確認する。購読なし、6表のみ登録（値が揃っていても）、購読停止、未同期版、heartbeat欠損、試験閾値超過を拒否し、復旧後に再び成立することを実PGで検査する。時刻・閾値・stream・要求版はfixture内の合成入力であり、本番の監視、鮮度閾値、heartbeat周期・生成、版選択の実装契約ではない。試験管理者がカタログを参照するが、EC runtimeへの権限追加や実業務API・注文受付への接続は行わない。
+
 終了時は試験専用subscriptionとslotを外し、新規クラスタだけ停止・破棄する。所有情報が一致しない場合は削除せず失敗する。通常DBや既存クラスタの接続先を指定しない。

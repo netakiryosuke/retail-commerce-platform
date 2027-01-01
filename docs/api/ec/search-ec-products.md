@@ -52,13 +52,13 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 
 | 項目名 | 型 | 必須・書式 | 説明 |
 |---|---|---|---|
-| `content` | EcProduct[] | 必須、最小0件、最大100件 |  |
+| `content` | EcProduct[] | 必須、最小0件、最大100件 | [商品照会応答](lookup-ec-product.md)と同じ認可済み属性 |
 | `number` | 整数 | 必須、最小0 | ページ番号 |
 | `size` | 整数 | 必須、最小1 | ページサイズ |
 | `totalElements` | 整数 | 必須、最小0 | 全件数 |
 | `totalPages` | 整数 | 必須、最小0 | 総ページ数 |
 
-公開商品/SKUのレスポンスは任意フィールド `publicImages`（imageId と公開許可済み配信URLの配列）を含む。未公開画像やストレージ内部キーは返さない。
+管理権限のある対象のスタッフ応答では `imageLinks`（imageId・保存position）を必須とし、既存imageIdsと同じリンクをposition昇順で返す。公開商品/SKUでは顧客/匿名にimageLinksや未公開画像のID・位置・URLを返さず、imageIds/publicImagesは公開許可済みREADY画像だけをposition昇順で返す。公開不可の配信URL・ストレージ内部キー・ハッシュは返さない。`EcSku` には所属 `ecProductId` と独立した `state`（候補ACTIVE/RETIRED）を含み、公開応答はACTIVEに限る。
 
 ### レスポンスステータス
 
@@ -73,6 +73,8 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 | 503 | 依存障害・結果不明 |
 
 ### 200 正常例
+
+認可済み管理スタッフの例。
 
 ```json
 {
@@ -89,17 +91,31 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
       "imageIds": [
         "66666666-6666-4666-8666-666666666666"
       ],
+      "imageLinks": [
+        {
+          "imageId": "66666666-6666-4666-8666-666666666666",
+          "position": 0
+        }
+      ],
       "status": "PUBLISHED",
       "publishedFrom": "2026-12-30T10:00:00Z",
       "publishedTo": null,
       "skus": [
         {
           "skuId": "22222222-2222-4222-8222-222222222222",
+          "ecProductId": "11111111-1111-4111-8111-111111111111",
+          "state": "ACTIVE",
           "sellEnabled": true,
           "pointEarnAllowed": true,
           "pointRedeemAllowed": true,
           "imageIds": [
             "66666666-6666-4666-8666-666666666666"
+          ],
+          "imageLinks": [
+            {
+              "imageId": "66666666-6666-4666-8666-666666666666",
+              "position": 0
+            }
           ],
           "referenceTaxIncludedYen": 1000,
           "available": 8,

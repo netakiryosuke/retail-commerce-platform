@@ -117,7 +117,13 @@ Product登録のHTTP bodyにクライアント由来ID/版/監査時刻を含め
 
 ## 3. HTTP API定義
 
-役割はpathで分けず、用途別scope/roleと対象認可。各権限の実名は実装でKeycloak staff client/audienceと合意し固定。文書一覧は各操作の[API定義書](api/product/README.md)。GETは0始まりpage/size、最大100、許可されたキーの安定sort（初期は業務コード＋ID、期間版は有効開始＋ID）。POSTは201/Location、PATCHは200/ETag、DELETEは204論理削除。409参照状態/重複/版競合、412 If-Match不一致、422入力・業務不変条件、401/403、依存障害503。
+役割はpathで分けず、用途別scope/roleと対象認可。#284 の [M2M 共通認証契約](ARCHITECTURE.md#m2m-共通認証契約284) に従い、既存 API 定義の操作権限と以下の主体ごとの検証を組み合わせる。
+
+- スタッフ：staff Realm の EC 管理 BFF 専用 confidential client `admin` を使用し、`member-admin` を流用しない。Authorization Code + PKCE、既存 staff と同じ必須 MFA。商品 API の単一 audience `product-api`、署名済み `azp` の `admin`、`resource_access.product-api.roles` の対象操作 role を照合する。原価閲覧（UC29/30）は `product.cost.read`、原価登録・将来版更新（UC32/33）は `product.cost.write`。原価等の機微操作では現行権限と MFA の確認を Security Filter 内で完了し、確認不能なら拒否し、確認成功時のみ ApplicationService/業務 TX へ進める。Method Security による操作権限と業務上の対象認可も維持する。
+- 基幹：`m2m` Realm の Client Credentials 専用 `core-product-cost`、単一 audience `product-internal`、署名済み azp/sub の登録組と完全一致 `core.cost.read` のみで UC31 の厳格一括照会を認可する。UC29/30 の通常閲覧や UC32/33 の変更、他の商品 API には使用不可。最大5分の短命 access token と緊急 allowlist 失効を用い、毎要求の introspection は行わない。
+- 顧客 Realm、他 issuer/client/subject/audience、他用途の M2M、staff token の UC31 への転用、M2M token の staff 操作への転用、混合 audience を拒否する。既存の在庫 M2M の子SKU存在・所属確認（`inventory.product.read`）は変更せず、その具体的な client 設定は個別設計で確定する。商品・在庫・EC の複数 API 用 token 取得・保管は #63 の後続設計で扱う。実 Keycloak の正例と誤 claim、role/scope、期限、鍵 rotation、失効の負例を検証し、認可失敗時に原価を読み出さない。
+
+文書一覧は各操作の[API定義書](api/product/README.md)。GETは0始まりpage/size、最大100、許可されたキーの安定sort（初期は業務コード＋ID、期間版は有効開始＋ID）。POSTは201/Location、PATCHは200/ETag、DELETEは204論理削除。409参照状態/重複/版競合、412 If-Match不一致、422入力・業務不変条件、401/403、依存障害503。
 
 | リソース | HTTP操作 | 備考 |
 |---|---|---|

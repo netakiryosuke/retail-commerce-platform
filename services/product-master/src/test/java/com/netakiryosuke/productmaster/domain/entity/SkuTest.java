@@ -3,8 +3,10 @@ package com.netakiryosuke.productmaster.domain.entity;
 import com.netakiryosuke.productmaster.domain.valueobject.MasterStatus;
 import com.netakiryosuke.productmaster.domain.valueobject.StandardPrice;
 import com.netakiryosuke.productmaster.domain.valueobject.StandardPriceType;
+import com.netakiryosuke.productmaster.test.support.ControlCharacterTestValues;
 import jakarta.validation.ConstraintViolationException;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
@@ -113,6 +115,93 @@ class SkuTest {
         Assertions.assertThatThrownBy(() -> new Sku(sku.id(), PRODUCT_ID, sku.code(), null, null, null,
                 null, STANDARD_PRICE, true, true, MasterStatus.ACTIVE, 0, NOW))
                 .isInstanceOf(ConstraintViolationException.class);
+    }
+
+    @Test
+    @DisplayName("SKUコードと色・サイズは新規生成・廃止済み復元の双方でCcを拒否する")
+    void rejectsControlCharactersInSkuAttributes() {
+        // Given
+        UUID id = UUID.randomUUID();
+        List<String> values = ControlCharacterTestValues.controlsAtAllPositions();
+
+        // When・Then
+        for (String value : values) {
+            Assertions.assertThatExceptionOfType(ConstraintViolationException.class)
+                    .isThrownBy(() -> sku(value, null, null, null))
+                    .withMessage("Invalid domain state");
+            Assertions.assertThatExceptionOfType(ConstraintViolationException.class)
+                    .isThrownBy(() -> sku("S", null, value, null))
+                    .withMessage("Invalid domain state");
+            Assertions.assertThatExceptionOfType(ConstraintViolationException.class)
+                    .isThrownBy(() -> sku("S", null, null, value))
+                    .withMessage("Invalid domain state");
+            Assertions.assertThatExceptionOfType(ConstraintViolationException.class)
+                    .isThrownBy(() -> new Sku(id, PRODUCT_ID, value, null, null, null, TAX_CLASSIFICATION_ID,
+                            STANDARD_PRICE, true, true, MasterStatus.RETIRED, 3, NOW))
+                    .withMessage("Invalid domain state");
+            Assertions.assertThatExceptionOfType(ConstraintViolationException.class)
+                    .isThrownBy(() -> new Sku(id, PRODUCT_ID, "S", null, value, null, TAX_CLASSIFICATION_ID,
+                            STANDARD_PRICE, true, true, MasterStatus.RETIRED, 3, NOW))
+                    .withMessage("Invalid domain state");
+            Assertions.assertThatExceptionOfType(ConstraintViolationException.class)
+                    .isThrownBy(() -> new Sku(id, PRODUCT_ID, "S", null, null, value, TAX_CLASSIFICATION_ID,
+                            STANDARD_PRICE, true, true, MasterStatus.RETIRED, 3, NOW))
+                    .withMessage("Invalid domain state");
+        }
+    }
+
+    @Test
+    @DisplayName("SKUコードと色・サイズの有効Unicode・長さ・NULL制約を維持する")
+    void preservesBusinessTextConstraints() {
+        // Given
+        List<String> validValues = ControlCharacterTestValues.permittedValues();
+        String boundary = "𠮷".repeat(64);
+        List<String> invalidValues = List.of("", "\uD800", boundary + "𠮷");
+
+        // When・Then
+        for (String value : validValues) {
+            Sku existing = sku(value, null, value, value);
+            Assertions.assertThat(existing.code()).isEqualTo(value);
+            Assertions.assertThat(existing.color()).isEqualTo(value);
+            Assertions.assertThat(existing.size()).isEqualTo(value);
+        }
+        Sku largest = sku(boundary, null, boundary, boundary);
+        Assertions.assertThat(largest.code()).isEqualTo(boundary);
+        Assertions.assertThat(largest.color()).isEqualTo(boundary);
+        Assertions.assertThat(largest.size()).isEqualTo(boundary);
+        for (String value : invalidValues) {
+            Assertions.assertThatExceptionOfType(ConstraintViolationException.class)
+                    .isThrownBy(() -> sku(value, null, null, null));
+            Assertions.assertThatExceptionOfType(ConstraintViolationException.class)
+                    .isThrownBy(() -> sku("S", null, value, null));
+            Assertions.assertThatExceptionOfType(ConstraintViolationException.class)
+                    .isThrownBy(() -> sku("S", null, null, value));
+        }
+        Assertions.assertThatExceptionOfType(ConstraintViolationException.class)
+                .isThrownBy(() -> sku(null, null, null, null));
+        Assertions.assertThatExceptionOfType(ConstraintViolationException.class)
+                .isThrownBy(() -> sku(" ", null, null, null));
+        Assertions.assertThat(sku("S", null, null, null).color()).isNull();
+        Assertions.assertThat(sku("S", null, null, null).size()).isNull();
+        Assertions.assertThat(sku("S", null, " ", " ").color()).isEqualTo(" ");
+        Assertions.assertThat(sku("S", null, " ", " ").size()).isEqualTo(" ");
+    }
+
+    @Test
+    @DisplayName("JANは既存ASCII数字規則で全Ccを拒否し先頭ゼロとNULLを維持する")
+    void preservesJanAsciiRule() {
+        // Given
+        List<String> controls = ControlCharacterTestValues.controls();
+
+        // When・Then
+        for (String control : controls) {
+            for (String jan : List.of(control + "1234565", "0123" + control + "565", "0123456" + control)) {
+                Assertions.assertThatExceptionOfType(ConstraintViolationException.class)
+                        .isThrownBy(() -> sku("S", jan, null, null));
+            }
+        }
+        Assertions.assertThat(sku("S", "01234565", null, null).jan()).isEqualTo("01234565");
+        Assertions.assertThat(sku("S", null, null, null).jan()).isNull();
     }
 
     private static Sku sku(String code, String jan, String color, String size) {

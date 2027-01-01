@@ -268,10 +268,10 @@ erDiagram
 
 | 列/値 | 物理制約と既存API/Domainの意味 |
 |---|---|
-| 各業務code | VARCHAR(64)、必須1〜64文字、UNIQUE・不変。外部コード/JANと別 |
-| products.name / その他マスタname | VARCHAR(200) / VARCHAR(100)、必須1〜上限文字 |
+| 各業務code | VARCHAR(64)、必須1〜64文字、Unicode Cc不可、UNIQUE・不変。外部コード/JANと別 |
+| products.name / その他マスタname | VARCHAR(200) / VARCHAR(100)、必須1〜上限文字、Unicode Cc不可 |
 | skus.jan | VARCHAR(13) NULL可、非NULL時はASCII数字8桁または13桁＋チェックディジット。先頭0を保持 |
-| skus.color / size | VARCHAR(64) NULL可、非NULL時は1〜64文字。入力値をそのまま保持し、商品内の組の一意性を完全一致（NULL同士は同値）で維持 |
+| skus.color / size | VARCHAR(64) NULL可、非NULL時は1〜64文字、Unicode Cc不可。入力値をそのまま保持し、商品内の組の一意性を完全一致（NULL同士は同値）で維持 |
 | 公開各表のstatus / standard_price_type / sales_form | VARCHAR(16)＋CHECK（各既存enumの許可値のみ、必須） |
 | 金額・率・版 | 金額bigint＋CHECK 0〜9007199254740991、税率integer＋CHECK 0〜10000、version bigint＋CHECK 0以上。金額を浮動小数や文字列にしない |
 | ID・日付・時刻 | IDはuuid、税率の適用日はdate、原価の適用時刻・更新/監査/期限はtimestamptz。期間終了と分類の親IDは既存契約どおりNULL可 |
@@ -281,9 +281,11 @@ erDiagram
 
 既存OpenAPI 3.1の文字列長とPostgreSQL UTF-8のVARCHAR/char_lengthはUnicodeコードポイント数で合わせる。JavaのString.length()や一般的な@SizeのUTF-16コード単位数をそのまま当てない（補助文字を2文字として誤って拒否しない）。対象値には再利用可能なコードポイント長のBean Validation制約を使い、1〜上限のCHECK、NULL可否、必須の非空制約（既存の業務上非空白が必要な値は@NotBlank）、JANのASCII桁規則はそれぞれ独立して検証する。NUL・不正なUnicode（孤立サロゲート等）はDB投入前に拒否し、絵文字や結合文字は書記素数ではなくコードポイント数で数える。既存の正規化規則以外のtrim、大小文字変換、正規化、切り捨ては行わない。色/サイズは[PO承認 #50](https://github.com/netakiryosuke/retail-commerce-platform/issues/50#issuecomment-8248746239)（[確定内容](https://github.com/netakiryosuke/retail-commerce-platform/issues/50#issuecomment-8248758299)）に従い、個別API・Domainの構築/復元/更新・DB保存・将来の標準CSVで有効な入力値を無変換で保持し、暗黙のtrim、NFC等のUnicode正規化、大小文字・全半角変換を行わない。商品内の色/サイズ組は各値の文字列完全一致（各成分のNULL同士は同値）で重複とする。DBの `(product_id, color, size)` の一意制約も同じ比較意味にする（例：決定的な `C` 照合順序と `UNIQUE NULLS NOT DISTINCT`）。長さ・必須・不正Unicode等の検証は既存どおり。サーバー生成の内部識別値も上限内に収まる方式を実装時に確認し、未知値を切り捨てない。API path/JSON、HTTPステータス、既存の公開属性は変更しない。
 
+[共通Cc制約のPO承認 #396](https://github.com/netakiryosuke/retail-commerce-platform/pull/396)（[詳細設計 #182](PRODUCT_TEXT_CONSTRAINTS_CC.md)）に従い、商品・ブランド・共通分類・税分類のcode/name、SKUのcode/color/sizeの11業務属性にUnicode General Category Cc（U+0000〜001F、U+007F〜009F）を含めない。先頭・途中・末尾を問わず拒否し、非NULL値の長さ・非空白、既存NULL可否、JANのASCII数字規則・完全一致比較を維持する。Cf・絵文字・結合文字等の有効値は変換しない。個別APIの入力/正常レスポンスと共通Domain制約を一致させ、業務入力違反は既存422の扱いとする。GETのcode/name検索条件、監査理由/主体・技術識別子は本制約の追加対象外。DBの追加CHECKは承認済み前方migration方針に従う後続実装であり、購読側のsource業務CHECK非複製方針は維持する。
+
 ### 4.2 Domainの構築・復元・更新
 
-Product（包含するSkuを@Validで検証）、Brand、ProductCategory、TaxClassification、TaxRate、SkuCostおよび各Value Objectで、@NotNull/@NotBlank（業務上非空白の値）/@Pattern/数値制約等と上記コードポイント長制約を適用する。既存のnullable属性に必須制約を追加しない。共通DomainValidatorはValidatorFactory/Validatorを再利用し、Spring非依存で初期化済みフィールドを明示検証する。recordのcompact constructor内で暗黙代入前のthisを検証せず、明示canonical constructorで代入後に検証する等の方式を採る。直接生成、HTTP登録/更新、Repositoryからの復元、将来のCSV取込も同じ不変条件を通し、不変な新インスタンスの生成又は更新後検証で無効な状態を外部へ返さない。
+Product（包含するSkuを@Validで検証）、Brand、ProductCategory、TaxClassification、TaxRate、SkuCostおよび各Value Objectで、@NotNull/@NotBlank（業務上非空白の値）/@Pattern/数値制約等と上記コードポイント長制約を適用する。対象11業務属性は独立した共通Cc制約（@NoControlCharacters）も適用する。既存のnullable属性に必須制約を追加しない。共通DomainValidatorはValidatorFactory/Validatorを再利用し、Spring非依存で初期化済みフィールドを明示検証する。recordのcompact constructor内で暗黙代入前のthisを検証せず、明示canonical constructorで代入後に検証する等の方式を採る。直接生成、HTTP登録/更新、Repositoryからの復元、将来のCSV取込も同じ不変条件を通し、不変な新インスタンスの生成又は更新後検証で無効な状態を外部へ返さない。
 
 商品/SKUの所属・参照有効性、稼働SKU件数、コード/JAN/バリエーション一意性、分類循環、期間開始/終了・非重複、廃止・過去版不変などは既存のDomain/集約/ロック/DB制約を維持する。Bean Validationのみで置換しない。Domain違反は既存422（状態・重複競合は409等）に安全に変換し、例外/ログ/エラーには拒否値・原価・actor参照・冪等キー等を露出させない。復元時の不正データは入力エラーと同一視せず、内部整合性障害として扱う。
 

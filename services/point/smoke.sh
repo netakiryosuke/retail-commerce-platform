@@ -109,11 +109,12 @@ check_database() {
   "${compose[@]}" exec -T db sh -c 'PGPASSWORD="$POINT_PASSWORD" psql -h 127.0.0.1 -U point_app -d point -Atc "$1"' check "
     SELECT COUNT(*) FROM public.flyway_schema_history
     WHERE ((version = '1' AND script = 'V1__create_service_schema.sql')
-        OR (version = '2' AND script = 'V2__create_point_account_ledger.sql'))
+        OR (version = '2' AND script = 'V2__create_point_account_ledger.sql')
+        OR (version = '3' AND script = 'V3__create_point_reservations.sql'))
       AND success AND installed_by = current_user
       AND current_database() = 'point' AND current_schema() = 'point'
       AND NOT (SELECT rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls FROM pg_roles WHERE rolname = current_user)
-  " | grep -qx 2
+  " | grep -qx 3
 }
 check_database
 # CIのLinux runnerから隔離Composeネットワークへ接続し、DBをホストへ公開せずJDBCを試験する。
@@ -135,8 +136,9 @@ BEGIN
             (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls))
         AND (SELECT COUNT(*) FROM public.flyway_schema_history
              WHERE ((version = '1' AND script = 'V1__create_service_schema.sql')
-                 OR (version = '2' AND script = 'V2__create_point_account_ledger.sql'))
-             AND success AND installed_by = current_user) = 2
+                 OR (version = '2' AND script = 'V2__create_point_account_ledger.sql')
+                 OR (version = '3' AND script = 'V3__create_point_reservations.sql'))
+             AND success AND installed_by = current_user) = 3
     ) IS NOT TRUE THEN
         RAISE EXCEPTION 'Disposable point fixture identity not verified';
     END IF;
@@ -152,7 +154,7 @@ SQL
     POINT_JDBC_TEST_USER=point_app \
     POINT_JDBC_TEST_PASSWORD="$POINT_PASSWORD" \
     POINT_JDBC_TEST_MARKER="$db_marker" \
-    ./mvnw -B -ntp -Dtest=JdbcPointMutationRepositoryIntegrationTest test
+    ./mvnw -B -ntp -Dtest=JdbcPointMutationRepositoryIntegrationTest,PointReservationSchemaIntegrationTest test
 fi
 test "$(docker inspect -f '{{with index .HostConfig.PortBindings "8080/tcp"}}{{(index . 0).HostIp}}{{end}}' "$("${compose[@]}" ps -q point)")" = 127.0.0.1
 echo 'DB停止時は503になり、DBのみ再起動してアプリを再起動せず復旧する'

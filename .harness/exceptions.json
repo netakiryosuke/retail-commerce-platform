@@ -2400,6 +2400,18 @@
       "approvedAt": "2027-01-01T12:50:38Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/321#issuecomment-8281379202",
       "reason": "#206/#317 PO承認済みnative paths方式のSpring CI変更。既存品質ゲート維持、#321承認済み実測指紋のみ。"
+    },
+    {
+      "module": "services/mock-psp",
+      "ruleId": "java.exception-cause",
+      "file": "src/main/java/com/netakiryosuke/mockpsp/infrastructure/security/HmacPspOperationDigester.java",
+      "target": "com.netakiryosuke.mockpsp.infrastructure.security.HmacPspOperationDigester#digest(byte[]) @ THROW",
+      "fingerprint": "d99c22b1d0341845b032a695e779081d91c8d0c18abeea2208a6ab5b594f8884",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T13:35:53Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/334#issuecomment-8282172995",
+      "reason": "#74/#331 JCA provider由来の例外causeに秘密鍵・入力を含み得るため固定の安全な例外に変換し非露出とする。#334承認済み実測指紋のみ。"
     }
   ]
 }

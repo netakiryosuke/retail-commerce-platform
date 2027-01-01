@@ -4,6 +4,8 @@ import com.netakiryosuke.productmaster.domain.entity.Product;
 import com.netakiryosuke.productmaster.domain.entity.Sku;
 import com.netakiryosuke.productmaster.domain.entity.SkuCost;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -93,6 +95,75 @@ class JdbcSkuCostRepositoryIntegrationTest {
                 Assertions.assertThatThrownBy(() -> fixture.costRepository.save(subMicrosecond))
                         .isInstanceOf(IllegalArgumentException.class);
                 Assertions.assertThat(fixture.costRepository.findById(subMicrosecond.id())).isEmpty();
+            } finally {
+                transaction.setRollbackOnly();
+            }
+        });
+    }
+
+    @Test
+    @DisplayName("出荷時点の半開区間を複数SKUで照会し、欠損や他SKUを補完しない")
+    void looksUpEffectivePeriods() {
+        // Given
+        fixture = new ProductPersistenceFixture();
+        Instant boundary = FUTURE.plusNanos(1000);
+
+        // When・Then
+        fixture.transactionTemplate.executeWithoutResult(transaction -> {
+            try {
+                UUID firstSku = fixture.registerProduct().skus().getFirst().id();
+                UUID secondSku = fixture.registerProduct().skus().getFirst().id();
+                UUID unrelatedSku = fixture.registerProduct().skus().getFirst().id();
+                SkuCost oldCost = cost(firstSku, NOW, boundary);
+                SkuCost nextCost = cost(firstSku, boundary, null);
+                SkuCost secondCost = cost(secondSku, NOW, null);
+                fixture.costRepository.save(oldCost);
+                fixture.costRepository.save(nextCost);
+                fixture.costRepository.save(secondCost);
+                fixture.costRepository.save(cost(unrelatedSku, NOW, null));
+                List<UUID> requested = List.of(secondSku, firstSku, UUID.randomUUID());
+
+                Assertions.assertThat(fixture.costRepository.findBySkuIdInAndEffectiveAt(requested, NOW.minusNanos(1)))
+                        .isEmpty();
+                Assertions.assertThat(fixture.costRepository.findBySkuIdInAndEffectiveAt(requested, NOW))
+                        .containsExactlyInAnyOrder(oldCost, secondCost);
+                Assertions.assertThat(fixture.costRepository.findBySkuIdInAndEffectiveAt(requested, boundary.minusNanos(1)))
+                        .containsExactlyInAnyOrder(oldCost, secondCost);
+                Assertions.assertThat(fixture.costRepository.findBySkuIdInAndEffectiveAt(requested, boundary))
+                        .containsExactlyInAnyOrder(nextCost, secondCost);
+                Assertions.assertThat(fixture.costRepository.findBySkuIdInAndEffectiveAt(requested, boundary.plusNanos(1)))
+                        .containsExactlyInAnyOrder(nextCost, secondCost);
+            } finally {
+                transaction.setRollbackOnly();
+            }
+        });
+    }
+
+    @Test
+    @DisplayName("不整合な重複原価期間を照会しても候補を勝手に一件に絞らない")
+    void preservesOverlappingCandidates() {
+        // Given
+        fixture = new ProductPersistenceFixture();
+
+        // When・Then
+        fixture.transactionTemplate.executeWithoutResult(transaction -> {
+            try {
+                UUID skuId = fixture.registerProduct().skus().getFirst().id();
+                SkuCost first = cost(skuId, NOW, FUTURE);
+                SkuCost overlapping = cost(skuId, NOW.plusSeconds(1), FUTURE.plusSeconds(1));
+                fixture.costRepository.save(first);
+                fixture.jdbcTemplate.update("""
+                        INSERT INTO product_master.sku_costs
+                            (id, sku_id, unit_cost_yen, effective_from, effective_to, version, updated_at)
+                        VALUES (:id, :skuId, :unitCostYen, :effectiveFrom, :effectiveTo, :version, :updatedAt)
+                        """, Map.of("id", overlapping.id(), "skuId", overlapping.skuId(),
+                                "unitCostYen", overlapping.unitCostYen(),
+                                "effectiveFrom", OffsetDateTime.ofInstant(overlapping.effectiveFrom(), ZoneOffset.UTC),
+                                "effectiveTo", OffsetDateTime.ofInstant(overlapping.effectiveTo(), ZoneOffset.UTC),
+                                "version", overlapping.version(),
+                                "updatedAt", OffsetDateTime.ofInstant(overlapping.updatedAt(), ZoneOffset.UTC)));
+                Assertions.assertThat(fixture.costRepository.findBySkuIdInAndEffectiveAt(List.of(skuId),
+                        NOW.plusSeconds(2))).containsExactlyInAnyOrder(first, overlapping);
             } finally {
                 transaction.setRollbackOnly();
             }

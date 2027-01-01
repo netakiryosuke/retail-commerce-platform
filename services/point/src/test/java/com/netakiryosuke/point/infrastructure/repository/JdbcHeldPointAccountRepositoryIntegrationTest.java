@@ -10,6 +10,7 @@ import com.netakiryosuke.point.support.PointPersistenceFixture;
 import java.sql.Types;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Objects;
 import java.util.UUID;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
@@ -28,6 +29,7 @@ class JdbcHeldPointAccountRepositoryIntegrationTest {
     void restoresHeldPrincipalAcrossEpochs() {
         // Given
         UUID memberId = UUID.randomUUID();
+        // When・Then
         fixture.transactionTemplate.executeWithoutResult(status -> {
             PointAccount held = seedHeld(memberId);
             PointMutation revoked = held.revoke(50, NOW.plusSeconds(1));
@@ -35,10 +37,8 @@ class JdbcHeldPointAccountRepositoryIntegrationTest {
             PointMutation renewed = revoked.account().earn(40, EXPIRED);
             persistMovement(renewed, "OrderShipped");
 
-            // When
             PointAccount restored = fixture.accountRepository.findById(memberId).orElseThrow();
 
-            // Then
             Assertions.assertThat(restored).isEqualTo(renewed.account());
             Assertions.assertThat(restored.currentEpoch()).isEqualTo(2L);
             Assertions.assertThat(restored.validityPeriods().getFirst().closedAt()).isEqualTo(EXPIRED);
@@ -56,13 +56,12 @@ class JdbcHeldPointAccountRepositoryIntegrationTest {
     void restoresHeldBeforeRecordedExpiry() {
         // Given
         UUID memberId = UUID.randomUUID();
+        // When・Then
         fixture.transactionTemplate.executeWithoutResult(status -> {
             PointAccount held = seedHeld(memberId);
 
-            // When
             PointAccount restored = fixture.accountRepository.findById(memberId).orElseThrow();
 
-            // Then
             Assertions.assertThat(restored).isEqualTo(held);
             Assertions.assertThat(restored.availableAt(NOW, true)).isEqualTo(20);
             Assertions.assertThat(restored.availableAt(EXPIRED, true)).isZero();
@@ -77,13 +76,13 @@ class JdbcHeldPointAccountRepositoryIntegrationTest {
     void rejectsMissingPrincipalHistory() {
         // Given
         UUID memberId = UUID.randomUUID();
+        // When・Then
         fixture.transactionTemplate.executeWithoutResult(status -> {
             PointAccount held = seedHeld(memberId);
             fixture.jdbcClient.sql("""
                     DELETE FROM point.point_reservation_principal_changes WHERE reservation_id = :id
                     """).param("id", held.reservations().getFirst().id()).update();
 
-            // When・Then
             Assertions.assertThatThrownBy(() -> fixture.accountRepository.findById(memberId))
                     .isInstanceOf(IllegalStateException.class);
             status.setRollbackOnly();
@@ -95,6 +94,7 @@ class JdbcHeldPointAccountRepositoryIntegrationTest {
     void rejectsInvalidPrincipalHistory() {
         // Given
         UUID memberId = UUID.randomUUID();
+        // When・Then
         fixture.transactionTemplate.executeWithoutResult(status -> {
             PointAccount held = seedHeld(memberId);
             fixture.jdbcClient.sql("""
@@ -103,7 +103,6 @@ class JdbcHeldPointAccountRepositoryIntegrationTest {
                     WHERE reservation_id = :id
                     """).param("id", held.reservations().getFirst().id()).update();
 
-            // When・Then
             Assertions.assertThatThrownBy(() -> fixture.accountRepository.findById(memberId))
                     .isInstanceOf(IllegalStateException.class);
             status.setRollbackOnly();
@@ -116,13 +115,13 @@ class JdbcHeldPointAccountRepositoryIntegrationTest {
         // Given
         UUID memberId = UUID.randomUUID();
         UUID otherMemberId = UUID.randomUUID();
+        // When・Then
         fixture.transactionTemplate.executeWithoutResult(status -> {
             PointAccount held = seedHeld(memberId);
             PointAccount other = seedHeld(otherMemberId);
             UUID reservationId = held.reservations().getFirst().id();
             UUID otherReservationId = other.reservations().getFirst().id();
 
-            // When・Then
             fixture.jdbcClient.sql("""
                     UPDATE point.point_reservations SET order_id = :orderId WHERE id = :id
                     """).param("orderId", UUID.randomUUID()).param("id", reservationId).update();
@@ -164,7 +163,7 @@ class JdbcHeldPointAccountRepositoryIntegrationTest {
         PointAccount before = mutation.before();
         PointAccount after = mutation.account();
         String operationKey = key();
-        boolean event = !kind.equals("reserve");
+        boolean event = !Objects.equals(kind, "reserve");
         fixture.jdbcClient.sql("""
                 INSERT INTO point.point_operations
                     (operation_key, member_id, account_member_id, account_version_before, account_version_after,

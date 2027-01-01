@@ -44,9 +44,9 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
                        point_accounts.available_principal, point_accounts.realized_debt,
                        point_accounts.state, point_accounts.version, point_accounts.current_epoch,
                        (SELECT COUNT(*) FROM point.point_operations
-                        WHERE account_member_id = :memberId AND account_version_after IS NOT NULL) AS operation_count,
-                       (SELECT COUNT(*) FROM point.point_validity_periods WHERE member_id = :memberId) AS period_count,
-                       (SELECT COUNT(*) FROM point.point_reservations WHERE member_id = :memberId) AS reservation_count,
+                        WHERE point_operations.account_member_id = :memberId AND point_operations.account_version_after IS NOT NULL) AS operation_count,
+                       (SELECT COUNT(*) FROM point.point_validity_periods WHERE point_validity_periods.member_id = :memberId) AS period_count,
+                       (SELECT COUNT(*) FROM point.point_reservations WHERE point_reservations.member_id = :memberId) AS reservation_count,
                        (SELECT COUNT(*) FROM point.point_reservation_principal_changes
                         INNER JOIN point.point_reservations
                             ON point_reservations.id = point_reservation_principal_changes.reservation_id

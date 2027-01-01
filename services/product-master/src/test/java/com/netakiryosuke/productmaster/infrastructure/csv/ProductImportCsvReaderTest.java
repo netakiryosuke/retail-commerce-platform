@@ -46,8 +46,11 @@ class ProductImportCsvReaderTest {
     @DisplayName("引用符内のカンマ・二重引用符・CRLFとLFをセル値として保持し論理行を数える")
     void preservesQuotedCellValues() throws IOException {
         // Given
-        String row = "CREATE,0001,\"A,\"\"B\"\"\r\nC\nD\",BRAND,CAT,CREATE,0002,,\" \",,"
-                + "TAX,2000,INCLUSIVE,true,false";
+        String row = """
+                CREATE,0001,"A,""B""\r
+                C
+                D",BRAND,CAT,CREATE,0002,," ",,TAX,2000,INCLUSIVE,true,false\
+                """;
 
         // When
         ParsedCsv parsed = reader.read(stream(HEADER + "\n" + row + "\n" + ROW));
@@ -56,7 +59,11 @@ class ProductImportCsvReaderTest {
         Assertions.assertThat(parsed.rows()).hasSize(2);
         Assertions.assertThat(parsed.rows().getFirst().rowNumber()).isEqualTo(2);
         Assertions.assertThat(parsed.rows().get(1).rowNumber()).isEqualTo(3);
-        Assertions.assertThat(parsed.rows().getFirst().cells().get(2)).isEqualTo("A,\"B\"\r\nC\nD");
+        Assertions.assertThat(parsed.rows().getFirst().cells().get(2)).isEqualTo("""
+                A,"B"\r
+                C
+                D\
+                """);
         Assertions.assertThat(parsed.rows().getFirst().cells().get(8)).isEqualTo(" ");
         Assertions.assertThat(parsed.rows().getFirst().cells().get(9)).isEmpty();
         Assertions.assertThat(parsed.toString()).isEqualTo("ParsedCsv[redacted]");

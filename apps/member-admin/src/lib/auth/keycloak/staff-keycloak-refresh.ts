@@ -5,18 +5,23 @@ import { StaffKeycloakTokens } from "./staff-tokens.ts";
 import type { RefreshClaim } from "../session/session-store.ts";
 import type { Tokens } from "../session/token-vault.ts";
 
+function formEncode(value: string): string {
+  return new URLSearchParams({ v: value }).toString().slice(2);
+}
+
 export type StaffRefreshResult = Readonly<{ tokens: Tokens; accessExpiry: Date }>;
 
 export class StaffKeycloakRefresh {
   readonly #issuer: string;
-  readonly #clientSecret: string;
+  readonly #authorization: string;
   readonly #verifier: StaffKeycloakTokens;
   readonly #fetch: typeof fetch;
 
   constructor(issuer: string, clientSecret: string, verifier: StaffKeycloakTokens, fetcher: typeof fetch = fetch) {
     this.#issuer = staffIssuer(issuer);
     if (!clientSecret) throw new Error("Missing member-admin refresh configuration");
-    this.#clientSecret = clientSecret;
+    this.#authorization = "Basic " + Buffer.from(
+      formEncode(MEMBER_ADMIN_CLIENT_ID) + ":" + formEncode(clientSecret), "utf8").toString("base64");
     this.#verifier = verifier;
     this.#fetch = fetcher;
   }
@@ -36,10 +41,8 @@ export class StaffKeycloakRefresh {
       }
       const response = await this.#fetch(this.#issuer + "/protocol/openid-connect/token", {
         method: "POST",
-        body: new URLSearchParams({
-          grant_type: "refresh_token", client_id: MEMBER_ADMIN_CLIENT_ID, client_secret: this.#clientSecret,
-          refresh_token: claim.tokens.refreshToken,
-        }),
+        headers: { Authorization: this.#authorization },
+        body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: claim.tokens.refreshToken }),
         redirect: "error",
         cache: "no-store",
         signal: AbortSignal.timeout(5_000),

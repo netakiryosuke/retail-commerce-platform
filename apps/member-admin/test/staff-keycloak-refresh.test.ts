@@ -39,13 +39,14 @@ test("期限切れの旧accessから認証時刻を維持し専用endpointに一
     assert.equal(init?.redirect, "error");
     assert.equal(init?.cache, "no-store");
     assert.ok(init?.signal instanceof AbortSignal);
+    const authorization = new Headers(init?.headers).get("Authorization");
+    assert.equal(authorization, "Basic " + Buffer.from("member-admin:fixture%3A+%2B%26%E6%97%A5", "utf8").toString("base64"));
     assert.deepEqual(Object.fromEntries(init?.body as URLSearchParams), {
-      grant_type: "refresh_token", client_id: "member-admin", client_secret: "fixture-secret",
-      refresh_token: "old-refresh",
+      grant_type: "refresh_token", refresh_token: "old-refresh",
     });
     return Response.json({ ...response, id_token: id });
   };
-  const provider = new StaffKeycloakRefresh(issuer, "fixture-secret", verifier, fetcher);
+  const provider = new StaffKeycloakRefresh(issuer, "fixture: +&日", verifier, fetcher);
 
   // When
   const result = await provider.refresh(claim);

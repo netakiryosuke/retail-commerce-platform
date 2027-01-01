@@ -1,5 +1,8 @@
 package com.netakiryosuke.productmaster.infrastructure.csv;
 
+import com.netakiryosuke.productmaster.application.port.ProductImportParser.RowError;
+import com.netakiryosuke.productmaster.application.port.ProductImportParser.RowErrorReason;
+import com.netakiryosuke.productmaster.application.port.ProductImportParser.TypedRows;
 import com.netakiryosuke.productmaster.domain.validation.DomainValidator;
 import com.netakiryosuke.productmaster.domain.validation.JanCheckDigit;
 import com.netakiryosuke.productmaster.domain.valueobject.ProductImportOperation;
@@ -51,7 +54,7 @@ public final class ProductImportRowParser {
     private String required(RawRow row, Column column) {
         String value = row.cells().get(column.ordinal());
         if (value.isEmpty()) {
-            throw new CellFailure(column, Reason.REQUIRED);
+            throw new CellFailure(column, RowErrorReason.REQUIRED);
         }
         return value;
     }
@@ -67,7 +70,7 @@ public final class ProductImportRowParser {
 
     private String validatedText(String value, Column column, String property) {
         if (!DomainValidator.isValidValue(ProductImportRow.class, property, value)) {
-            throw new CellFailure(column, Reason.INVALID_TEXT);
+            throw new CellFailure(column, RowErrorReason.INVALID_TEXT);
         }
         return value;
     }
@@ -76,7 +79,7 @@ public final class ProductImportRowParser {
         return switch (required(row, column)) {
             case "CREATE" -> ProductImportOperation.CREATE;
             case "UPDATE" -> ProductImportOperation.UPDATE;
-            default -> throw new CellFailure(column, Reason.INVALID_OPERATION);
+            default -> throw new CellFailure(column, RowErrorReason.INVALID_OPERATION);
         };
     }
 
@@ -86,7 +89,7 @@ public final class ProductImportRowParser {
             return null;
         }
         if (!DomainValidator.isValidValue(ProductImportRow.class, "jan", value) || !JanCheckDigit.matches(value)) {
-            throw new CellFailure(Column.JAN, Reason.INVALID_JAN);
+            throw new CellFailure(Column.JAN, RowErrorReason.INVALID_JAN);
         }
         return value;
     }
@@ -97,7 +100,7 @@ public final class ProductImportRowParser {
         for (int index = 0; index < value.length(); index++) {
             int digit = value.charAt(index) - '0';
             if (digit < 0 || digit > 9 || yen > (StandardPrice.MAX_YEN - digit) / 10) {
-                throw new CellFailure(Column.STANDARD_PRICE_YEN, Reason.INVALID_PRICE);
+                throw new CellFailure(Column.STANDARD_PRICE_YEN, RowErrorReason.INVALID_PRICE);
             }
             yen = yen * 10 + digit;
         }
@@ -108,7 +111,7 @@ public final class ProductImportRowParser {
         return switch (required(row, Column.STANDARD_PRICE_TYPE)) {
             case "INCLUSIVE" -> StandardPriceType.INCLUSIVE;
             case "EXCLUSIVE" -> StandardPriceType.EXCLUSIVE;
-            default -> throw new CellFailure(Column.STANDARD_PRICE_TYPE, Reason.INVALID_PRICE_TYPE);
+            default -> throw new CellFailure(Column.STANDARD_PRICE_TYPE, RowErrorReason.INVALID_PRICE_TYPE);
         };
     }
 
@@ -116,7 +119,7 @@ public final class ProductImportRowParser {
         return switch (required(row, column)) {
             case "true" -> true;
             case "false" -> false;
-            default -> throw new CellFailure(column, Reason.INVALID_BOOLEAN);
+            default -> throw new CellFailure(column, RowErrorReason.INVALID_BOOLEAN);
         };
     }
 
@@ -126,28 +129,11 @@ public final class ProductImportRowParser {
         STANDARD_PRICE_YEN, STANDARD_PRICE_TYPE, POINT_EARN_ALLOWED, POINT_REDEEM_ALLOWED
     }
 
-    public enum Reason {
-        REQUIRED, INVALID_OPERATION, INVALID_TEXT, INVALID_JAN, INVALID_PRICE, INVALID_PRICE_TYPE, INVALID_BOOLEAN
-    }
-
-    public record RowError(int rowNumber, String columnName, Reason reason) {
-    }
-
-    public record TypedRows(List<ProductImportRow> rows, List<RowError> errors) {
-        public TypedRows {
-            rows = List.copyOf(rows);
-            errors = List.copyOf(errors);
-            if (!rows.isEmpty() && !errors.isEmpty()) {
-                throw new IllegalArgumentException("Invalid CSV typing result");
-            }
-        }
-    }
-
     private static final class CellFailure extends IllegalArgumentException {
         private final Column column;
-        private final Reason reason;
+        private final RowErrorReason reason;
 
-        private CellFailure(Column column, Reason reason) {
+        private CellFailure(Column column, RowErrorReason reason) {
             super(reason.name());
             this.column = column;
             this.reason = reason;

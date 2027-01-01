@@ -1,14 +1,14 @@
 package com.netakiryosuke.productmaster.infrastructure.csv;
 
+import com.netakiryosuke.productmaster.application.port.ProductImportParser.RowError;
+import com.netakiryosuke.productmaster.application.port.ProductImportParser.RowErrorReason;
+import com.netakiryosuke.productmaster.application.port.ProductImportParser.TypedRows;
 import com.netakiryosuke.productmaster.domain.valueobject.ProductImportOperation;
 import com.netakiryosuke.productmaster.domain.valueobject.ProductImportRow;
 import com.netakiryosuke.productmaster.domain.valueobject.StandardPrice;
 import com.netakiryosuke.productmaster.domain.valueobject.StandardPriceType;
 import com.netakiryosuke.productmaster.infrastructure.csv.ProductImportCsvReader.ParsedCsv;
 import com.netakiryosuke.productmaster.infrastructure.csv.ProductImportCsvReader.RawRow;
-import com.netakiryosuke.productmaster.infrastructure.csv.ProductImportRowParser.Reason;
-import com.netakiryosuke.productmaster.infrastructure.csv.ProductImportRowParser.RowError;
-import com.netakiryosuke.productmaster.infrastructure.csv.ProductImportRowParser.TypedRows;
 import java.util.ArrayList;
 import java.util.List;
 import org.assertj.core.api.Assertions;
@@ -79,10 +79,10 @@ class ProductImportRowParserTest {
         // Then
         Assertions.assertThat(typed.rows()).isEmpty();
         Assertions.assertThat(typed.errors()).containsExactly(
-                new RowError(3, "product_operation", Reason.INVALID_OPERATION),
-                new RowError(4, "product_code", Reason.REQUIRED),
-                new RowError(5, "standard_price_yen", Reason.INVALID_PRICE),
-                new RowError(6, "point_earn_allowed", Reason.INVALID_BOOLEAN));
+                new RowError(3, "product_operation", RowErrorReason.INVALID_OPERATION),
+                new RowError(4, "product_code", RowErrorReason.REQUIRED),
+                new RowError(5, "standard_price_yen", RowErrorReason.INVALID_PRICE),
+                new RowError(6, "point_earn_allowed", RowErrorReason.INVALID_BOOLEAN));
         Assertions.assertThat(typed.toString()).doesNotContain("invalid-secret-operation", "+1", "TRUE");
         Assertions.assertThatThrownBy(typed.errors()::clear).isInstanceOf(UnsupportedOperationException.class);
     }
@@ -99,7 +99,7 @@ class ProductImportRowParserTest {
         // When・Then
         for (int index = 0; index < indexes.length; index++) {
             Assertions.assertThat(parser.parse(csv(changed(indexes[index], ""))).errors())
-                    .containsExactly(new RowError(2, names.get(index), Reason.REQUIRED));
+                    .containsExactly(new RowError(2, names.get(index), RowErrorReason.REQUIRED));
         }
     }
 
@@ -117,22 +117,22 @@ class ProductImportRowParserTest {
         // When・Then
         Assertions.assertThat(parser.parse(csv(new RawRow(2, maximum))).rows()).hasSize(1);
         Assertions.assertThat(parser.parse(csv(changed(1, code + "x"))).errors())
-                .containsExactly(new RowError(2, "product_code", Reason.INVALID_TEXT));
+                .containsExactly(new RowError(2, "product_code", RowErrorReason.INVALID_TEXT));
         Assertions.assertThat(parser.parse(csv(changed(2, name + "x"))).errors())
-                .containsExactly(new RowError(2, "product_name", Reason.INVALID_TEXT));
+                .containsExactly(new RowError(2, "product_name", RowErrorReason.INVALID_TEXT));
         Assertions.assertThat(parser.parse(csv(changed(3, " "))).errors())
-                .containsExactly(new RowError(2, "brand_code", Reason.INVALID_TEXT));
+                .containsExactly(new RowError(2, "brand_code", RowErrorReason.INVALID_TEXT));
         Assertions.assertThat(parser.parse(csv(changed(8, code + "x"))).errors())
-                .containsExactly(new RowError(2, "color", Reason.INVALID_TEXT));
+                .containsExactly(new RowError(2, "color", RowErrorReason.INVALID_TEXT));
         for (int codePoint = 0; codePoint <= 0x9f; codePoint++) {
             if (Character.getType(codePoint) == Character.CONTROL) {
                 String invalid = "x" + Character.toString(codePoint);
                 Assertions.assertThat(parser.parse(csv(changed(9, invalid))).errors())
-                        .containsExactly(new RowError(2, "size", Reason.INVALID_TEXT));
+                        .containsExactly(new RowError(2, "size", RowErrorReason.INVALID_TEXT));
             }
         }
         Assertions.assertThat(parser.parse(csv(changed(2, "x\uD800"))).errors())
-                .containsExactly(new RowError(2, "product_name", Reason.INVALID_TEXT));
+                .containsExactly(new RowError(2, "product_name", RowErrorReason.INVALID_TEXT));
     }
 
     @Test
@@ -146,7 +146,7 @@ class ProductImportRowParserTest {
                 .isEqualTo("4006381333931");
         for (String value : invalid) {
             Assertions.assertThat(parser.parse(csv(changed(7, value))).errors())
-                    .containsExactly(new RowError(2, "jan", Reason.INVALID_JAN));
+                    .containsExactly(new RowError(2, "jan", RowErrorReason.INVALID_JAN));
         }
     }
 
@@ -164,14 +164,14 @@ class ProductImportRowParserTest {
                 .rows().getFirst().standardPrice().yen()).isEqualTo(StandardPrice.MAX_YEN);
         for (String value : invalid) {
             Assertions.assertThat(parser.parse(csv(changed(11, value))).errors())
-                    .containsExactly(new RowError(2, "standard_price_yen", Reason.INVALID_PRICE));
+                    .containsExactly(new RowError(2, "standard_price_yen", RowErrorReason.INVALID_PRICE));
         }
         Assertions.assertThat(parser.parse(csv(changed(12, "inclusive"))).errors())
-                .containsExactly(new RowError(2, "standard_price_type", Reason.INVALID_PRICE_TYPE));
+                .containsExactly(new RowError(2, "standard_price_type", RowErrorReason.INVALID_PRICE_TYPE));
         Assertions.assertThat(parser.parse(csv(changed(14, "1"))).errors())
-                .containsExactly(new RowError(2, "point_redeem_allowed", Reason.INVALID_BOOLEAN));
+                .containsExactly(new RowError(2, "point_redeem_allowed", RowErrorReason.INVALID_BOOLEAN));
         Assertions.assertThat(parser.parse(csv(changed(5, "create"))).errors())
-                .containsExactly(new RowError(2, "sku_operation", Reason.INVALID_OPERATION));
+                .containsExactly(new RowError(2, "sku_operation", RowErrorReason.INVALID_OPERATION));
     }
 
     private List<String> cells() {

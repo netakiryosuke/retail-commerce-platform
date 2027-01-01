@@ -9,6 +9,7 @@ import com.netakiryosuke.inventory.test.support.GuardedInventoryFixtureDataSourc
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Optional;
 import java.util.UUID;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
@@ -30,15 +31,17 @@ class JdbcInventoryAdjustmentRepositoryIntegrationTest {
     @Test
     @DisplayName("実DBの調整履歴を全Domain属性とマイクロ秒精度を保って復元する")
     void restoresStoredAdjustment() {
-        transaction.executeWithoutResult(status -> {
+        // Given
+        AdjustmentId adjustmentId = new AdjustmentId(UUID.randomUUID());
+        SkuId skuId = new SkuId(UUID.randomUUID());
+        Instant occurredAt = Instant.parse("2027-01-01T00:00:00.123456Z");
+        InventoryAdjustment expected = new InventoryAdjustment(adjustmentId, skuId,
+                -InventoryLimits.MAX_QUANTITY, 0, InventoryAdjustmentKind.CORRECTION,
+                "𠮷".repeat(128), " ".repeat(128), occurredAt);
+
+        // When
+        Optional<InventoryAdjustment> restored = transaction.execute(status -> {
             status.setRollbackOnly();
-            // Given
-            AdjustmentId adjustmentId = new AdjustmentId(UUID.randomUUID());
-            SkuId skuId = new SkuId(UUID.randomUUID());
-            Instant occurredAt = Instant.parse("2027-01-01T00:00:00.123456Z");
-            InventoryAdjustment expected = new InventoryAdjustment(adjustmentId, skuId,
-                    -InventoryLimits.MAX_QUANTITY, 0, InventoryAdjustmentKind.CORRECTION,
-                    "𠮷".repeat(128), " ".repeat(128), occurredAt);
             Assertions.assertThat(jdbcClient.sql("""
                     INSERT INTO inventory.inventory_balances (sku_id, on_hand, version, updated_at)
                     VALUES (:skuId, 0, 1, :occurredAt)
@@ -54,9 +57,11 @@ class JdbcInventoryAdjustmentRepositoryIntegrationTest {
                     .param("actorRef", expected.actorRef())
                     .param("occurredAt", OffsetDateTime.ofInstant(occurredAt, ZoneOffset.UTC)).update()).isEqualTo(1);
 
-            // When・Then
-            Assertions.assertThat(repository.findById(adjustmentId)).contains(expected);
+            return repository.findById(adjustmentId);
         });
+
+        // Then
+        Assertions.assertThat(restored).contains(expected);
     }
 
     @Test

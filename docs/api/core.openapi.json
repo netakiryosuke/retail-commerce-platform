@@ -1677,7 +1677,7 @@
                 "minLength": 36,
                 "maxLength": 36,
                 "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
-                "description": "基幹自身の売上明細IDまたは赤伝明細ID（Domain id）"
+                "description": "元EC出荷ID（ReturnDocument.originalShipmentId）"
               },
               {
                 "type": "null"

@@ -1778,18 +1778,6 @@
       "reason": "#251/#258 現時点で未実装の層のみの一時限定例外。該当層の初回実装PRで必ず撤去する。#259承認済み実測指紋のみ。"
     },
     {
-      "module": "services/inventory",
-      "ruleId": "layered.four-layers",
-      "file": "pom.xml",
-      "target": "com.netakiryosuke.inventory.infrastructure",
-      "fingerprint": "3a4fdfe4c202947568295c1c03a0e3d51f650b1ccbdff6d196e443a137db5556",
-      "disposition": "accepted",
-      "approvedBy": "netakiryosuke",
-      "approvedAt": "2026-12-31T22:50:33Z",
-      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/259#issuecomment-8267355183",
-      "reason": "#251/#258 現時点で未実装の層のみの一時限定例外。該当層の初回実装PRで必ず撤去する。#259承認済み実測指紋のみ。"
-    },
-    {
       "module": "services/mock-psp",
       "ruleId": "layered.four-layers",
       "file": "pom.xml",
@@ -2268,6 +2256,18 @@
       "approvedAt": "2027-01-01T10:44:39Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/291#issuecomment-8279198804",
       "reason": "#264 Binderのorigin/valueをSpring Boot failure analyzerに渡さない設定値秘匿。#291承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.check-scope-change",
+      "file": "services/inventory/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/executions/migrations/configuration/files",
+      "fingerprint": "ea06c22bb917f5a0998b5f29dd58bbb3ebeb4c3a1bc3d2a4706e375b78d0766f",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T11:26:33Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/279#issuecomment-8279945780",
+      "reason": "#52/#278 在庫残高・調整履歴V2 migration SQLを既存Harness検査対象に追加。#279承認済み実測指紋のみ。"
     }
   ]
 }

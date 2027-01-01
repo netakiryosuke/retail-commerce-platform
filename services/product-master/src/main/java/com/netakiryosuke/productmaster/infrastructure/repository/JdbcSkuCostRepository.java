@@ -2,11 +2,8 @@ package com.netakiryosuke.productmaster.infrastructure.repository;
 
 import com.netakiryosuke.productmaster.domain.entity.SkuCost;
 import com.netakiryosuke.productmaster.domain.repository.SkuCostRepository;
-import jakarta.validation.ConstraintViolationException;
-import java.sql.ResultSet;
-import java.sql.SQLException;
+import com.netakiryosuke.productmaster.infrastructure.dao.SkuCostDao;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -20,9 +17,11 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 @Repository
 public class JdbcSkuCostRepository implements SkuCostRepository {
     private final NamedParameterJdbcTemplate jdbcTemplate;
+    private final SkuCostDao skuCostDao;
 
-    public JdbcSkuCostRepository(NamedParameterJdbcTemplate jdbcTemplate) {
+    public JdbcSkuCostRepository(NamedParameterJdbcTemplate jdbcTemplate, SkuCostDao skuCostDao) {
         this.jdbcTemplate = jdbcTemplate;
+        this.skuCostDao = skuCostDao;
     }
 
     @Override
@@ -31,8 +30,13 @@ public class JdbcSkuCostRepository implements SkuCostRepository {
                 SELECT id, sku_id, unit_cost_yen, effective_from, effective_to, version, updated_at
                 FROM product_master.sku_costs
                 WHERE id = :skuCostId
-                """, Map.of("skuCostId", skuCostId), JdbcSkuCostRepository::mapCost);
+                """, Map.of("skuCostId", skuCostId), SkuCostDao::mapCost);
         return costs.stream().findFirst();
+    }
+
+    @Override
+    public List<SkuCost> findBySkuIdInAndEffectiveAt(List<UUID> skuIds, Instant shipmentOccurredAt) {
+        return skuCostDao.selectEffectiveBySkuIds(skuIds, shipmentOccurredAt);
     }
 
     @Override
@@ -49,7 +53,7 @@ public class JdbcSkuCostRepository implements SkuCostRepository {
                 FROM product_master.sku_costs
                 WHERE sku_id = :skuId
                 ORDER BY effective_from, id
-                """, Map.of("skuId", skuId), JdbcSkuCostRepository::mapCost);
+                """, Map.of("skuId", skuId), SkuCostDao::mapCost);
     }
 
     @Override
@@ -117,21 +121,5 @@ public class JdbcSkuCostRepository implements SkuCostRepository {
                         : PostgresTimestamp.from(skuCost.effectiveTo()))
                 .addValue("version", skuCost.version())
                 .addValue("updatedAt", PostgresTimestamp.from(skuCost.updatedAt()));
-    }
-
-    private static SkuCost mapCost(ResultSet resultSet, int rowNumber) throws SQLException {
-        UUID skuCostId = resultSet.getObject("id", UUID.class);
-        UUID skuId = resultSet.getObject("sku_id", UUID.class);
-        long unitCostYen = resultSet.getLong("unit_cost_yen");
-        Instant effectiveFrom = resultSet.getObject("effective_from", OffsetDateTime.class).toInstant();
-        OffsetDateTime storedEffectiveTo = resultSet.getObject("effective_to", OffsetDateTime.class);
-        Instant effectiveTo = storedEffectiveTo == null ? null : storedEffectiveTo.toInstant();
-        long version = resultSet.getLong("version");
-        Instant updatedAt = resultSet.getObject("updated_at", OffsetDateTime.class).toInstant();
-        try {
-            return new SkuCost(skuCostId, skuId, unitCostYen, effectiveFrom, effectiveTo, version, updatedAt);
-        } catch (IllegalArgumentException | ConstraintViolationException exception) {
-            throw new IllegalStateException("Stored cost version is invalid", exception);
-        }
     }
 }

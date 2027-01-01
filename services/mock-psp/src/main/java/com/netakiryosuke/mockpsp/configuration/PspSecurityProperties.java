@@ -1,6 +1,7 @@
 package com.netakiryosuke.mockpsp.configuration;
 
 import java.net.URI;
+import java.util.Objects;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties("psp.security")
@@ -25,8 +26,8 @@ public record PspSecurityProperties(boolean enabled, String issuer, String jwkSe
         }
         try {
             URI uri = URI.create(value);
-            return ("https".equals(uri.getScheme()) || ("http".equals(uri.getScheme())
-                    && ("127.0.0.1".equals(uri.getHost()) || "[::1]".equals(uri.getHost()))))
+            return (Objects.equals(uri.getScheme(), "https") || (Objects.equals(uri.getScheme(), "http")
+                    && (Objects.equals(uri.getHost(), "127.0.0.1") || Objects.equals(uri.getHost(), "[::1]"))))
                     && uri.getHost() != null && uri.getUserInfo() == null
                     && uri.getQuery() == null && uri.getFragment() == null;
         } catch (IllegalArgumentException exception) {

@@ -3,10 +3,10 @@ package com.netakiryosuke.mockpsp.configuration;
 import com.netakiryosuke.mockpsp.application.service.AuthorizationApplicationService;
 import com.netakiryosuke.mockpsp.domain.entity.Authorization;
 import com.netakiryosuke.mockpsp.domain.repository.AuthorizationRepository;
-import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationId;
-import com.netakiryosuke.mockpsp.domain.valueobject.MerchantAttemptId;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationDecision;
+import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationId;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationState;
+import com.netakiryosuke.mockpsp.domain.valueobject.MerchantAttemptId;
 import com.netakiryosuke.mockpsp.domain.valueobject.Money;
 import com.netakiryosuke.mockpsp.domain.valueobject.PaymentMethodId;
 import java.time.Clock;
@@ -16,31 +16,28 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.transaction.support.SimpleTransactionStatus;
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.reset;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
 
 @SpringJUnitConfig(AuthorizationMethodSecurityTest.TestConfiguration.class)
 class AuthorizationMethodSecurityTest {
@@ -59,8 +56,8 @@ class AuthorizationMethodSecurityTest {
 
     @BeforeEach
     void prepare() {
-        reset(repository, transactionManager);
-        when(transactionManager.getTransaction(any(TransactionDefinition.class)))
+        Mockito.reset(repository, transactionManager);
+        Mockito.when(transactionManager.getTransaction(ArgumentMatchers.any(TransactionDefinition.class)))
                 .thenReturn(new SimpleTransactionStatus());
     }
 
@@ -75,13 +72,13 @@ class AuthorizationMethodSecurityTest {
         // Given
         authenticate("psp.authorization.read");
         MerchantAttemptId attemptId = new MerchantAttemptId(UUID.fromString("00000000-0000-7000-8000-000000000002"));
-        when(repository.findByMerchantIdAndMerchantAttemptId(MERCHANT, attemptId)).thenReturn(Optional.empty());
+        Mockito.when(repository.findByMerchantIdAndMerchantAttemptId(MERCHANT, attemptId)).thenReturn(Optional.empty());
         // When
         List<Authorization> result = service.search(attemptId);
         // Then
-        assertThat(result).isEmpty();
-        verify(repository).findByMerchantIdAndMerchantAttemptId(MERCHANT, attemptId);
-        verify(transactionManager).getTransaction(org.mockito.ArgumentMatchers.argThat(TransactionDefinition::isReadOnly));
+        Assertions.assertThat(result).isEmpty();
+        Mockito.verify(repository).findByMerchantIdAndMerchantAttemptId(MERCHANT, attemptId);
+        Mockito.verify(transactionManager).getTransaction(ArgumentMatchers.argThat(TransactionDefinition::isReadOnly));
     }
 
     @Test
@@ -90,10 +87,12 @@ class AuthorizationMethodSecurityTest {
         // Given
         authenticate("psp.authorization.read");
         AuthorizationId id = new AuthorizationId(UUID.fromString("00000000-0000-7000-8000-000000000001"));
-        when(repository.findByMerchantIdAndId(MERCHANT, id)).thenReturn(Optional.empty());
-        // When / Then
-        assertThatThrownBy(() -> service.lookup(id)).hasMessage("Authorization not found");
-        verify(repository).findByMerchantIdAndId(MERCHANT, id);
+        Mockito.when(repository.findByMerchantIdAndId(MERCHANT, id)).thenReturn(Optional.empty());
+        // When
+        Throwable failure = Assertions.catchThrowable(() -> service.lookup(id));
+        // Then
+        Assertions.assertThat(failure).hasMessage("Authorization not found");
+        Mockito.verify(repository).findByMerchantIdAndId(MERCHANT, id);
     }
 
     @Test
@@ -101,14 +100,14 @@ class AuthorizationMethodSecurityTest {
     void deniedBeforeTransaction() {
         // Given
         MerchantAttemptId attemptId = new MerchantAttemptId(UUID.fromString("00000000-0000-7000-8000-000000000002"));
-        // When / Then
-        assertThatThrownBy(() -> service.search(attemptId))
-                .isInstanceOf(org.springframework.security.core.AuthenticationException.class);
+        // When
+        Throwable unauthenticated = Assertions.catchThrowable(() -> service.search(attemptId));
         authenticate("psp.capture.read");
-        assertThatThrownBy(() -> service.search(attemptId))
-                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        Throwable wrongScope = Assertions.catchThrowable(() -> service.search(attemptId));
         // Then
-        verifyNoInteractions(repository, transactionManager);
+        Assertions.assertThat(unauthenticated).isInstanceOf(AuthenticationException.class);
+        Assertions.assertThat(wrongScope).isInstanceOf(AccessDeniedException.class);
+        Mockito.verifyNoInteractions(repository, transactionManager);
     }
 
     @Test
@@ -119,12 +118,13 @@ class AuthorizationMethodSecurityTest {
         SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(token,
                 List.of(new SimpleGrantedAuthority("SCOPE_psp.authorization.read"))));
         Authorization authorization = pending(MERCHANT, NOW, NOW.plusSeconds(60));
-        // When / Then
-        assertThatThrownBy(() -> service.search(authorization.merchantAttemptId()))
-                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
-        assertThatThrownBy(() -> service.lookup(authorization.id()))
-                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
-        verifyNoInteractions(repository, transactionManager);
+        // When
+        Throwable searchFailure = Assertions.catchThrowable(() -> service.search(authorization.merchantAttemptId()));
+        Throwable lookupFailure = Assertions.catchThrowable(() -> service.lookup(authorization.id()));
+        // Then
+        Assertions.assertThat(searchFailure).isInstanceOf(AccessDeniedException.class);
+        Assertions.assertThat(lookupFailure).isInstanceOf(AccessDeniedException.class);
+        Mockito.verifyNoInteractions(repository, transactionManager);
     }
 
     @Test
@@ -133,17 +133,17 @@ class AuthorizationMethodSecurityTest {
         // Given
         authenticate("psp.authorization.read");
         Authorization pending = pending(MERCHANT, NOW, NOW.plusSeconds(60));
-        when(repository.findByMerchantIdAndMerchantAttemptId(MERCHANT, pending.merchantAttemptId()))
+        Mockito.when(repository.findByMerchantIdAndMerchantAttemptId(MERCHANT, pending.merchantAttemptId()))
                 .thenReturn(Optional.of(pending));
         // When
         List<Authorization> result = service.search(pending.merchantAttemptId());
         // Then
-        assertThat(result).containsExactly(pending.resolve(NOW));
-        assertThat(result.getFirst().state()).isEqualTo(AuthorizationState.AUTHORIZED);
-        assertThat(pending.state()).isEqualTo(AuthorizationState.PENDING);
-        verify(repository).findByMerchantIdAndMerchantAttemptId(MERCHANT, pending.merchantAttemptId());
-        org.mockito.Mockito.verifyNoMoreInteractions(repository);
-        verify(transactionManager).getTransaction(org.mockito.ArgumentMatchers.argThat(
+        Assertions.assertThat(result).containsExactly(pending.resolve(NOW));
+        Assertions.assertThat(result.getFirst().state()).isEqualTo(AuthorizationState.AUTHORIZED);
+        Assertions.assertThat(pending.state()).isEqualTo(AuthorizationState.PENDING);
+        Mockito.verify(repository).findByMerchantIdAndMerchantAttemptId(MERCHANT, pending.merchantAttemptId());
+        Mockito.verifyNoMoreInteractions(repository);
+        Mockito.verify(transactionManager).getTransaction(ArgumentMatchers.argThat(
                 definition -> definition.isReadOnly()
                         && definition.getIsolationLevel() == TransactionDefinition.ISOLATION_REPEATABLE_READ));
     }
@@ -155,17 +155,17 @@ class AuthorizationMethodSecurityTest {
         authenticate("psp.authorization.read");
         Authorization future = pending(MERCHANT, NOW.plusSeconds(1), NOW.plusSeconds(61));
         Authorization expired = pending(MERCHANT, NOW.minusSeconds(60), NOW);
-        when(repository.findByMerchantIdAndId(MERCHANT, future.id()))
+        Mockito.when(repository.findByMerchantIdAndId(MERCHANT, future.id()))
                 .thenReturn(Optional.of(future), Optional.of(expired));
         // When
         Authorization pending = service.lookup(future.id());
         Authorization resolved = service.lookup(expired.id());
         // Then
-        assertThat(pending).isEqualTo(future);
-        assertThat(resolved).isEqualTo(expired.resolve(NOW));
-        assertThat(resolved.state()).isEqualTo(AuthorizationState.EXPIRED);
-        verify(repository, org.mockito.Mockito.times(2)).findByMerchantIdAndId(MERCHANT, future.id());
-        org.mockito.Mockito.verifyNoMoreInteractions(repository);
+        Assertions.assertThat(pending).isEqualTo(future);
+        Assertions.assertThat(resolved).isEqualTo(expired.resolve(NOW));
+        Assertions.assertThat(resolved.state()).isEqualTo(AuthorizationState.EXPIRED);
+        Mockito.verify(repository, Mockito.times(2)).findByMerchantIdAndId(MERCHANT, future.id());
+        Mockito.verifyNoMoreInteractions(repository);
     }
 
     @Test
@@ -177,16 +177,21 @@ class AuthorizationMethodSecurityTest {
         Authorization own = pending(MERCHANT, NOW, NOW.plusSeconds(60));
         MerchantAttemptId otherAttempt = new MerchantAttemptId(UUID.fromString("00000000-0000-7000-8000-000000000009"));
         AuthorizationId otherId = new AuthorizationId(UUID.fromString("00000000-0000-7000-8000-000000000008"));
-        when(repository.findByMerchantIdAndMerchantAttemptId(MERCHANT, own.merchantAttemptId()))
+        Mockito.when(repository.findByMerchantIdAndMerchantAttemptId(MERCHANT, own.merchantAttemptId()))
                 .thenReturn(Optional.of(otherMerchant));
-        when(repository.findByMerchantIdAndMerchantAttemptId(MERCHANT, otherAttempt)).thenReturn(Optional.of(own));
-        when(repository.findByMerchantIdAndId(MERCHANT, own.id())).thenReturn(Optional.of(otherMerchant));
-        when(repository.findByMerchantIdAndId(MERCHANT, otherId)).thenReturn(Optional.of(own));
-        // When / Then
-        assertThatThrownBy(() -> service.search(own.merchantAttemptId())).hasMessage("Stored authorization scope mismatch");
-        assertThatThrownBy(() -> service.search(otherAttempt)).hasMessage("Stored authorization scope mismatch");
-        assertThatThrownBy(() -> service.lookup(own.id())).hasMessage("Stored authorization scope mismatch");
-        assertThatThrownBy(() -> service.lookup(otherId)).hasMessage("Stored authorization scope mismatch");
+        Mockito.when(repository.findByMerchantIdAndMerchantAttemptId(MERCHANT, otherAttempt)).thenReturn(Optional.of(own));
+        Mockito.when(repository.findByMerchantIdAndId(MERCHANT, own.id())).thenReturn(Optional.of(otherMerchant));
+        Mockito.when(repository.findByMerchantIdAndId(MERCHANT, otherId)).thenReturn(Optional.of(own));
+        // When
+        Throwable searchMerchantFailure = Assertions.catchThrowable(() -> service.search(own.merchantAttemptId()));
+        Throwable searchAttemptFailure = Assertions.catchThrowable(() -> service.search(otherAttempt));
+        Throwable lookupMerchantFailure = Assertions.catchThrowable(() -> service.lookup(own.id()));
+        Throwable lookupIdFailure = Assertions.catchThrowable(() -> service.lookup(otherId));
+        // Then
+        Assertions.assertThat(searchMerchantFailure).hasMessage("Stored authorization scope mismatch");
+        Assertions.assertThat(searchAttemptFailure).hasMessage("Stored authorization scope mismatch");
+        Assertions.assertThat(lookupMerchantFailure).hasMessage("Stored authorization scope mismatch");
+        Assertions.assertThat(lookupIdFailure).hasMessage("Stored authorization scope mismatch");
     }
 
     private static Authorization pending(String merchant, Instant effectiveAt, Instant expiresAt) {
@@ -214,12 +219,12 @@ class AuthorizationMethodSecurityTest {
     static class TestConfiguration {
         @Bean
         AuthorizationRepository repository() {
-            return mock(AuthorizationRepository.class);
+            return Mockito.mock(AuthorizationRepository.class);
         }
 
         @Bean
         PlatformTransactionManager transactionManager() {
-            return mock(PlatformTransactionManager.class);
+            return Mockito.mock(PlatformTransactionManager.class);
         }
 
         @Bean

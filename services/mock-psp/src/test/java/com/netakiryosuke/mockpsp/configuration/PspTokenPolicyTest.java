@@ -4,10 +4,10 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.oauth2.jwt.Jwt;
-import static org.assertj.core.api.Assertions.assertThat;
 
 class PspTokenPolicyTest {
     private static final Instant NOW = Instant.parse("2027-01-01T00:00:00Z");
@@ -25,9 +25,9 @@ class PspTokenPolicyTest {
         // When
         PspAuthentication authentication = policy.authenticate(token);
         // Then
-        assertThat(authentication.getPrincipal()).isEqualTo("fixture-merchant");
-        assertThat(authentication.getCredentials()).isEmpty();
-        assertThat(authentication.getAuthorities()).extracting("authority").containsExactly("SCOPE_" + SCOPE);
+        Assertions.assertThat(authentication.getPrincipal()).isEqualTo("fixture-merchant");
+        Assertions.assertThat(authentication.getCredentials()).isEmpty();
+        Assertions.assertThat(authentication.getAuthorities()).extracting("authority").containsExactly("SCOPE_" + SCOPE);
     }
 
     @Test
@@ -42,8 +42,8 @@ class PspTokenPolicyTest {
         String renderedProperties = properties.toString();
         String renderedAuthentication = authentication.toString();
         // Then
-        assertThat(renderedProperties).doesNotContain(ISSUER, "fixture-sub", "fixture-merchant");
-        assertThat(renderedAuthentication).doesNotContain("fixture-merchant", "fixture-sensitive-details", "fixture-token");
+        Assertions.assertThat(renderedProperties).doesNotContain(ISSUER, "fixture-sub", "fixture-merchant");
+        Assertions.assertThat(renderedAuthentication).doesNotContain("fixture-merchant", "fixture-sensitive-details", "fixture-token");
     }
 
     @Test
@@ -66,7 +66,7 @@ class PspTokenPolicyTest {
         // When
         List<Boolean> results = invalid.stream().map(token -> policy.validate(token).hasErrors()).toList();
         // Then
-        assertThat(results).containsOnly(true);
+        Assertions.assertThat(results).containsOnly(true);
     }
 
     @Test
@@ -81,7 +81,7 @@ class PspTokenPolicyTest {
         // When
         List<Boolean> results = tokens.stream().map(token -> policy.validate(token).hasErrors()).toList();
         // Then
-        assertThat(results).containsExactly(false, true, true, true, true);
+        Assertions.assertThat(results).containsExactly(false, true, true, true, true);
     }
 
     @Test
@@ -93,7 +93,7 @@ class PspTokenPolicyTest {
         // When
         boolean rejected = disabled.validate(valid().build()).hasErrors();
         // Then
-        assertThat(rejected).isTrue();
+        Assertions.assertThat(rejected).isTrue();
     }
 
     private static Jwt.Builder valid() {

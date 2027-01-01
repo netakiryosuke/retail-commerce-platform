@@ -4,32 +4,32 @@ import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.RSASSASigner;
-import com.nimbusds.jwt.JWTClaimsSet;
-import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.jwk.RSAKey;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
 import com.sun.net.httpserver.HttpServer;
+import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
-import com.nimbusds.jwt.SignedJWT;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
-import java.security.interfaces.RSAPublicKey;
 import java.security.interfaces.RSAPrivateKey;
+import java.security.interfaces.RSAPublicKey;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Date;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
-import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class PspSignedTokenTest {
     private static final String ISSUER = "https://example.invalid/realms/m2m";
@@ -52,8 +52,8 @@ class PspSignedTokenTest {
         // When
         PspAuthentication authentication = policy.authenticate(decoder.decode(signedToken(trusted)));
         // Then
-        assertThat(authentication.getPrincipal()).isEqualTo("fixture-merchant");
-        assertThatThrownBy(() -> decoder.decode(signedToken(untrusted))).isInstanceOf(JwtException.class);
+        Assertions.assertThat(authentication.getPrincipal()).isEqualTo("fixture-merchant");
+        Assertions.assertThatThrownBy(() -> decoder.decode(signedToken(untrusted))).isInstanceOf(JwtException.class);
     }
 
     @Test
@@ -73,7 +73,7 @@ class PspSignedTokenTest {
             byte[] bytes = keySet.get().getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, bytes.length);
-            try (var output = exchange.getResponseBody()) {
+            try (OutputStream output = exchange.getResponseBody()) {
                 output.write(bytes);
             }
         });
@@ -87,20 +87,26 @@ class PspSignedTokenTest {
             JwtDecoder decoder = configuration.jwtDecoder(enabled, policy);
             String firstToken = signedToken(first, "first", "psp.authorization.read");
             String nextToken = signedToken(next, "next", "psp.authorization.read");
-            // When / Then
-            assertThat(policy.authenticate(decoder.decode(firstToken)).getPrincipal()).isEqualTo("fixture-merchant");
-            assertThatThrownBy(() -> decoder.decode(signedToken(untrusted, "first", "psp.authorization.read")))
-                    .isInstanceOf(JwtException.class);
-            assertThatThrownBy(() -> decoder.decode(signedToken(first, "first", List.of("psp.authorization.read"))))
-                    .isInstanceOf(JwtException.class);
+            // When
+            PspAuthentication firstAuthentication = policy.authenticate(decoder.decode(firstToken));
+            Throwable invalidSignature = Assertions.catchThrowable(
+                    () -> decoder.decode(signedToken(untrusted, "first", "psp.authorization.read")));
+            Throwable invalidScope = Assertions.catchThrowable(
+                    () -> decoder.decode(signedToken(first, "first", List.of("psp.authorization.read"))));
             keySet.set(jwks(next, "next"));
-            assertThat(policy.authenticate(decoder.decode(nextToken)).getPrincipal()).isEqualTo("fixture-merchant");
-            assertThat(fetches.get()).isGreaterThanOrEqualTo(2);
+            PspAuthentication nextAuthentication = policy.authenticate(decoder.decode(nextToken));
             PspSecurityProperties disabled = new PspSecurityProperties(false, ISSUER, jwkUri,
                     "fixture-sub", "fixture-merchant");
             JwtDecoder disabledDecoder = configuration.jwtDecoder(disabled,
                     new PspTokenPolicy(disabled, Clock.fixed(NOW, ZoneOffset.UTC)));
-            assertThatThrownBy(() -> disabledDecoder.decode(nextToken)).isInstanceOf(JwtException.class);
+            Throwable revoked = Assertions.catchThrowable(() -> disabledDecoder.decode(nextToken));
+            // Then
+            Assertions.assertThat(firstAuthentication.getPrincipal()).isEqualTo("fixture-merchant");
+            Assertions.assertThat(invalidSignature).isInstanceOf(JwtException.class);
+            Assertions.assertThat(invalidScope).isInstanceOf(JwtException.class);
+            Assertions.assertThat(nextAuthentication.getPrincipal()).isEqualTo("fixture-merchant");
+            Assertions.assertThat(fetches.get()).isGreaterThanOrEqualTo(2);
+            Assertions.assertThat(revoked).isInstanceOf(JwtException.class);
         } finally {
             server.stop(0);
         }
@@ -125,7 +131,7 @@ class PspSignedTokenTest {
             byte[] bytes = jwks(trusted, "first").getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, bytes.length);
-            try (var output = exchange.getResponseBody()) {
+            try (OutputStream output = exchange.getResponseBody()) {
                 output.write(bytes);
             }
         });
@@ -136,10 +142,12 @@ class PspSignedTokenTest {
                     "fixture-sub", "fixture-merchant");
             JwtDecoder decoder = new PspSecurityConfiguration().jwtDecoder(properties,
                     new PspTokenPolicy(properties, Clock.fixed(NOW, ZoneOffset.UTC)));
-            // When / Then
-            assertThatThrownBy(() -> decoder.decode(signedToken(trusted, "first", "psp.authorization.read")))
-                    .isInstanceOf(JwtException.class);
-            assertThat(redirected.get()).isZero();
+            // When
+            Throwable failure = Assertions.catchThrowable(
+                    () -> decoder.decode(signedToken(trusted, "first", "psp.authorization.read")));
+            // Then
+            Assertions.assertThat(failure).isInstanceOf(JwtException.class);
+            Assertions.assertThat(redirected.get()).isZero();
         } finally {
             server.stop(0);
         }

@@ -5,13 +5,14 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.core.OAuth2Error;
-import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
 
 final class PspTokenPolicy implements OAuth2TokenValidator<Jwt> {
     private static final Duration MAX_LIFETIME = Duration.ofMinutes(5);
@@ -50,11 +51,11 @@ final class PspTokenPolicy implements OAuth2TokenValidator<Jwt> {
     }
 
     private boolean validIdentity(Jwt token) {
-        return "RS256".equals(token.getHeaders().get("alg")) && token.getIssuer() != null && properties.issuer().equals(token.getIssuer().toString())
+        return Objects.equals(token.getHeaders().get("alg"), "RS256") && token.getIssuer() != null && Objects.equals(properties.issuer(), token.getIssuer().toString())
                 && List.of("psp-api").equals(token.getAudience())
-                && "ec-psp".equals(token.getClaims().get("azp"))
-                && properties.subject().equals(token.getClaims().get("sub"))
-                && "Bearer".equals(token.getClaims().get("typ"));
+                && Objects.equals(token.getClaims().get("azp"), "ec-psp")
+                && Objects.equals(properties.subject(), token.getClaims().get("sub"))
+                && Objects.equals(token.getClaims().get("typ"), "Bearer");
     }
 
     private boolean validTime(Jwt token) {

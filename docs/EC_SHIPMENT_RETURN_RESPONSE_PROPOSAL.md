@@ -29,7 +29,7 @@
 | (shipment_id,line_id), source_order_line_id | lines[].lineId, sourceOrderLineId | UUID。lineIdは出荷自身のID、元注文行と別namespace。親idと組で同定。SHIPPINGの元注文行はnull |
 | line_type, sku_id, common_category_id, sku_name, category_name | lineType, skuId, commonCategoryId, skuName, categoryName | PRODUCT/SHIPPING。商品は確定snapshot、送料は該当しない商品属性null、現行商品マスタ再照会で補完しない |
 | quantity, gross_yen, discount_yen, charge_yen, tax_yen, net_yen, tax_rate_bps | quantity, grossAmount, pointDiscountAmount, chargeAmount, taxAmount, netAmount, taxRateBps | 固定数量・元配賦、税率bps 0–10000。税/税抜値は出荷確定値であり注文見積と別 |
-| used_points, earned_points, earn_rule_version | usedPoints, earnedPoints, earnRuleVersion | 固定ptと採用ルール版。送料は利用/付与0、ルール版の非適用表現は要確認 |
+| used_points, earned_points, earn_rule_version | usedPoints, earnedPoints, earnRuleVersion | 固定ptと採用ルール版。送料は数量1、値引・利用pt・付与ptは0（#19）、ルール版の非適用表現は要確認 |
 
 **決定S1：状態表現。** データモデルにはPENDING/CAPTURED/CONFIRMED/PAYMENT_ATTENTION等、現在のShipment wire enumはCAPTUREDなし。A: staff-only UC48/49で実際のCAPTUREDを追加公開（推奨、capture成功と出荷確定を区別）、B: PENDINGへ明示的な意味のある投影を維持し理由を記す。いずれもcapture済みをCONFIRMED/SHIPPEDと扱わない、ゼロ請求を架空capture扱いしない。他状態・遷移は#16/#80で明確化し、未合意のenum追加/変換を行わない。
 
@@ -55,9 +55,9 @@
 ## 3. 権限と意図的な省略（決定R3/S3）
 
 - 出荷 UC48/49はスタッフのみ（`order.ship`/`order.ship.read`）、本人の返品入力用出荷行IDは既存Order UC45から取得。出荷レスポンス追加で顧客のstaff APIアクセスは増やさない。
-- 返品 UC50/52は本人所有Order/Returnまたは適切に認可されたスタッフ（`return.read`）、UC51本人期限内/確認済み代理、UC53 `staff.return.inspect`、UC54 `customer.return.cancel`。検索も本人範囲限定、他注文/退会旧IDの通常ログイン復活なし、代理例外は本人確認ケース＋対象照合。BFFを秘密保護の代替にしない。
+- 返品 UC50/52は本人所有Order/Returnまたは適切に認可されたスタッフ（`return.read`）、UC51は `return.create` ＋本人期限内/確認済み代理。UC53/54は共通の `return.transition` に加え、UC53は `staff.return.inspect`、UC54は `customer.return.cancel` が必要。各UCは既存の `ec-api` audience・所有/スタッフ権限検証を維持する。検索も本人範囲限定、他注文/退会旧IDの通常ログイン復活なし、代理例外は既存の `Verified-Case-Ref` 条件と本人確認ケース・対象照合を維持し、Headerを元に権限を拡張しない。BFFを秘密保護の代替にしない。
 - memberId/operatedBy/inspectedBy/verifiedCaseId・生案件参照、決済操作キー/PSP capture・refund ID、在庫外部操作ID、lease/内部監査/配送PII/原価は共通応答へ自動露出しない。captureId・inventoryShipmentId等の非秘密の業務参照をstaff運用上返す必要があれば、既存recovery.read等との責務/権限を個別確認して明示承認する。
-- requesterKind、decisionReason、各行inspectionReason、firstUnitOrdinalは、A: 通常の本人＋スタッフ共有表現には件別の非秘密業務属性だけ（requesterKind/決定理由の安全な表現/固定通番を公開するかPO選択）、監査主体・ケース・内部理由は用途限定（推奨）、B: 同じエンドポイントでrole別返却を設ける場合は明確な認可/スキーマ根拠を要する。理由入力にPIIが混在し得るため検索/例外/ログの安全性を維持し、生の監査理由を画面都合で返さない。原価・内部秘密の非公開は両案共通。
+- requesterKind、decisionReason、各行inspectionReason、firstUnitOrdinalは、A: 通常の本人＋スタッフ共有表現には件別の非秘密業務属性だけ（requesterKind/決定理由の安全な表現/固定通番を公開するかPO選択）、監査主体・ケース・内部理由は用途限定（推奨）、B: 同じエンドポイントでrole別返却を設ける場合は明確な認可/スキーマ根拠を要する。現行の返品申請 `reason`（1–1000 Unicodeコードポイント）は既存の本人・適切に認可されたスタッフ向け業務属性として維持し、理由入力にPIIが混在し得るため別の属性への複製、検索/例外/ログへの露出を避ける。生の監査理由を画面都合で返さない。原価・内部秘密の非公開は両案共通。
 
 ## 4. 合意後の実装前確認
 

@@ -42,6 +42,15 @@ public class JdbcAuthorizationRepository implements AuthorizationRepository {
 
     @Override
     public Optional<Authorization> findByMerchantIdAndId(String merchantId, AuthorizationId authorizationId) {
+        return findByMerchantIdAndIdOrCaptureId(merchantId, authorizationId.value(), null);
+    }
+
+    @Override
+    public Optional<Authorization> findByMerchantIdAndCaptureId(String merchantId, CaptureId captureId) {
+        return findByMerchantIdAndIdOrCaptureId(merchantId, null, captureId.value());
+    }
+
+    private Optional<Authorization> findByMerchantIdAndIdOrCaptureId(String merchantId, UUID authorizationId, UUID captureId) {
         return jdbcClient.sql("""
                 SELECT
                     authorization_row.id,
@@ -95,10 +104,12 @@ public class JdbcAuthorizationRepository implements AuthorizationRepository {
                     AND capture_operation.operation = 'CAPTURE'
                     AND capture_operation.result_ref = CAST(capture_row.id AS TEXT)
                 WHERE authorization_row.merchant_id = :merchantId
-                    AND authorization_row.id = :authorizationId
+                    AND (authorization_row.id = CAST(:authorizationId AS UUID)
+                        OR capture_row.id = CAST(:captureId AS UUID))
                 """)
                 .param("merchantId", merchantId)
-                .param("authorizationId", authorizationId.value())
+                .param("authorizationId", authorizationId)
+                .param("captureId", captureId)
                 .query(JdbcAuthorizationRepository::mapAuthorization)
                 .optional();
     }

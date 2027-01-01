@@ -218,6 +218,52 @@ class JdbcAuthorizationRepositoryIntegrationTest {
     }
 
     @Test
+    @DisplayName("売上確定IDから同一商店の与信集約のみ復元し受付証跡の欠落を拒否する")
+    void restoresAuthorizationByCaptureId() {
+        // Given
+        Instant claimedAt = NOW.plus(VALIDITY).minus(1, ChronoUnit.MICROS);
+        Instant completedAt = NOW.plus(VALIDITY).plusSeconds(10);
+        CaptureId captureId = new CaptureId(newUuidV7());
+        CaptureId missingId = new CaptureId(newUuidV7());
+        // When
+        CaptureLookup result = transactions.execute(transaction -> {
+            try {
+                Fixture fixture = seed();
+                Authorization initial = insertAuthorized(fixture);
+                Authorization pending = initial.beginCapture(captureId, AMOUNT, succeededAt(completedAt), claimedAt);
+                authorizationRepository.save(pending);
+                operationRepository.save(operation(fixture, PspOperationType.CAPTURE, captureId.value(), claimedAt));
+                Authorization observed = authorizationRepository.findByMerchantIdAndCaptureId(fixture.merchantId(),
+                        captureId).orElseThrow();
+                authorizationRepository.save(observed.resolve(completedAt));
+                Authorization saved = authorizationRepository.findByMerchantIdAndCaptureId(fixture.merchantId(),
+                        captureId).orElseThrow();
+                boolean missing = authorizationRepository.findByMerchantIdAndCaptureId(fixture.merchantId(),
+                        missingId).isEmpty();
+                boolean foreign = authorizationRepository.findByMerchantIdAndCaptureId("other-merchant", captureId).isEmpty();
+                int corrupted = jdbcTemplate.update("""
+                        UPDATE mock_psp.psp_operations SET merchant_id = :otherMerchant
+                        WHERE merchant_id = :merchantId AND operation = 'CAPTURE' AND result_ref = :resultReference
+                        """, Map.of("merchantId", fixture.merchantId(), "otherMerchant", "unrelated-merchant",
+                        "resultReference", captureId.value().toString()));
+                Throwable invalidEvidence = Assertions.catchThrowable(() -> authorizationRepository
+                        .findByMerchantIdAndCaptureId(fixture.merchantId(), captureId));
+                return new CaptureLookup(pending, observed, saved, missing, foreign, corrupted, invalidEvidence);
+            } finally {
+                transaction.setRollbackOnly();
+            }
+        });
+        // Then
+        Assertions.assertThat(result.observed()).isEqualTo(result.pending());
+        Assertions.assertThat(result.saved()).isEqualTo(result.pending().resolve(completedAt));
+        Assertions.assertThat(result.saved().capture().acceptedAt()).isEqualTo(claimedAt);
+        Assertions.assertThat(result.missing()).isTrue();
+        Assertions.assertThat(result.foreign()).isTrue();
+        Assertions.assertThat(result.corrupted()).isEqualTo(1);
+        Assertions.assertThat(result.invalidEvidence()).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
     @DisplayName("同じ与信でcaptureとvoidを並行受付しても先に確定した一方だけが保存される")
     void serializesCaptureAndVoidClaims() throws Exception {
         // Given
@@ -625,6 +671,16 @@ class JdbcAuthorizationRepositoryIntegrationTest {
         PspOperation originalOperation,
         Instant usedAt,
         boolean foreignAuthorizationAbsent
+    ) {}
+
+    private record CaptureLookup(
+        Authorization pending,
+        Authorization observed,
+        Authorization saved,
+        boolean missing,
+        boolean foreign,
+        int corrupted,
+        Throwable invalidEvidence
     ) {}
 
     private record CaptureRoundTrip(

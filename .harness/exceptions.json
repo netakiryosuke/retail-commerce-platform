@@ -2520,6 +2520,18 @@
       "approvedAt": "2027-01-01T18:48:55Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/403#issuecomment-8288327421",
       "reason": "#33/#401 本番migrationとの版衝突回避のためOutbox test-only fixtureを同一blobのV900000へ移動し既存検査対象パスを更新。#403承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.check-scope-change",
+      "file": "services/inventory/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/executions/migrations/configuration/files",
+      "fingerprint": "e78d842e584e89811352f4e0822d0b1aeeca4f8d7b9a55c157573d3158e526fe",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T18:48:18Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/402#issuecomment-8288315414",
+      "reason": "#56/#400 承認済み出荷・出荷明細V4 migration SQLを既存Harness検査対象に追加。#402承認済み実測指紋のみ。"
     }
   ]
 }

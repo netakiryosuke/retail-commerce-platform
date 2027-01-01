@@ -57,6 +57,23 @@ class JdbcIdempotencyRecordRepositoryIntegrationTest {
     }
 
     @Test
+    @DisplayName("現在の会員版と一致しない成功結果を新規に記録しない")
+    void rejectsStaleResultVersion() {
+        // Given
+        UUID memberId = UUID.randomUUID();
+        transaction.executeWithoutResult(status -> insertMember(memberId));
+        IdempotencyRecord record = IdempotencyRecord.succeeded(
+                new IdempotencyRecordKey(hash(), IdempotencyRecordKey.Operation.UPDATE, hash()), hash(),
+                "fixture-v1", memberId, 1, NOW);
+
+        // When
+        // Then
+        Assertions.assertThatIllegalStateException().isThrownBy(() ->
+                transaction.executeWithoutResult(status -> repository.save(record)));
+        Assertions.assertThat(repository.findById(record.key())).isEmpty();
+    }
+
+    @Test
     @DisplayName("会員と成功記録の同一トランザクションを取り消すと両方が残らない")
     void rollsBackTogether() {
         // Given

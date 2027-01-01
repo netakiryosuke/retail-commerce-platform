@@ -40,8 +40,39 @@ if docker volume inspect "${COMPOSE_PROJECT_NAME}_data" >/dev/null 2>&1 ||
    docker network inspect "${COMPOSE_PROJECT_NAME}_default" >/dev/null 2>&1; then
   exit 1
 fi
-trap 'docker compose down -v' EXIT
+verify_project_ownership() {
+  local container service name volumes networks
+  local containers
+  containers=$(docker ps -aq --filter "label=$project_label") || return 1
+  while IFS= read -r container; do
+    [[ -n "$container" ]] || continue
+    service=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$container") || return 1
+    [[ "$service" == db || "$service" == member ]] || return 1
+    name=$(docker inspect -f '{{.Name}}' "$container") || return 1
+    [[ "$name" == "/${COMPOSE_PROJECT_NAME}-$service-1" || "$name" == "/${COMPOSE_PROJECT_NAME}_${service}_1" ]] || return 1
+    test "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$container")" = "$COMPOSE_PROJECT_NAME" || return 1
+  done <<< "$containers"
+  volumes=$(docker volume ls -q --filter "label=$project_label") || return 1
+  networks=$(docker network ls --format '{{.Name}}' --filter "label=$project_label") || return 1
+  [[ -z "$volumes" || "$volumes" == "${COMPOSE_PROJECT_NAME}_data" ]] || return 1
+  [[ -z "$networks" || "$networks" == "${COMPOSE_PROJECT_NAME}_default" ]] || return 1
+  if docker volume inspect "${COMPOSE_PROJECT_NAME}_data" >/dev/null 2>&1; then
+    test "$(docker volume inspect -f '{{index .Labels "com.docker.compose.project"}}' "${COMPOSE_PROJECT_NAME}_data")" = "$COMPOSE_PROJECT_NAME" || return 1
+  fi
+  if docker network inspect "${COMPOSE_PROJECT_NAME}_default" >/dev/null 2>&1; then
+    test "$(docker network inspect -f '{{index .Labels "com.docker.compose.project"}}' "${COMPOSE_PROJECT_NAME}_default")" = "$COMPOSE_PROJECT_NAME" || return 1
+  fi
+}
+cleanup() {
+  if ! verify_project_ownership; then
+    echo 'Compose所有ラベルを確認できないため、破棄を中止します。' >&2
+    return 1
+  fi
+  docker compose down -v
+}
+trap cleanup EXIT
 docker compose up -d --wait --wait-timeout 180
+verify_project_ownership
 url="http://$(docker compose port member 8080)"
 echo '専用DBへの接続と初回マイグレーションが成功し、状態だけを返す'
 test "$(curl -fsS "$url/actuator/health")" = '{"status":"UP"}'
@@ -70,6 +101,7 @@ export SPRING_DATASOURCE_PASSWORD="$MEMBER_PASSWORD"
 ./mvnw -B -ntp -Dtest=RegistrationIT test
 
 if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+  verify_project_ownership
   db_ref=$(docker compose ps -q db)
   test -n "$db_ref"
   db_id=$(docker inspect -f '{{.Id}}' "$db_ref")
@@ -108,7 +140,7 @@ SQL
 from xml.etree import ElementTree
 report = "target/surefire-reports/TEST-com.netakiryosuke.member.infrastructure.repository.JdbcIdempotencyRecordRepositoryIntegrationTest.xml"
 suite = ElementTree.parse(report).getroot()
-assert suite.attrib["tests"] == "4" and len(suite.findall("testcase")) == 4
+assert suite.attrib["tests"] == "5" and len(suite.findall("testcase")) == 5
 assert all(suite.attrib.get(key, "0") == "0" for key in ("failures", "errors", "skipped"))
 PY
 fi

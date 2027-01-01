@@ -41,8 +41,10 @@ public class IdempotencyRecordDao {
                 INSERT INTO public.idempotency_records
                     (actor_scope_hash, operation, key_hash, request_digest, hash_key_version,
                      member_id, result_ref, result_version, status, expires_at)
-                VALUES (:actorScopeHash, :operation, :keyHash, :requestDigest, :hashKeyVersion,
-                        :memberId, :resultRef, :resultVersion, :status, :expiresAt)
+                SELECT :actorScopeHash, :operation, :keyHash, :requestDigest, :hashKeyVersion,
+                       :memberId, :resultRef, :resultVersion, :status, :expiresAt
+                FROM public.members
+                WHERE id = :memberId AND version = :resultVersion
                 ON CONFLICT (actor_scope_hash, operation, key_hash) DO NOTHING
                 """)
                 .param("actorScopeHash", record.key().actorScopeHash()).param("operation", record.key().operation().name())

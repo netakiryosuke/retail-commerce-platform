@@ -13,5 +13,8 @@ public interface ReturnDocumentRepository {
      */
     List<ReturnDocument> findBySaleDocumentIdForUpdate(UUID saleDocumentId);
 
+    /**
+     * 元売上行のロック下で既済返品を含めDomain検証済みの伝票を、同じ変更トランザクションで保存する。
+     */
     ReturnDocument save(ReturnDocument document);
 }

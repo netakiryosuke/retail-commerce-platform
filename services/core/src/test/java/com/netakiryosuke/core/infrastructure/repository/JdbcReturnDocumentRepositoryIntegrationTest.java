@@ -1,7 +1,12 @@
 package com.netakiryosuke.core.infrastructure.repository;
 
 import com.netakiryosuke.core.domain.entity.ReturnDocument;
+import com.netakiryosuke.core.domain.entity.ReturnLine;
 import com.netakiryosuke.core.domain.entity.SaleDocument;
+import com.netakiryosuke.core.domain.entity.SaleLine;
+import com.netakiryosuke.core.domain.valueobject.LedgerAmounts;
+import com.netakiryosuke.core.domain.valueobject.PostingTime;
+import com.netakiryosuke.core.domain.valueobject.SaleLineType;
 import com.netakiryosuke.core.support.CorePersistenceFixture;
 import com.netakiryosuke.core.support.CoreReturnFixture;
 import java.time.OffsetDateTime;
@@ -20,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.UnexpectedRollbackException;
 
 @EnabledIfEnvironmentVariable(named = "CORE_JDBC_TEST_MARKER", matches = "[0-9a-f]{64}")
 class JdbcReturnDocumentRepositoryIntegrationTest {
@@ -48,6 +54,105 @@ class JdbcReturnDocumentRepositoryIntegrationTest {
         Assertions.assertThat(first.returnLoss()).isEqualTo(600);
         Assertions.assertThat(second.returnLoss()).isZero();
         Assertions.assertThat(fixture.repository.findById(sale.id())).contains(sale);
+    }
+
+    @Test
+    @DisplayName("商品と送料の複数赤伝明細を欠落なく復元し送料原価・損失はゼロ")
+    void restoresProductAndShippingLines() {
+        // Given
+        CorePersistenceFixture fixture = fixture();
+        SaleDocument productSale = CoreReturnFixture.sale();
+        SaleLine product = productSale.lines().getFirst();
+        SaleLine shipping = new SaleLine(CoreReturnFixture.id(), UUID.randomUUID(), SaleLineType.SHIPPING,
+                null, 1, new LedgerAmounts(100, 0, 100, 0, 100), 0, 0, 0, null);
+        SaleDocument sale = SaleDocument.post(productSale.id(), productSale.orderId(), productSale.sourceShipmentId(),
+                productSale.eventId(), productSale.postingTime(), product.amounts().plus(shipping.amounts()),
+                List.of(product, shipping));
+        ReturnLine productReturn = CoreReturnFixture.first(sale).lines().getFirst();
+        ReturnLine shippingReturn = ReturnLine.reverse(CoreReturnFixture.id(), shipping, 1, 0, shipping.amounts(), 0, 0);
+        ReturnDocument document = ReturnDocument.post(CoreReturnFixture.id(), sale.id(), sale.orderId(),
+                sale.sourceShipmentId(), UUID.randomUUID(), UUID.randomUUID(),
+                PostingTime.recorded(CoreReturnFixture.NOW.plusSeconds(1), CoreReturnFixture.NOW.plusSeconds(2)),
+                productReturn.signedAmounts().plus(shippingReturn.signedAmounts()), List.of(productReturn, shippingReturn),
+                sale, List.of());
+        storeSale(fixture, sale);
+
+        // When
+        storeReturn(fixture, sale, document, 3);
+        ReturnDocument restored = fixture.returnRepository.findById(document.id()).orElseThrow();
+
+        // Then
+        Assertions.assertThat(restored.lines()).containsExactlyInAnyOrder(productReturn, shippingReturn);
+        Assertions.assertThat(restored.signedAmounts()).isEqualTo(document.signedAmounts());
+        Assertions.assertThat(restored.costAmount()).isEqualTo(-600);
+        Assertions.assertThat(restored.returnLoss()).isEqualTo(600);
+    }
+
+    @Test
+    @DisplayName("元出荷IDの不一致を拒否する")
+    void rejectsWrongShipment() {
+        // Given
+        CorePersistenceFixture fixture = fixture();
+        SaleDocument sale = CoreReturnFixture.sale();
+        ReturnDocument valid = CoreReturnFixture.first(sale);
+        ReturnDocument mismatch = new ReturnDocument(valid.id(), valid.saleDocumentId(), valid.orderId(),
+                UUID.randomUUID(), valid.sourceReturnId(), valid.eventId(), valid.postingTime(),
+                valid.signedAmounts(), valid.lines());
+        storeSale(fixture, sale);
+
+        // When・Then
+        Assertions.assertThatThrownBy(() -> fixture.transactionTemplate.executeWithoutResult(status -> {
+            insertReturnInbound(fixture, mismatch, 3);
+            fixture.returnRepository.save(mismatch);
+        })).isInstanceOf(IllegalStateException.class);
+        Assertions.assertThat(fixture.returnRepository.findById(mismatch.id())).isEmpty();
+        Assertions.assertThat(fixture.repository.findById(sale.id())).contains(sale);
+    }
+
+    @Test
+    @DisplayName("明細照合失敗の途中例外を捕捉しても受信・伝票をロールバックする")
+    void rejectsMismatchedOriginalLine() {
+        // Given
+        CorePersistenceFixture fixture = fixture();
+        SaleDocument sale = CoreReturnFixture.sale();
+        ReturnDocument valid = CoreReturnFixture.first(sale);
+        ReturnLine original = valid.lines().getFirst();
+        ReturnLine wrong = new ReturnLine(original.id(), original.saleLineId(), UUID.randomUUID(), original.lineType(),
+                original.signedQuantity(), original.resellableQuantity(), original.signedAmounts(), original.signedCostAmount(),
+                original.usedPointsReturned(), original.earnedPointsRevoked(), original.taxRateBasisPoints(), original.returnLoss());
+        ReturnDocument mismatch = new ReturnDocument(valid.id(), valid.saleDocumentId(), valid.orderId(),
+                valid.originalShipmentId(), valid.sourceReturnId(), valid.eventId(), valid.postingTime(),
+                valid.signedAmounts(), List.of(wrong));
+        storeSale(fixture, sale);
+
+        // When・Then
+        Assertions.assertThatThrownBy(() -> fixture.transactionTemplate.executeWithoutResult(status -> {
+            insertReturnInbound(fixture, mismatch, 3);
+            Assertions.assertThatThrownBy(() -> fixture.returnRepository.save(mismatch))
+                    .isInstanceOf(IllegalStateException.class);
+        })).isInstanceOf(UnexpectedRollbackException.class);
+        Assertions.assertThat(fixture.returnRepository.findById(mismatch.id())).isEmpty();
+        Assertions.assertThat(fixture.jdbcClient.sql("""
+                SELECT COUNT(*) FROM core.inbound_events WHERE event_id = :id
+                """).param("id", mismatch.eventId()).query(Long.class).single()).isZero();
+    }
+
+    @Test
+    @DisplayName("既済返品より小さい受信sequenceの赤伝を追記しない")
+    void rejectsEarlierSequence() {
+        // Given
+        CorePersistenceFixture fixture = fixture();
+        SaleDocument sale = CoreReturnFixture.sale();
+        ReturnDocument first = CoreReturnFixture.first(sale);
+        ReturnDocument second = CoreReturnFixture.second(sale, first);
+        storeSale(fixture, sale);
+        storeReturn(fixture, sale, first, 4);
+
+        // When・Then
+        Assertions.assertThatThrownBy(() -> storeReturn(fixture, sale, second, 3))
+                .isInstanceOf(IllegalStateException.class);
+        Assertions.assertThat(fixture.returnRepository.findById(second.id())).isEmpty();
+        Assertions.assertThat(fixture.returnRepository.findById(first.id())).contains(first);
     }
 
     @Test

@@ -84,6 +84,7 @@ ApplicationService・RepositoryはDomain（PointAccount/PointReservation/PointTr
 - ApplicationServiceは既存の対象・用途認可を行い、会員基盤の現在資格を口座行ロックの外で取得する。読取のみで状態更新・失効履歴の追記をしない。資格/依存/口座評価不能は503とし、利用可能0へ置換しない。認証・認可エラーや存在しない対象は既存契約のまま。仮会員など利用資格なし、ACTIVE以外は利用可能0。
 - HTTPでは既存の平坦な応答を維持。保存値 balance(B)、reserved(R)、availablePrincipal(A)、realizedDebt(D)、state、version、currentEpoch（未付与null）、validityPeriods と、評価時刻 evaluatedAt・派生値 available を返す。Aは未記録失効の前は期限経過後も正になり得る。利用可能は資格ありかつACTIVEなら、期限切れはmax(0,B−A−R)、期限内はmax(0,B−R)。資格なし/非ACTIVEなら0。保存値を評価値で書き換えない。
 - validThrough は現在世代の最終有効期限（JST業務日）を返し、期限切れ・閉鎖後も過去日を保持する。未付与のみnull。期限当日の終了まで有効。validityPeriods は世代順の全履歴（epoch、openedAt、lastEarnedOn、validThrough、closedAt）。closedAtは実閉鎖記録であり、期限経過だけでは生成しない。openedAtは世代最初の確定EARNのoccurred_at（現Repositoryは世代単位MIN、台帳版・sequence順との整合も検証）から復元。0pt付与・作成日時・出荷時刻は代用しない。欠落・不整合は正常応答にしない。物理列追加不要。
+- 実装前提：現JdbcPointAccountRepositoryの復元対応はACTIVE・予約なし・EARN/REVOKE/EXPIREの履歴に限る。UC01を実装する前に承認済みの予約および非ACTIVE口座状態を正しく復元できるよう整備する。真正な未対応状態を正常な利用可能0として返してはならない。
 - 本人・許可スタッフ・許可EC M2Mの既存認可内で共通の口座属性を返す。予約個別明細（他チャネル含む）、内部予約/操作キー・ハッシュ、主体PIIは返さない。予約個別照会は既存UC04〜07の認可を維持。memberCanRedeemはサーバー内評価入力であり、要求項目に追加しない。
 
 ### UC04〜07 PointReservationのHTTP表現（#250・PO確認済み）

@@ -1,11 +1,14 @@
 package com.netakiryosuke.mockpsp.application.service;
 
 import com.netakiryosuke.mockpsp.application.exception.PaymentCustomerNotFoundException;
+import com.netakiryosuke.mockpsp.application.exception.PaymentMethodNotFoundException;
 import com.netakiryosuke.mockpsp.configuration.PspAuthentication;
 import com.netakiryosuke.mockpsp.domain.entity.PaymentCustomer;
+import com.netakiryosuke.mockpsp.domain.entity.PaymentMethod;
 import com.netakiryosuke.mockpsp.domain.repository.PaymentCustomerRepository;
 import com.netakiryosuke.mockpsp.domain.valueobject.MerchantCustomerReference;
 import com.netakiryosuke.mockpsp.domain.valueobject.PaymentCustomerId;
+import com.netakiryosuke.mockpsp.domain.valueobject.PaymentMethodId;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -49,13 +52,27 @@ public class PaymentCustomerApplicationService {
             and hasAuthority('SCOPE_psp.customer.read')""")
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PaymentCustomer lookup(PaymentCustomerId paymentCustomerId) {
+        return findPaymentCustomer(paymentCustomerId).orElseThrow(PaymentCustomerNotFoundException::new);
+    }
+
+    @PreAuthorize("""
+            isAuthenticated() and authentication instanceof T(com.netakiryosuke.mockpsp.configuration.PspAuthentication) \
+            and hasAuthority('SCOPE_psp.method.read')""")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public PaymentMethod lookupMethod(PaymentCustomerId paymentCustomerId, PaymentMethodId paymentMethodId) {
+        return findPaymentCustomer(paymentCustomerId)
+                .flatMap(customer -> customer.findPaymentMethod(paymentMethodId))
+                .orElseThrow(PaymentMethodNotFoundException::new);
+    }
+
+    private Optional<PaymentCustomer> findPaymentCustomer(PaymentCustomerId paymentCustomerId) {
         String merchantId = currentMerchantId();
-        PaymentCustomer customer = paymentCustomerRepository.findByMerchantIdAndId(merchantId, paymentCustomerId)
-                .orElseThrow(PaymentCustomerNotFoundException::new);
-        if (!Objects.equals(merchantId, customer.merchantId()) || !paymentCustomerId.equals(customer.id())) {
-            throw new IllegalStateException("Stored payment customer scope mismatch");
-        }
-        return customer;
+        return paymentCustomerRepository.findByMerchantIdAndId(merchantId, paymentCustomerId).map(customer -> {
+            if (!Objects.equals(merchantId, customer.merchantId()) || !paymentCustomerId.equals(customer.id())) {
+                throw new IllegalStateException("Stored payment customer scope mismatch");
+            }
+            return customer;
+        });
     }
 
     private static String currentMerchantId() {

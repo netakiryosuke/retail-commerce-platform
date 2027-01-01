@@ -1,13 +1,16 @@
 package com.netakiryosuke.mockpsp.configuration;
 
 import com.netakiryosuke.mockpsp.application.exception.PaymentCustomerNotFoundException;
+import com.netakiryosuke.mockpsp.application.exception.PaymentMethodNotFoundException;
 import com.netakiryosuke.mockpsp.application.service.PaymentCustomerApplicationService;
 import com.netakiryosuke.mockpsp.domain.entity.PaymentCustomer;
+import com.netakiryosuke.mockpsp.domain.entity.PaymentMethod;
 import com.netakiryosuke.mockpsp.domain.repository.PaymentCustomerRepository;
 import com.netakiryosuke.mockpsp.domain.valueobject.MerchantCustomerReference;
 import com.netakiryosuke.mockpsp.domain.valueobject.MockInstrumentCode;
 import com.netakiryosuke.mockpsp.domain.valueobject.PaymentCustomerId;
 import com.netakiryosuke.mockpsp.domain.valueobject.PaymentMethodId;
+import com.netakiryosuke.mockpsp.domain.valueobject.PaymentMethodState;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -181,6 +184,96 @@ class PaymentCustomerMethodSecurityTest {
         Assertions.assertThat(unauthenticatedLookup).isInstanceOf(AuthenticationException.class);
         Assertions.assertThat(List.of(writeOnlySearch, writeOnlyLookup, methodOnlySearch, methodOnlyLookup,
                 genericSearch, genericLookup)).allSatisfy(failure -> Assertions.assertThat(failure).isInstanceOf(AccessDeniedException.class));
+        Mockito.verifyNoInteractions(repository, transactionManager);
+    }
+
+    @Test
+    @DisplayName("支払手段照会は認証済み商店の指定顧客に属する有効・無効手段を読取専用TXで返す")
+    void returnsOwnedPaymentMethod() {
+        // Given
+        authenticate("psp.method.read");
+        PaymentMethodId methodId = new PaymentMethodId(UUID.fromString("00000000-0000-7000-8000-000000000003"));
+        PaymentCustomer active = PaymentCustomer.register(CUSTOMER_ID, MERCHANT, REFERENCE)
+                .registerPaymentMethod(methodId, MockInstrumentCode.MOCK_VISA, NOW);
+        PaymentCustomer inactive = active.deactivatePaymentMethod(methodId);
+        Mockito.when(repository.findByMerchantIdAndId(MERCHANT, CUSTOMER_ID)).thenReturn(Optional.of(active), Optional.of(inactive));
+        // When
+        PaymentMethod activeMethod = service.lookupMethod(CUSTOMER_ID, methodId);
+        PaymentMethod inactiveMethod = service.lookupMethod(CUSTOMER_ID, methodId);
+        // Then
+        Assertions.assertThat(activeMethod).isEqualTo(active.lookupPaymentMethod(methodId));
+        Assertions.assertThat(activeMethod.state()).isEqualTo(PaymentMethodState.ACTIVE);
+        Assertions.assertThat(inactiveMethod).isEqualTo(inactive.lookupPaymentMethod(methodId));
+        Assertions.assertThat(inactiveMethod.state()).isEqualTo(PaymentMethodState.INACTIVE);
+        Mockito.verify(repository, Mockito.times(2)).findByMerchantIdAndId(MERCHANT, CUSTOMER_ID);
+        Mockito.verifyNoMoreInteractions(repository);
+        Mockito.verify(transactionManager, Mockito.times(2)).getTransaction(ArgumentMatchers.argThat(
+                definition -> definition.isReadOnly()
+                        && definition.getIsolationLevel() == TransactionDefinition.ISOLATION_REPEATABLE_READ));
+    }
+
+    @Test
+    @DisplayName("顧客未観測と他顧客に属する支払手段の指定は同じ未観測結果で拒否する")
+    void rejectsMissingOrUnownedPaymentMethod() {
+        // Given
+        authenticate("psp.method.read");
+        PaymentMethodId methodId = new PaymentMethodId(UUID.fromString("00000000-0000-7000-8000-000000000003"));
+        PaymentCustomer empty = PaymentCustomer.register(CUSTOMER_ID, MERCHANT, REFERENCE);
+        Mockito.when(repository.findByMerchantIdAndId(MERCHANT, CUSTOMER_ID)).thenReturn(Optional.empty(), Optional.of(empty));
+        // When
+        Throwable missingCustomer = Assertions.catchThrowable(() -> service.lookupMethod(CUSTOMER_ID, methodId));
+        Throwable missingMethod = Assertions.catchThrowable(() -> service.lookupMethod(CUSTOMER_ID, methodId));
+        // Then
+        Assertions.assertThat(missingCustomer).isExactlyInstanceOf(PaymentMethodNotFoundException.class)
+                .hasMessage("Payment method not found");
+        Assertions.assertThat(missingMethod).isExactlyInstanceOf(PaymentMethodNotFoundException.class)
+                .hasMessage("Payment method not found");
+        Mockito.verify(repository, Mockito.times(2)).findByMerchantIdAndId(MERCHANT, CUSTOMER_ID);
+        Mockito.verifyNoMoreInteractions(repository);
+    }
+
+    @Test
+    @DisplayName("支払手段照会は指定と異なる商店・顧客の集約を返却しない")
+    void rejectsMismatchedCustomerForPaymentMethod() {
+        // Given
+        authenticate("psp.method.read");
+        PaymentMethodId methodId = new PaymentMethodId(UUID.fromString("00000000-0000-7000-8000-000000000003"));
+        PaymentCustomerId otherId = new PaymentCustomerId(UUID.fromString("00000000-0000-7000-8000-000000000004"));
+        PaymentCustomer foreign = PaymentCustomer.register(CUSTOMER_ID, "other-merchant", REFERENCE)
+                .registerPaymentMethod(methodId, MockInstrumentCode.MOCK_VISA, NOW);
+        PaymentCustomer other = PaymentCustomer.register(otherId, MERCHANT, REFERENCE)
+                .registerPaymentMethod(methodId, MockInstrumentCode.MOCK_VISA, NOW);
+        Mockito.when(repository.findByMerchantIdAndId(MERCHANT, CUSTOMER_ID)).thenReturn(Optional.of(foreign), Optional.of(other));
+        // When
+        Throwable merchantFailure = Assertions.catchThrowable(() -> service.lookupMethod(CUSTOMER_ID, methodId));
+        Throwable idFailure = Assertions.catchThrowable(() -> service.lookupMethod(CUSTOMER_ID, methodId));
+        // Then
+        Assertions.assertThat(merchantFailure).isExactlyInstanceOf(IllegalStateException.class)
+                .hasMessage("Stored payment customer scope mismatch");
+        Assertions.assertThat(idFailure).isExactlyInstanceOf(IllegalStateException.class)
+                .hasMessage("Stored payment customer scope mismatch");
+    }
+
+    @Test
+    @DisplayName("支払手段照会は未認証・顧客照会・手段登録のみscope・別認証型をTX前に拒否する")
+    void deniesPaymentMethodLookupBeforeTransaction() {
+        // Given
+        PaymentMethodId methodId = new PaymentMethodId(UUID.fromString("00000000-0000-7000-8000-000000000003"));
+        // When
+        Throwable unauthenticated = Assertions.catchThrowable(() -> service.lookupMethod(CUSTOMER_ID, methodId));
+        authenticate("psp.customer.read");
+        Throwable customerRead = Assertions.catchThrowable(() -> service.lookupMethod(CUSTOMER_ID, methodId));
+        authenticate("psp.method.write");
+        Throwable methodWrite = Assertions.catchThrowable(() -> service.lookupMethod(CUSTOMER_ID, methodId));
+        Jwt token = Jwt.withTokenValue("fixture-token").header("alg", "RS256").subject("fixture-sub").build();
+        SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(token,
+                List.of(new SimpleGrantedAuthority("SCOPE_psp.method.read"))));
+        Throwable wrongType = Assertions.catchThrowable(() -> service.lookupMethod(CUSTOMER_ID, methodId));
+        // Then
+        Assertions.assertThat(unauthenticated).isInstanceOf(AuthenticationException.class);
+        Assertions.assertThat(customerRead).isInstanceOf(AccessDeniedException.class);
+        Assertions.assertThat(methodWrite).isInstanceOf(AccessDeniedException.class);
+        Assertions.assertThat(wrongType).isInstanceOf(AccessDeniedException.class);
         Mockito.verifyNoInteractions(repository, transactionManager);
     }
 

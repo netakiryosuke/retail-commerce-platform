@@ -96,11 +96,16 @@ class TaxRateDaoTest {
     @Test
     @DisplayName("トランザクション外の書込をSQL実行前に拒否する")
     void rejectsWritesWithoutTransaction() {
-        // When・Then
-        Assertions.assertThatThrownBy(() -> taxRateDao.insert(stored))
-                .isInstanceOf(IllegalStateException.class);
-        Assertions.assertThatThrownBy(() -> taxRateDao.update(stored, 2))
-                .isInstanceOf(IllegalStateException.class);
+        // Given
+        Mockito.verifyNoInteractions(jdbcClient);
+
+        // When
+        Throwable insertFailure = Assertions.catchThrowable(() -> taxRateDao.insert(stored));
+        Throwable updateFailure = Assertions.catchThrowable(() -> taxRateDao.update(stored, 2));
+
+        // Then
+        Assertions.assertThat(insertFailure).isInstanceOf(IllegalStateException.class);
+        Assertions.assertThat(updateFailure).isInstanceOf(IllegalStateException.class);
         Mockito.verifyNoInteractions(jdbcClient);
     }
 

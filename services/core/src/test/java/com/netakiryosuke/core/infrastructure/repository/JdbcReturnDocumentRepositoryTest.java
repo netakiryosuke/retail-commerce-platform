@@ -33,6 +33,43 @@ class JdbcReturnDocumentRepositoryTest {
     }
 
     @Test
+    @DisplayName("注文IDと元返品IDで一致した赤伝を通常復元する")
+    void restoresReturnByBusinessIdentifiers() {
+        // Given
+        ReturnDocument expected = CoreReturnFixture.first(CoreReturnFixture.sale());
+        Mockito.when(returnDocumentDao.selectIdByOrderIdAndSourceReturnId(
+                expected.orderId(), expected.sourceReturnId())).thenReturn(Optional.of(expected.id()));
+        Mockito.when(returnDocumentDao.selectById(expected.id())).thenReturn(Optional.of(CoreReturnFixture.row(expected)));
+
+        // When
+        Optional<ReturnDocument> result = repository.findByOrderIdAndSourceReturnId(
+                expected.orderId(), expected.sourceReturnId());
+
+        // Then
+        Assertions.assertThat(result).contains(expected);
+        InOrder order = Mockito.inOrder(returnDocumentDao);
+        order.verify(returnDocumentDao).selectIdByOrderIdAndSourceReturnId(expected.orderId(), expected.sourceReturnId());
+        order.verify(returnDocumentDao).selectById(expected.id());
+    }
+
+    @Test
+    @DisplayName("注文と元返品の一致がなければ通常復元を行わない")
+    void returnsEmptyForUnknownBusinessIdentifiers() {
+        // Given
+        UUID orderId = UUID.randomUUID();
+        UUID sourceReturnId = UUID.randomUUID();
+        Mockito.when(returnDocumentDao.selectIdByOrderIdAndSourceReturnId(orderId, sourceReturnId))
+                .thenReturn(Optional.empty());
+
+        // When
+        Optional<ReturnDocument> result = repository.findByOrderIdAndSourceReturnId(orderId, sourceReturnId);
+
+        // Then
+        Assertions.assertThat(result).isEmpty();
+        Mockito.verify(returnDocumentDao, Mockito.never()).selectById(Mockito.any());
+    }
+
+    @Test
     @DisplayName("元売上明細をロックしてから既済返品を順序通り復元する")
     void locksBeforeReadingHistory() {
         // Given

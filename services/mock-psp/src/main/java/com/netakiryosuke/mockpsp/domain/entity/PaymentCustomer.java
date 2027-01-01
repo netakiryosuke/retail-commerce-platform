@@ -16,6 +16,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 public record PaymentCustomer(
@@ -62,8 +63,11 @@ public record PaymentCustomer(
     }
 
     public PaymentMethod lookupPaymentMethod(PaymentMethodId paymentMethodId) {
-        return paymentMethods.stream().filter(paymentMethod -> paymentMethod.id().equals(paymentMethodId)).findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("Payment method not found"));
+        return findPaymentMethod(paymentMethodId).orElseThrow(() -> new IllegalArgumentException("Payment method not found"));
+    }
+
+    public Optional<PaymentMethod> findPaymentMethod(PaymentMethodId paymentMethodId) {
+        return paymentMethods.stream().filter(paymentMethod -> paymentMethod.id().equals(paymentMethodId)).findFirst();
     }
 
     public PaymentMethod requireActivePaymentMethod(String expectedMerchantId, PaymentMethodId paymentMethodId) {

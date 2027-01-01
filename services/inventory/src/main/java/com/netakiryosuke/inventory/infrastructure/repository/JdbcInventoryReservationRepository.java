@@ -11,7 +11,6 @@ import com.netakiryosuke.inventory.domain.valueobject.ReservationId;
 import com.netakiryosuke.inventory.domain.valueobject.SkuId;
 import com.netakiryosuke.inventory.infrastructure.dao.InventoryReservationDao;
 import com.netakiryosuke.inventory.infrastructure.dto.InventoryReservationRow;
-import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.stereotype.Repository;
@@ -25,16 +24,16 @@ public class JdbcInventoryReservationRepository implements InventoryReservationR
     }
 
     @Override
-    public Optional<InventoryReservation> findById(ReservationId reservationId, Instant evaluatedAt) {
-        return restore(dao.selectById(reservationId.value()), evaluatedAt);
+    public Optional<InventoryReservation> findById(ReservationId reservationId) {
+        return restore(dao.selectById(reservationId.value()));
     }
 
     @Override
-    public Optional<InventoryReservation> findByCheckoutId(CheckoutId checkoutId, Instant evaluatedAt) {
-        return restore(dao.selectByCheckoutId(checkoutId.value()), evaluatedAt);
+    public Optional<InventoryReservation> findByCheckoutId(CheckoutId checkoutId) {
+        return restore(dao.selectByCheckoutId(checkoutId.value()));
     }
 
-    private Optional<InventoryReservation> restore(List<InventoryReservationRow> rows, Instant evaluatedAt) {
+    private Optional<InventoryReservation> restore(List<InventoryReservationRow> rows) {
         if (rows.isEmpty()) {
             return Optional.empty();
         }
@@ -69,7 +68,6 @@ public class JdbcInventoryReservationRepository implements InventoryReservationR
                 lines,
                 header.createdAt().toInstant(),
                 header.expiresAt().toInstant(),
-                evaluatedAt,
                 header.version(),
                 releaseReason));
     }

@@ -2484,6 +2484,30 @@
       "approvedAt": "2027-01-01T17:16:16Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/387#issuecomment-8286493801",
       "reason": "#56/#385 承認済み予約・予約明細V3 migration SQLを既存Harness検査対象に追加。#387承認済み実測指紋のみ。"
+    },
+    {
+      "module": "services/product-master",
+      "ruleId": "java.exception-cause",
+      "file": "src/main/java/com/netakiryosuke/productmaster/infrastructure/csv/ProductImportCsvReader.java",
+      "target": "com.netakiryosuke.productmaster.infrastructure.csv.ProductImportCsvReader#read(java.io.InputStream) @ THROW",
+      "fingerprint": "971331c868db542fe9648cf7a0c4175ec38285f96853d96e46c4a15acb3c9f44",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T17:56:13Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/391#issuecomment-8287300009",
+      "reason": "#183/#390 CSV読込IOExceptionのcauseは入力元等の秘匿情報を含み得るため、固定の安全なIOExceptionに変換し非露出とする。#391承認済み実測指紋のみ。"
+    },
+    {
+      "module": "services/product-master",
+      "ruleId": "java.exception-cause",
+      "file": "src/main/java/com/netakiryosuke/productmaster/infrastructure/csv/ProductImportCsvReader.java",
+      "target": "com.netakiryosuke.productmaster.infrastructure.csv.ProductImportCsvReader#decode(byte[]) @ THROW",
+      "fingerprint": "eb908b59bb783d481dde2ca1805378daf419149d72c68672a49de9a2ad1f6755",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T17:56:13Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/391#issuecomment-8287300009",
+      "reason": "#183/#390 UTF-8変換例外のcauseは生CSV由来の内容を含み得るため、固定の安全な構文例外に変換し非露出とする。#391承認済み実測指紋のみ。"
     }
   ]
 }

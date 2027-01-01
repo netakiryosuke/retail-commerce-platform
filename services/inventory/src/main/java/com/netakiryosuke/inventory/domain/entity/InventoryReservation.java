@@ -38,7 +38,6 @@ public record InventoryReservation(
         Instant createdAt,
         @NotNull
         Instant expiresAt,
-        @NotNull
         Instant evaluatedAt,
         @PositiveOrZero
         @Max(InventoryLimits.MAX_QUANTITY)
@@ -47,6 +46,12 @@ public record InventoryReservation(
 ) {
     private static final Duration MAX_HOLD = Duration.ofMinutes(20);
     private static final Duration MIN_PAYMENT_HOLD = Duration.ofMinutes(5);
+
+    public InventoryReservation(ReservationId id, CheckoutId checkoutId, OrderId orderId,
+            InventoryReservationState state, List<InventoryReservationLine> lines, Instant createdAt,
+            Instant expiresAt, long version, ReleaseReason releaseReason) {
+        this(id, checkoutId, orderId, state, lines, createdAt, expiresAt, null, version, releaseReason);
+    }
 
     public InventoryReservation(ReservationId id, CheckoutId checkoutId, OrderId orderId,
             InventoryReservationState state, List<InventoryReservationLine> lines, Instant createdAt,
@@ -67,14 +72,17 @@ public record InventoryReservation(
 
     private void validateStoredState() {
         if (createdAt.getNano() % 1_000 != 0 || expiresAt.getNano() % 1_000 != 0
-                || evaluatedAt.getNano() % 1_000 != 0) {
+                || (evaluatedAt != null && evaluatedAt.getNano() % 1_000 != 0)) {
             throw new IllegalArgumentException("Invalid inventory reservation time precision");
         }
-        if (evaluatedAt.isBefore(createdAt)) {
+        if (evaluatedAt != null && evaluatedAt.isBefore(createdAt)) {
             throw new IllegalArgumentException("Inventory reservation evaluation precedes creation");
         }
         if (expiresAt.isBefore(createdAt) || Duration.between(createdAt, expiresAt).compareTo(MAX_HOLD) > 0) {
             throw new IllegalArgumentException("Invalid inventory reservation expiry");
+        }
+        if (state == InventoryReservationState.HELD && evaluatedAt != null && !evaluatedAt.isBefore(expiresAt)) {
+            throw new IllegalArgumentException("Evaluated inventory reservation state is inconsistent with expiry");
         }
         if (lines.stream().map(InventoryReservationLine::skuId).distinct().count() != lines.size()) {
             throw new IllegalArgumentException("Duplicate inventory reservation SKU");
@@ -90,9 +98,22 @@ public record InventoryReservation(
         }
     }
 
+    public InventoryReservation evaluate(Instant evaluationTime) {
+        Objects.requireNonNull(evaluationTime);
+        if (evaluatedAt != null && evaluationTime.isBefore(evaluatedAt)) {
+            throw new IllegalArgumentException("Inventory reservation evaluation time cannot move backwards");
+        }
+        InventoryReservationState effectiveState = state == InventoryReservationState.HELD
+                && !evaluationTime.isBefore(expiresAt) ? InventoryReservationState.EXPIRED : state;
+        return new InventoryReservation(id, checkoutId, orderId, effectiveState, lines, createdAt,
+                expiresAt, evaluationTime, version, releaseReason);
+    }
+
     public InventoryReservationState evaluatedState() {
-        return state == InventoryReservationState.HELD && !evaluatedAt.isBefore(expiresAt)
-                ? InventoryReservationState.EXPIRED : state;
+        if (evaluatedAt == null) {
+            throw new IllegalStateException("Inventory reservation has not been evaluated");
+        }
+        return state;
     }
 
     public boolean holdsStock() {
@@ -125,7 +146,7 @@ public record InventoryReservation(
 
     public InventoryReservation ship(OrderId shippedOrderId) {
         Objects.requireNonNull(shippedOrderId);
-        if (state != InventoryReservationState.COMMITTED) {
+        if (evaluatedState() != InventoryReservationState.COMMITTED) {
             throw new IllegalStateException("Only a committed inventory reservation may be shipped");
         }
         if (!orderId.equals(shippedOrderId)) {

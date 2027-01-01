@@ -27,7 +27,7 @@ class JdbcInventoryReservationRepositoryTest {
     private final JdbcInventoryReservationRepository repository = new JdbcInventoryReservationRepository(dao);
 
     @Test
-    @DisplayName("予約IDとCheckout IDの照会で同じ保存状態を復元し評価だけを反映する")
+    @DisplayName("予約IDとCheckout IDの照会で保存済み未評価状態を復元しDomainで期限評価する")
     void restoresReservationByBothIdentifiers() {
         // Given
         InventoryReservationRow row = row("HELD", skuId.value(), 3L);
@@ -35,16 +35,21 @@ class JdbcInventoryReservationRepositoryTest {
         Mockito.when(dao.selectByCheckoutId(checkoutId.value())).thenReturn(List.of(row));
         InventoryReservation expected = new InventoryReservation(reservationId, checkoutId, null,
                 InventoryReservationState.HELD, List.of(new InventoryReservationLine(skuId, 3)),
-                CREATED_AT, EXPIRES_AT, EXPIRES_AT, 7, null);
+                CREATED_AT, EXPIRES_AT, 7, null);
 
         // When
-        InventoryReservation byId = repository.findById(reservationId, EXPIRES_AT).orElseThrow();
+        InventoryReservation byId = repository.findById(reservationId).orElseThrow();
 
         // Then
         Assertions.assertThat(byId).isEqualTo(expected);
-        Assertions.assertThat(byId.evaluatedState()).isEqualTo(InventoryReservationState.EXPIRED);
+        Assertions.assertThat(byId.evaluatedAt()).isNull();
+        Assertions.assertThatIllegalStateException().isThrownBy(byId::evaluatedState);
+        InventoryReservation evaluated = byId.evaluate(EXPIRES_AT);
+        Assertions.assertThat(evaluated.state()).isEqualTo(InventoryReservationState.EXPIRED);
+        Assertions.assertThat(evaluated.evaluatedAt()).isEqualTo(EXPIRES_AT);
         Assertions.assertThat(byId.state()).isEqualTo(InventoryReservationState.HELD);
-        Assertions.assertThat(repository.findByCheckoutId(checkoutId, EXPIRES_AT)).contains(expected);
+        Assertions.assertThat(byId.evaluatedAt()).isNull();
+        Assertions.assertThat(repository.findByCheckoutId(checkoutId)).contains(expected);
         Mockito.verify(dao).selectById(reservationId.value());
         Mockito.verify(dao).selectByCheckoutId(checkoutId.value());
         Mockito.verifyNoMoreInteractions(dao);
@@ -58,8 +63,8 @@ class JdbcInventoryReservationRepositoryTest {
         Mockito.when(dao.selectByCheckoutId(checkoutId.value())).thenReturn(List.of());
 
         // When・Then
-        Assertions.assertThat(repository.findById(reservationId, CREATED_AT)).isEmpty();
-        Assertions.assertThat(repository.findByCheckoutId(checkoutId, CREATED_AT)).isEmpty();
+        Assertions.assertThat(repository.findById(reservationId)).isEmpty();
+        Assertions.assertThat(repository.findByCheckoutId(checkoutId)).isEmpty();
     }
 
     @Test
@@ -73,11 +78,11 @@ class JdbcInventoryReservationRepositoryTest {
 
         // When・Then
         Assertions.assertThatIllegalStateException().isThrownBy(() ->
-                repository.findById(reservationId, CREATED_AT));
+                repository.findById(reservationId));
         Assertions.assertThatIllegalStateException().isThrownBy(() ->
-                repository.findById(reservationId, CREATED_AT));
+                repository.findById(reservationId));
         Assertions.assertThatIllegalStateException().isThrownBy(() ->
-                repository.findById(reservationId, CREATED_AT));
+                repository.findById(reservationId));
     }
 
     private InventoryReservationRow row(String state, UUID lineSkuId, Long quantity) {

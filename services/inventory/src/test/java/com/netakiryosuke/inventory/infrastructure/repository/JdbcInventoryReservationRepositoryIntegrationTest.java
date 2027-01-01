@@ -52,8 +52,14 @@ class JdbcInventoryReservationRepositoryIntegrationTest {
             insertReservation(InventoryReservationState.HELD, null, null);
             insertLine(first);
             insertLine(second);
-            InventoryReservation before = repository.findById(reservationId, EXPIRES_AT.minusNanos(1000)).orElseThrow();
-            InventoryReservation boundary = repository.findByCheckoutId(checkoutId, EXPIRES_AT).orElseThrow();
+            InventoryReservation rawById = repository.findById(reservationId).orElseThrow();
+            InventoryReservation rawByCheckout = repository.findByCheckoutId(checkoutId).orElseThrow();
+            Assertions.assertThat(rawById).isEqualTo(rawByCheckout);
+            Assertions.assertThat(rawById.evaluatedAt()).isNull();
+            Assertions.assertThat(rawById.state()).isEqualTo(InventoryReservationState.HELD);
+            Assertions.assertThatIllegalStateException().isThrownBy(rawById::holdsStock);
+            InventoryReservation before = rawById.evaluate(EXPIRES_AT.minusNanos(1000));
+            InventoryReservation boundary = rawByCheckout.evaluate(EXPIRES_AT);
             Assertions.assertThat(before.id()).isEqualTo(reservationId);
             Assertions.assertThat(before.checkoutId()).isEqualTo(checkoutId);
             Assertions.assertThat(before.orderId()).isNull();
@@ -65,7 +71,9 @@ class JdbcInventoryReservationRepositoryIntegrationTest {
             Assertions.assertThat(before.evaluatedState()).isEqualTo(InventoryReservationState.HELD);
             Assertions.assertThat(boundary.evaluatedAt()).isEqualTo(EXPIRES_AT);
             Assertions.assertThat(boundary.evaluatedState()).isEqualTo(InventoryReservationState.EXPIRED);
-            Assertions.assertThat(boundary.state()).isEqualTo(InventoryReservationState.HELD);
+            Assertions.assertThat(boundary.state()).isEqualTo(InventoryReservationState.EXPIRED);
+            Assertions.assertThat(rawById.state()).isEqualTo(InventoryReservationState.HELD);
+            Assertions.assertThat(rawByCheckout.evaluatedAt()).isNull();
             Assertions.assertThat(boundary.version()).isEqualTo(7);
             Assertions.assertThat(boundary.lines()).containsExactlyElementsOf(before.lines());
             Assertions.assertThat(jdbcClient.sql("""
@@ -85,8 +93,8 @@ class JdbcInventoryReservationRepositoryIntegrationTest {
                     .query(Long.class)
                     .single()).isEqualTo(7);
         });
-        Assertions.assertThat(repository.findById(reservationId, CREATED_AT)).isEmpty();
-        Assertions.assertThat(repository.findByCheckoutId(checkoutId, CREATED_AT)).isEmpty();
+        Assertions.assertThat(repository.findById(reservationId)).isEmpty();
+        Assertions.assertThat(repository.findByCheckoutId(checkoutId)).isEmpty();
     }
 
     @Test
@@ -103,7 +111,9 @@ class JdbcInventoryReservationRepositoryIntegrationTest {
             status.setRollbackOnly();
             insertReservation(InventoryReservationState.COMMITTED, orderId, null);
             insertLine(line);
-            return repository.findById(reservationId, evaluatedAt).orElseThrow();
+            InventoryReservation raw = repository.findById(reservationId).orElseThrow();
+            Assertions.assertThat(raw.evaluatedAt()).isNull();
+            return raw.evaluate(evaluatedAt);
         });
 
         // Then
@@ -125,7 +135,9 @@ class JdbcInventoryReservationRepositoryIntegrationTest {
             status.setRollbackOnly();
             insertReservation(InventoryReservationState.RELEASED, orderId, ReleaseReason.ORDER_CANCELLED);
             insertLine(line);
-            return repository.findByCheckoutId(checkoutId, EXPIRES_AT).orElseThrow();
+            InventoryReservation raw = repository.findByCheckoutId(checkoutId).orElseThrow();
+            Assertions.assertThat(raw.evaluatedAt()).isNull();
+            return raw.evaluate(EXPIRES_AT);
         });
 
         // Then
@@ -142,9 +154,9 @@ class JdbcInventoryReservationRepositoryIntegrationTest {
             status.setRollbackOnly();
             insertReservation(InventoryReservationState.HELD, null, null);
             Assertions.assertThatIllegalStateException().isThrownBy(() ->
-                    repository.findById(reservationId, CREATED_AT));
+                    repository.findById(reservationId));
             Assertions.assertThatIllegalStateException().isThrownBy(() ->
-                    repository.findByCheckoutId(checkoutId, CREATED_AT));
+                    repository.findByCheckoutId(checkoutId));
         });
     }
 

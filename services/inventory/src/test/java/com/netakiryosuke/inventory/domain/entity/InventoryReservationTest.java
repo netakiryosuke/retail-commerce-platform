@@ -37,7 +37,7 @@ class InventoryReservationTest {
 
         // When
         InventoryReservation held = new InventoryReservation(reservationId, checkoutId, null,
-                InventoryReservationState.HELD, source, CREATED_AT, EXPIRES_AT, CREATED_AT, 1, null);
+                InventoryReservationState.HELD, source, CREATED_AT, EXPIRES_AT, 1, null);
         source.clear();
 
         // Then
@@ -48,7 +48,7 @@ class InventoryReservationTest {
         Assertions.assertThat(held.lines()).containsExactly(line);
         Assertions.assertThat(held.createdAt()).isEqualTo(CREATED_AT);
         Assertions.assertThat(held.expiresAt()).isEqualTo(EXPIRES_AT);
-        Assertions.assertThat(held.evaluatedAt()).isEqualTo(CREATED_AT);
+        Assertions.assertThat(held.evaluatedAt()).isNull();
         Assertions.assertThat(held.version()).isEqualTo(1);
         Assertions.assertThat(held.releaseReason()).isNull();
         Assertions.assertThatThrownBy(held.lines()::clear).isInstanceOf(UnsupportedOperationException.class);
@@ -58,11 +58,14 @@ class InventoryReservationTest {
     @DisplayName("HELDは期限の直前まで在庫を確保し、期限到来時は保存状態や版を変えずEXPIRED評価する")
     void evaluatesExpiryWithoutMutation() {
         // Given
-        InventoryReservation before = held(EXPIRES_AT.minusNanos(1000));
-        InventoryReservation boundary = held(EXPIRES_AT);
-        InventoryReservation after = held(EXPIRES_AT.plusNanos(1000));
+        InventoryReservation raw = new InventoryReservation(reservationId, checkoutId, null,
+                InventoryReservationState.HELD, lines, CREATED_AT, EXPIRES_AT, 1, null);
 
         // When
+        InventoryReservation before = raw.evaluate(EXPIRES_AT.minusNanos(1000));
+        InventoryReservation boundary = before.evaluate(EXPIRES_AT);
+        InventoryReservation after = boundary.evaluate(EXPIRES_AT.plusNanos(1000));
+
         // Then
         Assertions.assertThat(before.evaluatedState()).isEqualTo(InventoryReservationState.HELD);
         Assertions.assertThat(before.holdsStock()).isTrue();
@@ -70,8 +73,24 @@ class InventoryReservationTest {
         Assertions.assertThat(boundary.holdsStock()).isFalse();
         Assertions.assertThat(after.evaluatedState()).isEqualTo(InventoryReservationState.EXPIRED);
         Assertions.assertThat(after.holdsStock()).isFalse();
-        Assertions.assertThat(boundary.state()).isEqualTo(InventoryReservationState.HELD);
+        Assertions.assertThat(boundary.state()).isEqualTo(InventoryReservationState.EXPIRED);
         Assertions.assertThat(boundary.version()).isEqualTo(1);
+        Assertions.assertThat(boundary.evaluatedAt()).isEqualTo(EXPIRES_AT);
+        Assertions.assertThat(boundary.id()).isEqualTo(raw.id());
+        Assertions.assertThat(boundary.checkoutId()).isEqualTo(raw.checkoutId());
+        Assertions.assertThat(boundary.lines()).containsExactlyElementsOf(raw.lines());
+        Assertions.assertThat(boundary.createdAt()).isEqualTo(raw.createdAt());
+        Assertions.assertThat(boundary.expiresAt()).isEqualTo(raw.expiresAt());
+        Assertions.assertThat(boundary.orderId()).isNull();
+        Assertions.assertThat(boundary.releaseReason()).isNull();
+        Assertions.assertThat(raw.state()).isEqualTo(InventoryReservationState.HELD);
+        Assertions.assertThat(raw.evaluatedAt()).isNull();
+        Assertions.assertThat(raw.version()).isEqualTo(1);
+        Assertions.assertThat(before.state()).isEqualTo(InventoryReservationState.HELD);
+        Assertions.assertThat(before.evaluatedAt()).isEqualTo(EXPIRES_AT.minusNanos(1000));
+        Assertions.assertThat(after).isNotSameAs(boundary);
+        Assertions.assertThat(after.state()).isEqualTo(InventoryReservationState.EXPIRED);
+        Assertions.assertThat(after.evaluatedAt()).isEqualTo(EXPIRES_AT.plusNanos(1000));
     }
 
     @Test
@@ -377,8 +396,7 @@ class InventoryReservationTest {
                         CREATED_AT.plusNanos(1), EXPIRES_AT, CREATED_AT, 0, null));
         Assertions.assertThatThrownBy(() -> snapshot(lines, null, CREATED_AT, 0))
                 .isInstanceOf(ConstraintViolationException.class);
-        Assertions.assertThatThrownBy(() -> snapshot(lines, EXPIRES_AT, null, 0))
-                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatNullPointerException().isThrownBy(() -> snapshot(lines, EXPIRES_AT, null, 0));
     }
 
     @Test
@@ -396,6 +414,44 @@ class InventoryReservationTest {
         Assertions.assertThat(committed.evaluatedAt()).isEqualTo(CREATED_AT);
     }
 
+    @Test
+    @DisplayName("未評価の保存状態では現在の在庫確保判断と業務遷移を行えない")
+    void rejectsUnevaluatedBusinessOperations() {
+        // Given
+        InventoryReservation raw = new InventoryReservation(reservationId, checkoutId, null,
+                InventoryReservationState.HELD, lines, CREATED_AT, EXPIRES_AT, 1, null);
+        InventoryReservation committed = new InventoryReservation(reservationId, checkoutId, orderId,
+                InventoryReservationState.COMMITTED, lines, CREATED_AT, EXPIRES_AT, 2, null);
+
+        // When・Then
+        Assertions.assertThat(raw.evaluatedAt()).isNull();
+        Assertions.assertThatIllegalStateException().isThrownBy(raw::evaluatedState);
+        Assertions.assertThatIllegalStateException().isThrownBy(raw::holdsStock);
+        Assertions.assertThatIllegalStateException().isThrownBy(raw::extend);
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> raw.commit(orderId));
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> committed.ship(orderId));
+        Assertions.assertThat(raw.evaluate(CREATED_AT).holdsStock()).isTrue();
+    }
+
+    @Test
+    @DisplayName("評価済み時刻を逆行させず失効状態を復活させず、期限到来後のHELD直接構築を拒否する")
+    void rejectsStaleEvaluations() {
+        // Given
+        InventoryReservation evaluated = held(EXPIRES_AT);
+        InventoryReservation persistedExpired = new InventoryReservation(reservationId, checkoutId, null,
+                InventoryReservationState.EXPIRED, lines, CREATED_AT, EXPIRES_AT, 2, null);
+
+        // When・Then
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                evaluated.evaluate(EXPIRES_AT.minusNanos(1000)));
+        Assertions.assertThat(evaluated.evaluate(EXPIRES_AT).state()).isEqualTo(InventoryReservationState.EXPIRED);
+        Assertions.assertThat(persistedExpired.evaluate(EXPIRES_AT.plusNanos(1000)).state())
+                .isEqualTo(InventoryReservationState.EXPIRED);
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                new InventoryReservation(reservationId, checkoutId, null, InventoryReservationState.HELD,
+                        lines, CREATED_AT, EXPIRES_AT, EXPIRES_AT, 1, null));
+    }
+
     private InventoryReservation held(Instant evaluatedAt) {
         return snapshot(lines, EXPIRES_AT, evaluatedAt, 1);
     }
@@ -403,12 +459,12 @@ class InventoryReservationTest {
     private InventoryReservation snapshot(List<InventoryReservationLine> reservationLines, Instant expiresAt,
             Instant evaluatedAt, long version) {
         return new InventoryReservation(reservationId, checkoutId, null, InventoryReservationState.HELD,
-                reservationLines, CREATED_AT, expiresAt, evaluatedAt, version, null);
+                reservationLines, CREATED_AT, expiresAt, version, null).evaluate(evaluatedAt);
     }
 
     private InventoryReservation reservation(InventoryReservationState state, OrderId storedOrderId,
             ReleaseReason releaseReason, Instant evaluatedAt) {
         return new InventoryReservation(reservationId, checkoutId, storedOrderId, state,
-                lines, CREATED_AT, EXPIRES_AT, evaluatedAt, 1, releaseReason);
+                lines, CREATED_AT, EXPIRES_AT, 1, releaseReason).evaluate(evaluatedAt);
     }
 }

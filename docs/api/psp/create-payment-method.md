@@ -60,6 +60,8 @@ EC backend M2M限定・商店/対象所属を検証。実カード情報・実�
 
 ### 正常系 ResponseBody
 
+固定模擬fixture選択子（`mockInstrumentCode` / `instrumentCode`）はレスポンスに含めない。模擬ブランド/末尾4桁は既存の表示値であり、実カード情報・確認token・内部予定結果は返さない。
+
 | 項目名 | 型 | 必須・書式 | 説明 |
 |---|---|---|---|
 | `id` | 文字列 | 必須、uuid | 模擬支払手段ID |

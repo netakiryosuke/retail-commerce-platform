@@ -46,9 +46,12 @@ EC backend M2M限定・商店/対象所属を検証。実カード情報・実�
 
 ### 正常系 ResponseBody
 
+認可済みの与信に固定された元支払手段IDを返す。別resourceの支払手段詳細/取消/capture、内部merchant・版・予定結果/時刻/期限や確認tokenは含めない。元IDだけで別resourceの読取権限を得ることはない。PENDINGでは `authorizedAt`・`expiresAt`・`failureCode` はNULL。
+
 | 項目名 | 型 | 必須・書式 | 説明 |
 |---|---|---|---|
 | `id` | 文字列 | 必須、uuid | オーソリID |
+| `paymentMethodId` | 文字列 | 必須、uuid | 当該与信に受理時から固定した支払手段ID |
 | `merchantAttemptId` | 文字列 | 必須、uuid | EC試行ID |
 | `amount` | 整数 | 必須、1〜9007199254740991 | 与信額 |
 | `currency` | 固定値 | 必須、`JPY` | 通貨 |
@@ -74,6 +77,7 @@ EC backend M2M限定・商店/対象所属を検証。実カード情報・実�
 ```json
 {
   "id": "55555555-5555-4555-8555-555555555555",
+  "paymentMethodId": "33333333-3333-4333-8333-333333333333",
   "merchantAttemptId": "66666666-6666-4666-8666-666666666666",
   "amount": 1000,
   "currency": "JPY",

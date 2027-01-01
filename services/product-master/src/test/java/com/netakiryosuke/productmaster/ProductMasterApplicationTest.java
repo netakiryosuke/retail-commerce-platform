@@ -10,7 +10,9 @@ import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
@@ -19,6 +21,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 class ProductMasterApplicationTest {
     @MockitoBean
     private DataSource dataSource;
+
+    @Autowired
+    private ApplicationContext applicationContext;
 
     @LocalServerPort
     private int port;
@@ -38,5 +43,17 @@ class ProductMasterApplicationTest {
         // Then
         Assertions.assertThat(response.statusCode()).isEqualTo(503);
         Assertions.assertThat(response.body()).isEqualTo("{\"status\":\"DOWN\"}");
+    }
+    @Test
+    @DisplayName("通常のBoot起動では専用試験のdecoder、HTTP fixtureを登録しない")
+    void excludesSecurityFixtureBeans() {
+        // Given
+        var fixtureNames = java.util.List.of("genericJwtDecoder", "dedicatedJwtDecoder", "healthController", "genericCalls");
+
+        // When
+        var registered = fixtureNames.stream().filter(applicationContext::containsBean).toList();
+
+        // Then
+        Assertions.assertThat(registered).isEmpty();
     }
 }

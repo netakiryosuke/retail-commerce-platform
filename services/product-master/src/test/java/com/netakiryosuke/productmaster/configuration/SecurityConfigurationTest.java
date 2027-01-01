@@ -7,7 +7,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
+import org.springframework.boot.test.context.TestComponent;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.mock.web.MockServletContext;
@@ -126,7 +127,7 @@ class SecurityConfigurationTest {
                 .expiresAt(Instant.now().plusSeconds(60)).claim("scope", "core.cost.read").build();
     }
 
-    @Configuration(proxyBeanMethods = false)
+    @TestConfiguration(proxyBeanMethods = false)
     @EnableWebSecurity
     @EnableWebMvc
     static class WebConfiguration {
@@ -154,7 +155,7 @@ class SecurityConfigurationTest {
         }
     }
 
-    @Configuration(proxyBeanMethods = false)
+    @TestConfiguration(proxyBeanMethods = false)
     static class DedicatedDecoderConfiguration {
         @Bean
         CoreCostJwtDecoder dedicatedJwtDecoder() {
@@ -167,6 +168,7 @@ class SecurityConfigurationTest {
         }
     }
 
+    @TestComponent
     @RestController
     static class HealthController {
         @GetMapping("/actuator/health")

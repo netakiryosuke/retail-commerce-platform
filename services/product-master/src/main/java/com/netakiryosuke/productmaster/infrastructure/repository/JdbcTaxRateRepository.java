@@ -26,4 +26,15 @@ public class JdbcTaxRateRepository implements TaxRateRepository {
     public List<TaxRate> findByTaxClassificationIdAndSalesForm(UUID taxClassificationId, SalesForm salesForm) {
         return taxRateDao.selectByTaxClassificationIdAndSalesForm(taxClassificationId, salesForm);
     }
+
+    @Override
+    public TaxRate save(TaxRate taxRate) {
+        PostgresTimestamp.requirePrecision(taxRate.updatedAt());
+        if (taxRate.version() == 0) {
+            taxRateDao.insert(taxRate);
+        } else {
+            taxRateDao.update(taxRate, taxRate.version() - 1);
+        }
+        return taxRate;
+    }
 }

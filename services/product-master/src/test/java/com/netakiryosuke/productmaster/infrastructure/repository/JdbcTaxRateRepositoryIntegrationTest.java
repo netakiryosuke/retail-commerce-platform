@@ -13,6 +13,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @EnabledIfEnvironmentVariable(named = "PRODUCT_MASTER_JDBC_TEST_URL", matches = "jdbc:postgresql:.*")
 class JdbcTaxRateRepositoryIntegrationTest {
@@ -61,6 +62,68 @@ class JdbcTaxRateRepositoryIntegrationTest {
             } finally {
                 transaction.setRollbackOnly();
             }
+        });
+    }
+
+    @Test
+    @DisplayName("親ロック下で旧OPENを閉じ未来版を追加・更新し、古い版を拒否して全変更をロールバックする")
+    void savesAndUpdatesTaxRateVersions() {
+        // Given
+        ProductPersistenceFixture fixture = new ProductPersistenceFixture();
+        UUID firstId = UUID.randomUUID();
+        UUID successorId = UUID.randomUUID();
+
+        // When・Then
+        fixture.transactionTemplate.executeWithoutResult(transaction -> {
+            try {
+                UUID classificationId = registerClassification(fixture);
+                Assertions.assertThat(fixture.taxClassificationRepository.findByIdForUpdate(classificationId))
+                        .isPresent();
+                TaxRate first = new TaxRate(firstId, classificationId, SalesForm.DELIVERY,
+                        800, FIRST_DAY, null, 0, NOW);
+                Assertions.assertThat(fixture.taxRateRepository.save(first)).isEqualTo(first);
+                TaxRate closed = first.closeForSuccessor(CHANGE_DAY, FIRST_DAY, NOW.plusSeconds(1));
+                fixture.taxRateRepository.save(closed);
+                TaxRate successor = new TaxRate(successorId, classificationId, SalesForm.DELIVERY,
+                        100, CHANGE_DAY, null, 0, NOW.plusSeconds(1));
+                fixture.taxRateRepository.save(successor);
+                TaxRate updated = successor.updateFuture(200, CHANGE_DAY, null, FIRST_DAY, NOW.plusSeconds(2));
+                fixture.taxRateRepository.save(updated);
+
+                Assertions.assertThatThrownBy(() -> fixture.taxRateRepository.save(
+                        successor.updateFuture(300, CHANGE_DAY, null, FIRST_DAY, NOW.plusSeconds(3))))
+                        .isInstanceOf(IllegalStateException.class)
+                        .hasMessage("Tax rate identity or version conflict");
+                Assertions.assertThat(fixture.taxRateRepository.findById(firstId)).contains(closed);
+                Assertions.assertThat(fixture.taxRateRepository.findById(successorId)).contains(updated);
+            } finally {
+                transaction.setRollbackOnly();
+            }
+        });
+        Assertions.assertThat(fixture.taxRateRepository.findById(firstId)).isEmpty();
+        Assertions.assertThat(fixture.taxRateRepository.findById(successorId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("読取専用および別DataSourceのトランザクションでは書込を拒否する")
+    void rejectsWrongTransaction() {
+        // Given
+        ProductPersistenceFixture fixture = new ProductPersistenceFixture();
+        ProductPersistenceFixture anotherFixture = new ProductPersistenceFixture();
+        TaxRate rate = taxRate(UUID.randomUUID(), SalesForm.DELIVERY, 800, FIRST_DAY, null, 0);
+        TransactionTemplate readOnly = new TransactionTemplate(fixture.transactionTemplate.getTransactionManager());
+        readOnly.setReadOnly(true);
+
+        // When・Then
+        readOnly.executeWithoutResult(transaction ->
+                Assertions.assertThatThrownBy(() -> fixture.taxRateRepository.save(rate))
+                        .isInstanceOf(IllegalStateException.class)
+                        .hasMessage("Tax rate writes require an enclosing write transaction"));
+        anotherFixture.transactionTemplate.executeWithoutResult(transaction -> {
+            Assertions.assertThat(fixture.taxRateRepository.findById(rate.id())).isEmpty();
+            Assertions.assertThatThrownBy(() -> fixture.taxRateRepository.save(rate))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessage("Tax rate writes require an enclosing write transaction");
         });
     }
 

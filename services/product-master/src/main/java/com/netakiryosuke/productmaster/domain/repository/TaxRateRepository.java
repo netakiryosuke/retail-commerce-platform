@@ -10,4 +10,6 @@ public interface TaxRateRepository {
     Optional<TaxRate> findById(UUID taxRateId);
 
     List<TaxRate> findByTaxClassificationIdAndSalesForm(UUID taxClassificationId, SalesForm salesForm);
+
+    TaxRate save(TaxRate taxRate);
 }

@@ -30,6 +30,9 @@ jobs:
       - name: Test App requests with a mock API
         run: node --test .github/app.test.mjs .github/roadmap.test.mjs
 
+      - name: Test CI target selection and Spring gate
+        run: node --test .github/ci-targets.test.mjs .github/ci-spring-workflow.test.mjs
+
   check-diff:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

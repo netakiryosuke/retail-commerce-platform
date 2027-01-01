@@ -1,0 +1,110 @@
+package com.netakiryosuke.inventory.domain.entity;
+
+import com.netakiryosuke.inventory.domain.InventoryLimits;
+import com.netakiryosuke.inventory.domain.validation.DomainValidator;
+import com.netakiryosuke.inventory.domain.valueobject.CheckoutId;
+import com.netakiryosuke.inventory.domain.valueobject.InventoryReservationLine;
+import com.netakiryosuke.inventory.domain.valueobject.InventoryReservationState;
+import com.netakiryosuke.inventory.domain.valueobject.OrderId;
+import com.netakiryosuke.inventory.domain.valueobject.ReleaseReason;
+import com.netakiryosuke.inventory.domain.valueobject.ReservationId;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.PositiveOrZero;
+import jakarta.validation.constraints.Size;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
+
+public record InventoryReservation(
+        @NotNull
+        @Valid
+        ReservationId id,
+        @NotNull
+        @Valid
+        CheckoutId checkoutId,
+        @Valid
+        OrderId orderId,
+        @NotNull
+        InventoryReservationState state,
+        @NotNull
+        @Size(min = 1, max = 100)
+        List<@NotNull @Valid InventoryReservationLine> lines,
+        @NotNull
+        Instant createdAt,
+        @NotNull
+        Instant expiresAt,
+        @NotNull
+        Instant evaluatedAt,
+        @PositiveOrZero
+        @Max(InventoryLimits.MAX_QUANTITY)
+        long version,
+        ReleaseReason releaseReason
+) {
+    private static final Duration MAX_HOLD = Duration.ofMinutes(20);
+
+    public InventoryReservation(ReservationId id, CheckoutId checkoutId, OrderId orderId,
+            InventoryReservationState state, List<InventoryReservationLine> lines, Instant createdAt,
+            Instant expiresAt, Instant evaluatedAt, long version, ReleaseReason releaseReason) {
+        this.id = id;
+        this.checkoutId = checkoutId;
+        this.orderId = orderId;
+        this.state = state;
+        this.lines = lines == null ? null : Collections.unmodifiableList(new ArrayList<>(lines));
+        this.createdAt = createdAt;
+        this.expiresAt = expiresAt;
+        this.evaluatedAt = evaluatedAt;
+        this.version = version;
+        this.releaseReason = releaseReason;
+        DomainValidator.validate(this);
+        validateStoredState();
+    }
+
+    private void validateStoredState() {
+        if (createdAt.getNano() % 1_000 != 0 || expiresAt.getNano() % 1_000 != 0
+                || evaluatedAt.getNano() % 1_000 != 0) {
+            throw new IllegalArgumentException("Invalid inventory reservation time precision");
+        }
+        if (evaluatedAt.isBefore(createdAt)) {
+            throw new IllegalArgumentException("Inventory reservation evaluation precedes creation");
+        }
+        if (expiresAt.isBefore(createdAt) || Duration.between(createdAt, expiresAt).compareTo(MAX_HOLD) > 0) {
+            throw new IllegalArgumentException("Invalid inventory reservation expiry");
+        }
+        if (lines.stream().map(InventoryReservationLine::skuId).distinct().count() != lines.size()) {
+            throw new IllegalArgumentException("Duplicate inventory reservation SKU");
+        }
+        if ((state == InventoryReservationState.HELD || state == InventoryReservationState.EXPIRED) && orderId != null
+                || (state == InventoryReservationState.COMMITTED || state == InventoryReservationState.SHIPPED)
+                && orderId == null) {
+            throw new IllegalArgumentException("Invalid inventory reservation order");
+        }
+        if ((state == InventoryReservationState.RELEASED) != (releaseReason != null)
+                || releaseReason == ReleaseReason.ORDER_CANCELLED && orderId == null) {
+            throw new IllegalArgumentException("Invalid inventory reservation release reason");
+        }
+    }
+
+    public InventoryReservationState evaluatedState() {
+        return state == InventoryReservationState.HELD && !evaluatedAt.isBefore(expiresAt)
+                ? InventoryReservationState.EXPIRED : state;
+    }
+
+    public boolean holdsStock() {
+        InventoryReservationState evaluatedState = evaluatedState();
+        return evaluatedState == InventoryReservationState.HELD || evaluatedState == InventoryReservationState.COMMITTED;
+    }
+
+    public InventoryReservation commit(OrderId committedOrderId) {
+        Objects.requireNonNull(committedOrderId);
+        if (evaluatedState() != InventoryReservationState.HELD) {
+            throw new IllegalStateException("Only an effective held inventory reservation may be committed");
+        }
+        return new InventoryReservation(id, checkoutId, committedOrderId, InventoryReservationState.COMMITTED,
+                lines, createdAt, expiresAt, evaluatedAt, Math.incrementExact(version), null);
+    }
+}

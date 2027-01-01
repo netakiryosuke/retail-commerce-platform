@@ -78,13 +78,13 @@ HTTP操作とUCは必ずしも一対一ではない。退会処理のCOMMITTED/A
 
 ApplicationService・RepositoryはDomain（PointAccount/PointReservation/PointTransaction/EarnRule/PointAccountClosure）と意味ある値を返す。ControllerはHTTP Request/Response変換、普通のオーバーフェッチはBFF、履歴の操作者/監査詳細は認可されたスタッフのみ。外部資格照合・EC静穏照合はポイントDBロック外、同一口座の状態/版、予約、履歴、冪等記録は同一TXで検証・更新。参照は利用可能額の状態評価のみ、期限到来後の次回状態変更時に失効履歴を同じロック下で永続化。予約rと実在元原資cを区別。失効のみでDを増やさず、閉鎖世代の解除は最新cだけを失効、保証r−cの解放は残高減算しない。出荷はr全額消費、c不足はA/Dで精算。詳細はPOINT_LIFECYCLE §4。操作途中の別基盤障害を成功扱いしない。
 
-### UC04〜07 PointReservationのHTTP表現（#250・PO確認待ち）
+### UC04〜07 PointReservationのHTTP表現（#250・PO確認済み）
 
 予約結果は認可された要求元EC自身の予約だけを返す。既存の `points` はDomain `PointReservation.amount`（保証した使用ポイント数r）、`status` は `PointReservation.state` に対応する。予約入力の `points` と解除Merge Patchの `status` に揃えた従来のHTTP名を維持し、Domain側の名称や状態遷移は変更しない。
 
-PO確認候補として、同じ予約の業務属性 `protectedPrincipal`（実在する保護原資c、0〜points、HELD以外は0）、`reservedAt`（サーバーが確定した予約日時、以後不変）、`epoch`（予約が属する正の期限世代、以後不変）をUC04〜07の共通レスポンスで必須とする。新規予約時はc=rだが、後発のポイント取消等でcが減っても保証額rを変更しない。終端状態ではc=0。時刻・世代・保護原資は既存Domainの値をそのまま返し、クライアントの入力に追加しない。
+同じ予約の業務属性 `protectedPrincipal`（実在する保護原資c、0〜points、HELD以外は0）、`reservedAt`（サーバーが確定した予約日時、以後不変）、`epoch`（予約が属する正の期限世代、以後不変）をUC04〜07の共通レスポンスで必須とする。新規予約時はc=rだが、後発のポイント取消等でcが減っても保証額rを変更しない。終端状態ではc=0。時刻・世代・保護原資は既存Domainの値をそのまま返し、クライアントの入力に追加しない。
 
-`reservationKey` は主体・用途・外部操作キーの内部識別値のため例外として応答に含めない。生キー・ハッシュ・他チャネル／別会員／別試行の予約を返さず、既存の `ec.point.reserve` と用途・作成元・対象の照合をAPI側で維持する。口座照会、履歴、イベント、認可範囲、UC署名、物理ERD、DB、リクエスト契約は本提案では変更しない。承認後の未実装HTTP表現にのみ反映する。
+`reservationKey` は主体・用途・外部操作キーの内部識別値のため例外として応答に含めない。生キー・ハッシュ・他チャネル／別会員／別試行の予約を返さず、既存の `ec.point.reserve` と用途・作成元・対象の照合をAPI側で維持する。口座照会、履歴、イベント、認可範囲、UC署名、物理ERD、DB、リクエスト契約は本変更では変更しない。未実装HTTP表現にのみ反映する。
 
 ## 2. ERD（#145制約改訂候補）
 

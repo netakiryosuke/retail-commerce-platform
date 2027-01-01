@@ -60,7 +60,7 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$BASE_SHA"
           report=$(mktemp)
-          ./mvnw -B -ntp io.github.netakiryosuke:spring-api-harness-maven-plugin:0.6.0:check-diff \
+          ./mvnw -B -ntp io.github.netakiryosuke:spring-api-harness-maven-plugin:0.7.0:check-diff \
             -Dharness.repository="$GITHUB_WORKSPACE" -Dharness.base="$BASE_SHA" -Dharness.head="$HEAD_SHA" \
             -Dharness.diffReport="$report"
           # 成功終了しても全4規約が実行されていない場合は成功扱いにしない。

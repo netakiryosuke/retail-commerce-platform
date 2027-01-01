@@ -70,8 +70,6 @@ public record OrderEvent(
         };
     }
 
-    // wire上のbusinessKeyは不透明なまま。ECの新規発行では正本の操作IDから固定キーを作る。
-    // 同一注文に複数の金融返品があるため、返品では注文IDでなくreturnIdを使用する。
     public String businessKey() {
         return switch (payload) {
             case Accepted accepted -> "orderaccepted:" + orderId;
@@ -101,7 +99,6 @@ public record OrderEvent(
         }
     }
 
-    // cancellationIdは永続化済み取消操作の不透明な識別子。ここで新規採番しない。
     public record Cancelled(
             @NotNull
             @CodePointLength(min = 1, max = 200)
@@ -204,7 +201,6 @@ public record OrderEvent(
 
     public enum LineType { PRODUCT, SHIPPING }
 
-    // マスタの確定済み商品参照・名称のみ。配送先、顧客名、原価、カード情報のフィールドは作らない。
     public record ProductReference(
             @NotNull
             UUID skuId,

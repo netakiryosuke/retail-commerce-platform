@@ -106,7 +106,7 @@ flags = {
     "--ignore-transitive-repositories",
 }
 goals = {"clean", "test", "verify", "package"}
-harness = "io.github.netakiryosuke:spring-api-harness-maven-plugin:0.6.0:"
+harness = "io.github.netakiryosuke:spring-api-harness-maven-plugin:0.7.0:"
 goals.update(harness + name for name in (
     "catalog", "check", "check-build", "check-java-sql", "check-resources@migrations", "check-diff",
 ))

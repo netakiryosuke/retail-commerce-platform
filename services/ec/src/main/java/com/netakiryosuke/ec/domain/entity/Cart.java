@@ -73,7 +73,6 @@ public record Cart(
             return replaceItem(existing.orElseThrow().add(quantity));
         }
         List<CartItem> changed = new ArrayList<>(items);
-        // 削除・再追加した同SKUが旧Checkoutの明細版と一致しないようにする。
         changed.add(new CartItem(skuId, quantity, Math.incrementExact(version)));
         return changed(changed);
     }
@@ -96,7 +95,6 @@ public record Cart(
         if (state != CartState.ACTIVE || ownerMemberId != null || memberId == null) {
             throw new IllegalStateException("Cart cannot be claimed");
         }
-        // 能力証明の照合・無効化とClaimの永続化は呼出側の同一TXで行い、所有者の変更だけを表す。
         return new Cart(id, memberId, CartState.CLAIMED, Math.incrementExact(version), items);
     }
 

@@ -9,6 +9,5 @@ public interface BrandRepository {
 
     Optional<Brand> findByIdForUpdate(UUID brandId);
 
-    // 新規版0はINSERTのみ、版1以上は直前版に対する楽観UPDATEのみ。
     Brand save(Brand brand);
 }

@@ -21,7 +21,6 @@ public class OutboxDeliveryJob {
         try {
             outboxDeliveryDao.claim().ifPresent(this::deliver);
         } catch (RuntimeException exception) {
-            // DB処理失敗時は処理権の期限切れ後に回収する。ペイロードや接続情報をログに出さない。
             LOGGER.warn("Outbox delivery operation failed");
         }
     }

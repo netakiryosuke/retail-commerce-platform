@@ -16,12 +16,12 @@ docker compose down
 
 DB はホストに公開しません。専用 DB `point`、非 superuser のロール `point_app` を初期化し、Flyway が専用スキーマを作成します。Compose のネットワークとボリュームはプロジェクト単位です。既存ボリュームの再利用には初回と同じパスワードが必要です。ヘルスはホストのループバック限定で状態のみを返します。smoke.sh はランダムなポートの一時環境で適用履歴・権限・DB停止時503/DBのみ再起動での復旧・アプリ再起動・非公開範囲を確認し、試験用ボリュームを片付けます。
 
-[会員基盤と同じ検査手順](../member/README.md) で Harness 0.6.0 の全 Java 規約セット、ビルド、埋め込み SQL、マイグレーションを検査します。OpenAPI は対象追加時に有効化されます。#68/#69 の例外は本サービスに適用していません。Domain 未実装時の規約違反や POM 例外は実際の検査結果に基づいて別途承認を得る必要があります。共通 CI の対象追加は別差分で扱います。
+[会員基盤と同じ検査手順](../member/README.md) で Harness 0.7.0 の全 Java 規約セット、ビルド、埋め込み SQL、マイグレーションを検査します。OpenAPI は対象追加時に有効化されます。#68/#69 の例外は本サービスに適用していません。Domain 未実装時の規約違反や POM 例外は実際の検査結果に基づいて別途承認を得る必要があります。共通 CI の対象追加は別差分で扱います。
 
 差分検査は完全な Git 履歴で以下を実行します。
 
 ```bash
-./mvnw -B -ntp io.github.netakiryosuke:spring-api-harness-maven-plugin:0.6.0:check-diff \
+./mvnw -B -ntp io.github.netakiryosuke:spring-api-harness-maven-plugin:0.7.0:check-diff \
   -Dharness.repository="$(git rev-parse --show-toplevel)" \
   -Dharness.base="$(git rev-parse origin/main)" -Dharness.head="$(git rev-parse HEAD)"
 ```

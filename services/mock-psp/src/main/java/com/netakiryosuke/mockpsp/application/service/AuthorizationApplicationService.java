@@ -2,6 +2,7 @@ package com.netakiryosuke.mockpsp.application.service;
 
 import com.netakiryosuke.mockpsp.configuration.PspAuthentication;
 import com.netakiryosuke.mockpsp.domain.entity.Authorization;
+import com.netakiryosuke.mockpsp.domain.entity.AuthorizationVoid;
 import com.netakiryosuke.mockpsp.domain.repository.AuthorizationRepository;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationId;
 import com.netakiryosuke.mockpsp.domain.valueobject.MerchantAttemptId;
@@ -51,13 +52,26 @@ public class AuthorizationApplicationService {
             and hasAuthority('SCOPE_psp.authorization.read')""")
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Authorization lookup(AuthorizationId authorizationId) {
+        return findAuthorization(authorizationId).orElseThrow(AuthorizationNotFoundException::new);
+    }
+
+    @PreAuthorize("""
+            isAuthenticated() and authentication instanceof T(com.netakiryosuke.mockpsp.configuration.PspAuthentication) \
+            and hasAuthority('SCOPE_psp.authorization.read')""")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public AuthorizationVoid lookupVoid(AuthorizationId authorizationId) {
+        return findAuthorization(authorizationId).map(Authorization::authorizationVoid)
+                .orElseThrow(AuthorizationVoidNotFoundException::new);
+    }
+
+    private Optional<Authorization> findAuthorization(AuthorizationId authorizationId) {
         String merchantId = currentMerchantId();
-        Authorization authorization = authorizationRepository.findByMerchantIdAndId(merchantId, authorizationId)
-                .orElseThrow(AuthorizationNotFoundException::new);
-        if (!Objects.equals(merchantId, authorization.merchantId()) || !authorizationId.equals(authorization.id())) {
-            throw new IllegalStateException("Stored authorization scope mismatch");
-        }
-        return authorization.resolve(clock.instant().truncatedTo(ChronoUnit.MICROS));
+        return authorizationRepository.findByMerchantIdAndId(merchantId, authorizationId).map(authorization -> {
+            if (!Objects.equals(merchantId, authorization.merchantId()) || !authorizationId.equals(authorization.id())) {
+                throw new IllegalStateException("Stored authorization scope mismatch");
+            }
+            return authorization.resolve(clock.instant().truncatedTo(ChronoUnit.MICROS));
+        });
     }
 
     private static String currentMerchantId() {

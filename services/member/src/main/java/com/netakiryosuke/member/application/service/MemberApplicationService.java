@@ -30,16 +30,18 @@ public class MemberApplicationService {
         this.memberRepository = memberRepository;
     }
 
-    @PreAuthorize("hasAuthority('SCOPE_member.read')"
-            + " and authentication instanceof T(com.netakiryosuke.member.security.VerifiedCustomerAuthentication)")
+    @PreAuthorize("""
+            hasAuthority('SCOPE_member.read') \
+            and authentication instanceof T(com.netakiryosuke.member.security.VerifiedCustomerAuthentication)""")
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Member lookup(UUID memberId) {
         AuthenticatedIdentityProvider.VerifiedCustomer customer = authenticatedIdentityProvider.current();
         return lookupOwnedMember(customer.identity(), memberId);
     }
 
-    @PreAuthorize("hasAuthority('SCOPE_member.read')"
-            + " and authentication instanceof T(com.netakiryosuke.member.security.VerifiedCustomerAuthentication)")
+    @PreAuthorize("""
+            hasAuthority('SCOPE_member.read') \
+            and authentication instanceof T(com.netakiryosuke.member.security.VerifiedCustomerAuthentication)""")
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Optional<VerifiedEmail> lookupVerifiedEmail(UUID memberId) {
         AuthenticatedIdentityProvider.VerifiedCustomer customer = authenticatedIdentityProvider.current();

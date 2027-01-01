@@ -69,6 +69,9 @@ public record InventoryReservation(
                 || evaluatedAt.getNano() % 1_000 != 0) {
             throw new IllegalArgumentException("Invalid inventory reservation time precision");
         }
+        if (evaluatedAt.isBefore(createdAt)) {
+            throw new IllegalArgumentException("Inventory reservation evaluation precedes creation");
+        }
         if (expiresAt.isBefore(createdAt) || Duration.between(createdAt, expiresAt).compareTo(MAX_HOLD) > 0) {
             throw new IllegalArgumentException("Invalid inventory reservation expiry");
         }

@@ -227,6 +227,21 @@ class InventoryReservationTest {
                 .isInstanceOf(ConstraintViolationException.class);
     }
 
+    @Test
+    @DisplayName("作成前の評価を拒否し、作成時刻ちょうどの評価から正式引当できる")
+    void validatesEvaluationTimeCausality() {
+        // Given
+        Instant beforeCreation = CREATED_AT.minusNanos(1000);
+
+        // When
+        InventoryReservation committed = held(CREATED_AT).commit(orderId);
+
+        // Then
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> held(beforeCreation));
+        Assertions.assertThat(committed.state()).isEqualTo(InventoryReservationState.COMMITTED);
+        Assertions.assertThat(committed.evaluatedAt()).isEqualTo(CREATED_AT);
+    }
+
     private InventoryReservation held(Instant evaluatedAt) {
         return snapshot(lines, EXPIRES_AT, evaluatedAt, 1);
     }

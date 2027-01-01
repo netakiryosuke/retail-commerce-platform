@@ -39,4 +39,27 @@ class InventoryApplicationTest {
         Assertions.assertThat(response.statusCode()).isEqualTo(503);
         Assertions.assertThat(response.body()).isEqualTo("{\"status\":\"DOWN\"}");
     }
+
+    @Test
+    @DisplayName("既定無効のM2M認証は業務DBに到達せず安全な401を返す")
+    void rejectsBusinessRequestsBeforeDatabase() throws Exception {
+        // Given
+        Mockito.clearInvocations(dataSource);
+        URI inventories = URI.create("http://127.0.0.1:" + port + "/inventories");
+        // When
+        HttpResponse<String> anonymous;
+        HttpResponse<String> bearer;
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            anonymous = client.send(HttpRequest.newBuilder(inventories).build(), HttpResponse.BodyHandlers.ofString());
+            bearer = client.send(HttpRequest.newBuilder(inventories).header("Authorization", "Bearer fixture-token").build(),
+                    HttpResponse.BodyHandlers.ofString());
+        }
+        // Then
+        Assertions.assertThat(anonymous.statusCode()).isEqualTo(401);
+        Assertions.assertThat(bearer.statusCode()).isEqualTo(401);
+        Assertions.assertThat(bearer.headers().firstValue("WWW-Authenticate")).contains("Bearer");
+        Assertions.assertThat(bearer.headers().firstValue("Cache-Control")).contains("no-store");
+        Assertions.assertThat(bearer.body()).contains("UNAUTHORIZED").doesNotContain("fixture-token");
+        Mockito.verifyNoInteractions(dataSource);
+    }
 }

@@ -11,8 +11,11 @@ import com.netakiryosuke.inventory.domain.valueobject.ReservationId;
 import com.netakiryosuke.inventory.domain.valueobject.SkuId;
 import com.netakiryosuke.inventory.infrastructure.dao.InventoryReservationDao;
 import com.netakiryosuke.inventory.infrastructure.dto.InventoryReservationRow;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Repository;
 
 @Repository
@@ -31,6 +34,20 @@ public class JdbcInventoryReservationRepository implements InventoryReservationR
     @Override
     public Optional<InventoryReservation> findByCheckoutId(CheckoutId checkoutId) {
         return restore(dao.selectByCheckoutId(checkoutId.value()));
+    }
+
+    @Override
+    public List<InventoryReservation> findBySkuIds(List<SkuId> skuIds) {
+        List<UUID> ids = skuIds.stream().map(SkuId::value).distinct().toList();
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        return dao.selectBySkuIds(ids).stream()
+                .collect(Collectors.groupingBy(InventoryReservationRow::id, LinkedHashMap::new, Collectors.toList()))
+                .values().stream()
+                .map(this::restore)
+                .map(Optional::orElseThrow)
+                .toList();
     }
 
     private Optional<InventoryReservation> restore(List<InventoryReservationRow> rows) {

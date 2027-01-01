@@ -26,13 +26,11 @@ export class StaffKeycloakRefresh {
     this.#fetch = fetcher;
   }
 
-  // 呼出側はStoreから取得した更新権を一度だけ使用し、失敗時には旧refreshを再送せずセッションを閉じる。
   async refresh(claim: RefreshClaim): Promise<StaffRefreshResult> {
     try {
       if (claim.identity.issuer !== this.#issuer || !claim.tokens.refreshToken) {
         throw new Error("Invalid member-admin refresh claim");
       }
-      // AEADで復元済みの旧accessは期限切れでも認証時刻の比較にのみ使い、認可には使わない。
       const previous = decodeJwt(claim.tokens.accessToken);
       if (previous.iss !== this.#issuer || previous.sub !== claim.identity.subject ||
           previous.sid !== claim.identity.sid || typeof previous.auth_time !== "number" ||

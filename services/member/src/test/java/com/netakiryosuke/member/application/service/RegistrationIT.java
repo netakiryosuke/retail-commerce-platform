@@ -79,10 +79,26 @@ class RegistrationIT {
         // Then
         Assertions.assertThatIllegalStateException().isThrownBy(() -> memberRepository.save(stale));
         Assertions.assertThat(memberRepository.findById(initial.id()).orElseThrow()).isEqualTo(full);
+        Assertions.assertThat(full.id()).isEqualTo(initial.id());
+        Assertions.assertThat(full.id().version()).isEqualTo(7);
+        Assertions.assertThat(full.registrationConsent()).isEqualTo(initial.registrationConsent());
         Assertions.assertThat(full.code()).isEqualTo(initial.code());
         Assertions.assertThat(full.version()).isEqualTo(1);
         Assertions.assertThat(memberIdentityLinkRepository.findByIssuerAndSubject(identity.issuer(), identity.subject()))
                 .contains(new MemberIdentityLink(identity.issuer(), identity.subject(), initial.id()));
+    }
+
+    @Test
+    @DisplayName("既存のUUIDv4仮会員を昇格してもID、コード、登録同意を変更しない")
+    void promoteLegacyMember() {
+        // Given
+        Member legacy = memberRepository.save(new Member.Provisional(UUID.randomUUID(), UUID.randomUUID(), 0, consent));
+        memberIdentityLinkRepository.save(new MemberIdentityLink(identity.issuer(), identity.subject(), legacy.id()));
+        // When
+        Member.Full promoted = registrationService.promote(identity, legacy.version(), profile);
+        // Then
+        Assertions.assertThat(promoted).isEqualTo(legacy.promote(legacy.version(), profile));
+        Assertions.assertThat(memberRepository.findById(legacy.id())).contains(promoted);
     }
 
     @Test
@@ -99,7 +115,7 @@ class RegistrationIT {
         Assertions.assertThat(memberRepository.findById(memberIdentityLinkRepository.findByIssuerAndSubject(identity.issuer(), identity.subject()).orElseThrow().memberId()).orElseThrow()).isEqualTo(first);
         Assertions.assertThat(jdbcClient.sql("""
                 SELECT COUNT(*) FROM registration_consents
-                WHERE member_id = :memberId AND terms_version = 'v1' AND accepted_at = TO_TIMESTAMP(0)
+                WHERE member_id = :memberId AND terms_version = 'v1' AND accepted_at > TO_TIMESTAMP(0)
                     AND newsletter AND NOT direct_mail
                 """).param("memberId", first.id()).query(Integer.class).single()).isEqualTo(1);
     }
@@ -161,7 +177,8 @@ class RegistrationIT {
         // Then
         Assertions.assertThat(memberRepository.findById(saved.id())).contains(saved);
         Assertions.assertThat(((Member.Full) saved).profile()).isEqualTo(boundary);
-        Assertions.assertThat(saved.registrationConsent()).isEqualTo(boundaryConsent);
+        Assertions.assertThat(saved.registrationConsent().termsVersion()).isEqualTo(boundaryConsent.termsVersion());
+        Assertions.assertThat(saved.registrationConsent().acceptedAt()).isAfter(boundaryConsent.acceptedAt());
         Assertions.assertThat(memberIdentityLinkRepository.findByIssuerAndSubject(boundaryIdentity.issuer(), boundaryIdentity.subject()))
                 .contains(new MemberIdentityLink(boundaryIdentity.issuer(), boundaryIdentity.subject(), saved.id()));
     }

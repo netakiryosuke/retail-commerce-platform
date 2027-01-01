@@ -22,6 +22,8 @@ export type StaffLoginTokens = Readonly<{
   refresh_token?: string;
 }>;
 
+export class InvalidStaffLogoutToken extends Error {}
+
 export type VerifiedStaffLogout = Readonly<{
   issuer: string;
   jti: string;
@@ -134,7 +136,7 @@ export class StaffKeycloakTokens {
         !Object.hasOwn(events, LOGOUT_EVENT) || !isRecord(events[LOGOUT_EVENT]) ||
         (sid !== undefined && !isIdentifier(sid)) || (sub !== undefined && !isIdentifier(sub)) ||
         (!isIdentifier(sid) && !isIdentifier(sub))) {
-      throw new Error("Invalid member-admin logout claims");
+      throw new InvalidStaffLogoutToken("Invalid member-admin logout claims");
     }
     return { issuer: this.#issuer, jti, issuedAt: iat, expiresAt: exp,
       sid: isIdentifier(sid) ? sid : undefined, subject: isIdentifier(sub) ? sub : undefined };

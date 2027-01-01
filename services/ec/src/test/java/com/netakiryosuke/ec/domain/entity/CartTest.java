@@ -2,6 +2,7 @@ package com.netakiryosuke.ec.domain.entity;
 
 import com.netakiryosuke.ec.domain.valueobject.CartState;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.IntStream;
@@ -198,6 +199,85 @@ class CartTest {
         // Then
         Assertions.assertThat(cart.items()).containsExactly(item);
         Assertions.assertThatThrownBy(() -> cart.items().clear()).isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    @DisplayName("購入対象SKUの正規カート数量と明細版だけを固定し、元カートを変更しない")
+    void selectsCheckoutItems() {
+        // Given
+        UUID firstSkuId = UUID.randomUUID();
+        UUID secondSkuId = UUID.randomUUID();
+        UUID thirdSkuId = UUID.randomUUID();
+        Cart cart = Cart.owned(id(), UUID.randomUUID()).addItem(firstSkuId, 2, 0)
+                .addItem(secondSkuId, 3, 1).addItem(thirdSkuId, 4, 2);
+
+        // When
+        List<CartItem> selected = cart.selectItemsForCheckout(List.of(thirdSkuId, firstSkuId));
+
+        // Then
+        Assertions.assertThat(selected).containsExactly(new CartItem(thirdSkuId, 4, 3),
+                new CartItem(firstSkuId, 2, 1));
+        Assertions.assertThat(cart.items()).containsExactly(new CartItem(firstSkuId, 2, 1),
+                new CartItem(secondSkuId, 3, 2), new CartItem(thirdSkuId, 4, 3));
+        Assertions.assertThat(cart.version()).isEqualTo(3);
+        Assertions.assertThatThrownBy(selected::clear).isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    @DisplayName("匿名カートは購入対象を確定せず、会員引継ぎ済みカートでは正規明細を選択できる")
+    void requiresOwnedUnexpiredCartForCheckout() {
+        // Given
+        UUID skuId = UUID.randomUUID();
+        Cart anonymous = Cart.anonymous(id()).addItem(skuId, 2, 0);
+        Cart claimed = anonymous.claim(UUID.randomUUID());
+        Cart expired = new Cart(claimed.id(), claimed.ownerMemberId(), CartState.EXPIRED,
+                claimed.version(), claimed.items());
+
+        // When
+        // Then
+        Assertions.assertThatIllegalStateException().isThrownBy(() ->
+                anonymous.selectItemsForCheckout(List.of(skuId)));
+        Assertions.assertThat(claimed.selectItemsForCheckout(List.of(skuId))).containsExactlyElementsOf(claimed.items());
+        Assertions.assertThatIllegalStateException().isThrownBy(() ->
+                expired.selectItemsForCheckout(List.of(skuId)));
+    }
+
+    @Test
+    @DisplayName("カートにないSKU・重複・空・nullを含む選択は一部だけ返さず全体を拒否する")
+    void rejectsInvalidCheckoutSelection() {
+        // Given
+        UUID skuId = UUID.randomUUID();
+        Cart cart = Cart.owned(id(), UUID.randomUUID()).addItem(skuId, 1, 0);
+
+        // When
+        // Then
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                cart.selectItemsForCheckout(List.of(skuId, UUID.randomUUID())));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                cart.selectItemsForCheckout(List.of(skuId, skuId)));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> cart.selectItemsForCheckout(List.of()));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> cart.selectItemsForCheckout(null));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                cart.selectItemsForCheckout(Arrays.asList(skuId, null)));
+        Assertions.assertThat(cart.items()).containsExactly(new CartItem(skuId, 1, 1));
+    }
+
+    @Test
+    @DisplayName("購入対象SKUは100件まで全件を選択でき、101件を拒否する")
+    void validatesCheckoutSelectionCount() {
+        // Given
+        List<CartItem> items = IntStream.range(0, 100)
+                .mapToObj(index -> new CartItem(new UUID(0, index), 1, 0)).toList();
+        Cart cart = new Cart(id(), UUID.randomUUID(), CartState.ACTIVE, 0, items);
+        List<UUID> targetSkuIds = items.stream().map(CartItem::skuId).toList();
+        List<UUID> tooMany = IntStream.range(0, 101).mapToObj(index -> new UUID(0, index)).toList();
+
+        // When
+        List<CartItem> selected = cart.selectItemsForCheckout(targetSkuIds);
+
+        // Then
+        Assertions.assertThat(selected).containsExactlyElementsOf(items);
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> cart.selectItemsForCheckout(tooMany));
     }
 
     private static UUID id() {

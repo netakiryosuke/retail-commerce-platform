@@ -203,7 +203,7 @@ if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
     INVENTORY_JDBC_TEST_USER=inventory_app \
     INVENTORY_JDBC_TEST_PASSWORD="$INVENTORY_PASSWORD" \
     INVENTORY_JDBC_TEST_MARKER="$fixture_marker" \
-    ./mvnw -B -ntp -Dtest=JdbcInventoryAdjustmentRepositoryIntegrationTest,JdbcInventoryReservationRepositoryIntegrationTest,GuardedInventoryFixtureDataSourceTest test
+    ./mvnw -B -ntp -Dtest=JdbcInventoryAdjustmentRepositoryIntegrationTest,JdbcInventoryRepositoryIntegrationTest,JdbcInventoryReservationRepositoryIntegrationTest,GuardedInventoryFixtureDataSourceTest test
 fi
 verify_project_ownership
 "${compose[@]}" restart inventory

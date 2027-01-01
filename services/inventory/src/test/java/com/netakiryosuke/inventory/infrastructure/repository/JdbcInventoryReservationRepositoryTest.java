@@ -85,6 +85,36 @@ class JdbcInventoryReservationRepositoryTest {
                 repository.findById(reservationId));
     }
 
+    @Test
+    @DisplayName("SKU群から予約を一括取得し、対象外SKUも含む同一予約の全明細を復元する")
+    void restoresFullReservationsBySkuIds() {
+        // Given
+        SkuId otherSkuId = new SkuId(UUID.randomUUID());
+        ReservationId otherReservationId = new ReservationId(UUID.randomUUID());
+        CheckoutId otherCheckoutId = new CheckoutId(UUID.randomUUID());
+        InventoryReservationRow first = row("HELD", skuId.value(), 3L);
+        InventoryReservationRow second = row("HELD", otherSkuId.value(), 4L);
+        InventoryReservationRow third = new InventoryReservationRow(otherReservationId.value(),
+                otherCheckoutId.value(), null, "EXPIRED", CREATED_AT.atOffset(ZoneOffset.UTC),
+                EXPIRES_AT.atOffset(ZoneOffset.UTC), 8L, null, skuId.value(), 2L);
+        Mockito.when(dao.selectBySkuIds(List.of(skuId.value()))).thenReturn(List.of(first, third, second));
+
+        // When
+        List<InventoryReservation> reservations = repository.findBySkuIds(List.of(skuId, skuId));
+
+        // Then
+        Assertions.assertThat(reservations).hasSize(2);
+        Assertions.assertThat(reservations.getFirst().id()).isEqualTo(reservationId);
+        Assertions.assertThat(reservations.getFirst().lines()).containsExactly(
+                new InventoryReservationLine(skuId, 3), new InventoryReservationLine(otherSkuId, 4));
+        Assertions.assertThat(reservations.getLast().id()).isEqualTo(otherReservationId);
+        Assertions.assertThat(reservations.getLast().state()).isEqualTo(InventoryReservationState.EXPIRED);
+        Assertions.assertThat(reservations).allSatisfy(item -> Assertions.assertThat(item.evaluatedAt()).isNull());
+        Assertions.assertThat(repository.findBySkuIds(List.of())).isEmpty();
+        Mockito.verify(dao).selectBySkuIds(List.of(skuId.value()));
+        Mockito.verifyNoMoreInteractions(dao);
+    }
+
     private InventoryReservationRow row(String state, UUID lineSkuId, Long quantity) {
         return new InventoryReservationRow(reservationId.value(), checkoutId.value(), null, state,
                 CREATED_AT.atOffset(ZoneOffset.UTC), EXPIRES_AT.atOffset(ZoneOffset.UTC), 7L, null,

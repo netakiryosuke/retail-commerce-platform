@@ -1,5 +1,6 @@
 package com.netakiryosuke.mockpsp.configuration;
 
+import com.netakiryosuke.mockpsp.application.exception.CaptureNotFoundException;
 import com.netakiryosuke.mockpsp.application.service.AuthorizationApplicationService;
 import com.netakiryosuke.mockpsp.domain.entity.Authorization;
 import com.netakiryosuke.mockpsp.domain.entity.AuthorizationVoid;
@@ -444,7 +445,7 @@ class AuthorizationMethodSecurityTest {
         // When
         Throwable missing = Assertions.catchThrowable(() -> service.lookupCapture(captureId));
         // Then
-        Assertions.assertThat(missing).hasMessage("Capture not found");
+        Assertions.assertThat(missing).isExactlyInstanceOf(CaptureNotFoundException.class).hasMessage("Capture not found");
         Mockito.verify(repository).findByMerchantIdAndCaptureId(MERCHANT, captureId);
         Mockito.verifyNoMoreInteractions(repository);
     }

@@ -1,5 +1,6 @@
 package com.netakiryosuke.mockpsp.application.service;
 
+import com.netakiryosuke.mockpsp.application.exception.CaptureNotFoundException;
 import com.netakiryosuke.mockpsp.configuration.PspAuthentication;
 import com.netakiryosuke.mockpsp.domain.entity.Authorization;
 import com.netakiryosuke.mockpsp.domain.entity.AuthorizationVoid;

@@ -11,6 +11,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import javax.sql.DataSource;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -22,7 +23,7 @@ class TaxRateDaoTest {
     private final JdbcClient jdbcClient = Mockito.mock(JdbcClient.class);
     private final JdbcClient.StatementSpec statement =
             Mockito.mock(JdbcClient.StatementSpec.class, Mockito.RETURNS_SELF);
-    private final TaxRateDao taxRateDao = new TaxRateDao(jdbcClient);
+    private final TaxRateDao taxRateDao = new TaxRateDao(jdbcClient, Mockito.mock(DataSource.class));
     private final TaxRate stored = new TaxRate(UUID.randomUUID(), UUID.randomUUID(), SalesForm.DELIVERY,
             800, LocalDate.of(2027, 1, 1), null, 3, Instant.parse("2027-01-01T00:00:00.123456Z"));
 
@@ -90,6 +91,22 @@ class TaxRateDaoTest {
         // When・Then
         Assertions.assertThatThrownBy(() -> taxRateDao.selectById(stored.id()))
                 .isInstanceOf(IllegalStateException.class).hasMessage("Stored tax rate is invalid");
+    }
+
+    @Test
+    @DisplayName("トランザクション外の書込をSQL実行前に拒否する")
+    void rejectsWritesWithoutTransaction() {
+        // Given
+        Mockito.verifyNoInteractions(jdbcClient);
+
+        // When
+        Throwable insertFailure = Assertions.catchThrowable(() -> taxRateDao.insert(stored));
+        Throwable updateFailure = Assertions.catchThrowable(() -> taxRateDao.update(stored, 2));
+
+        // Then
+        Assertions.assertThat(insertFailure).isInstanceOf(IllegalStateException.class);
+        Assertions.assertThat(updateFailure).isInstanceOf(IllegalStateException.class);
+        Mockito.verifyNoInteractions(jdbcClient);
     }
 
     private ResultSet storedRow() throws SQLException {

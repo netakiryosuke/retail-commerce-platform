@@ -3,22 +3,30 @@ package com.netakiryosuke.productmaster.infrastructure.dao;
 import com.netakiryosuke.productmaster.domain.entity.TaxRate;
 import com.netakiryosuke.productmaster.domain.valueobject.SalesForm;
 import jakarta.validation.ConstraintViolationException;
+import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import javax.sql.DataSource;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Repository
 public class TaxRateDao {
     private final JdbcClient jdbcClient;
 
-    public TaxRateDao(JdbcClient jdbcClient) {
+    private final DataSource dataSource;
+
+    public TaxRateDao(JdbcClient jdbcClient, DataSource dataSource) {
         this.jdbcClient = jdbcClient;
+        this.dataSource = dataSource;
     }
 
     public Optional<TaxRate> selectById(UUID taxRateId) {
@@ -60,6 +68,90 @@ public class TaxRateDao {
                 .param("salesForm", salesForm.name())
                 .query(this::mapRate)
                 .list();
+    }
+
+    public void insert(TaxRate taxRate) {
+        requireWriteTransaction();
+        int insertedRows = jdbcClient.sql("""
+                INSERT INTO product_master.tax_rates (
+                    id,
+                    tax_classification_id,
+                    sales_form,
+                    rate_bps,
+                    effective_from,
+                    effective_to,
+                    version,
+                    updated_at
+                ) VALUES (
+                    :taxRateId,
+                    :taxClassificationId,
+                    :salesForm,
+                    :rateBps,
+                    :effectiveFrom,
+                    :effectiveTo,
+                    :version,
+                    :updatedAt
+                )
+                """)
+                .param("taxRateId", taxRate.id())
+                .param("taxClassificationId", taxRate.taxClassificationId())
+                .param("salesForm", taxRate.salesForm().name())
+                .param("rateBps", taxRate.rateBps())
+                .param("effectiveFrom", taxRate.effectiveFrom())
+                .param("effectiveTo", taxRate.effectiveTo())
+                .param("version", taxRate.version())
+                .param("updatedAt", taxRate.updatedAt().atOffset(ZoneOffset.UTC))
+                .update();
+        if (insertedRows != 1) {
+            throw new IllegalStateException("Unexpected inserted tax rate row count");
+        }
+    }
+
+    public void update(TaxRate taxRate, long expectedVersion) {
+        requireWriteTransaction();
+        int updatedRows = jdbcClient.sql("""
+                UPDATE product_master.tax_rates
+                SET rate_bps = :rateBps,
+                    effective_from = :effectiveFrom,
+                    effective_to = :effectiveTo,
+                    version = :version,
+                    updated_at = :updatedAt
+                WHERE id = :taxRateId
+                    AND tax_classification_id = :taxClassificationId
+                    AND sales_form = :salesForm
+                    AND version = :expectedVersion
+                """)
+                .param("taxRateId", taxRate.id())
+                .param("taxClassificationId", taxRate.taxClassificationId())
+                .param("salesForm", taxRate.salesForm().name())
+                .param("rateBps", taxRate.rateBps())
+                .param("effectiveFrom", taxRate.effectiveFrom())
+                .param("effectiveTo", taxRate.effectiveTo())
+                .param("version", taxRate.version())
+                .param("updatedAt", taxRate.updatedAt().atOffset(ZoneOffset.UTC))
+                .param("expectedVersion", expectedVersion)
+                .update();
+        if (updatedRows != 1) {
+            throw new IllegalStateException("Tax rate identity or version conflict");
+        }
+    }
+
+    private void requireWriteTransaction() {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                || TransactionSynchronizationManager.isCurrentTransactionReadOnly()
+                || !TransactionSynchronizationManager.hasResource(dataSource)) {
+            throw new IllegalStateException("Tax rate writes require an enclosing write transaction");
+        }
+        Connection connection = DataSourceUtils.getConnection(dataSource);
+        try {
+            if (connection.getAutoCommit()) {
+                throw new IllegalStateException("Tax rate writes require an enclosing write transaction");
+            }
+        } catch (SQLException exception) {
+            throw new IllegalStateException("Tax rate transaction could not be verified", exception);
+        } finally {
+            DataSourceUtils.releaseConnection(connection, dataSource);
+        }
     }
 
     private TaxRate mapRate(ResultSet resultSet, int rowNumber) throws SQLException {

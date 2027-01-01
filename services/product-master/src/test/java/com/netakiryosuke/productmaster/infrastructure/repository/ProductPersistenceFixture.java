@@ -61,7 +61,7 @@ final class ProductPersistenceFixture {
         categoryRepository = new JdbcProductCategoryRepository(jdbcTemplate);
         taxClassificationRepository = new JdbcTaxClassificationRepository(jdbcTemplate);
         costRepository = new JdbcSkuCostRepository(jdbcTemplate, new SkuCostDao(JdbcClient.create(dataSource)));
-        taxRateRepository = new JdbcTaxRateRepository(new TaxRateDao(JdbcClient.create(dataSource)));
+        taxRateRepository = new JdbcTaxRateRepository(new TaxRateDao(JdbcClient.create(dataSource), dataSource));
         transactionTemplate = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
         transactionTemplate.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         transactionTemplate.setTimeout(20);

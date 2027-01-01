@@ -97,6 +97,96 @@ class InventoryReservationTest {
     }
 
     @Test
+    @DisplayName("決済開始に残り5分以上あれば期限と版を変更しない")
+    void retainsHoldWithSufficientPaymentTime() {
+        // Given
+        InventoryReservation sufficient = held(EXPIRES_AT.minusSeconds(300).minusNanos(1000));
+        InventoryReservation exact = snapshot(lines, EXPIRES_AT, EXPIRES_AT.minusSeconds(300), MAX);
+
+        // When
+        InventoryReservation unchanged = sufficient.extend();
+
+        // Then
+        Assertions.assertThat(unchanged).isSameAs(sufficient);
+        Assertions.assertThat(exact.extend()).isSameAs(exact);
+    }
+
+    @Test
+    @DisplayName("残り5分未満の有効HELDを評価時刻から5分まで延ばし、明細や初回確保時刻を保持する")
+    void extendsEffectiveHoldForPayment() {
+        // Given
+        InventoryReservation held = held(EXPIRES_AT.minusSeconds(300).plusNanos(1000));
+
+        // When
+        InventoryReservation extended = held.extend();
+
+        // Then
+        Assertions.assertThat(extended.expiresAt()).isEqualTo(held.evaluatedAt().plusSeconds(300));
+        Assertions.assertThat(extended.id()).isEqualTo(held.id());
+        Assertions.assertThat(extended.checkoutId()).isEqualTo(held.checkoutId());
+        Assertions.assertThat(extended.orderId()).isNull();
+        Assertions.assertThat(extended.state()).isEqualTo(InventoryReservationState.HELD);
+        Assertions.assertThat(extended.holdsStock()).isTrue();
+        Assertions.assertThat(extended.lines()).containsExactlyElementsOf(held.lines());
+        Assertions.assertThat(extended.createdAt()).isEqualTo(held.createdAt());
+        Assertions.assertThat(extended.evaluatedAt()).isEqualTo(held.evaluatedAt());
+        Assertions.assertThat(extended.version()).isEqualTo(held.version() + 1);
+        Assertions.assertThat(extended.releaseReason()).isNull();
+        Assertions.assertThat(held.expiresAt()).isEqualTo(EXPIRES_AT);
+        Assertions.assertThat(held.version()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("初回確保から20分ちょうどまで許可し、5分確保できない場合は期限を一切変更しない")
+    void enforcesMaximumHoldOnExtension() {
+        // Given
+        Instant maximumExpiry = CREATED_AT.plusSeconds(1200);
+        InventoryReservation eligible = snapshot(lines, EXPIRES_AT.plusSeconds(60), EXPIRES_AT, 1);
+        InventoryReservation insufficient = snapshot(lines, maximumExpiry, EXPIRES_AT.plusNanos(1000), 2);
+
+        // When
+        InventoryReservation extended = eligible.extend();
+
+        // Then
+        Assertions.assertThat(extended.expiresAt()).isEqualTo(maximumExpiry);
+        Assertions.assertThat(extended.version()).isEqualTo(2);
+        Assertions.assertThatIllegalStateException().isThrownBy(insufficient::extend);
+        Assertions.assertThat(insufficient.expiresAt()).isEqualTo(maximumExpiry);
+        Assertions.assertThat(insufficient.version()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("期限到来のHELDと他の全状態からの期限延長を拒否する")
+    void rejectsInvalidExtension() {
+        // Given
+        InventoryReservation committed = reservation(InventoryReservationState.COMMITTED, orderId, null, CREATED_AT);
+        InventoryReservation expired = reservation(InventoryReservationState.EXPIRED, null, null, EXPIRES_AT);
+        InventoryReservation released = reservation(InventoryReservationState.RELEASED, null,
+                ReleaseReason.PRE_ORDER_COMPENSATION, CREATED_AT);
+        InventoryReservation shipped = reservation(InventoryReservationState.SHIPPED, orderId, null, CREATED_AT);
+
+        // When・Then
+        Assertions.assertThatIllegalStateException().isThrownBy(held(EXPIRES_AT)::extend);
+        Assertions.assertThatIllegalStateException().isThrownBy(held(EXPIRES_AT.plusNanos(1000))::extend);
+        Assertions.assertThatIllegalStateException().isThrownBy(committed::extend);
+        Assertions.assertThatIllegalStateException().isThrownBy(expired::extend);
+        Assertions.assertThatIllegalStateException().isThrownBy(released::extend);
+        Assertions.assertThatIllegalStateException().isThrownBy(shipped::extend);
+    }
+
+    @Test
+    @DisplayName("期限延長でも在庫予約版の安全整数上限を超えない")
+    void rejectsExtensionVersionOverflow() {
+        // Given
+        InventoryReservation held = snapshot(lines, EXPIRES_AT, EXPIRES_AT.minusNanos(1000), MAX);
+
+        // When・Then
+        Assertions.assertThatThrownBy(held::extend).isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThat(held.version()).isEqualTo(MAX);
+        Assertions.assertThat(held.expiresAt()).isEqualTo(EXPIRES_AT);
+    }
+
+    @Test
     @DisplayName("有効HELDから同一評価時刻で正式引当し候補注文IDを固定、元引当を変更しない")
     void commitsEffectiveHold() {
         // Given

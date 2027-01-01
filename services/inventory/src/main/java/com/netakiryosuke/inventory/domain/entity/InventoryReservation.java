@@ -46,6 +46,7 @@ public record InventoryReservation(
         ReleaseReason releaseReason
 ) {
     private static final Duration MAX_HOLD = Duration.ofMinutes(20);
+    private static final Duration MIN_PAYMENT_HOLD = Duration.ofMinutes(5);
 
     public InventoryReservation(ReservationId id, CheckoutId checkoutId, OrderId orderId,
             InventoryReservationState state, List<InventoryReservationLine> lines, Instant createdAt,
@@ -97,6 +98,20 @@ public record InventoryReservation(
     public boolean holdsStock() {
         InventoryReservationState evaluatedState = evaluatedState();
         return evaluatedState == InventoryReservationState.HELD || evaluatedState == InventoryReservationState.COMMITTED;
+    }
+
+    public InventoryReservation extend() {
+        if (evaluatedState() != InventoryReservationState.HELD) {
+            throw new IllegalStateException("Only an effective held inventory reservation may be extended");
+        }
+        if (Duration.between(evaluatedAt, expiresAt).compareTo(MIN_PAYMENT_HOLD) >= 0) {
+            return this;
+        }
+        if (Duration.between(createdAt, evaluatedAt).plus(MIN_PAYMENT_HOLD).compareTo(MAX_HOLD) > 0) {
+            throw new IllegalStateException("Inventory reservation cannot secure the required payment time");
+        }
+        return new InventoryReservation(id, checkoutId, orderId, state, lines, createdAt,
+                evaluatedAt.plus(MIN_PAYMENT_HOLD), evaluatedAt, Math.incrementExact(version), releaseReason);
     }
 
     public InventoryReservation commit(OrderId committedOrderId) {

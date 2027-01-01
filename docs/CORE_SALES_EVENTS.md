@@ -83,9 +83,9 @@ flowchart LR
 
 HTTP名（from/to/groupBy/kind/categoryId等）とApplicationServiceの引数名はControllerで対応付ける。ReplayReasonCodeはHTTP reasonCodeの1〜64字を持つDomain値であり、HTTP型・項目名を変更しない。
 
-### UC04〜05 売上・返品伝票のHTTP表現（#250・PO確認待ち）
+### UC04〜05 売上・返品伝票のHTTP表現（#250・PO確認済み）
 
-通常売上権限 `core-api` / `sales.read` の伝票検索・照会について、承認済みDomain業務属性の対応を次のように整理する提案。未実装の従来HTTP `lineId` は「元明細ID」と記載されていたが、基幹自身の明細IDへの意味補正をPO確認事項とし、EC元明細IDと基幹明細IDを別項目で明示する。承認前にPresentation実装を確定しない。
+通常売上権限 `core-api` / `sales.read` の伝票検索・照会について、承認済みDomain業務属性の対応を次のように整理する。未実装の従来HTTP `lineId` は「元明細ID」と記載されていたが、基幹自身の明細IDへの意味補正をPO確認済みとし、EC元明細IDと基幹明細IDを別項目で明示する。Presentation実装はこの承認済み契約に従う。
 
 | HTTP属性 | SALE | RETURN |
 | --- | --- | --- |

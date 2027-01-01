@@ -26,10 +26,21 @@ public class MemberDao {
     }
 
     public Optional<MemberRow> selectById(UUID id) {
-        return jdbcClient.sql("""
+        return selectRow(jdbcClient.sql("""
                 SELECT id, code, version, status, name, kana, birth_date, phone, address, gender
                 FROM members WHERE id = :id
-                """).param("id", id)
+                """), id);
+    }
+
+    public Optional<MemberRow> selectByIdForUpdate(UUID id) {
+        return selectRow(jdbcClient.sql("""
+                SELECT id, code, version, status, name, kana, birth_date, phone, address, gender
+                FROM members WHERE id = :id FOR UPDATE
+                """), id);
+    }
+
+    private Optional<MemberRow> selectRow(JdbcClient.StatementSpec statement, UUID id) {
+        return statement.param("id", id)
                 .query((resultSet, rowNumber) -> new MemberRow(
                         resultSet.getObject("id", UUID.class), resultSet.getObject("code", UUID.class),
                         resultSet.getLong("version"), resultSet.getString("status"),

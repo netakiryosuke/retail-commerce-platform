@@ -7,5 +7,7 @@ import java.util.UUID;
 public interface MemberRepository {
     Optional<Member> findById(UUID id);
 
+    Optional<Member> findByIdForUpdate(UUID id);
+
     Member save(Member member);
 }

@@ -2292,6 +2292,114 @@
       "approvedAt": "2027-01-01T13:06:52Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/325#issuecomment-8281659350",
       "reason": "#86/#324 承認済み予約・原資履歴V3 migration SQLを既存Harness検査対象へ追加。#325承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": ".github/workflows/ci.yml",
+      "target": ".github/workflows/ci.yml",
+      "fingerprint": "563059550972932c8ce07a0223c5a1fb794c62dc17396f736c6d9e7018f5b09f",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T12:50:38Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/321#issuecomment-8281379202",
+      "reason": "#206/#317 PO承認済みnative paths方式のSpring CI変更。既存品質ゲート維持、#321承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": ".github/workflows/member.yml",
+      "target": ".github/workflows/member.yml",
+      "fingerprint": "d0d5e9f8d682f1c1da82b00c7b4215ee705c3123c71515e84aacd5216345618d",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T13:12:21Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/328#issuecomment-8281758178",
+      "reason": "#206/#317 PO指摘によるcaller説明コメント削除後の実測指紋。#328承認に基づき未マージの#321旧指紋を置換。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": ".github/workflows/spring-core.yml",
+      "target": ".github/workflows/spring-core.yml",
+      "fingerprint": "f1490573e45db8cfc5f74da4f4715a93948d47621ca56f84c67e52db279bafb6",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T13:12:21Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/328#issuecomment-8281758178",
+      "reason": "#206/#317 PO指摘によるcaller説明コメント削除後の実測指紋。#328承認に基づき未マージの#321旧指紋を置換。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": ".github/workflows/spring-ec.yml",
+      "target": ".github/workflows/spring-ec.yml",
+      "fingerprint": "558c6e53b84ea55ad632c546d5e08f12d11cd1880fc6dc3fcb64ac5dff5e8b06",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T13:12:21Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/328#issuecomment-8281758178",
+      "reason": "#206/#317 PO指摘によるcaller説明コメント削除後の実測指紋。#328承認に基づき未マージの#321旧指紋を置換。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": ".github/workflows/spring-inventory.yml",
+      "target": ".github/workflows/spring-inventory.yml",
+      "fingerprint": "a26a50c6448c9a688f524d5f702a596b65939d9f66ae23f8c167aa51635e0925",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T13:12:21Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/328#issuecomment-8281758178",
+      "reason": "#206/#317 PO指摘によるcaller説明コメント削除後の実測指紋。#328承認に基づき未マージの#321旧指紋を置換。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": ".github/workflows/spring-mock-psp.yml",
+      "target": ".github/workflows/spring-mock-psp.yml",
+      "fingerprint": "aab363f20741a4775056d14165a1f9551f490a77d0e69e055912c5328290ffa5",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T13:12:21Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/328#issuecomment-8281758178",
+      "reason": "#206/#317 PO指摘によるcaller説明コメント削除後の実測指紋。#328承認に基づき未マージの#321旧指紋を置換。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": ".github/workflows/spring-point.yml",
+      "target": ".github/workflows/spring-point.yml",
+      "fingerprint": "39e61b413cfc5f45383177d05ced485a59fd87310a878b14d9ebe3dbf0c941ac",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T13:12:21Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/328#issuecomment-8281758178",
+      "reason": "#206/#317 PO指摘によるcaller説明コメント削除後の実測指紋。#328承認に基づき未マージの#321旧指紋を置換。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": ".github/workflows/spring-product-master.yml",
+      "target": ".github/workflows/spring-product-master.yml",
+      "fingerprint": "f21985cfd2a7d7441033cf5087ce49dab45ac65c569fe6c97bb091b627310c8a",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T13:12:21Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/328#issuecomment-8281758178",
+      "reason": "#206/#317 PO指摘によるcaller説明コメント削除後の実測指紋。#328承認に基づき未マージの#321旧指紋を置換。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": ".github/workflows/spring-verify.yml",
+      "target": ".github/workflows/spring-verify.yml",
+      "fingerprint": "5793b23a985cd54baad744c52158ca486d34d24b170deb42d49e45afc653dc34",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T12:50:38Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/321#issuecomment-8281379202",
+      "reason": "#206/#317 PO承認済みnative paths方式のSpring CI変更。既存品質ゲート維持、#321承認済み実測指紋のみ。"
     }
   ]
 }

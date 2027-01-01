@@ -1,0 +1,36 @@
+name: Spring CI (core)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '**'
+      - '!apps/storefront/**'
+      - '!apps/member-admin/**'
+      - '!apps/admin/**'
+      - '!apps/core-admin/**'
+      - '!services/member/**'
+      - '!services/product-master/**'
+      - '!services/inventory/**'
+      - '!services/ec/**'
+      - '!services/mock-psp/**'
+      - '!services/point/**'
+      - '!README.md'
+      - '!docs/ROADMAP.md'
+      - 'services/core/**'
+      - 'services/*/pom.xml'
+      - 'services/*/.mvn'
+      - 'services/*/.mvn/**'
+      - 'services/*/mvnw'
+      - 'services/*/mvnw.cmd'
+      - 'services/*/src/main/openapi'
+      - 'services/*/src/main/openapi/**'
+  push:
+    branches: [main]
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    uses: ./.github/workflows/spring-verify.yml
+    with:
+      service: core

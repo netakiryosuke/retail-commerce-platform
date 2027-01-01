@@ -1,6 +1,7 @@
 package com.netakiryosuke.core.domain.valueobject;
 
 import com.netakiryosuke.core.domain.shared.SalesNumbers;
+import jakarta.validation.ConstraintViolationException;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -60,10 +61,10 @@ class MarginAmountsTest {
         long maximum = SalesNumbers.MAX;
 
         // When・Then
-        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new MarginAmounts(maximum + 1, 0, 0));
-        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new MarginAmounts(0, -maximum - 1, 0));
-        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new MarginAmounts(0, 0, -1));
-        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new MarginAmounts(0, 0, maximum + 1));
+        Assertions.assertThatExceptionOfType(ConstraintViolationException.class).isThrownBy(() -> new MarginAmounts(maximum + 1, 0, 0));
+        Assertions.assertThatExceptionOfType(ConstraintViolationException.class).isThrownBy(() -> new MarginAmounts(0, -maximum - 1, 0));
+        Assertions.assertThatExceptionOfType(ConstraintViolationException.class).isThrownBy(() -> new MarginAmounts(0, 0, -1));
+        Assertions.assertThatExceptionOfType(ConstraintViolationException.class).isThrownBy(() -> new MarginAmounts(0, 0, maximum + 1));
         Assertions.assertThatExceptionOfType(ArithmeticException.class)
                 .isThrownBy(() -> new MarginAmounts(maximum, -1, 1));
         Assertions.assertThatExceptionOfType(ArithmeticException.class)

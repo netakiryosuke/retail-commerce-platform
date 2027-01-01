@@ -2848,6 +2848,9 @@
           "paymentMethodId": {
             "type": "string",
             "format": "uuid",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
             "description": "当該与信に受理時から固定した支払手段ID（不透明な業務参照、別resourceの読取権限は付与しない）"
           },
           "merchantAttemptId": {

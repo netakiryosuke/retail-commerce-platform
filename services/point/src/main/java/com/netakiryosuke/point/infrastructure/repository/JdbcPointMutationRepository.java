@@ -47,7 +47,7 @@ public class JdbcPointMutationRepository implements PointMutationRepository {
             pointMutationDao.insertTransaction(pointMutationRecord, index);
         }
         pointMutationDao.updateAccount(after, before.version());
-        if (!accountRepository.findById(after.memberId()).orElseThrow().equals(after)) {
+        if (!accountRepository.findByIdForUpdate(after.memberId()).orElseThrow().equals(after)) {
             throw new IllegalStateException("Point account persistence differs from mutation");
         }
         return pointMutationRecord;

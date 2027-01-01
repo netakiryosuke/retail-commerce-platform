@@ -139,7 +139,7 @@ class JdbcPointMutationRepositoryIntegrationTest {
     }
 
     @Test
-    @DisplayName("履歴と矛盾する保存口座は正常なDomainとして復元しない")
+    @DisplayName("履歴と矛盾する保存口座は更新ロック時に拒否する")
     void rejectsInconsistentStoredTotals() {
         // Given
         PointPersistenceFixture fixture = new PointPersistenceFixture();
@@ -154,6 +154,89 @@ class JdbcPointMutationRepositoryIntegrationTest {
                     WHERE member_id = :memberId
                     """).param("memberId", memberId).update();
             Assertions.assertThat(changed).isEqualTo(1);
+            Assertions.assertThat(fixture.accountRepository.findById(memberId).orElseThrow().balance()).isEqualTo(11);
+            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findByIdForUpdate(memberId))
+                    .isInstanceOf(IllegalStateException.class);
+            status.setRollbackOnly();
+        });
+        Assertions.assertThat(fixture.accountRepository.findById(memberId)).contains(record.mutation().account());
+    }
+
+    @Test
+    @DisplayName("現在保存値の不変条件または初回付与根拠が失われた場合は通常照会でも拒否する")
+    void rejectsInvalidCurrentSnapshot() {
+        // Given
+        PointPersistenceFixture fixture = new PointPersistenceFixture();
+        UUID memberId = UUID.randomUUID();
+        PointMutationRecord record = record(PointAccount.empty(memberId).earn(10, NOW), PointOperationKind.ORDER_SHIPPED, NOW);
+        commit(fixture, record);
+
+        // When・Then
+        fixture.transactionTemplate.executeWithoutResult(status -> {
+            fixture.jdbcClient.sql("""
+                    UPDATE point.point_accounts SET balance = 11
+                    WHERE member_id = :memberId
+                    """)
+                    .param("memberId", memberId)
+                    .update();
+            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findById(memberId))
+                    .isInstanceOf(IllegalStateException.class);
+            status.setRollbackOnly();
+        });
+        fixture.transactionTemplate.executeWithoutResult(status -> {
+            fixture.jdbcClient.sql("""
+                    DELETE FROM point.point_transactions
+                    WHERE member_id = :memberId
+                    """)
+                    .param("memberId", memberId)
+                    .update();
+            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findById(memberId))
+                    .isInstanceOf(IllegalStateException.class);
+            status.setRollbackOnly();
+        });
+        fixture.transactionTemplate.executeWithoutResult(status -> {
+            fixture.jdbcClient.sql("""
+                    UPDATE point.point_operations SET kind = 'OrderAccepted'
+                    WHERE operation_key = :operationKey
+                    """)
+                    .param("operationKey", record.operationKey())
+                    .update();
+            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findById(memberId))
+                    .isInstanceOf(IllegalStateException.class);
+            status.setRollbackOnly();
+        });
+        Assertions.assertThat(fixture.accountRepository.findById(memberId)).contains(record.mutation().account());
+    }
+
+    @Test
+    @DisplayName("初回付与根拠が現在版より未来または処理完了時刻より後であれば通常照会を拒否する")
+    void rejectsCausallyInvalidFirstEarn() {
+        // Given
+        PointPersistenceFixture fixture = new PointPersistenceFixture();
+        UUID memberId = UUID.randomUUID();
+        PointMutationRecord record = record(PointAccount.empty(memberId).earn(10, NOW), PointOperationKind.ORDER_SHIPPED, NOW);
+        commit(fixture, record);
+
+        // When・Then
+        fixture.transactionTemplate.executeWithoutResult(status -> {
+            fixture.jdbcClient.sql("""
+                    UPDATE point.point_accounts SET version = 0
+                    WHERE member_id = :memberId
+                    """)
+                    .param("memberId", memberId)
+                    .update();
+            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findById(memberId))
+                    .isInstanceOf(IllegalStateException.class);
+            status.setRollbackOnly();
+        });
+        fixture.transactionTemplate.executeWithoutResult(status -> {
+            fixture.jdbcClient.sql("""
+                    UPDATE point.point_operations SET completed_at = :completedAt
+                    WHERE operation_key = :operationKey
+                    """)
+                    .param("completedAt", NOW.minusSeconds(1).atOffset(ZoneOffset.UTC))
+                    .param("operationKey", record.operationKey())
+                    .update();
             Assertions.assertThatThrownBy(() -> fixture.accountRepository.findById(memberId))
                     .isInstanceOf(IllegalStateException.class);
             status.setRollbackOnly();
@@ -349,7 +432,7 @@ class JdbcPointMutationRepositoryIntegrationTest {
                     UPDATE point.point_operations SET account_version_before = 0
                     WHERE operation_key = :operationKey
                     """).params(Map.of("operationKey", second.operationKey())).update();
-            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findById(memberId))
+            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findByIdForUpdate(memberId))
                     .isInstanceOf(IllegalStateException.class);
             status.setRollbackOnly();
         });
@@ -361,6 +444,8 @@ class JdbcPointMutationRepositoryIntegrationTest {
                     """).param("earlier", NOW.minusSeconds(1).atOffset(ZoneOffset.UTC))
                     .param("operationKey", second.operationKey()).update();
             Assertions.assertThatThrownBy(() -> fixture.accountRepository.findById(memberId))
+                    .isInstanceOf(IllegalStateException.class);
+            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findByIdForUpdate(memberId))
                     .isInstanceOf(IllegalStateException.class);
             status.setRollbackOnly();
         });
@@ -399,7 +484,7 @@ class JdbcPointMutationRepositoryIntegrationTest {
                     UPDATE point.point_accounts SET balance = 6, available_principal = 6
                     WHERE member_id = :memberId
                     """).param("memberId", memberId).update();
-            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findById(memberId))
+            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findByIdForUpdate(memberId))
                     .isInstanceOf(IllegalStateException.class);
             status.setRollbackOnly();
         });
@@ -427,7 +512,7 @@ class JdbcPointMutationRepositoryIntegrationTest {
                     UPDATE point.point_accounts SET balance = 25, available_principal = 25
                     WHERE member_id = :memberId
                     """).param("memberId", memberId).update();
-            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findById(memberId))
+            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findByIdForUpdate(memberId))
                     .isInstanceOf(IllegalStateException.class);
             fixture.jdbcClient.sql("""
                     UPDATE point.point_transactions
@@ -442,7 +527,7 @@ class JdbcPointMutationRepositoryIntegrationTest {
                     UPDATE point.point_accounts SET balance = 5, available_principal = 5
                     WHERE member_id = :memberId
                     """).param("memberId", memberId).update();
-            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findById(memberId))
+            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findByIdForUpdate(memberId))
                     .isInstanceOf(IllegalStateException.class);
             status.setRollbackOnly();
         });

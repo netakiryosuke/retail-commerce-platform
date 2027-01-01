@@ -13,15 +13,18 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Repository
 public class JdbcTaxClassificationRepository implements TaxClassificationRepository {
     private final NamedParameterJdbcTemplate jdbcTemplate;
+    private final JdbcClient jdbcClient;
 
     public JdbcTaxClassificationRepository(NamedParameterJdbcTemplate jdbcTemplate) {
         this.jdbcTemplate = jdbcTemplate;
+        this.jdbcClient = JdbcClient.create(jdbcTemplate);
     }
 
     @Override
@@ -31,6 +34,24 @@ public class JdbcTaxClassificationRepository implements TaxClassificationReposit
                 FROM product_master.tax_classifications
                 WHERE id = :taxClassificationId
                 """, Map.of("taxClassificationId", taxClassificationId), JdbcTaxClassificationRepository::map).stream().findFirst();
+    }
+
+    @Override
+    public Optional<TaxClassification> findByCode(String code) {
+        return jdbcClient.sql("""
+                SELECT
+                    id,
+                    code,
+                    name,
+                    status,
+                    version,
+                    updated_at
+                FROM product_master.tax_classifications
+                WHERE code = :code
+                """)
+                .param("code", code)
+                .query(JdbcTaxClassificationRepository::map)
+                .optional();
     }
 
     @Override

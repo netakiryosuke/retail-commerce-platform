@@ -120,9 +120,9 @@ class TypedOutboxIntegrationTest {
         jdbcClient = context.getBean(JdbcClient.class);
         transactionManager = context.getBean(PlatformTransactionManager.class);
         Assertions.assertThat(jdbcClient.sql("""
-                SELECT version FROM public.flyway_schema_history WHERE success AND version IN ('1', '2')
+                SELECT version FROM public.flyway_schema_history WHERE success AND version IN ('1', '2', '3')
                 ORDER BY version
-                """).query(String.class).list()).containsExactly("1", "2");
+                """).query(String.class).list()).containsExactly("1", "2", "3");
         Assertions.assertThat(jdbcClient.sql("""
                 SELECT EXISTS (SELECT 1 FROM pg_constraint
                     WHERE conrelid = CAST('ec.outbox_events' AS REGCLASS)

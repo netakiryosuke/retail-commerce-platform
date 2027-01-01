@@ -221,6 +221,67 @@ Jakarta Bean Validation（@NotNull、@Min/@Max、@Pattern、@Valid等）と、Sp
 
 既存の商店/顧客/手段の所属、確認tokenの消費・期限、与信/capture/void排他、金額同一・返金枠、冪等/照会、PENDINGの予定結果はDomainと既存TX/ロックで維持する。Bean Validationの項目制約で置換しない。期限を過ぎた保存レコード自体は復元可能とし、既存の実効状態評価で判定する。
 
+### 4.2 変更操作の冪等ダイジェスト・模擬結果の実装契約（#74 PO承認）
+
+[#74 PO合意](https://github.com/netakiryosuke/retail-commerce-platform/issues/74#issuecomment-8281741633) により、[会員 #299](MEMBER_API_ERD_USECASES.md) と同じ用途分離HMAC方針を模擬PSP変更操作にも採用する。対象はUC11/08/13、後続UC16。既存UC署名、HTTP、ERD/DDL、金額/状態、認可を変更しない。UC16の永続化・操作名追加は後続実装で扱う。
+
+**専用鍵・安全性。** PSP操作専用の暗号学的乱数32byte鍵でHMAC-SHA-256を計算する。会員基盤、PSP確認token、認証など他用途の鍵と共有しない。信頼された環境秘密管理から全インスタンスへ同じ鍵を供給する。ASは認証済みmerchantと検証済み実業務引数に結び付け、鍵・暗号はInfrastructureへ閉じる。生の操作キー、確認token、鍵、HMAC前の入力bytesはDB・ログ・例外へ出さず、外部から渡る計算済みhashを信用しない。保存値はHMACの結果32byteを小文字16進64字にした既存key_hash/input_hashである。確認token自身の既存token_digest契約は変更しない。
+
+**format v1（バイト順・フィールド順を固定）。** 以下の連結記号 `||` はbyte列の連結であり区切り文字は挿入しない。文字列 `S(s)` は正しいUnicode scalar列のUTF-8（BOMなし）を、4byte unsigned big-endianのUTF-8 byte数 + UTF-8 bytesで表す。既存長さ・NUL・不正サロゲート制約を先に検証し、置換、trim、NFC、大小文字変換をしない。UUID `U(id)` は標準UUIDの16byte（上位64bit→下位64bit、それぞれbig-endian、wireの文字列表記は別途既存正本制約）。金額 `Y(amount)` は既存正額・安全整数上限内の8byte big-endian整数（正値、浮動小数なし）、通貨 `C` は検証済み固定ASCII3byte `JPY`。操作名/用途ラベルは大小文字を含め下記固定ASCIIをSで符号化する。
+
+```text
+prefix(label, operation, merchant) =
+  S("psp-operation/v1") || S(label) || S(merchant) || S(operation)
+key_hash   = lowerHex(HMAC-SHA-256(secret, prefix("KEY", operation, merchant) || S(originalIdempotencyKey)))
+input_hash = lowerHex(HMAC-SHA-256(secret, prefix("INPUT", operation, merchant) || inputFields))
+```
+
+| 操作名（固定） | inputFields（順序固定、すべて実業務引数） |
+|---|---|
+| VOID | U(authorizationId) |
+| AUTHORIZE | U(paymentCustomerId) \|\| U(paymentMethodId) \|\| U(merchantAttemptId) \|\| Y(authorizationAmount.amount) \|\| C \|\| S(originalMockVerificationToken) |
+| CAPTURE | U(authorizationId) \|\| Y(captureAmount.amount) \|\| C |
+| REFUND（後続） | U(captureId) \|\| U(merchantRefundReference) \|\| Y(refundAmount.amount) \|\| C |
+
+同一入力とは上記で得た同一bytes。JSONの空白・プロパティ順・エスケープ形式には依存しない。Idempotency-Keyはkey_hash側で照合し、サーバー採番値、受理時刻、mock profile、予定結果はinput_hashに含めない。formatや鍵を変更する場合は保存済み操作記録の互換・移行を別途承認し、無断で並存/上書きしない。
+
+**固定synthetic vector（実秘密を使わない）**：key bytes hex `000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f`、merchant=`fixture-merchant`、元キー=`fixture-key-123456`。UUID `u(n)` は `018f0000-0000-7000-8000-` + nの12桁小文字hex（1〜6を使用）；VOID u(1)、AUTHORIZE u(2),u(3),u(4),1000,JPY,`fixture-verification`、CAPTURE u(1),1000,JPY、REFUND u(5),u(6),300,JPY。テストは各操作の組立bytesとHMACを固定し、少なくとも以下を独立照合する。
+
+| 操作 | key_hash | input_hash |
+|---|---|---|
+| VOID | 883a93600f8fe6b014491e157ac196962c75fbbbeee531ce2a1ca8251673269d | 4b2bd359b4dab8d1e35309afbe7d347b18074c972fd2fb4e54e55e8104db5c3a |
+| AUTHORIZE | ad4f3fdf27f8d78a96fd50572a875d05374e5d679d2565b2be649e03882816b7 | 8e61ad7ea00060b92601291c4c482a2752d9ec27fd79887875a4b619ca075ab0 |
+| CAPTURE | 589029d8cd675ace9c80a42498c5fa17235cb1da5faa56b4ad3bd488120eab49 | 6691aa3a65eb6bfb45898d110ffabac52e28587f72ea2d8b500aa4b557f89140 |
+| REFUND（後続） | ccf6b25bd2f948c6c0d20a45721481e04bd660534086a60ebeb899443c209f1d | c90510e1bd278ab55e936a666749ff3e7ec37e5ed132db93b0f82d108e094a6d |
+
+VOIDのHMAC入力そのもの（hex）は次の固定値。残りの操作も上記の関数と固定引数から全byte列を検証する。
+
+```text
+KEY   000000107073702d6f7065726174696f6e2f7631000000034b455900000010666978747572652d6d65726368616e7400000004564f494400000012666978747572652d6b65792d313233343536
+INPUT 000000107073702d6f7065726174696f6e2f763100000005494e50555400000010666978747572652d6d65726368616e7400000004564f4944018f0000000070008000000000000001
+```
+
+**鍵連続性・環境境界。** 設定は操作鍵の秘密値と、その不変の秘密管理上の版/対象環境への割当を分離する。DBと鍵の対応記録を初回導入時から維持し、変更機能を有効化する前にデプロイ管理で独立照合（変更可能なaliasを証拠にしない）。同一DBを使う全インスタンスの同一鍵版・同一割当を保証する。鍵欠損、不正長、版/割当不一致、鍵喪失、継続性確認不能のときは変更操作をfail closedとする。正長の別鍵は長さ検査だけでは検出できず、任意の新鍵で起動して古いキーを見落としてはならない。既存read-only認可は変えない。現psp_operationsに鍵版・期限列はない。会員側7日保持の転用、鍵の上書き・オンラインローテーション/複数世代移行・保持期限・DDL/永続連続性証拠の新設は別PO判断。
+
+**操作別のTXと再送。** Method Securityで確定済みPSP認証型とUC別scopeをTX前に検証し、商店を認証主体から解決する。対象を認可して同一キー・同入力の成功/失敗/PENDINGの既存記録を再取得し、別ID・受理時刻・予定結果・確認消費を作り直さない。同一キーの別入力は409。別対象への同キー並行実行のPK競合は子取引も含むTX全体rollbackと既存の409境界を維持する。未受理の結果を成功扱いしない。
+
+- UC11/13：元Authorization行ロック下でキー、対象、現在状態/期限、未確定操作を照合。一与信一取消・一capture、相互排他を保ち、同じ元取引・同じ操作の別キーは409。子取引と操作記録を同一TXで保存する。期限切れの取消不要成功も既存Domainの結果。
+- UC08：merchant＋merchantAttemptId一意、同試行別キー再実行不可。顧客・手段・確認の所属、ACTIVE、期限・未消費を承認済みTX/ロック下で再照合し、確認消費・Authorization・操作記録を同一TXで保存。未生成Authorizationの行ロックを前提にしない。同じキーの再送は消費済み確認でも既存結果を取得し再消費しない。
+- UC16（後続）：merchant＋merchantRefundReferenceを一返金操作とし、その同じrefの別キー再実行・別入力は拒否。元Capture行ロックで確定返金＋未確定予約額の累積枠を照合し固定結果/枠/記録を同一TX。正当な別refの複数部分返金と、明確失敗後にECが新refを永続化して再試行する既存契約を維持する。元Captureが同じだけで拒否せず、結果不明中に別キー/refを起こさない。
+
+**通常の決定・隔離試験の固定profile。** 通常実行は承認済みfixtureの決定的な結果（与信は既知の成功fixture成功・MOCK_DECLINE拒否、受理条件を満たす取消/capture/返金は成功）を使う。既存状態/金額/期限/認可の拒否を成功にしない。初回受理の既存Clock時刻をPGマイクロ秒精度で固定する。通常実行の構成に任意のoutcome/遅延/故障を操作する仕組みを持たせない。
+
+| 検証専用の動作 | 固定する条件 |
+|---|---|
+| 通常/明確拒否 | 許可済みoutcome/failureCode、受理時刻、effectiveAtを初回受理TXで固定。MOCK_DECLINE与信を成功にしない |
+| 遅延確定 | 合成専有テストの固定Clockと明示的な正の遅延で初回effectiveAtを固定、PENDING→確定は保存済み値だけで評価。期限跨ぎcaptureも元の受理時刻/決定を変更しない |
+| 受理前接続失敗 | テストの通信境界で受理前に失敗を再現し、成功取引/操作記録を作らない |
+| 確定後応答喪失 | テストの通信境界でcommit後だけ応答を失い、同じキーで既存結果を再取得可能。commit前成功返却なし |
+
+検証profileは合成・専有のテストだけのアダプタ/beanに限定。通常実行のHTTP body/header/claims/merchant値から選ばない。通常/共有環境での試験profile指定、未知profile、不正期間、許可されない結果組合せは起動/変更時fail closedとし、通常成功への暗黙フォールバック不可。同じキーの再送で選択器を再実行せず、障害/再起動/設定変更後も固定決定と受理時刻を不変に保つ。GETは副作用なし、現在時刻から保存済み決定の実効状態を評価し、次回変更TXで確定値を保存する。PENDINGでは確定時刻・failureCodeはnull、認可済み確定失敗の許可failureCodeは既存応答どおり返す。予定結果/予定時刻/将来失敗コード・試験profileは非公開。env秘密/ログ・HMAC固定vector・並行競合/rollback・未観測再送・異なる商店・境界時刻・構成誤りと再起動の実PGテストを実装時に実行する。
+
+与信の具体的な有効期間（初期7日候補）、UC19発行鍵/確認token具体方式、新規採番/依存、PSP鍵回転・移行/DDLは本承認の対象外。まず新規ID不要のUC11を実装・検証し、他操作は既存承認と依存に従う。
+
 ## 5. 手段別API
 
 [API一覧](api/psp/README.md) を参照。Private mock-psp、EC backend M2Mのみ。#284 の [M2M 共通認証契約](ARCHITECTURE.md#m2m-共通認証契約284) と [PSP 商店境界](PSP_M2M_SECURITY_PROPOSAL.md) に従い、`m2m` Realm の `ec-psp`、単一 audience `psp-api`、署名済み azp/sub の登録組、完全一致操作 scope を検証する。認証済み主体からサーバー側設定で単一merchantを固定し、リクエストから選択させない。最大5分の短命 access token と緊急 allowlist 失効を用い、毎要求の introspection は行わない。支払手段、authorize、void、capture、refund、read等の権限を分離。EC BFFや顧客ブラウザから直接接続なし。状態変更はIdempotency-Key、JSON、成功201/Location（作成）、GET200、論理無効化204。正常な決済拒否は取引記録として作成し業務状態で返す（HTTP認証・不正入力とは区別）。一時PENDINGも作成されたリソースとIDを返す。構文400、認証401、権限403、対象404（未観測/秘匿）、業務競合409、入力422、依存障害503。同じキーで初回の確定結果/同じLocation、GETで現在状態。

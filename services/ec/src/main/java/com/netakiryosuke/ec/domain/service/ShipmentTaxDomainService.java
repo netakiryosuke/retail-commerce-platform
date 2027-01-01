@@ -11,7 +11,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.stereotype.Service;
 
+@Service
 public final class ShipmentTaxDomainService {
     private static final long MAX_AMOUNT = 9_007_199_254_740_991L;
 

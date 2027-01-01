@@ -2136,6 +2136,18 @@
       "approvedAt": "2026-12-31T20:42:57Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/242#issuecomment-8264979799",
       "reason": "#86 ポイント台帳V2 migration SQLをHarness検査対象に追加。#242承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.direct-dependency-change",
+      "file": "services/mock-psp/pom.xml",
+      "target": "org.springframework.boot:spring-boot-starter-security-oauth2-resource-server:jar: (追加前) → (managed)",
+      "fingerprint": "a647a9d9e3d56bd24c766a41c8a8164c8c40e8d495c31c3f7247e9c08234cf14",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T10:35:46Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/289#issuecomment-8279056362",
+      "reason": "#74/#288 承認済みM2M認証のためBoot管理OAuth2 Resource Server starterを追加。#289承認済み実測指紋のみ。"
     }
   ]
 }

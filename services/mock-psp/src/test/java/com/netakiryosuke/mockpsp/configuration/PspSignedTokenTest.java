@@ -78,6 +78,12 @@ class PspSignedTokenTest {
             }
         });
         server.start();
+        PspAuthentication firstAuthentication;
+        PspAuthentication nextAuthentication;
+        Throwable invalidSignature;
+        Throwable invalidScope;
+        Throwable revoked;
+        // When
         try {
             String jwkUri = "http://127.0.0.1:" + server.getAddress().getPort() + "/jwks";
             PspSecurityConfiguration configuration = new PspSecurityConfiguration();
@@ -87,29 +93,28 @@ class PspSignedTokenTest {
             JwtDecoder decoder = configuration.jwtDecoder(enabled, policy);
             String firstToken = signedToken(first, "first", "psp.authorization.read");
             String nextToken = signedToken(next, "next", "psp.authorization.read");
-            // When
-            PspAuthentication firstAuthentication = policy.authenticate(decoder.decode(firstToken));
-            Throwable invalidSignature = Assertions.catchThrowable(
+            firstAuthentication = policy.authenticate(decoder.decode(firstToken));
+            invalidSignature = Assertions.catchThrowable(
                     () -> decoder.decode(signedToken(untrusted, "first", "psp.authorization.read")));
-            Throwable invalidScope = Assertions.catchThrowable(
+            invalidScope = Assertions.catchThrowable(
                     () -> decoder.decode(signedToken(first, "first", List.of("psp.authorization.read"))));
             keySet.set(jwks(next, "next"));
-            PspAuthentication nextAuthentication = policy.authenticate(decoder.decode(nextToken));
+            nextAuthentication = policy.authenticate(decoder.decode(nextToken));
             PspSecurityProperties disabled = new PspSecurityProperties(false, ISSUER, jwkUri,
                     "fixture-sub", "fixture-merchant");
             JwtDecoder disabledDecoder = configuration.jwtDecoder(disabled,
                     new PspTokenPolicy(disabled, Clock.fixed(NOW, ZoneOffset.UTC)));
-            Throwable revoked = Assertions.catchThrowable(() -> disabledDecoder.decode(nextToken));
-            // Then
-            Assertions.assertThat(firstAuthentication.getPrincipal()).isEqualTo("fixture-merchant");
-            Assertions.assertThat(invalidSignature).isInstanceOf(JwtException.class);
-            Assertions.assertThat(invalidScope).isInstanceOf(JwtException.class);
-            Assertions.assertThat(nextAuthentication.getPrincipal()).isEqualTo("fixture-merchant");
-            Assertions.assertThat(fetches.get()).isGreaterThanOrEqualTo(2);
-            Assertions.assertThat(revoked).isInstanceOf(JwtException.class);
+            revoked = Assertions.catchThrowable(() -> disabledDecoder.decode(nextToken));
         } finally {
             server.stop(0);
         }
+        // Then
+        Assertions.assertThat(firstAuthentication.getPrincipal()).isEqualTo("fixture-merchant");
+        Assertions.assertThat(invalidSignature).isInstanceOf(JwtException.class);
+        Assertions.assertThat(invalidScope).isInstanceOf(JwtException.class);
+        Assertions.assertThat(nextAuthentication.getPrincipal()).isEqualTo("fixture-merchant");
+        Assertions.assertThat(fetches.get()).isGreaterThanOrEqualTo(2);
+        Assertions.assertThat(revoked).isInstanceOf(JwtException.class);
     }
 
     @Test
@@ -136,21 +141,22 @@ class PspSignedTokenTest {
             }
         });
         server.start();
+        Throwable failure;
+        // When
         try {
             PspSecurityProperties properties = new PspSecurityProperties(true, ISSUER,
                     "http://127.0.0.1:" + server.getAddress().getPort() + "/jwks",
                     "fixture-sub", "fixture-merchant");
             JwtDecoder decoder = new PspSecurityConfiguration().jwtDecoder(properties,
                     new PspTokenPolicy(properties, Clock.fixed(NOW, ZoneOffset.UTC)));
-            // When
-            Throwable failure = Assertions.catchThrowable(
+            failure = Assertions.catchThrowable(
                     () -> decoder.decode(signedToken(trusted, "first", "psp.authorization.read")));
-            // Then
-            Assertions.assertThat(failure).isInstanceOf(JwtException.class);
-            Assertions.assertThat(redirected.get()).isZero();
         } finally {
             server.stop(0);
         }
+        // Then
+        Assertions.assertThat(failure).isInstanceOf(JwtException.class);
+        Assertions.assertThat(redirected.get()).isZero();
     }
 
     private static String jwks(KeyPair pair, String keyId) {

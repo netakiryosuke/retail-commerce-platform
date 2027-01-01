@@ -280,6 +280,9 @@ class InventoryTest {
                         List.of(new InventoryReservationLine(SKU_ID, 2)), NOW.plusSeconds(900))).toList();
         InventoryReservation maximumHold = reservation(InventoryReservationState.COMMITTED,
                 List.of(new InventoryReservationLine(SKU_ID, maximum)), NOW.plusSeconds(900));
+        List<InventoryReservation> overflowing = IntStream.range(0, 1025)
+                .mapToObj(index -> reservation(InventoryReservationState.COMMITTED,
+                        List.of(new InventoryReservationLine(SKU_ID, maximum)), NOW.plusSeconds(900))).toList();
 
         // When
         Inventory evaluated = raw.evaluate(many, NOW);
@@ -288,8 +291,10 @@ class InventoryTest {
         Assertions.assertThat(evaluated.effectiveReserved()).isEqualTo(2000);
         Assertions.assertThat(evaluated.available()).isEqualTo(maximum - 2000);
         Assertions.assertThat(raw.evaluate(List.of(maximumHold), NOW).effectiveReserved()).isEqualTo(maximum);
-        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
-                raw.evaluate(List.of(maximumHold, many.getFirst()), NOW));
+        Assertions.assertThatThrownBy(() -> raw.evaluate(List.of(maximumHold, many.getFirst()), NOW))
+                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> raw.evaluate(overflowing, NOW))
+                .isInstanceOf(ArithmeticException.class);
     }
 
     private InventoryReservation reservation(InventoryReservationState state, List<InventoryReservationLine> lines,

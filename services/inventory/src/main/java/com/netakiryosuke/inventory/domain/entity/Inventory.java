@@ -4,7 +4,6 @@ import com.netakiryosuke.inventory.domain.InventoryLimits;
 import com.netakiryosuke.inventory.domain.validation.DomainValidator;
 import com.netakiryosuke.inventory.domain.valueobject.InventoryAdjustmentKind;
 import com.netakiryosuke.inventory.domain.valueobject.InventoryAvailability;
-import com.netakiryosuke.inventory.domain.valueobject.InventoryReservationLine;
 import com.netakiryosuke.inventory.domain.valueobject.ReservationId;
 import com.netakiryosuke.inventory.domain.valueobject.SkuId;
 import jakarta.validation.Valid;
@@ -69,9 +68,8 @@ public record Inventory(
 
     public Inventory evaluate(List<InventoryReservation> reservations, Instant evaluationTime) {
         Objects.requireNonNull(evaluationTime);
-        if (evaluationTime.getNano() % 1_000 != 0
-                || (evaluatedAt != null && evaluationTime.isBefore(evaluatedAt))) {
-            throw new IllegalArgumentException("Invalid inventory evaluation time");
+        if (evaluatedAt != null && evaluationTime.isBefore(evaluatedAt)) {
+            throw new IllegalArgumentException("Inventory evaluation time cannot move backwards");
         }
         Objects.requireNonNull(reservations);
         Set<ReservationId> reservationIds = new HashSet<>();
@@ -80,17 +78,7 @@ public record Inventory(
             if (reservation == null || !reservationIds.add(reservation.id())) {
                 throw new IllegalArgumentException("Invalid or duplicate inventory reservation");
             }
-            InventoryReservation evaluated = reservation.evaluate(evaluationTime);
-            if (evaluated.holdsStock()) {
-                for (InventoryReservationLine line : evaluated.lines()) {
-                    if (skuId.equals(line.skuId())) {
-                        reserved = Math.addExact(reserved, line.quantity());
-                        if (reserved > onHand) {
-                            throw new IllegalArgumentException("Reserved quantity exceeds stock");
-                        }
-                    }
-                }
-            }
+            reserved = Math.addExact(reserved, reservation.evaluate(evaluationTime).effectiveReservedQuantity(skuId));
         }
         return new Inventory(skuId, onHand, reserved, version, updatedAt, evaluationTime);
     }

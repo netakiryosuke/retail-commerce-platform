@@ -47,10 +47,13 @@
 | 2 | `color` | 文字列 / null | 任意 | 色（任意） |
 | 3 | `size` | 文字列 / null | 任意 | サイズ（任意） |
 | 4 | `taxClassificationId` | 文字列 | 任意、uuid | 税分類ID |
-| 5 | `standardPriceYen` | 整数 | 任意、int64、0以上、9007199254740991以下 | 標準価格（整数円） |
-| 6 | `standardPriceType` | 文字列 | 任意、`INCLUSIVE` / `EXCLUSIVE` | 内税／外税 |
-| 7 | `pointEarnAllowed` | 真偽値 | 任意 | 共通契約上ポイント付与可 |
-| 8 | `pointRedeemAllowed` | 真偽値 | 任意 | 共通契約上ポイント利用可 |
+| 5 | `standardPrice` | オブジェクト | 任意、オブジェクト、null不可、1項目以上 | 標準価格VO |
+| 6 | `standardPrice.yen` | 整数 | 任意、null不可、int64、0以上、9007199254740991以下 | 標準価格（整数円） |
+| 7 | `standardPrice.type` | 文字列 | 任意、null不可、`INCLUSIVE` / `EXCLUSIVE` | 内税／外税 |
+| 8 | `pointEarnAllowed` | 真偽値 | 任意 | 共通契約上ポイント付与可 |
+| 9 | `pointRedeemAllowed` | 真偽値 | 任意 | 共通契約上ポイント利用可 |
+
+`standardPrice` の一部更新は省略された子属性を現在値から継承する。オブジェクトまたは `yen/type` の明示nullと空オブジェクトは拒否。`jan/color/size` の明示nullによる消去は従来どおり許可し、所属商品ID・SKU ID・コード・状態・版・時刻の上書きは禁止。
 
 #### リクエスト例
 
@@ -60,8 +63,10 @@
   "color": null,
   "size": null,
   "taxClassificationId": "44444444-4444-4444-8444-444444444444",
-  "standardPriceYen": 1000,
-  "standardPriceType": "INCLUSIVE",
+  "standardPrice": {
+    "yen": 1000,
+    "type": "INCLUSIVE"
+  },
   "pointEarnAllowed": true,
   "pointRedeemAllowed": true
 }
@@ -80,18 +85,20 @@
 | | 項目名 | 型 | 説明 |
 | --- | --- | --- | --- |
 | 1 | `id` | 文字列 | サーバー生成内部ID、必須、uuid |
-| 2 | `version` | 整数 | リソース版、必須、int64、0以上 |
-| 3 | `updatedAt` | 文字列 | サーバー更新時刻、必須、date-time |
-| 4 | `code` | 文字列 | 業務コード（不変）、必須、最小1文字、最大64文字 |
-| 5 | `jan` | 文字列 / null | JAN（任意）、必須、`^(?:[0-9]{8}\|[0-9]{13})$` |
-| 6 | `color` | 文字列 / null | 色（任意）、必須 |
-| 7 | `size` | 文字列 / null | サイズ（任意）、必須 |
-| 8 | `taxClassificationId` | 文字列 | 税分類ID、必須、uuid |
-| 9 | `standardPriceYen` | 整数 | 標準価格（整数円）、必須、int64、0以上、9007199254740991以下 |
-| 10 | `standardPriceType` | 文字列 | 内税／外税、必須、`INCLUSIVE` / `EXCLUSIVE` |
-| 11 | `pointEarnAllowed` | 真偽値 | 共通契約上ポイント付与可、必須 |
-| 12 | `pointRedeemAllowed` | 真偽値 | 共通契約上ポイント利用可、必須 |
-| 13 | `status` | 文字列 | 状態、必須、`ACTIVE` / `RETIRED` |
+| 2 | `productId` | 文字列 | 所属商品ID、必須、uuid |
+| 3 | `version` | 整数 | リソース版、必須、int64、0以上 |
+| 4 | `updatedAt` | 文字列 | サーバー更新時刻、必須、date-time |
+| 5 | `code` | 文字列 | 業務コード（不変）、必須、最小1文字、最大64文字 |
+| 6 | `jan` | 文字列 / null | JAN（任意）、必須、`^(?:[0-9]{8}\|[0-9]{13})$` |
+| 7 | `color` | 文字列 / null | 色（任意）、必須 |
+| 8 | `size` | 文字列 / null | サイズ（任意）、必須 |
+| 9 | `taxClassificationId` | 文字列 | 税分類ID、必須、uuid |
+| 10 | `standardPrice` | オブジェクト | 必須、オブジェクト |
+| 11 | `standardPrice.yen` | 整数 | 標準価格（整数円）、必須、int64、0以上、9007199254740991以下 |
+| 12 | `standardPrice.type` | 文字列 | 内税／外税、必須、`INCLUSIVE` / `EXCLUSIVE` |
+| 13 | `pointEarnAllowed` | 真偽値 | 共通契約上ポイント付与可、必須 |
+| 14 | `pointRedeemAllowed` | 真偽値 | 共通契約上ポイント利用可、必須 |
+| 15 | `status` | 文字列 | 状態、必須、`ACTIVE` / `RETIRED` |
 
 ### レスポンスステータス
 
@@ -113,6 +120,7 @@
 ```json
 {
   "id": "11111111-1111-4111-8111-111111111111",
+  "productId": "22222222-2222-4222-8222-222222222222",
   "version": 1,
   "updatedAt": "2026-12-30T10:00:00Z",
   "code": "SAMPLE-001",
@@ -120,8 +128,10 @@
   "color": null,
   "size": null,
   "taxClassificationId": "44444444-4444-4444-8444-444444444444",
-  "standardPriceYen": 1000,
-  "standardPriceType": "INCLUSIVE",
+  "standardPrice": {
+    "yen": 1000,
+    "type": "INCLUSIVE"
+  },
   "pointEarnAllowed": true,
   "pointRedeemAllowed": true,
   "status": "ACTIVE"

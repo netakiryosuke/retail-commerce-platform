@@ -13,6 +13,7 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -21,9 +22,6 @@ import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import tools.jackson.databind.json.JsonMapper;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class StaffCostJwtDecoderTest {
     private static final URI ISSUER = URI.create("https://staff-fixture.invalid/realms/staff");
@@ -50,7 +48,7 @@ class StaffCostJwtDecoderTest {
         // When
         // Then
         for (String issuer : invalid) {
-            assertThatThrownBy(() -> StaffCostJwtDecoder.create(URI.create(issuer)))
+            Assertions.assertThatThrownBy(() -> StaffCostJwtDecoder.create(URI.create(issuer)))
                     .isInstanceOf(IllegalArgumentException.class);
         }
     }
@@ -67,12 +65,12 @@ class StaffCostJwtDecoderTest {
         // Then
         Jwt readToken = decoder.decode(read);
         Jwt writeToken = decoder.decode(write);
-        assertThat(readToken.getSubject()).isEqualTo("fixture-subject");
-        assertThat(writeToken.getAudience()).containsExactly("product-api");
-        assertThat(StaffCostClaim.READ.matches(readToken, ISSUER)).isTrue();
-        assertThat(StaffCostClaim.WRITE.matches(readToken, ISSUER)).isFalse();
-        assertThat(StaffCostClaim.WRITE.matches(writeToken, ISSUER)).isTrue();
-        assertThat(StaffCostClaim.READ.matches(writeToken, ISSUER)).isFalse();
+        Assertions.assertThat(readToken.getSubject()).isEqualTo("fixture-subject");
+        Assertions.assertThat(writeToken.getAudience()).containsExactly("product-api");
+        Assertions.assertThat(StaffCostClaim.READ.matches(readToken, ISSUER)).isTrue();
+        Assertions.assertThat(StaffCostClaim.WRITE.matches(readToken, ISSUER)).isFalse();
+        Assertions.assertThat(StaffCostClaim.WRITE.matches(writeToken, ISSUER)).isTrue();
+        Assertions.assertThat(StaffCostClaim.READ.matches(writeToken, ISSUER)).isFalse();
     }
 
     @Test
@@ -86,7 +84,7 @@ class StaffCostJwtDecoderTest {
         // When
         // Then
         for (String token : invalid) {
-            assertThatThrownBy(() -> decoder.decode(token)).isInstanceOf(BadJwtException.class)
+            Assertions.assertThatThrownBy(() -> decoder.decode(token)).isInstanceOf(BadJwtException.class)
                     .hasMessage("Invalid staff access token").hasNoCause();
         }
     }
@@ -113,7 +111,7 @@ class StaffCostJwtDecoderTest {
         // Then
         for (Map<String, Object> overrides : invalid) {
             String token = token(JWSAlgorithm.RS256, key, overrides);
-            assertThatThrownBy(() -> decoder.decode(token)).isInstanceOf(BadJwtException.class)
+            Assertions.assertThatThrownBy(() -> decoder.decode(token)).isInstanceOf(BadJwtException.class)
                     .hasMessage("Invalid staff access token").hasNoCause();
         }
     }

@@ -2412,6 +2412,18 @@
       "approvedAt": "2027-01-01T13:35:53Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/334#issuecomment-8282172995",
       "reason": "#74/#331 JCA provider由来の例外causeに秘密鍵・入力を含み得るため固定の安全な例外に変換し非露出とする。#334承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": ".github/workflows/spring-verify.yml",
+      "target": ".github/workflows/spring-verify.yml",
+      "fingerprint": "cb211cf3ae9b6807efce0642b404c373ffc7d2cd9ea9455a61929a0ce408a4f0",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T14:39:31Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/355#issuecomment-8283393026",
+      "reason": "#53/#353 EC限定の隔離DBロール検証を既存reusable workflowへ追加。既存品質ゲートを維持し、#355承認済み実測指紋のみ。"
     }
   ]
 }

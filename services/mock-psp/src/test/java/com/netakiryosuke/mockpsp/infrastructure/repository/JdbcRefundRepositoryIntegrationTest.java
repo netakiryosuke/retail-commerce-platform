@@ -55,8 +55,8 @@ class JdbcRefundRepositoryIntegrationTest {
         // Given
         transactions.executeWithoutResult(transaction -> {
             try {
-                CaptureId captureId = seedCapture(MERCHANT, OperationState.SUCCEEDED);
-                CaptureId otherCaptureId = seedCapture(OTHER_MERCHANT, OperationState.SUCCEEDED);
+                CaptureId captureId = seedCapture(MERCHANT, OperationState.SUCCEEDED, true);
+                CaptureId otherCaptureId = seedCapture(OTHER_MERCHANT, OperationState.SUCCEEDED, true);
                 MerchantRefundReference reference = new MerchantRefundReference(UUID.randomUUID());
                 Refund pending = seedRefund(captureId, MERCHANT, reference, AMOUNT,
                         OperationState.PENDING, new OperationDecision(OperationOutcome.FAILED, NOW.plusSeconds(1),
@@ -65,6 +65,15 @@ class JdbcRefundRepositoryIntegrationTest {
                         OperationState.SUCCEEDED, new OperationDecision(OperationOutcome.SUCCEEDED, NOW, null));
                 Refund failed = seedRefund(captureId, MERCHANT, new MerchantRefundReference(UUID.randomUUID()), AMOUNT,
                         OperationState.FAILED, new OperationDecision(OperationOutcome.FAILED, NOW, FailureCode.OPERATION_FAILED));
+                CaptureId lateCapture = seedCapture(MERCHANT, OperationState.SUCCEEDED, true);
+                jdbcClient.sql("""
+                        UPDATE mock_psp.captures SET effective_at = :effectiveAt WHERE id = :id
+                        """)
+                        .param("effectiveAt", NOW.plusSeconds(51).atOffset(ZoneOffset.UTC))
+                        .param("id", lateCapture.value())
+                        .update();
+                Refund late = seedRefund(lateCapture, MERCHANT, new MerchantRefundReference(UUID.randomUUID()), AMOUNT,
+                        OperationState.SUCCEEDED, new OperationDecision(OperationOutcome.SUCCEEDED, NOW.plusSeconds(60), null));
                 // When
                 Refund restored = refundRepository.findByMerchantIdAndId(MERCHANT, pending.id()).orElseThrow();
                 // Then
@@ -74,6 +83,9 @@ class JdbcRefundRepositoryIntegrationTest {
                 Assertions.assertThat(refundRepository.findByMerchantIdAndMerchantRefundReference(MERCHANT, reference))
                         .contains(pending);
                 Assertions.assertThat(refundRepository.findByMerchantIdAndId(MERCHANT, failed.id())).contains(failed);
+                Assertions.assertThat(refundRepository.findByMerchantIdAndId(MERCHANT, late.id())).contains(late);
+                Assertions.assertThat(refundRepository.findByMerchantIdAndMerchantRefundReference(
+                        MERCHANT, late.merchantRefundReference())).contains(late);
                 Assertions.assertThat(refundRepository.findByMerchantIdAndMerchantRefundReference(OTHER_MERCHANT, reference))
                         .contains(other);
                 Assertions.assertThat(refundRepository.findByMerchantIdAndId(OTHER_MERCHANT, pending.id())).isEmpty();
@@ -91,9 +103,9 @@ class JdbcRefundRepositoryIntegrationTest {
         // Given
         transactions.executeWithoutResult(transaction -> {
             try {
-                CaptureId captureId = seedCapture(OTHER_MERCHANT, OperationState.SUCCEEDED);
-                CaptureId pendingCaptureId = seedCapture(MERCHANT, OperationState.PENDING);
-                CaptureId succeededCaptureId = seedCapture(MERCHANT, OperationState.SUCCEEDED);
+                CaptureId captureId = seedCapture(OTHER_MERCHANT, OperationState.SUCCEEDED, true);
+                CaptureId pendingCaptureId = seedCapture(MERCHANT, OperationState.PENDING, true);
+                CaptureId succeededCaptureId = seedCapture(MERCHANT, OperationState.SUCCEEDED, true);
                 OperationDecision decision = new OperationDecision(OperationOutcome.SUCCEEDED, NOW, null);
                 Refund wrongMerchant = seedRefund(captureId, MERCHANT, new MerchantRefundReference(UUID.randomUUID()),
                         AMOUNT, OperationState.PENDING, decision);
@@ -113,7 +125,78 @@ class JdbcRefundRepositoryIntegrationTest {
         });
     }
 
-    private CaptureId seedCapture(String merchantId, OperationState state) {
+    @Test
+    @DisplayName("元captureに正規受付証跡がないか受付時刻と与信・結果が矛盾する返金を取得しない")
+    void excludesInvalidCaptureAcceptanceEvidence() {
+        // Given
+        transactions.executeWithoutResult(transaction -> {
+            try {
+                CaptureId missingEvidence = seedCapture(MERCHANT, OperationState.SUCCEEDED, false);
+                CaptureId expiredAcceptance = seedCapture(MERCHANT, OperationState.SUCCEEDED, true);
+                CaptureId amountMismatch = seedCapture(MERCHANT, OperationState.SUCCEEDED, true);
+                CaptureId uncompletedAuthorization = seedCapture(MERCHANT, OperationState.SUCCEEDED, true);
+                CaptureId beforeAuthorization = seedCapture(MERCHANT, OperationState.SUCCEEDED, true);
+                CaptureId afterCapture = seedCapture(MERCHANT, OperationState.SUCCEEDED, true);
+
+                jdbcClient.sql("""
+                        UPDATE mock_psp.captures SET effective_at = :effectiveAt WHERE id = :id
+                        """)
+                        .param("effectiveAt", NOW.plusSeconds(51).atOffset(ZoneOffset.UTC))
+                        .param("id", expiredAcceptance.value())
+                        .update();
+                jdbcClient.sql("""
+                        UPDATE mock_psp.psp_operations SET created_at = :createdAt
+                        WHERE merchant_id = :merchantId AND operation = 'CAPTURE' AND result_ref = :resultRef
+                        """)
+                        .param("createdAt", NOW.plusSeconds(50).atOffset(ZoneOffset.UTC))
+                        .param("merchantId", MERCHANT)
+                        .param("resultRef", expiredAcceptance.value().toString())
+                        .update();
+                jdbcClient.sql("""
+                        UPDATE mock_psp.captures SET amount = 999 WHERE id = :id
+                        """)
+                        .param("id", amountMismatch.value())
+                        .update();
+                jdbcClient.sql("""
+                        UPDATE mock_psp.authorizations SET state = 'AUTHORIZED'
+                        WHERE id = (SELECT authorization_id FROM mock_psp.captures WHERE id = :captureId)
+                        """)
+                        .param("captureId", uncompletedAuthorization.value())
+                        .update();
+                jdbcClient.sql("""
+                        UPDATE mock_psp.psp_operations SET created_at = :createdAt
+                        WHERE merchant_id = :merchantId AND operation = 'CAPTURE' AND result_ref = :resultRef
+                        """)
+                        .param("createdAt", NOW.minusSeconds(11).atOffset(ZoneOffset.UTC))
+                        .param("merchantId", MERCHANT)
+                        .param("resultRef", beforeAuthorization.value().toString())
+                        .update();
+                jdbcClient.sql("""
+                        UPDATE mock_psp.psp_operations SET created_at = :createdAt
+                        WHERE merchant_id = :merchantId AND operation = 'CAPTURE' AND result_ref = :resultRef
+                        """)
+                        .param("createdAt", NOW.plusSeconds(1).atOffset(ZoneOffset.UTC))
+                        .param("merchantId", MERCHANT)
+                        .param("resultRef", afterCapture.value().toString())
+                        .update();
+
+                OperationDecision decision = new OperationDecision(OperationOutcome.SUCCEEDED, NOW.plusSeconds(60), null);
+                // When・Then
+                for (CaptureId captureId : List.of(missingEvidence, expiredAcceptance, amountMismatch,
+                        uncompletedAuthorization, beforeAuthorization, afterCapture)) {
+                    Refund refund = seedRefund(captureId, MERCHANT, new MerchantRefundReference(UUID.randomUUID()),
+                            AMOUNT, OperationState.PENDING, decision);
+                    Assertions.assertThat(refundRepository.findByMerchantIdAndId(MERCHANT, refund.id())).isEmpty();
+                    Assertions.assertThat(refundRepository.findByMerchantIdAndMerchantRefundReference(
+                            MERCHANT, refund.merchantRefundReference())).isEmpty();
+                }
+            } finally {
+                transaction.setRollbackOnly();
+            }
+        });
+    }
+
+    private CaptureId seedCapture(String merchantId, OperationState state, boolean includeCaptureOperation) {
         UUID customerId = UUID.randomUUID();
         UUID methodId = UUID.randomUUID();
         UUID authorizationId = UUID.randomUUID();
@@ -159,6 +242,19 @@ class JdbcRefundRepositoryIntegrationTest {
                 .param("state", state.name())
                 .param("effectiveAt", (state == OperationState.PENDING ? NOW.plusSeconds(1) : NOW).atOffset(ZoneOffset.UTC))
                 .update();
+        if (includeCaptureOperation) {
+            jdbcClient.sql("""
+                    INSERT INTO mock_psp.psp_operations
+                    (merchant_id, operation, key_hash, input_hash, result_ref, created_at)
+                    VALUES (:merchantId, 'CAPTURE', :keyHash, :inputHash, :resultRef, :createdAt)
+                    """)
+                    .param("merchantId", merchantId)
+                    .param("keyHash", captureId.value().toString().replace("-", "").repeat(2))
+                    .param("inputHash", authorizationId.toString().replace("-", "").repeat(2))
+                    .param("resultRef", captureId.value().toString())
+                    .param("createdAt", NOW.atOffset(ZoneOffset.UTC))
+                    .update();
+        }
         return captureId;
     }
 

@@ -35,6 +35,15 @@ public class RefundDao {
                 INNER JOIN mock_psp.authorizations AS authorization_row
                     ON authorization_row.id = capture_row.authorization_id
                     AND authorization_row.merchant_id = refund_row.merchant_id
+                    AND authorization_row.state = 'CAPTURED'
+                    AND authorization_row.amount = capture_row.amount
+                INNER JOIN mock_psp.psp_operations AS capture_operation
+                    ON capture_operation.merchant_id = refund_row.merchant_id
+                    AND capture_operation.operation = 'CAPTURE'
+                    AND capture_operation.result_ref = CAST(capture_row.id AS TEXT)
+                    AND capture_operation.created_at >= authorization_row.effective_at
+                    AND capture_operation.created_at < authorization_row.expires_at
+                    AND capture_operation.created_at <= capture_row.effective_at
                 INNER JOIN mock_psp.payment_methods AS payment_method_row
                     ON payment_method_row.id = authorization_row.method_id
                 INNER JOIN mock_psp.payment_customers AS payment_customer_row
@@ -71,6 +80,15 @@ public class RefundDao {
                 INNER JOIN mock_psp.authorizations AS authorization_row
                     ON authorization_row.id = capture_row.authorization_id
                     AND authorization_row.merchant_id = refund_row.merchant_id
+                    AND authorization_row.state = 'CAPTURED'
+                    AND authorization_row.amount = capture_row.amount
+                INNER JOIN mock_psp.psp_operations AS capture_operation
+                    ON capture_operation.merchant_id = refund_row.merchant_id
+                    AND capture_operation.operation = 'CAPTURE'
+                    AND capture_operation.result_ref = CAST(capture_row.id AS TEXT)
+                    AND capture_operation.created_at >= authorization_row.effective_at
+                    AND capture_operation.created_at < authorization_row.expires_at
+                    AND capture_operation.created_at <= capture_row.effective_at
                 INNER JOIN mock_psp.payment_methods AS payment_method_row
                     ON payment_method_row.id = authorization_row.method_id
                 INNER JOIN mock_psp.payment_customers AS payment_customer_row

@@ -42,6 +42,7 @@ class CoreCostDecoderConfiguration {
     }
 
     private Jwt decode(NimbusJwtDecoder decoder, String token, String issuer) {
+        Jwt verified = decoder.decode(token);
         Map<String, Object> claims;
         try {
             claims = SignedJWT.parse(token).getPayload().toJSONObject();
@@ -51,7 +52,7 @@ class CoreCostDecoderConfiguration {
         if (claims == null || !hasStringClaims(claims, issuer) || !hasNumericDates(claims)) {
             throw new BadJwtException("Invalid M2M claims");
         }
-        return decoder.decode(token);
+        return verified;
     }
 
     private boolean hasStringClaims(Map<String, Object> claims, String issuer) {

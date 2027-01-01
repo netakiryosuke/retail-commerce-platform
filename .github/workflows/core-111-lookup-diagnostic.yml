@@ -1,0 +1,141 @@
+name: Temporary core repository PostgreSQL diagnostic (do not merge)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/core-111-lookup-diagnostic.yml'
+permissions:
+  contents: read
+
+jobs:
+  verify-core-it:
+    if: ${{ github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'wip/dot-111-core-lookup-it-diagnostic-e442' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: services/core
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: e442dd2db8f35fd6a1e113c1e90587fcd993cf2a
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Require exact reviewed source checkout
+        run: test "$(git rev-parse HEAD)" = 'e442dd2db8f35fd6a1e113c1e90587fcd993cf2a'
+      - name: Install Temurin 25.0.5.1+2
+        run: |
+          jdk=$(mktemp -d)
+          curl -fsSL --retry 2 'https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz' -o "$jdk/jdk.tar.gz"
+          echo "760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0  $jdk/jdk.tar.gz" | sha256sum -c
+          tar xzf "$jdk/jdk.tar.gz" -C "$jdk" --strip-components=1
+          echo "JAVA_HOME=$jdk" >> "$GITHUB_ENV"
+          echo "$jdk/bin" >> "$GITHUB_PATH"
+      - name: Run isolated core repository integration tests
+        run: |
+          set +x
+          set -euo pipefail
+          test -z "${DOCKER_HOST:-}${DOCKER_CONTEXT:-}"
+          test "$(docker context inspect default --format '{{.Endpoints.docker.Host}}')" = unix:///var/run/docker.sock
+          test "$(docker context show)" = default
+          owner=$(openssl rand -hex 16)
+          name="core-it-$owner"
+          port=$(python3 - <<'PY'
+          import socket
+          with socket.socket() as listener:
+              listener.bind(("127.0.0.1", 0))
+              print(listener.getsockname()[1])
+          PY
+          )
+          test "$port" != 5432
+          POSTGRES_PASSWORD=$(openssl rand -hex 24)
+          CORE_PASSWORD=$(openssl rand -hex 24)
+          CORE_JDBC_TEST_MARKER=$(openssl rand -hex 32)
+          export POSTGRES_PASSWORD CORE_PASSWORD CORE_JDBC_TEST_MARKER
+          echo "::add-mask::$POSTGRES_PASSWORD"
+          echo "::add-mask::$CORE_PASSWORD"
+          echo "::add-mask::$CORE_JDBC_TEST_MARKER"
+          image=postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+          if docker container inspect "$name" >/dev/null 2>&1; then exit 1; fi
+          container=
+          cleanup() {
+            if [[ "$container" =~ ^[0-9a-f]{64}$ ]] &&
+               test "$(docker inspect -f '{{index .Config.Labels "retail.core.fixture"}}' "$container" 2>/dev/null)" = "$owner"; then
+              docker rm -fv "$container" >/dev/null
+            fi
+          }
+          trap cleanup EXIT
+          container=$(docker run -d --name "$name" --label "retail.core.fixture=$owner" --network host \
+            --tmpfs /var/lib/postgresql/data \
+            --mount "type=bind,source=$PWD/init.sql,target=/docker-entrypoint-initdb.d/01-core.sql,readonly" \
+            -e POSTGRES_DB=core -e POSTGRES_PASSWORD -e CORE_PASSWORD -e "PGPORT=$port" \
+            "$image" postgres -c listen_addresses=127.0.0.1 -c "port=$port")
+          test "$(docker inspect -f '{{index .Config.Labels "retail.core.fixture"}}' "$container")" = "$owner"
+          test "$(docker inspect -f '{{.Config.Image}}' "$container")" = "$image"
+          test "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$container")" = host
+          ready=false
+          for attempt in {1..60}; do
+            if docker exec "$container" pg_isready -h 127.0.0.1 -p "$port" -U postgres -d core >/dev/null 2>&1; then
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+          test "$ready" = true
+          data_dir=$(docker exec "$container" printenv PGDATA)
+          test "$data_dir" = /var/lib/postgresql/data
+          system_id=$(docker exec "$container" sh -ec 'LC_ALL=C pg_controldata "$PGDATA" | sed -n "s/^Database system identifier:[[:space:]]*//p"')
+          [[ "$system_id" =~ ^[0-9]+$ ]]
+          {
+            cat <<'SQL'
+          SELECT 1 / CASE WHEN current_database() = 'core'
+              AND current_user = 'postgres'
+              AND inet_server_addr() = '127.0.0.1'::inet
+              AND inet_server_port() = :'fixture_port'::integer
+              AND current_setting('data_directory') = :'fixture_data_dir'
+              AND (SELECT system_identifier::text FROM pg_control_system()) = :'fixture_system_id'
+              THEN 1 ELSE 0 END;
+          SET ROLE core_app;
+          SET search_path TO core, public;
+          SELECT 1 / CASE WHEN current_user = 'core_app'
+              AND NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = current_user
+                  AND (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls))
+              THEN 1 ELSE 0 END;
+          SQL
+            cat src/main/resources/db/migration/V1__create_service_schema.sql
+            cat src/main/resources/db/migration/V2__create_sales_ledger.sql
+            cat <<'SQL'
+          \getenv fixture_marker CORE_JDBC_TEST_MARKER
+          CREATE TABLE core.persistence_test_marker (token VARCHAR(64) PRIMARY KEY);
+          INSERT INTO core.persistence_test_marker (token) VALUES (:'fixture_marker');
+          SQL
+          } | docker exec -i -e CORE_JDBC_TEST_MARKER "$container" sh -ec '
+            export PGPASSWORD="$POSTGRES_PASSWORD"
+            exec psql -X -h 127.0.0.1 -p "$PGPORT" -U postgres -d core -v ON_ERROR_STOP=1 \
+              -v fixture_port="$1" -v fixture_data_dir="$2" -v fixture_system_id="$3"
+          ' sh "$port" "$data_dir" "$system_id"
+          export CORE_JDBC_TEST_URL="jdbc:postgresql://127.0.0.1:$port/core"
+          export CORE_JDBC_TEST_USER=core_app
+          export CORE_JDBC_TEST_PASSWORD="$CORE_PASSWORD"
+          ./mvnw -B -ntp clean test -Dtest=JdbcSaleDocumentRepositoryIntegrationTest,JdbcReturnDocumentRepositoryIntegrationTest
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree
+          expected = {
+              "JdbcSaleDocumentRepositoryIntegrationTest": 9,
+              "JdbcReturnDocumentRepositoryIntegrationTest": 9,
+          }
+          for name, count in expected.items():
+              report = Path("target/surefire-reports") / (
+                  "TEST-com.netakiryosuke.core.infrastructure.repository." + name + ".xml"
+              )
+              root = ElementTree.parse(report).getroot()
+              assert root.tag == "testsuite"
+              assert root.attrib["tests"] == str(count)
+              assert len(root.findall("testcase")) == count
+              assert all(root.attrib.get(key, "0") == "0" for key in ("failures", "errors", "skipped"))
+              assert all(test.find("skipped") is None and test.find("failure") is None
+                         and test.find("error") is None for test in root.findall("testcase"))
+              print(f"{name}: {count}/{count} PASS")
+          print("Core real PostgreSQL repository integration: 18/18 PASS")
+          PY

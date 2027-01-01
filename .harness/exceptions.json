@@ -2460,6 +2460,18 @@
       "approvedAt": "2027-01-01T16:11:54Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/372#issuecomment-8285214489",
       "reason": "#51/#369 承認済みUC25のPage/Pageable型に必要なBoot管理Spring Data Commons依存1件。#372承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.check-scope-change",
+      "file": "services/inventory/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/executions/migrations/configuration/files",
+      "fingerprint": "07e80113a5f68f369bcd496069a365fef706105bf6d39be48fc5bc31877791ba",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T17:16:16Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/387#issuecomment-8286493801",
+      "reason": "#56/#385 承認済み予約・予約明細V3 migration SQLを既存Harness検査対象に追加。#387承認済み実測指紋のみ。"
     }
   ]
 }

@@ -1,5 +1,6 @@
 package com.netakiryosuke.productmaster.domain.entity;
 
+import com.netakiryosuke.productmaster.domain.validation.ControlCharacterTestValues;
 import com.netakiryosuke.productmaster.domain.valueobject.MasterStatus;
 import com.netakiryosuke.productmaster.domain.valueobject.StandardPrice;
 import com.netakiryosuke.productmaster.domain.valueobject.StandardPriceType;
@@ -303,6 +304,92 @@ class ProductTest {
                 MasterStatus.ACTIVE, 0, NOW, List.of(sku))).isInstanceOf(ConstraintViolationException.class);
         Assertions.assertThatThrownBy(() -> new Product(PRODUCT_ID, "P", "商品", BRAND_ID, null,
                 MasterStatus.ACTIVE, 0, NOW, List.of(sku))).isInstanceOf(ConstraintViolationException.class);
+    }
+
+    @Test
+    @DisplayName("商品コードと名称は新規生成・廃止済み復元の双方でCcを拒否する")
+    void rejectsControlCharactersInCodeAndName() {
+        // Given
+        List<Sku> activeSkus = List.of(sku("SKU-1", null, null, null));
+        List<Sku> retiredSkus = List.of(activeSkus.getFirst().retire(NOW));
+        List<String> values = ControlCharacterTestValues.controlsAtAllPositions();
+
+        // When・Then
+        for (String value : values) {
+            Assertions.assertThatExceptionOfType(ConstraintViolationException.class)
+                    .isThrownBy(() -> new Product(PRODUCT_ID, value, "商品", BRAND_ID, CATEGORY_ID,
+                            MasterStatus.ACTIVE, 0, NOW, activeSkus))
+                    .withMessage("Invalid domain state");
+            Assertions.assertThatExceptionOfType(ConstraintViolationException.class)
+                    .isThrownBy(() -> new Product(PRODUCT_ID, "P", value, BRAND_ID, CATEGORY_ID,
+                            MasterStatus.ACTIVE, 0, NOW, activeSkus))
+                    .withMessage("Invalid domain state");
+            Assertions.assertThatExceptionOfType(ConstraintViolationException.class)
+                    .isThrownBy(() -> new Product(PRODUCT_ID, value, "商品", BRAND_ID, CATEGORY_ID,
+                            MasterStatus.RETIRED, 3, NOW, retiredSkus))
+                    .withMessage("Invalid domain state");
+            Assertions.assertThatExceptionOfType(ConstraintViolationException.class)
+                    .isThrownBy(() -> new Product(PRODUCT_ID, "P", value, BRAND_ID, CATEGORY_ID,
+                            MasterStatus.RETIRED, 3, NOW, retiredSkus))
+                    .withMessage("Invalid domain state");
+        }
+    }
+
+    @Test
+    @DisplayName("商品コードと名称の有効Unicode・長さ・必須制約を維持する")
+    void preservesBusinessTextConstraints() {
+        // Given
+        List<Sku> skus = List.of(sku("SKU-1", null, null, null));
+        String codeBoundary = "𠮷".repeat(64);
+        String nameBoundary = "𠮷".repeat(200);
+        List<String> validValues = ControlCharacterTestValues.permittedValues();
+        List<String> invalidValues = List.of("", " ", "\uD800");
+
+        // When・Then
+        for (String value : validValues) {
+            Product existing = new Product(PRODUCT_ID, value, value, BRAND_ID, CATEGORY_ID,
+                    MasterStatus.ACTIVE, 0, NOW, skus);
+            Assertions.assertThat(existing.code()).isEqualTo(value);
+            Assertions.assertThat(existing.name()).isEqualTo(value);
+        }
+        Product boundary = new Product(PRODUCT_ID, codeBoundary, nameBoundary, BRAND_ID, CATEGORY_ID,
+                MasterStatus.ACTIVE, 0, NOW, skus);
+        Assertions.assertThat(boundary.code()).isEqualTo(codeBoundary);
+        Assertions.assertThat(boundary.name()).isEqualTo(nameBoundary);
+        Assertions.assertThatExceptionOfType(ConstraintViolationException.class)
+                .isThrownBy(() -> new Product(PRODUCT_ID, codeBoundary + "𠮷", nameBoundary,
+                        BRAND_ID, CATEGORY_ID, MasterStatus.ACTIVE, 0, NOW, skus));
+        Assertions.assertThatExceptionOfType(ConstraintViolationException.class)
+                .isThrownBy(() -> new Product(PRODUCT_ID, codeBoundary, nameBoundary + "𠮷",
+                        BRAND_ID, CATEGORY_ID, MasterStatus.ACTIVE, 0, NOW, skus));
+        for (String value : invalidValues) {
+            Assertions.assertThatExceptionOfType(ConstraintViolationException.class)
+                    .isThrownBy(() -> new Product(PRODUCT_ID, value, "商品", BRAND_ID, CATEGORY_ID,
+                            MasterStatus.ACTIVE, 0, NOW, skus));
+            Assertions.assertThatExceptionOfType(ConstraintViolationException.class)
+                    .isThrownBy(() -> new Product(PRODUCT_ID, "P", value, BRAND_ID, CATEGORY_ID,
+                            MasterStatus.ACTIVE, 0, NOW, skus));
+        }
+        Assertions.assertThatExceptionOfType(ConstraintViolationException.class)
+                .isThrownBy(() -> new Product(PRODUCT_ID, null, "商品", BRAND_ID, CATEGORY_ID,
+                        MasterStatus.ACTIVE, 0, NOW, skus));
+        Assertions.assertThatExceptionOfType(ConstraintViolationException.class)
+                .isThrownBy(() -> new Product(PRODUCT_ID, "P", null, BRAND_ID, CATEGORY_ID,
+                        MasterStatus.ACTIVE, 0, NOW, skus));
+    }
+
+    @Test
+    @DisplayName("商品名称のCcを更新時にも拒否し既存名称・版を保持する")
+    void rejectsControlCharactersInNameUpdate() {
+        // Given
+        Product existing = new Product(PRODUCT_ID, "P", "商品", BRAND_ID, CATEGORY_ID,
+                MasterStatus.ACTIVE, 3, NOW, List.of(sku("SKU-1", null, null, null)));
+
+        // When・Then
+        Assertions.assertThatExceptionOfType(ConstraintViolationException.class)
+                .isThrownBy(() -> existing.update("商品\t", BRAND_ID, CATEGORY_ID, NOW));
+        Assertions.assertThat(existing.name()).isEqualTo("商品");
+        Assertions.assertThat(existing.version()).isEqualTo(3);
     }
 
     private static Product product(List<Sku> skus) {

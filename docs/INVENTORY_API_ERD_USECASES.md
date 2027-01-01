@@ -69,6 +69,10 @@ flowchart LR
 
 UC01〜03の `Inventory` は `skuId`, `onHand`, `effectiveReserved`, `version`, `updatedAt`, `evaluatedAt` を持つ在庫スナップショットとし、`available()` は同じ評価から計算する。`updatedAt` は `inventory_balances.updated_at`（残高更新時刻）、`evaluatedAt` は有効引当を集計するサーバーの単一評価時刻。後者は永続列を設けず、同一読取スナップショットの全行で共通、登録時はサーバー採時が両者に一致する。単なる照会や引当の評価では残高の更新時刻を変更しない。HTTPで有効引当合計は `effectiveReserved` とし、Domain全属性と派生 `available` を返す。通常の画面整形はBFFで行い、在庫専用レスポンスDTOを増やさない。UC04の販売可能数は用途限定の `InventoryAvailability`、UC05〜07の調整履歴は `InventoryAdjustment` の全属性を返す。
 
+UC08/09/10/13/14の `InventoryReservation` は同じEntityで保存状態と評価済み状態を扱う（#395 PO合意）。RepositoryはIDで保存済みEntityをそのまま復元し、`evaluatedAt` は未評価（null、永続列なし）。ApplicationServiceは信頼できるサーバーClockのマイクロ秒精度の時刻を1回取得し、`reservation.evaluate(now)` で評価済みEntityを生成する。期限に達したHELDは新しいEntityのstateをEXPIREDとし、元Entity・版・明細は変更しない。評価時刻は初回確保時刻より前または直前の評価より前にはできず、EXPIREDは再評価してもHELDに戻らない。応答は必ず評価済みEntityを返すため、既存の公開ApplicationService署名とHTTPのstate/evaluatedAtの契約は変更しない。未評価Entityでの有効状態判定・延長・正式引当・出荷は禁止する。
+
+GETでは評価済みEntityを保存しない。更新は既存のSKUロック→予約再読取後に同一のサーバー時刻で評価し、延長・正式引当などの成功した業務遷移だけを保存する。読取で導出したEXPIREDはそれだけでDB状態や版を変更する指示ではない。後続の失効確定・解除の永続化は承認済み状態遷移と未決事項の解決に従い、保存版・保存状態の照合を省略しない。
+
 UC03の登録入力は外部の商品所属確認用 `productId` と `skuId` のみ、UC07の調整入力は `skuId/delta/kind/reasonCode` のみ。残高・版・時刻・監査主体はサーバーで確定するため、これらの入力は完成済みDomain Entityとは異なる。UCシグネチャ、認可、数量演算、物理ERDを変更しない。
 
 ## 2. 状態・同時実行

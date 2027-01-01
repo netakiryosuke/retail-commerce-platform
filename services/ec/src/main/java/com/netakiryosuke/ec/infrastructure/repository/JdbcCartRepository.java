@@ -23,7 +23,6 @@ public class JdbcCartRepository implements CartRepository {
 
     @Override
     public Optional<Cart> findById(UUID cartId) {
-        // 残存する明細と親の版を別SELECTで取得すると、変更を跨いだCheckoutの根拠になり得る。
         return jdbcClient
                 .sql("""
                         SELECT

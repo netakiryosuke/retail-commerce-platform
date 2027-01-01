@@ -93,7 +93,7 @@
       <plugin>
         <groupId>io.github.netakiryosuke</groupId>
         <artifactId>spring-api-harness-maven-plugin</artifactId>
-        <version>0.6.0</version>
+        <version>0.7.0</version>
         <configuration>
           <requireSpringBootManagement>true</requireSpringBootManagement>
           <sqlDialect>postgres</sqlDialect>
@@ -133,6 +133,7 @@
               <resourceSet>sql</resourceSet>
               <files>
                 <file>src/main/resources/db/migration/V1__create_service_schema.sql</file>
+                <file>src/main/resources/db/migration/V2__create_point_account_ledger.sql</file>
               </files>
             </configuration>
           </execution>

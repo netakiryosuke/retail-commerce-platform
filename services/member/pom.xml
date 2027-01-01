@@ -13,8 +13,17 @@
   </properties>
   <dependencies>
     <dependency>
+      <groupId>com.github.f4b6a3</groupId>
+      <artifactId>uuid-creator</artifactId>
+      <version>6.1.1</version>
+    </dependency>
+    <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-webmvc</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
     </dependency>
     <dependency>
       <groupId>org.springframework.boot</groupId>
@@ -93,7 +102,7 @@
       <plugin>
         <groupId>io.github.netakiryosuke</groupId>
         <artifactId>spring-api-harness-maven-plugin</artifactId>
-        <version>0.6.0</version>
+        <version>0.7.0</version>
         <configuration>
           <requireSpringBootManagement>true</requireSpringBootManagement>
           <sqlDialect>postgres</sqlDialect>

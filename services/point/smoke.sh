@@ -23,32 +23,140 @@ for name, directory, pattern in [
         raise SystemExit(f"{name} の検査対象を確認してください: {sorted(files ^ configured)}")
 PY
 
-export COMPOSE_PROJECT_NAME="point-check-$(openssl rand -hex 6)"
+export COMPOSE_PROJECT_NAME="point-check-$(openssl rand -hex 16)"
+[[ "$COMPOSE_PROJECT_NAME" =~ ^point-check-[0-9a-f]{32}$ ]]
 export POINT_PORT=0
 export COMPOSE_FILE=compose.yaml
+compose=(docker compose -f "$COMPOSE_FILE" -p "$COMPOSE_PROJECT_NAME")
 DB_ADMIN_PASSWORD=$(openssl rand -hex 24)
 POINT_PASSWORD=$(openssl rand -hex 24)
 export DB_ADMIN_PASSWORD POINT_PASSWORD
-docker compose config --quiet
-trap 'docker compose down -v' EXIT
-docker compose up -d --wait --wait-timeout 180
-url="http://$(docker compose port point 8080)"
+"${compose[@]}" config --quiet
+# 同名の未ラベルvolume/networkもComposeが採用するため、ラベルと実名の両方を確認する。
+project_label="com.docker.compose.project=$COMPOSE_PROJECT_NAME"
+volume_name="${COMPOSE_PROJECT_NAME}_data"
+network_name="${COMPOSE_PROJECT_NAME}_default"
+container_names() {
+  docker ps -a --format '{{.Names}}'
+}
+expected_container_names=(
+  "${COMPOSE_PROJECT_NAME}-db-1"
+  "${COMPOSE_PROJECT_NAME}-point-1"
+  "${COMPOSE_PROJECT_NAME}_db_1"
+  "${COMPOSE_PROJECT_NAME}_point_1"
+)
+existing_containers=$(docker ps -aq --filter "label=$project_label")
+existing_volumes=$(docker volume ls -q --filter "label=$project_label")
+existing_networks=$(docker network ls -q --filter "label=$project_label")
+existing_container_names=$(container_names)
+existing_volume_names=$(docker volume ls --format '{{.Name}}')
+existing_network_names=$(docker network ls --format '{{.Name}}')
+if [[ -n "$existing_containers$existing_volumes$existing_networks" ]] ||
+   grep -Fxq "$volume_name" <<< "$existing_volume_names" ||
+   grep -Fxq "$network_name" <<< "$existing_network_names"; then
+  echo '既存Composeリソースとの衝突を検出したため中止します。' >&2
+  exit 1
+fi
+for container_name in "${expected_container_names[@]}"; do
+  if grep -Fxq "$container_name" <<< "$existing_container_names"; then
+    echo '既存Composeコンテナとの衝突を検出したため中止します。' >&2
+    exit 1
+  fi
+done
+
+# 起動後と破棄前の双方で、実名が存在する場合はこのprojectの所有ラベルを要求する。
+verify_project_ownership() {
+  local names labels container_name expected_service
+  names=$(docker volume ls --format '{{.Name}}') || return 1
+  if grep -Fxq "$volume_name" <<< "$names"; then
+    labels=$(docker volume inspect -f '{{index .Labels "com.docker.compose.project"}}:{{index .Labels "com.docker.compose.volume"}}' "$volume_name") || return 1
+    [[ "$labels" == "$COMPOSE_PROJECT_NAME:data" ]] || return 1
+  fi
+  names=$(docker network ls --format '{{.Name}}') || return 1
+  if grep -Fxq "$network_name" <<< "$names"; then
+    labels=$(docker network inspect -f '{{index .Labels "com.docker.compose.project"}}:{{index .Labels "com.docker.compose.network"}}' "$network_name") || return 1
+    [[ "$labels" == "$COMPOSE_PROJECT_NAME:default" ]] || return 1
+  fi
+  names=$(container_names) || return 1
+  for container_name in "${expected_container_names[@]}"; do
+    if grep -Fxq "$container_name" <<< "$names"; then
+      if [[ "$container_name" == *-db-1 || "$container_name" == *_db_1 ]]; then
+        expected_service=db
+      else
+        expected_service=point
+      fi
+      labels=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}:{{index .Config.Labels "com.docker.compose.service"}}' "$container_name") || return 1
+      [[ "$labels" == "$COMPOSE_PROJECT_NAME:$expected_service" ]] || return 1
+    fi
+  done
+}
+cleanup() {
+  if ! verify_project_ownership; then
+    echo 'Compose所有ラベルを確認できないため、破棄を中止します。' >&2
+    exit 1
+  fi
+  "${compose[@]}" down -v
+}
+trap cleanup EXIT
+"${compose[@]}" up -d --wait --wait-timeout 180
+verify_project_ownership
+url="http://$("${compose[@]}" port point 8080)"
 echo '専用DBへの接続と初回マイグレーションが成功し、状態だけを返す'
 test "$(curl -fsS "$url/actuator/health")" = '{"status":"UP"}'
 test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/actuator/env")" = 404
-test "$(docker inspect -f '{{len .HostConfig.PortBindings}}' "$(docker compose ps -q db)")" = 0
+test "$(docker inspect -f '{{len .HostConfig.PortBindings}}' "$("${compose[@]}" ps -q db)")" = 0
 check_database() {
-  docker compose exec -T db sh -c 'PGPASSWORD="$POINT_PASSWORD" psql -h 127.0.0.1 -U point_app -d point -Atc "$1"' check "
+  "${compose[@]}" exec -T db sh -c 'PGPASSWORD="$POINT_PASSWORD" psql -h 127.0.0.1 -U point_app -d point -Atc "$1"' check "
     SELECT COUNT(*) FROM public.flyway_schema_history
-    WHERE version = '1' AND success AND installed_by = current_user
+    WHERE ((version = '1' AND script = 'V1__create_service_schema.sql')
+        OR (version = '2' AND script = 'V2__create_point_account_ledger.sql'))
+      AND success AND installed_by = current_user
       AND current_database() = 'point' AND current_schema() = 'point'
-      AND NOT (SELECT rolsuper OR rolcreatedb OR rolcreaterole FROM pg_roles WHERE rolname = current_user)
-  " | grep -qx 1
+      AND NOT (SELECT rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls FROM pg_roles WHERE rolname = current_user)
+  " | grep -qx 2
 }
 check_database
-test "$(docker inspect -f '{{with index .HostConfig.PortBindings "8080/tcp"}}{{(index . 0).HostIp}}{{end}}' "$(docker compose ps -q point)")" = 127.0.0.1
+# CIのLinux runnerから隔離Composeネットワークへ接続し、DBをホストへ公開せずJDBCを試験する。
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+  db_address=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$("${compose[@]}" ps -q db)")
+  [[ "$db_address" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
+  db_marker=$(openssl rand -hex 32)
+  [[ "$db_marker" =~ ^[0-9a-f]{64}$ ]]
+  # 接続先がこの使い捨てDBであることをJDBC側の各接続で確認するための目印。
+  verify_project_ownership
+  "${compose[@]}" exec -T db sh -c 'PGPASSWORD="$POINT_PASSWORD" psql -X -q -h 127.0.0.1 -v ON_ERROR_STOP=1 -v marker="$1" -U point_app -d point' check "$db_marker" <<'SQL'
+BEGIN;
+DO $point_fixture_guard$
+BEGIN
+    IF (
+        current_user = 'point_app' AND current_database() = 'point' AND current_schema() = 'point'
+        AND inet_server_addr() = CAST('127.0.0.1' AS inet) AND inet_server_port() = 5432
+        AND NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = current_user AND
+            (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls))
+        AND (SELECT COUNT(*) FROM public.flyway_schema_history
+             WHERE ((version = '1' AND script = 'V1__create_service_schema.sql')
+                 OR (version = '2' AND script = 'V2__create_point_account_ledger.sql'))
+             AND success AND installed_by = current_user) = 2
+    ) IS NOT TRUE THEN
+        RAISE EXCEPTION 'Disposable point fixture identity not verified';
+    END IF;
+END;
+$point_fixture_guard$;
+CREATE TABLE point.persistence_test_marker (
+    token VARCHAR(64) PRIMARY KEY CHECK (token ~ '^[0-9a-f]{64}$')
+);
+INSERT INTO point.persistence_test_marker (token) VALUES (:'marker');
+COMMIT;
+SQL
+  POINT_JDBC_TEST_URL="jdbc:postgresql://$db_address:5432/point" \
+    POINT_JDBC_TEST_USER=point_app \
+    POINT_JDBC_TEST_PASSWORD="$POINT_PASSWORD" \
+    POINT_JDBC_TEST_MARKER="$db_marker" \
+    ./mvnw -B -ntp -Dtest=JdbcPointMutationRepositoryIntegrationTest test
+fi
+test "$(docker inspect -f '{{with index .HostConfig.PortBindings "8080/tcp"}}{{(index . 0).HostIp}}{{end}}' "$("${compose[@]}" ps -q point)")" = 127.0.0.1
 echo 'DB停止時は503になり、DBのみ再起動してアプリを再起動せず復旧する'
-application_container=$(docker compose ps -q point)
+application_container=$("${compose[@]}" ps -q point)
 application_started=$(docker inspect -f '{{.State.StartedAt}}' "$application_container")
 wait_for_health() {
   local expected_code=$1 expected_body=$2
@@ -65,15 +173,15 @@ wait_for_health() {
   rm -f "$response_file"
   return 1
 }
-docker compose stop db
+"${compose[@]}" stop db
 wait_for_health 503 '{"status":"DOWN"}'
-docker compose start db
+"${compose[@]}" start db
 wait_for_health 200 '{"status":"UP"}'
-test "$(docker compose ps -q point)" = "$application_container"
+test "$("${compose[@]}" ps -q point)" = "$application_container"
 test "$(docker inspect -f '{{.State.StartedAt}}' "$application_container")" = "$application_started"
 check_database
-docker compose restart point
-docker compose up -d --wait --wait-timeout 180
-url="http://$(docker compose port point 8080)"
+"${compose[@]}" restart point
+"${compose[@]}" up -d --wait --wait-timeout 180
+url="http://$("${compose[@]}" port point 8080)"
 test "$(curl -fsS "$url/actuator/health")" = '{"status":"UP"}'
 check_database

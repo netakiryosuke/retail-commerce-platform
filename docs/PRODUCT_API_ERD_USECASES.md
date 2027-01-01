@@ -113,11 +113,23 @@ flowchart LR
 | 32 | 同上 | SkuCost register(SkuCost skuCost, IdempotencyKey idempotencyKey) | 税抜整数円、期間重複拒否 |
 | 33 | 同上 | SkuCost updateFuture(SkuCost skuCost, long expectedVersion, IdempotencyKey idempotencyKey) | 将来版のみ、採用済み版不変 |
 
+### SKUのDomain対応とHTTP表現（#250）
+
+SKUレスポンスは `Sku` の全業務属性を返し、単体・Product内の埋込みとも所属 `productId` を必須とする。既存の `standardPriceYen` / `standardPriceType` は Domain `StandardPrice(yen,type)` と同じ `standardPrice` オブジェクトに統一。商品登録時の初期SKUと子SKU追加にもこのVOを使用し、ID・親商品ID・状態・版・時刻はサーバー確定のため入力に含めない。子SKUのMerge Patchでは `standardPrice` の `yen/type` を省略時は保持し、明示的null・空オブジェクトは禁止。許可された子属性だけを現Domain候補に反映し、既存のBean Validation・所属・版・親ロック・冪等性を維持。`jan/color/size` の明示nullは従来どおり。Product自体のPATCHでSKUを一括置換しない。
+
+この契約は未実装のHTTP表現のみ。SKU原価の秘匿・用途別権限、実DBの価格2列、CSV標準列・論理レプリケーションは変更しない。EC管理BFF・在庫SKU所属照会等の後続利用側は承認後の新契約で実装する。
+
 Product登録のHTTP bodyにクライアント由来ID/版/監査時刻を含めない。Controllerは登録候補からDomain生成に必要な値へmappingし、サーバーがID/時刻を割当（Domain invariantを守る）。同様に他Aggregateでサーバー管理の項目はAPI inputに持たせない。PATCHはapplication/merge-patch+json、商品SKU配列全体を置き換えるPATCHは不可。SKUの追加・変更・廃止はProductの子URIに対する操作として同じ集約ロックで排他。PATCH/DELETEのIf-Matchは対象SKU自身の版、Product.versionも更新。POST追加はproduct親のロック・状態確認と冪等キーで排他。参照変更と有効状態の再確認は同じ短いTX。原価APIにはProduct DTOや顧客向け情報を混在させない。ProductのGETでSKUを埋込み取得する。在庫基盤のSKU登録（#118）に限り、専用M2M権限 inventory.product.read を子SKUのGETに付与して productId/skuIdの存在と所属を確認する。原価・その他マスタ検索/変更は許可せず、在庫で保持するのはSKU IDのみ。SKUの子GETは、POSTのLocation解決・単一SKU管理時のETag取得のために提供する（独立のSKU集約/別の上位コレクションは作らない）。
 
 ## 3. HTTP API定義
 
-役割はpathで分けず、用途別scope/roleと対象認可。各権限の実名は実装でKeycloak staff client/audienceと合意し固定。文書一覧は各操作の[API定義書](api/product/README.md)。GETは0始まりpage/size、最大100、許可されたキーの安定sort（初期は業務コード＋ID、期間版は有効開始＋ID）。POSTは201/Location、PATCHは200/ETag、DELETEは204論理削除。409参照状態/重複/版競合、412 If-Match不一致、422入力・業務不変条件、401/403、依存障害503。
+役割はpathで分けず、用途別scope/roleと対象認可。#284 の [M2M 共通認証契約](ARCHITECTURE.md#m2m-共通認証契約284) に従い、既存 API 定義の操作権限と以下の主体ごとの検証を組み合わせる。
+
+- スタッフ：staff Realm の EC 管理 BFF 専用 confidential client `admin` を使用し、`member-admin` を流用しない。Authorization Code + PKCE、既存 staff と同じ必須 MFA。商品 API の単一 audience `product-api`、署名済み `azp` の `admin`、`resource_access.product-api.roles` の対象操作 role を照合する。原価閲覧（UC29/30）は `product.cost.read`、原価登録・将来版更新（UC32/33）は `product.cost.write`。原価等の機微操作では現行権限と MFA の確認を Security Filter 内で完了し、確認不能なら拒否し、確認成功時のみ ApplicationService/業務 TX へ進める。Method Security による操作権限と業務上の対象認可も維持する。
+- 基幹：`m2m` Realm の Client Credentials 専用 `core-product-cost`、単一 audience `product-internal`、署名済み azp/sub の登録組と完全一致 `core.cost.read` のみで UC31 の厳格一括照会を認可する。UC29/30 の通常閲覧や UC32/33 の変更、他の商品 API には使用不可。最大5分の短命 access token と緊急 allowlist 失効を用い、毎要求の introspection は行わない。
+- 顧客 Realm、他 issuer/client/subject/audience、他用途の M2M、staff token の UC31 への転用、M2M token の staff 操作への転用、混合 audience を拒否する。既存の在庫 M2M の子SKU存在・所属確認（`inventory.product.read`）は変更せず、その具体的な client 設定は個別設計で確定する。商品・在庫・EC の複数 API 用 token 取得・保管は #63 の後続設計で扱う。実 Keycloak の正例と誤 claim、role/scope、期限、鍵 rotation、失効の負例を検証し、認可失敗時に原価を読み出さない。
+
+文書一覧は各操作の[API定義書](api/product/README.md)。GETは0始まりpage/size、最大100、許可されたキーの安定sort（初期は業務コード＋ID、期間版は有効開始＋ID）。POSTは201/Location、PATCHは200/ETag、DELETEは204論理削除。409参照状態/重複/版競合、412 If-Match不一致、422入力・業務不変条件、401/403、依存障害503。
 
 | リソース | HTTP操作 | 備考 |
 |---|---|---|

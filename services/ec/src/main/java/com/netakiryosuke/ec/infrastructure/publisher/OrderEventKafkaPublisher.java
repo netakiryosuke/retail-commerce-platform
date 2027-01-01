@@ -28,7 +28,6 @@ public class OrderEventKafkaPublisher {
             Thread.currentThread().interrupt();
             return false;
         } catch (ExecutionException | TimeoutException | RuntimeException exception) {
-            // 送信結果不明を含め、元レコードを再送する。例外に生ペイロードが含まれ得るため記録しない。
             return false;
         }
     }

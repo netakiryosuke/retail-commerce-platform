@@ -65,6 +65,12 @@ flowchart LR
 
 在庫登録時の商品SKU存在確認は用途限定商品マスタAPI GET /products/{productId}/skus/{skuId}（承認済み#116のSKU照会に用途限定の inventory.product.read M2M権限、原価/価格管理権限なし）をDB TX外で実施。登録入力のproductIdはSKUの所属照合用で、在庫の正本キーはSKU IDのみ。未知・所属不一致SKUには登録不可、販売可否自体はECが商品マスタの最新公開情報・掲載状態を検証。登録済みSKUの在庫を商品廃止で破壊しない。ECが指定するcheckout/order/shipment/return IDは認可されたEC backendの永続参照。顧客データ・価格・原価は保持しない。
 
+### 1.1 在庫DomainとHTTP表現（#250）
+
+UC01〜03の `Inventory` は `skuId`, `onHand`, `effectiveReserved`, `version`, `updatedAt`, `evaluatedAt` を持つ在庫スナップショットとし、`available()` は同じ評価から計算する。`updatedAt` は `inventory_balances.updated_at`（残高更新時刻）、`evaluatedAt` は有効引当を集計するサーバーの単一評価時刻。後者は永続列を設けず、同一読取スナップショットの全行で共通、登録時はサーバー採時が両者に一致する。単なる照会や引当の評価では残高の更新時刻を変更しない。HTTPで有効引当合計は `effectiveReserved` とし、Domain全属性と派生 `available` を返す。通常の画面整形はBFFで行い、在庫専用レスポンスDTOを増やさない。UC04の販売可能数は用途限定の `InventoryAvailability`、UC05〜07の調整履歴は `InventoryAdjustment` の全属性を返す。
+
+UC03の登録入力は外部の商品所属確認用 `productId` と `skuId` のみ、UC07の調整入力は `skuId/delta/kind/reasonCode` のみ。残高・版・時刻・監査主体はサーバーで確定するため、これらの入力は完成済みDomain Entityとは異なる。UCシグネチャ、認可、数量演算、物理ERDを変更しない。
+
 ## 2. 状態・同時実行
 
 実在庫 onHand >=0、effectiveReserved = 現時点における有効な HELD（expiresAt>now）＋COMMITTED の明細数量集計、available=onHand−effectiveReserved >=0。実在庫だけをSKU行に保持、引当済数と販売可能数は予約から導出し二重正本にしない。GETは一貫したスナップショット・1つの現在時刻で評価、期限経過HeldはEXPIREDと表示する（読取で状態変更・履歴追記しない）。予約への次の書込でEXPIREDを確定し、失効履歴を追記可。期限を過ぎた予約を再利用せず、期限切れ処理の遅延でも在庫販売を妨げない。常駐在庫ジョブなし。集計負荷が顕在化した場合のみ永続カウンタの導入を再設計する。
@@ -186,12 +192,12 @@ erDiagram
 
 ### 3.1 API・Domain・DBの型と制約（#131/#143）
 
-既存OpenAPIの範囲を明記する。新しいAPIフィールドやJSON/HTTP契約、業務制約は追加しない。APIの `id`、`delta`、`kind`、`lines`、`attemptId` 等はControllerで上記Java引数に対応させる。
+OpenAPIの型と制約を明記する。#250で見直したUC01〜03の在庫レスポンスを除き、既存のJSON/HTTP契約・業務制約を変更しない。APIの `id`、`delta`、`kind`、`lines`、`attemptId` 等はControllerで上記Java引数に対応させる。
 
 | 対象 | API・Domain | 物理型・制約 |
 |---|---|---|
 | SKU、商品、調整、予約、Checkout、注文、決済試行、延長、出荷、返品ID | OpenAPI UUID、対応する型付きID（内部UUIDはNotNull、任意の注文IDは明示的に任意） | 保存対象はUUID、PK/FK/一意/NULLは上記。商品IDは登録時の照合入力のみ、外部IDにサービス間FKを付けない |
-| onHand、resultingOnHand、reserved、available、version、quantity、delta | Java long/Long。JSON安全整数上限 M=9,007,199,254,740,991、残高/派生数/版0〜M、数量1〜M、delta −M〜M・非0（入荷は正）。制約例 @PositiveOrZero/@Positive、@Min/@Max、相関はDomain | BIGINT。保存対象は対応範囲CHECK、delta非0・入荷正CHECK、加減算・集計時にも上限/overflow検証。reserved/availableは派生値で列追加なし |
+| onHand、resultingOnHand、effectiveReserved、available、version、quantity、delta | Java long/Long。JSON安全整数上限 M=9,007,199,254,740,991、残高/派生数/版0〜M、数量1〜M、delta −M〜M・非0（入荷は正）。制約例 @PositiveOrZero/@Positive、@Min/@Max、相関はDomain | BIGINT。保存対象は対応範囲CHECK、delta非0・入荷正CHECK、加減算・集計時にも上限/overflow検証。effectiveReserved/availableは派生値で列追加なし |
 | reasonCode、actorRef | 1〜128 Unicodeコードポイント（OpenAPI minLength/maxLength）。reasonCodeは既存の運用理由コード、actorRefは検証済み主体から作成しクライアント入力にしない | `inventory_adjustments.reason_code` / `actor_ref` VARCHAR(128)、CHECK(char_length(...) >= 1) |
 | kind、state、releaseReason | Enum、許可値はOpenAPI通り。kind=RECEIPT/CORRECTION、state=HELD/COMMITTED/RELEASED/SHIPPED/EXPIRED、releaseReason=PRE_ORDER_COMPENSATION/ORDER_CANCELLED（解除時のみ必須） | VARCHAR(16)/VARCHAR(16)/VARCHAR(32)、許可値CHECK。将来値を無制限に受け入れない |
 | Idempotency-Key | HTTP必須、16〜128文字（既存OpenAPI）、DomainのIdempotencyKeyで再検証。元の値を短縮・正規化して別キーへ変換しない | 生キーの列なし。key_hash/input_hashはSHA-256の小文字16進64文字、VARCHAR(64)＋完全一致形式CHECK |

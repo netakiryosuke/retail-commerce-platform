@@ -10,6 +10,6 @@ python3 services/ec/src/test/resources/replica-partial/run.py /path/to/postgresq
 
 sourceの承認済み公開7表のみ、列を明示したpublicationを作り、logical slotを先に作成してから `create_slot=false` のsubscriptionを開始する。初期copy、INSERT/UPDATE/DELETE（試験データのみ）、停止・再開・追いつき、クラスタ再起動後の継続同期、private3表不在・replicatorの公開7表SELECTのみ及びprivate読取拒否・EC runtimeのsource接続拒否とsubscriber書込拒否を検証する。すべて合成値であり、本番ロール/ACL/設定の決定ではない。
 
-tax_ratesとreplication_heartbeatsは現在mainの実V4/V5を使用し、他5表と同様に初期copy・I/U/D・停止復旧を照合する。heartbeatのstream・watermark・時刻更新は任意の合成試験値のみ（運用job、周期、生成方式、鮮度閾値ではない）。新表は既定でsource app/cleanup権限なし、試験専用replicatorに必要なSELECTのみ付与して検査する。運用DDL・実資格情報・運用権限、AWS/RDS、既存DB/role/volume/ネットワーク、CI/POM/台帳は対象外。この実試験だけで#53の完了とはしない。互換性のため旧ディレクトリ名 replica-partial は維持する。
+tax_ratesとreplication_heartbeatsは現在mainの実V4/V5を使用し、他5表と同様に初期copy・I/U/D・停止復旧を照合する。heartbeatのstream・watermark・時刻更新は任意の合成試験値のみ（運用job、周期、生成方式、鮮度閾値ではない）。replication_heartbeatsは既定でsource app/cleanup権限なし、試験専用replicatorに必要なSELECTのみ付与して検査する。運用DDL・実資格情報・運用権限、AWS/RDS、既存DB/role/volume/ネットワーク、CI/POM/台帳は対象外。この実試験だけで#53の完了とはしない。互換性のため旧ディレクトリ名 replica-partial は維持する。
 
 終了時は試験専用subscriptionとslotを外し、新規クラスタだけ停止・破棄する。所有情報が一致しない場合は削除せず失敗する。通常DBや既存クラスタの接続先を指定しない。

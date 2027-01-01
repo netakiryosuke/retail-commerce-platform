@@ -84,8 +84,8 @@ public record Product(
 
     public Product addSku(Sku sku, Instant now) {
         requireActive();
-        if (sku.status() != MasterStatus.ACTIVE) {
-            throw new IllegalArgumentException("New SKU must be active");
+        if (sku.status() != MasterStatus.ACTIVE || sku.version() != 0) {
+            throw new IllegalArgumentException("New SKU must be active with its initial version");
         }
         List<Sku> updatedSkus = new ArrayList<>(skus);
         updatedSkus.add(sku);

@@ -221,8 +221,10 @@ erDiagram
     varchar(64) operation PK
     varchar(64) key_hash PK
     varchar(64) request_digest
+    varchar(32) hash_key_version
     uuid member_id FK
     uuid result_ref
+    bigint result_version
     varchar(32) status
     timestamptz expires_at
   }
@@ -263,7 +265,7 @@ erDiagram
 | marketing_consent_histories | UUID PK、member_id FK、channel enum、granted、changed_at、member_versionは必須。UNIQUE(member_id,channel,member_version)、INDEX(member_id,changed_at)。 |
 | identity_links | issuer/subject PK、member_id UNIQUE/FK。退会時から利用拒否（members.status を根拠）、IdP削除まで拒否専用対応を隔離後に行削除。 |
 | retired_identities | IdP削除確認後、元issuer/subjectの**鍵付きHMAC照合値** UNIQUE、旧対応と削除禁止期間を管理。生subjectの二重保管不可。原子的な登録/退会と照合、少なくとも旧token有効期限・登録リトライ・進行中要求が消えるまで保持。 |
-| idempotency_records | actor_scope_hash/operation/key_hash複合PK、request_digestは鍵付きダイジェスト、status、expires_at非NULL。member_id/result_refは作成前や非成功時Nullable。入力PII/応答本文を保管しない。 |
+| idempotency_records | actor_scope_hash/operation/key_hash複合PK、request_digestは鍵付きダイジェスト、hash_key_version/status/expires_at非NULL。V4のREGISTER/PROMOTE/UPDATEではSUCCEEDEDのみ、member_id=result_ref（会員PK）、result_version>=0を同一TXで必須にする。他操作・非成功状態は将来の別設計で拡張する。入力PII/応答本文を保管しない。 |
 | withdrawal_requests | requestId PK、member_id FK、status PREPARING/ABORTING/REJECTED/COMMITTED、依頼版・DELETE時の対象会員版・操作区分を保持。会員版の照合と退会処理レコード開始を同一TXで行う。ACTIVE状態PREPARING/ABORTINGに会員別部分UNIQUE。DRAFTは作成しない。代理case_ref/reason_code必須、本人はNULL可。元成功は上書きしない。 |
 | withdrawal_actions | UNIQUE(request_id,destination,operation)、attempts>=0、status・next_attempt_at、処理権leaseは両NULLまたは両非NULL。INDEX(status,next_attempt_at)。外部応答・PII/トークンは保存しない。 |
 | member_audits | 追記のみ、member_id FK、actor_ref・operation・outcome・occurred_at NOT NULL、case_refは目的によって必須。INDEX(member_id,occurred_at)、INDEX(case_ref)。本人確認書類/元PII/アクセスtokenを複製しない。 |
@@ -330,6 +332,14 @@ erDiagram
 ```
 
 現行索引 auth_sessions(issuer,subject), (issuer,identity_session)、logout_events(issuer,identity_session), (issuer,subject,issued_at)。hash長64、世代非負、idle<=absolute、刷新claim/deadlineの対、ログアウトイベントはsid/subいずれか必須、gateのsingleton true・epoch>0。各Next.js BFF専用DB/ロール/暗号鍵、Keycloak本体DBと会員DBから独立。セッション参照とトークン暗号化を区別、KeycloakのJWT/ID tokenや生セッション秘密をブラウザ・業務Domainに渡さない。現行ストア#65の試験・#30の実Keycloak試験を接続し、Auth.js v5公開/更新/ログアウト/失効、設定変更時issuer不一致のHTTP送信禁止、iat/exp検証を基準とする。Recoveryの障害復旧ゲートはリセット前世代を再開しない。
+
+### 登録・昇格・プロフィール更新の冪等結果（#31、2027-01-01 PO合意）
+
+- 仮/直接本登録は操作 `REGISTER` を共有し、入力型が異なる同じキーは409。昇格 `PROMOTE`、プロフィール/販促同意の変更 `UPDATE`。PATCHは元リクエストの `status: FULL` と必須profileの明示からPROMOTEを判別し、現在状態が変わった再送でも操作名を変えない。通常更新はstatusなし。元の許可入力・対象・更新時の期待versionから決定的な要求ダイジェストを作る。サーバ生成ID/同意時刻は要求値ではないため含めない。元の部分PATCHと確定後Domainへの変換との対応は実装前に確認し、異なる元の入力を同一扱いしない。
+- 各操作は会員行/認証対応/同意/結果記録を同じDB TXで確定する。V4が扱う状態は `SUCCEEDED`（中間状態や失敗は永続化せずrollback）。`member_id` と `result_ref` は同一会員PK、`result_version` は成功時の楽観ロック用 `Member.version`（非負）。同一主体・操作・キー・入力の再送では再実行せず、現在認可・状態と会員IDを確認する。保存版と現在版が同じなら認可済みDomainから201/200とETag/Locationを再構成（IdPメールは現在確認済み値のみ）。現在版が変化していれば409、最新会員のGETを案内。別入力409、退会中/退会済み・認可喪失403。新規操作の If-Match 不一致412とは区別する。
+- 固定7日（成功確定時から延長しない）。期限境界 `now >= expires_at` の未削除記録は409、期間を過ぎると再送保証なし。期限切れ行だけ限定運用権限で削除し、常駐ジョブは当初設けない。新規操作は新キー。既存の退会依頼ID・非同期回復/保持契約にこの期限を転用しない。
+- 主体・キー・要求の照合値は用途を分離したHMAC-SHA-256、明示的な長さ/区切りを持つ決定的な表現、64桁小文字16進で保存する。環境の秘密から取得する鍵の識別子 `hash_key_version` はVARCHAR(32)非空、キー本体は保管/ログ出力しない。旧再送期間を満了させた後に計画的な鍵ローテーションを行う（無停止の複数世代移行はデモ対象外）、中途の旧鍵喪失時は結果の推測や認可迂回をせず拒否。登録・退会は同一の認証主体DB TXロックを取得し、認可・旧主体拒否記録・会員行/返却結果を照合して確定。既存対応の一意性により同一主体の別キー登録も重複させない。退会側の実装は#33/#34と整合する。
+- 初回登録はサーバー設定の現行受理規約版と一致必須（旧版/未入力422）、既存成功キーの同一入力再送は現行利用資格の再認可と保存結果照合を先に行い、更新された規約版だけを理由に登録をやり直さない。仮→本昇格では初回同意の版・時刻と現在の販促同意を維持する。自然な事実として新規規約版の受理と楽観ロック版を区別する。
 
 ## 6. 実装粒度・レビュー時の見方
 

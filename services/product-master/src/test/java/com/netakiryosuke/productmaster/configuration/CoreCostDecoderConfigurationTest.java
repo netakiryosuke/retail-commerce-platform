@@ -98,9 +98,19 @@ class CoreCostDecoderConfigurationTest {
                 Map.of("iat", now + 60),
                 Map.of("exp", now - 1),
                 Map.of("exp", now + 301),
-                Map.of("nbf", now + 60));
+                Map.of("nbf", now + 60),
+                Map.of("iat", String.valueOf(now - 1)),
+                Map.of("exp", String.valueOf(now + 240)),
+                Map.of("nbf", String.valueOf(now - 1)),
+                Map.of("iat", now - 1 + (1L << 61), "exp", now + 240 + (1L << 61)));
+        List<Map<String, Object>> malformedDates = new ArrayList<>(invalidClaims);
+        for (String name : List.of("iat", "exp", "nbf")) {
+            Map<String, Object> nullDate = new HashMap<>();
+            nullDate.put(name, null);
+            malformedDates.add(nullDate);
+        }
         List<String> invalidTokens = new ArrayList<>();
-        for (Map<String, Object> invalid : invalidClaims) {
+        for (Map<String, Object> invalid : malformedDates) {
             invalidTokens.add(token(JWSAlgorithm.RS256, signingKey, invalid));
         }
 
@@ -110,6 +120,23 @@ class CoreCostDecoderConfigurationTest {
             assertThatThrownBy(() -> decoder.decode(invalid)).isInstanceOf(BadJwtException.class)
                     .hasMessage("Invalid M2M access token").hasNoCause();
         }
+    }
+
+    @Test
+    @DisplayName("数値subjectを同じ文字列の許可主体に変換して認証しない")
+    void rejectsNumericSubjectEvenIfStringRepresentationIsAllowed() throws Exception {
+        // Given
+        serveJwks();
+        CoreCostJwtDecoder decoder = decoder("42");
+        String stringSubject = token(JWSAlgorithm.RS256, signingKey, Map.of("sub", "42"));
+        String numericSubject = token(JWSAlgorithm.RS256, signingKey, Map.of("sub", 42));
+
+        // When
+        var jwt = decoder.decode(stringSubject);
+
+        // Then
+        assertThat(jwt.getSubject()).isEqualTo("42");
+        assertThatThrownBy(() -> decoder.decode(numericSubject)).isInstanceOf(BadJwtException.class);
     }
 
     @Test

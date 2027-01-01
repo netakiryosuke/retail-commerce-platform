@@ -26,4 +26,8 @@ public record Consent(
     public Consent(String termsVersion, Instant acceptedAt) {
         this(termsVersion, acceptedAt, false, false);
     }
+
+    public Consent acceptAt(Instant acceptedAt) {
+        return new Consent(termsVersion, acceptedAt, newsletter, directMail);
+    }
 }

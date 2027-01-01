@@ -1829,18 +1829,6 @@
       "module": "services/point",
       "ruleId": "layered.four-layers",
       "file": "pom.xml",
-      "target": "com.netakiryosuke.point.infrastructure",
-      "fingerprint": "84ce7e281c0bf51b453c13ea948abbe4ab762a6f3b132f37478f4e2729b39fbf",
-      "disposition": "accepted",
-      "approvedBy": "netakiryosuke",
-      "approvedAt": "2026-12-31T22:50:33Z",
-      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/259#issuecomment-8267355183",
-      "reason": "#251/#258 現時点で未実装の層のみの一時限定例外。該当層の初回実装PRで必ず撤去する。#259承認済み実測指紋のみ。"
-    },
-    {
-      "module": "services/point",
-      "ruleId": "layered.four-layers",
-      "file": "pom.xml",
       "target": "com.netakiryosuke.point.presentation",
       "fingerprint": "7e6c89c030ffd69e3d2e458d5badd0146a08f4b09fb2902c23fe9c8a5b7ef08d",
       "disposition": "accepted",
@@ -2136,6 +2124,18 @@
       "approvedAt": "2026-12-31T21:27:41Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/246#issuecomment-8265836906",
       "reason": "#111/#245 基幹売上台帳V2 migration SQLを既存Harness検査対象に追加。#246承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.check-scope-change",
+      "file": "services/point/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/executions/migrations/configuration/files",
+      "fingerprint": "4a46fbe5a118275f6f36b16dd0a21e4a66e5b4cbad1fc014ec6478e2b7b64ded",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2026-12-31T20:42:57Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/242#issuecomment-8264979799",
+      "reason": "#86 ポイント台帳V2 migration SQLをHarness検査対象に追加。#242承認済み実測指紋のみ。"
     },
     {
       "module": ".",

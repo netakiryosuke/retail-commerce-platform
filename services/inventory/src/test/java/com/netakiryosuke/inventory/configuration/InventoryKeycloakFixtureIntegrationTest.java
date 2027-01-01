@@ -3,7 +3,7 @@ package com.netakiryosuke.inventory.configuration;
 import java.net.URI;
 import java.time.Clock;
 import java.util.List;
-import java.util.Set;
+import org.springframework.mock.env.MockEnvironment;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -20,9 +20,8 @@ class InventoryKeycloakFixtureIntegrationTest {
         String issuer = fixtureIssuer();
         String subject = fixtureValue("INVENTORY_KEYCLOAK_FIXTURE_SUBJECT");
         String token = fixtureValue("INVENTORY_KEYCLOAK_FIXTURE_ACCESS_TOKEN");
-        InventoryM2mSecurityProperties properties = new InventoryM2mSecurityProperties(true, issuer, Set.of(subject));
-        InventoryM2mTokenPolicy policy = new InventoryM2mTokenPolicy(properties, Clock.systemUTC());
-        InventoryM2mJwtDecoder decoder = new InventoryM2mJwtDecoder(properties, policy);
+        InventoryM2mTokenPolicy policy = new InventoryM2mTokenPolicy(environment(issuer, subject), Clock.systemUTC());
+        InventoryM2mJwtDecoder decoder = new InventoryM2mJwtDecoder(policy);
         // When
         Jwt verified = decoder.decode(token);
         InventoryM2mAuthentication authentication = policy.authenticate(verified);
@@ -37,23 +36,30 @@ class InventoryKeycloakFixtureIntegrationTest {
     void rejectsOtherKeycloakFixtureTokensAndRevokedSubject() {
         // Given
         String issuer = fixtureIssuer();
-        InventoryM2mSecurityProperties properties = new InventoryM2mSecurityProperties(true, issuer,
-                Set.of(fixtureValue("INVENTORY_KEYCLOAK_FIXTURE_SUBJECT")));
-        InventoryM2mJwtDecoder decoder = new InventoryM2mJwtDecoder(properties,
-                new InventoryM2mTokenPolicy(properties, Clock.systemUTC()));
+        InventoryM2mJwtDecoder decoder = new InventoryM2mJwtDecoder(new InventoryM2mTokenPolicy(
+                environment(issuer, fixtureValue("INVENTORY_KEYCLOAK_FIXTURE_SUBJECT")), Clock.systemUTC()));
         List<String> otherTokens = List.of(
                 fixtureValue("INVENTORY_KEYCLOAK_FIXTURE_OTHER_CLIENT_TOKEN"),
                 fixtureValue("INVENTORY_KEYCLOAK_FIXTURE_OTHER_AUDIENCE_TOKEN"),
                 fixtureValue("INVENTORY_KEYCLOAK_FIXTURE_OTHER_SCOPE_TOKEN"));
-        InventoryM2mSecurityProperties revoked = new InventoryM2mSecurityProperties(true, issuer, Set.of());
-        InventoryM2mJwtDecoder revokedDecoder = new InventoryM2mJwtDecoder(revoked,
-                new InventoryM2mTokenPolicy(revoked, Clock.systemUTC()));
+        InventoryM2mJwtDecoder revokedDecoder = new InventoryM2mJwtDecoder(
+                new InventoryM2mTokenPolicy(environment(issuer, null), Clock.systemUTC()));
         // When・Then
         for (String token : otherTokens) {
             Assertions.assertThatExceptionOfType(BadJwtException.class).isThrownBy(() -> decoder.decode(token));
         }
         Assertions.assertThatExceptionOfType(BadJwtException.class).isThrownBy(() ->
                 revokedDecoder.decode(fixtureValue("INVENTORY_KEYCLOAK_FIXTURE_ACCESS_TOKEN")));
+    }
+
+    private static MockEnvironment environment(String issuer, String subject) {
+        MockEnvironment environment = new MockEnvironment()
+                .withProperty("inventory.security.ec-m2m.enabled", "true")
+                .withProperty("inventory.security.ec-m2m.issuer", issuer);
+        if (subject != null) {
+            environment.withProperty("inventory.security.ec-m2m.subjects[0]", subject);
+        }
+        return environment;
     }
 
     private static String fixtureIssuer() {

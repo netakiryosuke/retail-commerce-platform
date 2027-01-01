@@ -5,7 +5,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import org.springframework.mock.env.MockEnvironment;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -17,7 +17,7 @@ class InventoryM2mTokenPolicyTest {
     private static final Instant NOW = Instant.parse("2027-01-01T00:00:00Z");
     private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
     private final InventoryM2mTokenPolicy policy = new InventoryM2mTokenPolicy(
-            new InventoryM2mSecurityProperties(true, ISSUER, Set.of(SUBJECT)), CLOCK);
+            environment(true, SUBJECT), CLOCK);
 
     @Test
     @DisplayName("専用client・主体・audience・scopeに対し最大5分ちょうどのtokenを受理する")
@@ -78,12 +78,22 @@ class InventoryM2mTokenPolicyTest {
         // Given
         Jwt jwt = token(Map.of(), NOW, NOW.plusSeconds(60));
         InventoryM2mTokenPolicy disabled = new InventoryM2mTokenPolicy(
-                new InventoryM2mSecurityProperties(false, null, null), CLOCK);
+                environment(false, null), CLOCK);
         InventoryM2mTokenPolicy revoked = new InventoryM2mTokenPolicy(
-                new InventoryM2mSecurityProperties(true, ISSUER, Set.of()), CLOCK);
+                environment(true, null), CLOCK);
         // When・Then
         Assertions.assertThat(disabled.validate(jwt).hasErrors()).isTrue();
         Assertions.assertThat(revoked.validate(jwt).hasErrors()).isTrue();
+    }
+
+    private static MockEnvironment environment(boolean enabled, String subject) {
+        MockEnvironment environment = new MockEnvironment()
+                .withProperty("inventory.security.ec-m2m.enabled", Boolean.toString(enabled))
+                .withProperty("inventory.security.ec-m2m.issuer", ISSUER);
+        if (subject != null) {
+            environment.withProperty("inventory.security.ec-m2m.subjects[0]", subject);
+        }
+        return environment;
     }
 
     private static Jwt token(Map<String, Object> overrides, Instant issuedAt, Instant expiresAt) {

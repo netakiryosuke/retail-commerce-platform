@@ -20,7 +20,8 @@ final class InventoryM2mJwtDecoder implements JwtDecoder {
     private final NimbusJwtDecoder delegate;
     private final String issuer;
 
-    InventoryM2mJwtDecoder(InventoryM2mSecurityProperties properties, InventoryM2mTokenPolicy policy) {
+    InventoryM2mJwtDecoder(InventoryM2mTokenPolicy policy) {
+        InventoryM2mSecurityProperties properties = policy.properties();
         issuer = properties.issuer();
         if (!properties.enabled()) {
             delegate = null;

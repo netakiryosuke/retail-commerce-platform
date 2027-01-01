@@ -4,6 +4,9 @@ import java.net.URI;
 import java.util.Objects;
 import java.util.Set;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.core.env.Environment;
 
 @ConfigurationProperties("inventory.security.ec-m2m")
 public record InventoryM2mSecurityProperties(boolean enabled, String issuer, Set<String> subjects) {
@@ -17,6 +20,16 @@ public record InventoryM2mSecurityProperties(boolean enabled, String issuer, Set
             throw new IllegalArgumentException("Inventory M2M allowlist configuration is invalid");
         }
         subjects = subjects == null ? Set.of() : Set.copyOf(subjects);
+    }
+
+    static InventoryM2mSecurityProperties bind(Environment environment) {
+        try {
+            return Binder.get(environment).bind("inventory.security.ec-m2m",
+                    Bindable.of(InventoryM2mSecurityProperties.class))
+                    .orElseGet(() -> new InventoryM2mSecurityProperties(false, null, Set.of()));
+        } catch (RuntimeException exception) {
+            throw new IllegalArgumentException("Inventory M2M security configuration is invalid");
+        }
     }
 
     URI jwkSetUri() {

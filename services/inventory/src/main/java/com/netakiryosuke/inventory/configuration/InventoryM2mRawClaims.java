@@ -18,9 +18,7 @@ final class InventoryM2mRawClaims {
             }
         }
         Object audience = claims.get("aud");
-        if (!(audience instanceof String)
-                && (!(audience instanceof List<?> audiences) || audiences.isEmpty()
-                        || !audiences.stream().allMatch(String.class::isInstance))) {
+        if (!Objects.equals(audience, "inventory-api") && !List.of("inventory-api").equals(audience)) {
             return false;
         }
         return validDate(claims.get("iat")) && validDate(claims.get("exp"))

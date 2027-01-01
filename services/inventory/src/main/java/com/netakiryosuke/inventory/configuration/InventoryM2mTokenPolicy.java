@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import org.springframework.core.env.Environment;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
@@ -18,9 +19,13 @@ final class InventoryM2mTokenPolicy implements OAuth2TokenValidator<Jwt> {
     private final InventoryM2mSecurityProperties properties;
     private final Clock clock;
 
-    InventoryM2mTokenPolicy(InventoryM2mSecurityProperties properties, Clock clock) {
-        this.properties = properties;
+    InventoryM2mTokenPolicy(Environment environment, Clock clock) {
+        this.properties = InventoryM2mSecurityProperties.bind(environment);
         this.clock = clock;
+    }
+
+    InventoryM2mSecurityProperties properties() {
+        return properties;
     }
 
     @Override

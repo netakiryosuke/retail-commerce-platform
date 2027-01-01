@@ -26,6 +26,11 @@ class InventoryM2mRawClaimsTest {
         Assertions.assertThat(InventoryM2mRawClaims.valid(claims, "https://other.example/realms/m2m")).isFalse();
         claims.put("aud", "inventory-api");
         Assertions.assertThat(InventoryM2mRawClaims.valid(claims, "https://issuer.example/realms/m2m")).isTrue();
+        claims.put("aud", List.of("inventory-api", "inventory-api"));
+        Assertions.assertThat(InventoryM2mRawClaims.valid(claims, "https://issuer.example/realms/m2m")).isFalse();
+        claims.put("aud", List.of("inventory-api", "other-api"));
+        Assertions.assertThat(InventoryM2mRawClaims.valid(claims, "https://issuer.example/realms/m2m")).isFalse();
+        claims.put("aud", "inventory-api");
         claims.put("sub", 42);
         Assertions.assertThat(InventoryM2mRawClaims.valid(claims, "https://issuer.example/realms/m2m")).isFalse();
         claims.put("sub", "fixture-subject");
@@ -33,6 +38,12 @@ class InventoryM2mRawClaimsTest {
         Assertions.assertThat(InventoryM2mRawClaims.valid(claims, "https://issuer.example/realms/m2m")).isFalse();
         claims.put("nbf", 1798761600L);
         Assertions.assertThat(InventoryM2mRawClaims.valid(claims, "https://issuer.example/realms/m2m")).isTrue();
+        claims.put("scope", List.of("ec.inventory.read"));
+        Assertions.assertThat(InventoryM2mRawClaims.valid(claims, "https://issuer.example/realms/m2m")).isFalse();
+        claims.put("scope", "ec.inventory.read");
+        claims.put("iat", "1798761600");
+        Assertions.assertThat(InventoryM2mRawClaims.valid(claims, "https://issuer.example/realms/m2m")).isFalse();
+        claims.put("iat", 1798761600L);
         claims.put("exp", Long.MAX_VALUE);
         Assertions.assertThat(InventoryM2mRawClaims.valid(claims, "https://issuer.example/realms/m2m")).isFalse();
     }

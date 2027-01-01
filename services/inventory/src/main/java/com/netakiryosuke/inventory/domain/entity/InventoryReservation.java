@@ -8,6 +8,7 @@ import com.netakiryosuke.inventory.domain.valueobject.InventoryReservationState;
 import com.netakiryosuke.inventory.domain.valueobject.OrderId;
 import com.netakiryosuke.inventory.domain.valueobject.ReleaseReason;
 import com.netakiryosuke.inventory.domain.valueobject.ReservationId;
+import com.netakiryosuke.inventory.domain.valueobject.SkuId;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotNull;
@@ -119,6 +120,18 @@ public record InventoryReservation(
     public boolean holdsStock() {
         InventoryReservationState evaluatedState = evaluatedState();
         return evaluatedState == InventoryReservationState.HELD || evaluatedState == InventoryReservationState.COMMITTED;
+    }
+
+    public long effectiveReservedQuantity(SkuId skuId) {
+        Objects.requireNonNull(skuId);
+        if (!holdsStock()) {
+            return 0;
+        }
+        return lines.stream()
+                .filter(line -> skuId.equals(line.skuId()))
+                .mapToLong(InventoryReservationLine::quantity)
+                .findFirst()
+                .orElse(0);
     }
 
     public InventoryReservation extend() {

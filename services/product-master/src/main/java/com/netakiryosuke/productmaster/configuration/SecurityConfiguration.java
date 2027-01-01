@@ -17,7 +17,6 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -26,7 +25,7 @@ import tools.jackson.databind.json.JsonMapper;
 class SecurityConfiguration {
     @Bean
     @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
-    SecurityFilterChain productSecurityFilterChain(HttpSecurity http, ObjectProvider<JwtDecoder> jwtDecoders,
+    SecurityFilterChain productSecurityFilterChain(HttpSecurity http, ObjectProvider<CoreCostJwtDecoder> coreCostJwtDecoders,
             JsonMapper jsonMapper) throws Exception {
         http.csrf(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
@@ -42,7 +41,7 @@ class SecurityConfiguration {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
                         .anyRequest().denyAll());
-        JwtDecoder decoder = jwtDecoders.getIfAvailable();
+        CoreCostJwtDecoder decoder = coreCostJwtDecoders.getIfAvailable();
         if (decoder != null) {
             http.oauth2ResourceServer(resource -> resource
                     .jwt(jwt -> jwt.decoder(decoder))

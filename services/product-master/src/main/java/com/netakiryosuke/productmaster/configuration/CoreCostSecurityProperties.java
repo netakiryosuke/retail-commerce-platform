@@ -4,6 +4,9 @@ import java.net.URI;
 import java.util.Objects;
 import java.util.Set;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.core.env.Environment;
 
 @ConfigurationProperties(prefix = "product.security.core-cost")
 public record CoreCostSecurityProperties(String issuer, Set<String> subjects) {
@@ -21,10 +24,25 @@ public record CoreCostSecurityProperties(String issuer, Set<String> subjects) {
                 || !Objects.equals(uri.toASCIIString(), issuer)) {
             throw new IllegalArgumentException("M2M issuerの設定が不正です");
         }
-        subjects = subjects == null ? Set.of() : Set.copyOf(subjects);
-        if (subjects.stream().anyMatch(subject -> subject.isBlank() || subject.codePoints().anyMatch(Character::isISOControl))) {
+        if (subjects != null && subjects.stream().anyMatch(subject -> subject == null || subject.isBlank()
+                || subject.codePoints().anyMatch(Character::isISOControl))) {
             throw new IllegalArgumentException("M2M allowlistの設定が不正です");
         }
+        subjects = subjects == null ? Set.of() : Set.copyOf(subjects);
+    }
+
+    static CoreCostSecurityProperties bind(Environment environment) {
+        try {
+            return Binder.get(environment).bind("product.security.core-cost",
+                    Bindable.of(CoreCostSecurityProperties.class)).get();
+        } catch (RuntimeException exception) {
+            throw new IllegalArgumentException("M2M認証設定が不正です");
+        }
+    }
+
+    @Override
+    public String toString() {
+        return "CoreCostSecurityProperties[redacted]";
     }
 
     URI jwkSetUri() {

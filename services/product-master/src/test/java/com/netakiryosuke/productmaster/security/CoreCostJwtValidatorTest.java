@@ -6,6 +6,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.oauth2.jwt.Jwt;
 
@@ -18,6 +19,7 @@ class CoreCostJwtValidatorTest {
             new CoreCostJwtValidator(ISSUER, Set.of("fixture-service-account"), Clock.fixed(NOW, ZoneOffset.UTC));
 
     @Test
+    @DisplayName("登録済み機械主体と完全一致の権限を許可する")
     void acceptsExactServiceAccountAndScope() {
         // Given
         Jwt jwt = token(Map.of());
@@ -30,6 +32,7 @@ class CoreCostJwtValidatorTest {
     }
 
     @Test
+    @DisplayName("他用途のclaimや混合audienceを拒否する")
     void rejectsForeignClaimsAndMixedAudience() {
         // Given
         List<Map<String, Object>> invalidClaims = List.of(
@@ -52,6 +55,7 @@ class CoreCostJwtValidatorTest {
     }
 
     @Test
+    @DisplayName("時刻の不正を猶予なく拒否する")
     void rejectsTemporalViolationsWithoutSkew() {
         // Given
         List<Map<String, Object>> invalidClaims = List.of(
@@ -68,6 +72,7 @@ class CoreCostJwtValidatorTest {
     }
 
     @Test
+    @DisplayName("許可リストから削除された主体の既発行tokenを拒否する")
     void rejectsPreviouslyValidTokenAfterAllowlistRemoval() {
         // Given
         CoreCostJwtValidator revoked = new CoreCostJwtValidator(ISSUER, Set.of(), Clock.fixed(NOW, ZoneOffset.UTC));

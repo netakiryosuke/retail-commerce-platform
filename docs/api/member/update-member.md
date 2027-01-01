@@ -14,7 +14,7 @@
 
 JSON Merge Patch (RFC 7396)。Controllerは現在の本人Memberの許可表現に適用し、変更候補のMemberへ変換。status=FULL+必須profileは仮→本の昇格、それ以外はプロフィール/販促同意変更のみ。ApplicationServiceは対象、版、状態、生年月日/会員ID/code等の不変項目を再照合。禁止項目・必須項目null・型違いは422。gender:nullは性別未回答として消去。
 
-元のbodyに `status: FULL` と必須profileを明示した場合はPROMOTE、それ以外はUPDATE（プロフィール/販促同意）。再送時も元bodyで操作名を判別。昇格では初回同意版/時刻・現在販促同意を維持。同一キー・入力・元If-Matchで成功記録の7日間、現在認可と成功時の会員版が一致すれば新たに更新せず200を返す。後の版変更、別入力・未削除期限切れ記録409、退会/認可喪失403。新規操作のIf-Match不一致412とは別。元PII本文の複製はしない。
+元のbodyに `status: FULL` と必須profileを明示した場合はPROMOTE、それ以外はUPDATE（プロフィール/販促同意）。再送時も元bodyで操作名を判別。昇格では初回同意版/時刻・現在販促同意を維持。同一主体・操作・対象・キー・元If-Match・正規化後の完成Memberの全編集可能業務属性が一致すれば、異なるPATCHでも成功記録の7日間は同一再送とする（昇格は必須Profile）。現在認可と成功時の会員版が一致すれば新たに更新せず200を返す。後の版変更、別業務結果・未削除期限切れ記録409、退会/認可喪失403。同一成功再送では通常のIf-Match照合や昇格前状態検査を先行させない。別キーの新規操作は現在版・候補の基礎版との通常のIf-Match照合、不一致412。元PII本文の複製はしない。
 
 閉域API。認可はApplicationServiceのMethod Security、画面表示に不要な情報はBFFで整形し、権限のない個人情報はAPI側で出力しない。[会員詳細設計](../../MEMBER_API_ERD_USECASES.md)
 
@@ -26,7 +26,7 @@ JSON Merge Patch (RFC 7396)。Controllerは現在の本人Memberの許可表現�
 | --- | --- | --- | --- | --- |
 | 1 | `Authorization` | 文字列 | 必須、Bearer access token | 検証済みOAuth2アクセストークン |
 | 2 | `If-Match` | 文字列 | 必須、`^"[0-9]+"$` | 更新する対象リソースの直前の強いETag。 |
-| 3 | `Idempotency-Key` | 文字列 | 必須、最小16文字、最大128文字 | 同一主体・操作に対して一意。同じpayloadのみ再送可 |
+| 3 | `Idempotency-Key` | 文字列 | 必須、最小16文字、最大128文字 | 同一主体・操作に対して一意。同じ元If-Match・正規化済み業務結果のみ再送可 |
 | 4 | `Content-Type` | 文字列 | 必須、application/merge-patch+json | リクエスト形式 |
 
 ### PathParameters

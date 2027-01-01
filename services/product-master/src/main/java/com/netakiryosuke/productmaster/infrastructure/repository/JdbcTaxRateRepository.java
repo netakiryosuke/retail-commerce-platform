@@ -4,7 +4,7 @@ import com.netakiryosuke.productmaster.domain.entity.TaxRate;
 import com.netakiryosuke.productmaster.domain.repository.TaxRateRepository;
 import com.netakiryosuke.productmaster.domain.valueobject.SalesForm;
 import com.netakiryosuke.productmaster.infrastructure.dao.TaxRateDao;
-import com.netakiryosuke.productmaster.infrastructure.dao.TaxRateSearchRow;
+import com.netakiryosuke.productmaster.infrastructure.dto.TaxRateSearchRow;
 import jakarta.validation.ConstraintViolationException;
 import java.time.LocalDate;
 import java.util.ArrayList;

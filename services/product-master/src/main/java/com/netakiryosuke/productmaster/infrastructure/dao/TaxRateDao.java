@@ -2,6 +2,7 @@ package com.netakiryosuke.productmaster.infrastructure.dao;
 
 import com.netakiryosuke.productmaster.domain.entity.TaxRate;
 import com.netakiryosuke.productmaster.domain.valueobject.SalesForm;
+import com.netakiryosuke.productmaster.infrastructure.dto.TaxRateSearchRow;
 import jakarta.validation.ConstraintViolationException;
 import java.sql.Connection;
 import java.sql.ResultSet;
@@ -127,16 +128,7 @@ public class TaxRateDao {
                 .param("effectiveOn", effectiveOn)
                 .param("limit", limit)
                 .param("offset", offset)
-                .query((resultSet, rowNumber) -> new TaxRateSearchRow(
-                        resultSet.getLong("total_elements"),
-                        resultSet.getObject("id", UUID.class),
-                        resultSet.getObject("tax_classification_id", UUID.class),
-                        resultSet.getString("sales_form"),
-                        resultSet.getObject("rate_bps", Integer.class),
-                        resultSet.getObject("effective_from", LocalDate.class),
-                        resultSet.getObject("effective_to", LocalDate.class),
-                        resultSet.getObject("version", Long.class),
-                        resultSet.getObject("updated_at", OffsetDateTime.class)))
+                .query(TaxRateSearchRow.class)
                 .list();
     }
 

@@ -1,4 +1,4 @@
-package com.netakiryosuke.productmaster.infrastructure.dao;
+package com.netakiryosuke.productmaster.infrastructure.dto;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;

@@ -1,0 +1,260 @@
+package com.netakiryosuke.inventory.domain.entity;
+
+import com.netakiryosuke.inventory.domain.InventoryLimits;
+import com.netakiryosuke.inventory.domain.valueobject.CheckoutId;
+import com.netakiryosuke.inventory.domain.valueobject.InventoryReservationLine;
+import com.netakiryosuke.inventory.domain.valueobject.InventoryReservationState;
+import com.netakiryosuke.inventory.domain.valueobject.OrderId;
+import com.netakiryosuke.inventory.domain.valueobject.ReleaseReason;
+import com.netakiryosuke.inventory.domain.valueobject.ReservationId;
+import com.netakiryosuke.inventory.domain.valueobject.SkuId;
+import jakarta.validation.ConstraintViolationException;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.UUID;
+import java.util.stream.IntStream;
+import org.assertj.core.api.Assertions;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+class InventoryReservationTest {
+    private static final Instant CREATED_AT = Instant.parse("2027-01-01T00:00:00.123456Z");
+    private static final Instant EXPIRES_AT = CREATED_AT.plusSeconds(900);
+    private static final long MAX = InventoryLimits.MAX_QUANTITY;
+    private final ReservationId reservationId = new ReservationId(UUID.randomUUID());
+    private final CheckoutId checkoutId = new CheckoutId(UUID.randomUUID());
+    private final OrderId orderId = new OrderId(UUID.randomUUID());
+    private final InventoryReservationLine line = new InventoryReservationLine(new SkuId(UUID.randomUUID()), 3);
+    private final List<InventoryReservationLine> lines = List.of(line);
+
+    @Test
+    @DisplayName("引当の識別子・明細・時刻・版を同じ保存状態として保持し明細を不変にする")
+    void retainsSnapshot() {
+        // Given
+        List<InventoryReservationLine> source = new ArrayList<>(lines);
+
+        // When
+        InventoryReservation held = new InventoryReservation(reservationId, checkoutId, null,
+                InventoryReservationState.HELD, source, CREATED_AT, EXPIRES_AT, CREATED_AT, 1, null);
+        source.clear();
+
+        // Then
+        Assertions.assertThat(held.id()).isEqualTo(reservationId);
+        Assertions.assertThat(held.checkoutId()).isEqualTo(checkoutId);
+        Assertions.assertThat(held.orderId()).isNull();
+        Assertions.assertThat(held.state()).isEqualTo(InventoryReservationState.HELD);
+        Assertions.assertThat(held.lines()).containsExactly(line);
+        Assertions.assertThat(held.createdAt()).isEqualTo(CREATED_AT);
+        Assertions.assertThat(held.expiresAt()).isEqualTo(EXPIRES_AT);
+        Assertions.assertThat(held.evaluatedAt()).isEqualTo(CREATED_AT);
+        Assertions.assertThat(held.version()).isEqualTo(1);
+        Assertions.assertThat(held.releaseReason()).isNull();
+        Assertions.assertThatThrownBy(held.lines()::clear).isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    @DisplayName("HELDは期限の直前まで在庫を確保し、期限到来時は保存状態や版を変えずEXPIRED評価する")
+    void evaluatesExpiryWithoutMutation() {
+        // Given
+        InventoryReservation before = held(EXPIRES_AT.minusNanos(1000));
+        InventoryReservation boundary = held(EXPIRES_AT);
+        InventoryReservation after = held(EXPIRES_AT.plusNanos(1000));
+
+        // When
+        // Then
+        Assertions.assertThat(before.evaluatedState()).isEqualTo(InventoryReservationState.HELD);
+        Assertions.assertThat(before.holdsStock()).isTrue();
+        Assertions.assertThat(boundary.evaluatedState()).isEqualTo(InventoryReservationState.EXPIRED);
+        Assertions.assertThat(boundary.holdsStock()).isFalse();
+        Assertions.assertThat(after.evaluatedState()).isEqualTo(InventoryReservationState.EXPIRED);
+        Assertions.assertThat(after.holdsStock()).isFalse();
+        Assertions.assertThat(boundary.state()).isEqualTo(InventoryReservationState.HELD);
+        Assertions.assertThat(boundary.version()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("正式引当は一時期限を過ぎても在庫を確保し、解除・出荷・失効済みの状態では確保しない")
+    void evaluatesTerminalAndCommittedStates() {
+        // Given
+        Instant later = EXPIRES_AT.plusSeconds(1);
+        InventoryReservation committed = reservation(InventoryReservationState.COMMITTED, orderId, null, later);
+        InventoryReservation shipped = reservation(InventoryReservationState.SHIPPED, orderId, null, later);
+        InventoryReservation expired = reservation(InventoryReservationState.EXPIRED, null, null, later);
+        InventoryReservation released = reservation(InventoryReservationState.RELEASED, orderId,
+                ReleaseReason.ORDER_CANCELLED, later);
+
+        // When
+        // Then
+        Assertions.assertThat(committed.evaluatedState()).isEqualTo(InventoryReservationState.COMMITTED);
+        Assertions.assertThat(committed.holdsStock()).isTrue();
+        Assertions.assertThat(shipped.evaluatedState()).isEqualTo(InventoryReservationState.SHIPPED);
+        Assertions.assertThat(shipped.holdsStock()).isFalse();
+        Assertions.assertThat(released.evaluatedState()).isEqualTo(InventoryReservationState.RELEASED);
+        Assertions.assertThat(released.holdsStock()).isFalse();
+        Assertions.assertThat(expired.holdsStock()).isFalse();
+    }
+
+    @Test
+    @DisplayName("有効HELDから同一評価時刻で正式引当し候補注文IDを固定、元引当を変更しない")
+    void commitsEffectiveHold() {
+        // Given
+        InventoryReservation held = held(EXPIRES_AT.minusNanos(1000));
+
+        // When
+        InventoryReservation committed = held.commit(orderId);
+
+        // Then
+        Assertions.assertThat(committed.state()).isEqualTo(InventoryReservationState.COMMITTED);
+        Assertions.assertThat(committed.id()).isEqualTo(held.id());
+        Assertions.assertThat(committed.checkoutId()).isEqualTo(held.checkoutId());
+        Assertions.assertThat(committed.orderId()).isEqualTo(orderId);
+        Assertions.assertThat(committed.lines()).containsExactlyElementsOf(held.lines());
+        Assertions.assertThat(committed.createdAt()).isEqualTo(held.createdAt());
+        Assertions.assertThat(committed.expiresAt()).isEqualTo(held.expiresAt());
+        Assertions.assertThat(committed.evaluatedAt()).isEqualTo(held.evaluatedAt());
+        Assertions.assertThat(committed.version()).isEqualTo(held.version() + 1);
+        Assertions.assertThat(held.state()).isEqualTo(InventoryReservationState.HELD);
+        Assertions.assertThat(held.orderId()).isNull();
+    }
+
+    @Test
+    @DisplayName("期限到来またはHELD以外からの正式引当を拒否し、確定済み候補注文IDを書き換えない")
+    void rejectsInvalidCommit() {
+        // Given
+        InventoryReservation committed = reservation(InventoryReservationState.COMMITTED, orderId, null, CREATED_AT);
+        InventoryReservation expired = reservation(InventoryReservationState.EXPIRED, null, null, EXPIRES_AT);
+        InventoryReservation released = reservation(InventoryReservationState.RELEASED, null,
+                ReleaseReason.PRE_ORDER_COMPENSATION, CREATED_AT);
+        InventoryReservation shipped = reservation(InventoryReservationState.SHIPPED, orderId, null, CREATED_AT);
+
+        // When
+        // Then
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> held(EXPIRES_AT).commit(orderId));
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> committed.commit(new OrderId(UUID.randomUUID())));
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> expired.commit(orderId));
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> released.commit(orderId));
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> shipped.commit(orderId));
+        Assertions.assertThatNullPointerException().isThrownBy(() -> held(CREATED_AT).commit(null));
+    }
+
+    @Test
+    @DisplayName("解除理由・注文IDは状態と相関し、未成立補償では正式引当前後の保存形を許容する")
+    void validatesStateSpecificFields() {
+        // Given
+        // When
+        // Then
+        Assertions.assertThatCode(() -> reservation(InventoryReservationState.RELEASED, null,
+                ReleaseReason.PRE_ORDER_COMPENSATION, CREATED_AT)).doesNotThrowAnyException();
+        Assertions.assertThatCode(() -> reservation(InventoryReservationState.RELEASED, orderId,
+                ReleaseReason.PRE_ORDER_COMPENSATION, CREATED_AT)).doesNotThrowAnyException();
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                reservation(InventoryReservationState.HELD, orderId, null, CREATED_AT));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                reservation(InventoryReservationState.EXPIRED, orderId, null, EXPIRES_AT));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                reservation(InventoryReservationState.COMMITTED, null, null, CREATED_AT));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                reservation(InventoryReservationState.SHIPPED, null, null, CREATED_AT));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                reservation(InventoryReservationState.RELEASED, orderId, null, CREATED_AT));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                reservation(InventoryReservationState.RELEASED, null, ReleaseReason.ORDER_CANCELLED, CREATED_AT));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                reservation(InventoryReservationState.HELD, null, ReleaseReason.PRE_ORDER_COMPENSATION, CREATED_AT));
+    }
+
+    @Test
+    @DisplayName("明細件数・SKU一意性・必須値・安全整数版の制約を復元時にも保証する")
+    void validatesSnapshotFields() {
+        // Given
+        List<InventoryReservationLine> maximum = IntStream.range(0, 100)
+                .mapToObj(index -> new InventoryReservationLine(new SkuId(UUID.randomUUID()), 1)).toList();
+        List<InventoryReservationLine> tooMany = IntStream.range(0, 101)
+                .mapToObj(index -> new InventoryReservationLine(new SkuId(UUID.randomUUID()), 1)).toList();
+
+        // When
+        // Then
+        Assertions.assertThat(snapshot(maximum, EXPIRES_AT, CREATED_AT, MAX).lines()).hasSize(100);
+        Assertions.assertThatThrownBy(() -> snapshot(List.of(), EXPIRES_AT, CREATED_AT, 0))
+                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> snapshot(tooMany, EXPIRES_AT, CREATED_AT, 0))
+                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> snapshot(null, EXPIRES_AT, CREATED_AT, 0))
+                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> snapshot(Arrays.asList(line, null), EXPIRES_AT, CREATED_AT, 0))
+                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                snapshot(List.of(line, line), EXPIRES_AT, CREATED_AT, 0));
+        Assertions.assertThatThrownBy(() -> snapshot(lines, EXPIRES_AT, CREATED_AT, -1))
+                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> snapshot(lines, EXPIRES_AT, CREATED_AT, MAX + 1))
+                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> snapshot(lines, EXPIRES_AT, CREATED_AT, MAX).commit(orderId))
+                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> new InventoryReservation(null, checkoutId, null, InventoryReservationState.HELD,
+                lines, CREATED_AT, EXPIRES_AT, CREATED_AT, 0, null)).isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> new InventoryReservation(reservationId, null, null, InventoryReservationState.HELD,
+                lines, CREATED_AT, EXPIRES_AT, CREATED_AT, 0, null)).isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> new InventoryReservation(reservationId, checkoutId, null, null,
+                lines, CREATED_AT, EXPIRES_AT, CREATED_AT, 0, null)).isInstanceOf(ConstraintViolationException.class);
+    }
+
+    @Test
+    @DisplayName("初回確保時刻から20分を超える期限・逆転期間・マイクロ秒超精度を拒否する")
+    void validatesExpiryBoundaries() {
+        // Given
+        Instant limit = CREATED_AT.plusSeconds(1200);
+
+        // When
+        // Then
+        Assertions.assertThat(snapshot(lines, limit, CREATED_AT, 0).expiresAt()).isEqualTo(limit);
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                snapshot(lines, limit.plusNanos(1000), CREATED_AT, 0));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                snapshot(lines, CREATED_AT.minusNanos(1000), CREATED_AT, 0));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                snapshot(lines, EXPIRES_AT.plusNanos(1), CREATED_AT, 0));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                snapshot(lines, EXPIRES_AT, CREATED_AT.plusNanos(1), 0));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                new InventoryReservation(reservationId, checkoutId, null, InventoryReservationState.HELD, lines,
+                        CREATED_AT.plusNanos(1), EXPIRES_AT, CREATED_AT, 0, null));
+        Assertions.assertThatThrownBy(() -> snapshot(lines, null, CREATED_AT, 0))
+                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> snapshot(lines, EXPIRES_AT, null, 0))
+                .isInstanceOf(ConstraintViolationException.class);
+    }
+
+    @Test
+    @DisplayName("作成前の評価を拒否し、作成時刻ちょうどの評価から正式引当できる")
+    void validatesEvaluationTimeCausality() {
+        // Given
+        Instant beforeCreation = CREATED_AT.minusNanos(1000);
+
+        // When
+        InventoryReservation committed = held(CREATED_AT).commit(orderId);
+
+        // Then
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> held(beforeCreation));
+        Assertions.assertThat(committed.state()).isEqualTo(InventoryReservationState.COMMITTED);
+        Assertions.assertThat(committed.evaluatedAt()).isEqualTo(CREATED_AT);
+    }
+
+    private InventoryReservation held(Instant evaluatedAt) {
+        return snapshot(lines, EXPIRES_AT, evaluatedAt, 1);
+    }
+
+    private InventoryReservation snapshot(List<InventoryReservationLine> reservationLines, Instant expiresAt,
+            Instant evaluatedAt, long version) {
+        return new InventoryReservation(reservationId, checkoutId, null, InventoryReservationState.HELD,
+                reservationLines, CREATED_AT, expiresAt, evaluatedAt, version, null);
+    }
+
+    private InventoryReservation reservation(InventoryReservationState state, OrderId storedOrderId,
+            ReleaseReason releaseReason, Instant evaluatedAt) {
+        return new InventoryReservation(reservationId, checkoutId, storedOrderId, state,
+                lines, CREATED_AT, EXPIRES_AT, evaluatedAt, 1, releaseReason);
+    }
+}

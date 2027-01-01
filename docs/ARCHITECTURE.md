@@ -76,6 +76,7 @@ flowchart LR
 |---|---|---|---|
 | EC backend → 模擬PSP | `ec-psp` | `psp-api` | [既存 PSP scope](PSP_M2M_SECURITY_PROPOSAL.md#3-既存scope変更しない) |
 | 基幹 backend → 商品原価 | `core-product-cost` | `product-internal` | `core.cost.read`（UC31のみ） |
+| EC backend → 在庫 | `ec-inventory`（#410 提案） | `inventory-api` | [既存 EC 在庫 scope](INVENTORY_API_ERD_USECASES.md#41-在庫認証境界の具体化案410poレビュー前)（初期 UC04 のみ、後続は段階付与） |
 
 - 各 API は信頼済み環境設定で issuer（`m2m` Realm）、RS256、JWKS を固定し、署名、iss、exp、nbf（存在時）、access token 種別、対象 API の単一 audience（余分な値を含まない）、署名済み `azp` と `sub` の登録組を毎要求検証する。未設定・欠落・不正型・検証不能・他 issuer/client/subject/audience、ユーザー token、ID token、Auth.js JWT は拒否。未検証 token の値から接続先や鍵 URL を選択しない。
 - 受信 API の固定 allowlist に登録した (issuer, client ID, service-account subject) の組とその用途・許可 scope を照合する。署名済み `scope` claim を空白区切りの完全一致で扱い、要求操作の scope 欠落、用途外 scope、role による代用、接頭辞・wildcard による権限昇格を拒否する。業務側は既存の Method Security と対象・状態の認可も維持する。

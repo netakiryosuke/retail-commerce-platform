@@ -51,7 +51,7 @@ PointAccount集約に予約・履歴・期限世代・調整・退会精算の�
 
 | UC | ApplicationService / Javaメソッド署名案 | 責務 |
 |---|---|---|
-| 01 | PointAccountApplicationService / PointAccount lookup(MemberId memberId) | 本人/スタッフ/許可EC M2Mの対象権限。期限評価、残高・予約・利用可能。GETは履歴へ失効を追記せず現在有効額を計算、次回変更時に実失効記録 |
+| 01 | PointAccountApplicationService / PointAccountEvaluation lookup(MemberId memberId) | 本人/スタッフ/許可EC M2Mの対象権限。期限評価、残高・予約・利用可能。GETは履歴へ失効を追記せず現在有効額を計算、次回変更時に実失効記録 |
 | 02 | 同上 / Page<PointTransaction> searchTransactions(MemberId memberId, Instant from, Instant to, PointTransactionKind transactionKind, Pageable pageable) | 本人/担当者のみ、認可範囲・安定順ページング |
 | 03 | 同上 / PointTransaction lookupTransaction(PointTransactionId pointTransactionId) | 本人/担当者のみ、単一履歴の対象認可・Location解決 |
 | 04 | 同上 / PointReservation reserve(MemberId memberId, CheckoutId checkoutId, AttemptId paymentAttemptId, long points, IdempotencyKey idempotencyKey) | EC M2M、最新本会員資格・購入受付・残高/期限/同一キー、口座ロック |
@@ -77,6 +77,14 @@ HTTP操作とUCは必ずしも一対一ではない。退会処理のCOMMITTED/A
 口座閉鎖準備（UC12）でポイント口座の新規利用を止め、他基盤の条件も成立したら確定（UC14）で精算・閉鎖する。会員基盤が退会を中止する場合のみ未確定の準備を取り消す（UC15）。通信断で結果が不明な場合は照会（UC13）で確認し、確定済み退会を取り消すことはない。顧客の退会後の復活機能ではなく、退会処理の整合性を保つM2M業務操作である。PointAccountClosure（ポイント口座閉鎖処理）はHTTP DTOではなく、会員基盤からの依頼と確定/取消までの状態を保持するDomainエンティティ。requestIdは会員基盤の退会受付IDを使用する。通常の有効期限失効とは別の業務。
 
 ApplicationService・RepositoryはDomain（PointAccount/PointReservation/PointTransaction/EarnRule/PointAccountClosure）と意味ある値を返す。ControllerはHTTP Request/Response変換、普通のオーバーフェッチはBFF、履歴の操作者/監査詳細は認可されたスタッフのみ。外部資格照合・EC静穏照合はポイントDBロック外、同一口座の状態/版、予約、履歴、冪等記録は同一TXで検証・更新。参照は利用可能額の状態評価のみ、期限到来後の次回状態変更時に失効履歴を同じロック下で永続化。予約rと実在元原資cを区別。失効のみでDを増やさず、閉鎖世代の解除は最新cだけを失効、保証r−cの解放は残高減算しない。出荷はr全額消費、c不足はA/Dで精算。詳細はPOINT_LIFECYCLE §4。操作途中の別基盤障害を成功扱いしない。
+
+### UC01 PointAccountEvaluationの業務評価・HTTP表現（#250・PO確認済み）
+
+- PointAccountApplicationService.lookup(MemberId memberId) は PointAccountEvaluation を返す。独立した識別子・ライフサイクルを持たないDomain Value Objectであり、PointAccount、サーバーClockで一度取得した evaluatedAt (Instant)、会員基盤から得た信頼済み memberCanRedeem を保持し、Domainの PointAccount.availableAt(evaluatedAt, memberCanRedeem) により利用可能数を評価する。独立Repository、永続化、QueryServiceは設けない。既存PointAccountRepositoryはPointAccountのみを取得する。
+- ApplicationServiceは既存の対象・用途認可を行い、会員基盤の現在資格を口座行ロックの外で取得する。読取のみで状態更新・失効履歴の追記をしない。資格/依存/口座評価不能は503とし、利用可能0へ置換しない。認証・認可エラーや存在しない対象は既存契約のまま。仮会員など利用資格なし、ACTIVE以外は利用可能0。
+- HTTPでは既存の平坦な応答を維持。保存値 balance(B)、reserved(R)、availablePrincipal(A)、realizedDebt(D)、state、version、currentEpoch（未付与null）、validityPeriods と、評価時刻 evaluatedAt・派生値 available を返す。Aは未記録失効の前は期限経過後も正になり得る。利用可能は資格ありかつACTIVEなら、期限切れはmax(0,B−A−R)、期限内はmax(0,B−R)。資格なし/非ACTIVEなら0。保存値を評価値で書き換えない。
+- validThrough は現在世代の最終有効期限（JST業務日）を返し、期限切れ・閉鎖後も過去日を保持する。未付与のみnull。期限当日の終了まで有効。validityPeriods は世代順の全履歴（epoch、openedAt、lastEarnedOn、validThrough、closedAt）。closedAtは実閉鎖記録であり、期限経過だけでは生成しない。openedAtは世代最初の確定EARNのoccurred_at（現Repositoryは世代単位MIN、台帳版・sequence順との整合も検証）から復元。0pt付与・作成日時・出荷時刻は代用しない。欠落・不整合は正常応答にしない。物理列追加不要。
+- 本人・許可スタッフ・許可EC M2Mの既存認可内で共通の口座属性を返す。予約個別明細（他チャネル含む）、内部予約/操作キー・ハッシュ、主体PIIは返さない。予約個別照会は既存UC04〜07の認可を維持。memberCanRedeemはサーバー内評価入力であり、要求項目に追加しない。
 
 ### UC04〜07 PointReservationのHTTP表現（#250・PO確認済み）
 
@@ -250,7 +258,7 @@ PointAccount、PointReservation、PointTransaction、PointAccountClosure、EarnR
 
 | UC | Method/path | 対象・入力 | 成功 |
 |---|---|---|---|
-| 01 | GET /point-accounts/{memberId} | 本人/スタッフ/許可EC M2M。仮会員は利用可能0 | 200 PointAccount（残高/予約/利用可能/期限/状態） |
+| 01 | GET /point-accounts/{memberId} | 本人/スタッフ/許可EC M2M。仮会員は利用可能0 | 200 PointAccountEvaluation（口座属性/評価時刻/利用可能/期限履歴） |
 | 02 | GET /point-transactions?memberId=…&page=0&size=20 | 本人/スタッフの履歴検索（from,to,kind任意） | 200 Page<PointTransaction> |
 | 04 | POST /point-reservations | EC M2M、memberId/checkoutId/attemptId/points | 201 PointReservation、Location |
 | 05 | GET /point-reservations?checkoutId=…&attemptId=… | EC M2M、両条件必須（応答喪失時、最大1件） | 200 PointReservation一覧 |

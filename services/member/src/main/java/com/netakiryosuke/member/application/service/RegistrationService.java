@@ -33,19 +33,14 @@ public class RegistrationService {
 
     @Transactional
     public Member registerProvisional(AuthenticatedIdentity identity, Consent consent) {
-        Consent accepted = accept(consent);
+        Consent accepted = consent.acceptAt(clock.instant().truncatedTo(ChronoUnit.MICROS));
         return register(identity, accepted.acceptedAt(), (id, code) -> new Member.Provisional(id, code, 0, accepted));
     }
 
     @Transactional
     public Member registerFull(AuthenticatedIdentity identity, Consent consent, Profile profile) {
-        Consent accepted = accept(consent);
+        Consent accepted = consent.acceptAt(clock.instant().truncatedTo(ChronoUnit.MICROS));
         return register(identity, accepted.acceptedAt(), (id, code) -> new Member.Full(id, code, 0, accepted, profile));
-    }
-
-    private Consent accept(Consent consent) {
-        Instant acceptedAt = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        return consent.acceptAt(acceptedAt);
     }
 
     private Member register(AuthenticatedIdentity identity, Instant registeredAt,

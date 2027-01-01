@@ -2,6 +2,7 @@ package com.netakiryosuke.point.infrastructure.dao;
 
 import com.netakiryosuke.point.domain.entity.PointAccount;
 import com.netakiryosuke.point.domain.entity.PointMutationRecord;
+import com.netakiryosuke.point.domain.entity.PointValidityPeriod;
 import com.netakiryosuke.point.support.PointMutationTestData;
 import java.sql.Types;
 import java.util.UUID;
@@ -64,7 +65,7 @@ class PointMutationDaoTest {
     @DisplayName("期限更新は未閉鎖の世代に限定しNULLを日時型で束縛する")
     void updatesOpenPeriod() {
         // Given
-        com.netakiryosuke.point.domain.entity.PointValidityPeriod period = PointMutationTestData.earned(PointAccount.empty(memberId))
+        PointValidityPeriod period = PointMutationTestData.earned(PointAccount.empty(memberId))
                 .mutation().account().validityPeriods().getFirst();
         Mockito.when(jdbcClient.sql(Mockito.anyString())).thenReturn(statement);
         Mockito.when(statement.update()).thenReturn(1);

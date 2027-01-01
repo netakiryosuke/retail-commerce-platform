@@ -10,6 +10,7 @@ import java.util.UUID;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.mockito.Mockito;
 
 class JdbcPointMutationRepositoryTest {
@@ -29,7 +30,7 @@ class JdbcPointMutationRepositoryTest {
         // When
         repository.save(record);
         // Then
-        org.mockito.InOrder inOrder = Mockito.inOrder(accountRepository, pointMutationDao);
+        InOrder inOrder = Mockito.inOrder(accountRepository, pointMutationDao);
         inOrder.verify(accountRepository).findByIdForUpdate(memberId);
         inOrder.verify(pointMutationDao).insertAccount(record.mutation().before());
         inOrder.verify(pointMutationDao).insertOperation(record);

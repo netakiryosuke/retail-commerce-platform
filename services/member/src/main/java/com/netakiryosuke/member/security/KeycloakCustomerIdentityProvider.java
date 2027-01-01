@@ -61,7 +61,6 @@ public final class KeycloakCustomerIdentityProvider implements AuthenticatedIden
                         return userInfo.bodyTo(JsonNode.class);
                     });
         } catch (RestClientException exception) {
-            // IdP応答や認証情報が例外のcauseに含まれる可能性があるため引き継がない。
             throw new IdentityUnavailableException();
         }
         if (response == null || !response.isObject() || !response.path("sub").isString()
@@ -79,7 +78,6 @@ public final class KeycloakCustomerIdentityProvider implements AuthenticatedIden
             return new VerifiedCustomer(new AuthenticatedIdentity(issuer, subject),
                     new VerifiedEmail(response.path("email").asString()));
         } catch (IllegalArgumentException exception) {
-            // メール値や認証主体を例外のcauseに含めない。
             throw new IdentityUnavailableException();
         }
     }

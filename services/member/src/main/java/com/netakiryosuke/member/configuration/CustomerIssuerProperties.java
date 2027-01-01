@@ -14,7 +14,6 @@ public record CustomerIssuerProperties(String issuer) {
         try {
             uri = URI.create(issuer);
         } catch (IllegalArgumentException exception) {
-            // 不正な設定値に資格情報が含まれる可能性があるためcauseを引き継がない。
             throw new IllegalArgumentException("顧客issuerの設定が不正です");
         }
         boolean loopback = Objects.equals(uri.getHost(), "localhost") || Objects.equals(uri.getHost(), "127.0.0.1");

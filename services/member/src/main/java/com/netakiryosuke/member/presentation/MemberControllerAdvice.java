@@ -88,7 +88,6 @@ class MemberControllerAdvice extends ResponseEntityExceptionHandler {
                     target.setDate(HttpHeaders.RETRY_AFTER, date.toInstant().toEpochMilli());
                 }
             } catch (IllegalArgumentException ignored) {
-                // Malformed HTTP dates are not safe response header values.
             }
         }
     }

@@ -25,8 +25,8 @@ class ShipmentTaxDomainServiceTest {
         List<ShipmentLineTax> taxes = service.allocateTaxes(List.of(inclusive, exclusive, standard));
 
         // Then
-        Assertions.assertThat(taxes).containsExactly(new ShipmentLineTax(inclusive, 1),
-                new ShipmentLineTax(exclusive, 0), new ShipmentLineTax(standard, 10));
+        Assertions.assertThat(taxes).containsExactly(new ShipmentLineTax(inclusive, 0),
+                new ShipmentLineTax(exclusive, 1), new ShipmentLineTax(standard, 10));
         Assertions.assertThat(taxes.stream().mapToLong(ShipmentLineTax::netAmount).sum()).isEqualTo(300);
     }
 

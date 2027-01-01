@@ -105,7 +105,8 @@ class InventorySecurityConfigurationTest {
     @Configuration(proxyBeanMethods = false)
     @EnableWebSecurity
     @EnableWebMvc
-    @Import({InventorySecurityConfiguration.class, InventoryM2mTokenPolicy.class, InventoryM2mJwtDecoder.class})
+    @Import({InventoryClockConfiguration.class, InventorySecurityConfiguration.class,
+            InventoryM2mTokenPolicy.class, InventoryM2mJwtDecoder.class})
     static class TestConfiguration {
         @Bean
         AtomicInteger businessCalls() {

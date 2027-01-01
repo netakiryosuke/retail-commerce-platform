@@ -3,8 +3,6 @@ package com.netakiryosuke.inventory.configuration;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.net.URI;
-import java.time.Clock;
-import java.time.ZoneId;
 import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Bean;
@@ -25,11 +23,6 @@ import org.springframework.security.web.SecurityFilterChain;
 @Configuration(proxyBeanMethods = false)
 @EnableMethodSecurity
 class InventorySecurityConfiguration {
-    @Bean
-    Clock inventoryClock() {
-        return Clock.system(ZoneId.of("Asia/Tokyo"));
-    }
-
     @Bean
     @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
     SecurityFilterChain inventorySecurityFilterChain(HttpSecurity http, InventoryM2mJwtDecoder decoder,

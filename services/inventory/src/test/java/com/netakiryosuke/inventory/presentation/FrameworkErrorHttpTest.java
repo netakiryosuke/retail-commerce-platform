@@ -116,7 +116,7 @@ class FrameworkErrorHttpTest {
         @Bean
         @Order(1)
         SecurityFilterChain frameworkErrorFixtureFilterChain(HttpSecurity http) throws Exception {
-            // Framework error contract only; the actual security boundary is tested separately.
+            // フレームワーク層のエラー契約を隔離し、本番の認証境界は別のテストで検証する。
             return http.securityMatcher("/unmapped/**", "/actuator/env", "/actuator/health",
                             "/error", "/fixture-servlet-error")
                     .csrf(AbstractHttpConfigurer::disable)

@@ -42,10 +42,10 @@ test "$(docker inspect -f '{{len .HostConfig.PortBindings}}' "$(docker compose p
 check_database() {
   docker compose exec -T db sh -ec 'PGPASSWORD="$CORE_PASSWORD" exec psql -h 127.0.0.1 -U core_app -d core -v ON_ERROR_STOP=1 -Atc "$1"' sh "
     SELECT COUNT(*) FROM public.flyway_schema_history
-    WHERE version = '1' AND success AND installed_by = current_user
+    WHERE version IN ('1', '2') AND success AND installed_by = current_user
       AND current_database() = 'core' AND current_schema() = 'core'
       AND NOT (SELECT rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls FROM pg_roles WHERE rolname = current_user)
-  " | grep -qx 1
+  " | grep -qx 2
 }
 check_database
 docker compose restart core

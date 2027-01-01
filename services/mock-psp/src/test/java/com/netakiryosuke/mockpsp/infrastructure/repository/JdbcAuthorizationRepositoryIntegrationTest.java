@@ -25,8 +25,10 @@ import com.netakiryosuke.mockpsp.domain.valueobject.OperationDigest;
 import com.netakiryosuke.mockpsp.domain.valueobject.OperationOutcome;
 import com.netakiryosuke.mockpsp.domain.valueobject.PaymentCustomerId;
 import com.netakiryosuke.mockpsp.domain.valueobject.PaymentMethodId;
+import com.netakiryosuke.mockpsp.domain.valueobject.PaymentMethodState;
 import com.netakiryosuke.mockpsp.domain.valueobject.PspOperationType;
 import com.netakiryosuke.mockpsp.domain.valueobject.VerificationId;
+import com.netakiryosuke.mockpsp.infrastructure.dao.PaymentCustomerReadDao;
 import com.netakiryosuke.mockpsp.test.support.GuardedPspFixtureDataSource;
 import java.time.Duration;
 import java.time.Instant;
@@ -87,7 +89,7 @@ class JdbcAuthorizationRepositoryIntegrationTest {
         context.registerBean(JdbcClient.class, () -> JdbcClient.create(dataSource));
         context.registerBean(DataSourceTransactionManager.class, () -> new DataSourceTransactionManager(dataSource));
         context.register(TransactionConfiguration.class, JdbcAuthorizationRepository.class, JdbcPspOperationRepository.class,
-                JdbcPaymentCustomerRepository.class, JdbcMockVerificationRepository.class);
+                JdbcPaymentCustomerRepository.class, JdbcMockVerificationRepository.class, PaymentCustomerReadDao.class);
         context.refresh();
         authorizationRepository = context.getBean(AuthorizationRepository.class);
         operationRepository = context.getBean(PspOperationRepository.class);
@@ -108,6 +110,60 @@ class JdbcAuthorizationRepositoryIntegrationTest {
     @Configuration(proxyBeanMethods = false)
     @EnableTransactionManagement
     static class TransactionConfiguration {}
+
+    @Test
+    @DisplayName("顧客IDと参照から同一商店の顧客集約だけを復元し手段なしも保持する")
+    void readsCustomerByIdAndReference() {
+        // Given
+        PaymentCustomerId emptyId = new PaymentCustomerId(newUuidV7());
+        MerchantCustomerReference sharedReference = new MerchantCustomerReference(UUID.randomUUID());
+        // When
+        CustomerLookup result = transactions.execute(transaction -> {
+            try {
+                Fixture fixture = seed();
+                PaymentCustomer original = fixture.paymentCustomer();
+                PaymentMethodId secondId = new PaymentMethodId(newUuidV7());
+                PaymentMethod second = PaymentMethod.register(secondId, original.id(), MockInstrumentCode.MOCK_VISA, NOW);
+                jdbcTemplate.update("""
+                        INSERT INTO mock_psp.payment_methods
+                            (id, customer_id, mock_instrument_code, state, brand, last_four, created_at)
+                        VALUES (:methodId, :customerId, 'MOCK_VISA', 'INACTIVE', :brand, :lastFour, :createdAt)
+                        """, Map.of("methodId", secondId.value(), "customerId", original.id().value(),
+                        "brand", second.brand(), "lastFour", second.lastFour(), "createdAt", NOW.atOffset(ZoneOffset.UTC)));
+                jdbcTemplate.update("""
+                        INSERT INTO mock_psp.payment_customers (id, merchant_id, merchant_reference)
+                        VALUES (:id, :merchant, :reference)
+                        """, Map.of("id", emptyId.value(), "merchant", original.merchantId(), "reference", sharedReference.value()));
+                PaymentCustomerId foreignId = new PaymentCustomerId(newUuidV7());
+                jdbcTemplate.update("""
+                        INSERT INTO mock_psp.payment_customers (id, merchant_id, merchant_reference)
+                        VALUES (:id, :merchant, :reference)
+                        """, Map.of("id", foreignId.value(), "merchant", "other-merchant", "reference", sharedReference.value()));
+                PaymentCustomer byId = customerRepository.findByMerchantIdAndId(original.merchantId(), original.id()).orElseThrow();
+                PaymentCustomer byReference = customerRepository.findByMerchantIdAndMerchantCustomerReference(
+                        original.merchantId(), original.merchantCustomerReference()).orElseThrow();
+                PaymentCustomer empty = customerRepository.findByMerchantIdAndMerchantCustomerReference(original.merchantId(),
+                        sharedReference).orElseThrow();
+                boolean foreignMissing = customerRepository.findByMerchantIdAndId(original.merchantId(), foreignId).isEmpty();
+                boolean foreignReferenceMissing = customerRepository.findByMerchantIdAndMerchantCustomerReference(
+                        "other-merchant", original.merchantCustomerReference()).isEmpty();
+                return new CustomerLookup(byId, byReference, empty, foreignMissing, foreignReferenceMissing,
+                        original.paymentMethods().getFirst().id(), secondId);
+            } finally {
+                transaction.setRollbackOnly();
+            }
+        });
+        // Then
+        Assertions.assertThat(result.byId()).isEqualTo(result.byReference());
+        Assertions.assertThat(result.byId().paymentMethods()).extracting(PaymentMethod::id)
+                .containsExactlyInAnyOrder(result.firstId(), result.secondId());
+        Assertions.assertThat(result.byId().paymentMethods()).extracting(PaymentMethod::state)
+                .containsExactlyInAnyOrder(PaymentMethodState.ACTIVE, PaymentMethodState.INACTIVE);
+        Assertions.assertThat(result.empty().id()).isEqualTo(emptyId);
+        Assertions.assertThat(result.empty().paymentMethods()).isEmpty();
+        Assertions.assertThat(result.foreignMissing()).isTrue();
+        Assertions.assertThat(result.foreignReferenceMissing()).isTrue();
+    }
 
     @Test
     @DisplayName("遅延与信の予定期限と確認消費時刻・操作結果参照を同一TXで保存復元する")
@@ -671,6 +727,16 @@ class JdbcAuthorizationRepositoryIntegrationTest {
         PspOperation originalOperation,
         Instant usedAt,
         boolean foreignAuthorizationAbsent
+    ) {}
+
+    private record CustomerLookup(
+        PaymentCustomer byId,
+        PaymentCustomer byReference,
+        PaymentCustomer empty,
+        boolean foreignMissing,
+        boolean foreignReferenceMissing,
+        PaymentMethodId firstId,
+        PaymentMethodId secondId
     ) {}
 
     private record CaptureLookup(

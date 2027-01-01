@@ -8,11 +8,14 @@ import com.netakiryosuke.mockpsp.domain.valueobject.MockInstrumentCode;
 import com.netakiryosuke.mockpsp.domain.valueobject.PaymentCustomerId;
 import com.netakiryosuke.mockpsp.domain.valueobject.PaymentMethodId;
 import com.netakiryosuke.mockpsp.domain.valueobject.PaymentMethodState;
+import com.netakiryosuke.mockpsp.infrastructure.dao.PaymentCustomerReadDao;
+import com.netakiryosuke.mockpsp.infrastructure.dto.PaymentCustomerReadRow;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -23,9 +26,43 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 public class JdbcPaymentCustomerRepository implements PaymentCustomerRepository {
     private final JdbcClient jdbcClient;
+    private final PaymentCustomerReadDao paymentCustomerReadDao;
 
-    public JdbcPaymentCustomerRepository(JdbcClient jdbcClient) {
+    public JdbcPaymentCustomerRepository(JdbcClient jdbcClient, PaymentCustomerReadDao paymentCustomerReadDao) {
         this.jdbcClient = jdbcClient;
+        this.paymentCustomerReadDao = paymentCustomerReadDao;
+    }
+
+    @Override
+    public Optional<PaymentCustomer> findByMerchantIdAndId(String merchantId, PaymentCustomerId paymentCustomerId) {
+        return restore(paymentCustomerReadDao.selectByMerchantIdAndId(merchantId, paymentCustomerId.value()));
+    }
+
+    @Override
+    public Optional<PaymentCustomer> findByMerchantIdAndMerchantCustomerReference(String merchantId,
+            MerchantCustomerReference merchantCustomerReference) {
+        return restore(paymentCustomerReadDao.selectByMerchantIdAndMerchantCustomerReference(merchantId,
+                merchantCustomerReference.value()));
+    }
+
+    private static Optional<PaymentCustomer> restore(List<PaymentCustomerReadRow> rows) {
+        if (rows.isEmpty()) {
+            return Optional.empty();
+        }
+        PaymentCustomerReadRow first = rows.getFirst();
+        if (rows.stream().anyMatch(row -> !Objects.equals(first.paymentCustomerId(), row.paymentCustomerId())
+                || !Objects.equals(first.merchantId(), row.merchantId())
+                || !Objects.equals(first.merchantCustomerReference(), row.merchantCustomerReference()))) {
+            throw new IllegalStateException("Stored payment customer scope mismatch");
+        }
+        List<PaymentMethod> methods = rows.stream().filter(row -> row.paymentMethodId() != null)
+                .map(row -> new PaymentMethod(new PaymentMethodId(row.paymentMethodId()),
+                        new PaymentCustomerId(row.methodCustomerId()),
+                        PspStoredValues.enumValue(MockInstrumentCode.class, row.mockInstrumentCode()),
+                        PspStoredValues.enumValue(PaymentMethodState.class, row.state()),
+                        row.brand(), row.lastFour(), row.createdAt().toInstant())).toList();
+        return Optional.of(new PaymentCustomer(new PaymentCustomerId(first.paymentCustomerId()),
+                first.merchantId(), new MerchantCustomerReference(first.merchantCustomerReference()), methods));
     }
 
     @Override

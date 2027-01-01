@@ -78,6 +78,22 @@ HTTP操作とUCは必ずしも一対一ではない。退会処理のCOMMITTED/A
 
 ApplicationService・RepositoryはDomain（PointAccount/PointReservation/PointTransaction/EarnRule/PointAccountClosure）と意味ある値を返す。ControllerはHTTP Request/Response変換、普通のオーバーフェッチはBFF、履歴の操作者/監査詳細は認可されたスタッフのみ。外部資格照合・EC静穏照合はポイントDBロック外、同一口座の状態/版、予約、履歴、冪等記録は同一TXで検証・更新。参照は利用可能額の状態評価のみ、期限到来後の次回状態変更時に失効履歴を同じロック下で永続化。予約rと実在元原資cを区別。失効のみでDを増やさず、閉鎖世代の解除は最新cだけを失効、保証r−cの解放は残高減算しない。出荷はr全額消費、c不足はA/Dで精算。詳細はPOINT_LIFECYCLE §4。操作途中の別基盤障害を成功扱いしない。
 
+### UC04〜07 PointReservationのHTTP表現（#250・PO確認済み）
+
+予約結果は認可された要求元EC自身の予約だけを返す。既存の `points` はDomain `PointReservation.amount`（保証した使用ポイント数r）、`status` は `PointReservation.state` に対応する。予約入力の `points` と解除Merge Patchの `status` に揃えた従来のHTTP名を維持し、Domain側の名称や状態遷移は変更しない。
+
+同じ予約の業務属性 `protectedPrincipal`（実在する保護原資c、0〜points、HELD以外は0）、`reservedAt`（サーバーが確定した予約日時、以後不変）、`epoch`（予約が属する正の期限世代、以後不変）をUC04〜07の共通レスポンスで必須とする。新規予約時はc=rだが、後発のポイント取消等でcが減っても保証額rを変更しない。終端状態ではc=0。時刻・世代・保護原資は既存Domainの値をそのまま返し、クライアントの入力に追加しない。
+
+`reservationKey` は主体・用途・外部操作キーの内部識別値のため例外として応答に含めない。生キー・ハッシュ・他チャネル／別会員／別試行の予約を返さず、既存の `ec.point.reserve` と用途・作成元・対象の照合をAPI側で維持する。口座照会、履歴、イベント、認可範囲、UC署名、物理ERD、DB、リクエスト契約は本変更では変更しない。未実装HTTP表現にのみ反映する。
+
+### UC02/03/11 ポイント履歴のHTTP表現（#250・PO確認済み）
+
+履歴の `PointTransaction` Domainは未実装。既存Domain `PointLedgerDelta` と承認済みERD `point_transactions`（永続化V2）を根拠に、本人・対象権限のあるスタッフが取得する共通履歴レスポンスへ `availablePrincipalDelta`（未予約原資Aの符号付き差分）、`realizedDebtDelta`（確定債務Dの符号付き差分）、`epoch`（該当期限世代、該当なしはnull）、`sequence`（同一業務操作内の正の順番、INTEGER）を必須項目として追加する候補。履歴行自身の `id` と所属 `memberId`、種別・保存済み差分/結果値・発生日時をそのまま返し、現在残高へ置換しない。`sequence` は注文イベントのorderSequenceや全体並び順ではない。
+
+PO確認済み：既存 `operationRef`（必須1〜128文字）はその文字列契約の範囲内で標準UUIDに具体化し、同じ操作の複数履歴行を結び付ける外部向け不透明参照とし、内部の `operation_key` を直接返さない。DDL追加なしで同一操作の `sequence=1` の履歴ID（UUID）を不変の外部参照に用いる。全行で同じ `operationRef` とし、sequence=1行のみ自身のidと一致する。同一会員・同一操作の先頭行をフィルタ・ページング前に解決し、元行欠損・別会員等の不整合は内部障害として扱い、推測補完しない。先行するEXPIRE行がsequence=1の場合も、手動調整の実結果はADJUST行であり、調整APIのLocation/idを先頭行の参照で置換しない。実在する注文/返品/イベントの元取引参照が業務上必要なら、許可対象・用途・参照先を別途PO確認する（操作キー、入力hash、生キー、内部resultRef、別チャネルの取引IDは開示しない）。
+
+`actorRef` と `reasonCode` は従来どおり監査情報の開示権限を持つスタッフにのみ必要時返す任意項目。本人向けには省略し、調整権限だけで監査詳細の閲覧権限を広げない。`PointLedgerDelta.principalChanges` は予約IDを含むため、既存の共通履歴には埋め込まない。予約原資の個別内訳の公開範囲は別途PO確認し、他チャネル/別会員/別予約のIDや内部予約キーを公開しない。EC M2Mには履歴APIの新規アクセスを与えず、承認済みUC04〜07の正確な予約APIと口座照会（別提案）を変更しない。入力・既存権限・UC署名・物理ERD/DDL・イベント・履歴検索順は変更しない。未実装HTTP表現にのみ適用する。
+
 ## 2. ERD（#145制約改訂候補）
 
 物理表名は複数形snake_case、Domainクラスは単数形。複合PK/UNIQUEとNULL条件は図下の制約を正本とする。外部ID間の横断FKは作らない。

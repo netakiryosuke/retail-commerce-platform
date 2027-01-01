@@ -55,9 +55,12 @@ EC専用、checkoutId+attemptIdの一意条件。応答喪失時に予約状態�
 | 4 | `reservations[].checkoutId` | 文字列 | Checkout ID、必須、uuid |
 | 5 | `reservations[].attemptId` | 文字列 | 決済試行ID、必須、uuid |
 | 6 | `reservations[].orderId` | 文字列 / null | 対応注文ID（未成立時null）、必須、非null時は標準uuid（小文字36字） |
-| 7 | `reservations[].points` | 整数 | ポイント数、必須、int64、1以上、9007199254740991以下 |
-| 8 | `reservations[].status` | 文字列 | リソース状態、必須、`HELD` / `CONSUMED` / `RELEASED` |
-| 9 | `reservations[].version` | 整数 | リソース版、必須、int64、0以上、9007199254740991以下 |
+| 7 | `reservations[].points` | 整数 | 保証された使用ポイント数r（Domain amount）、必須、int64、1以上、9007199254740991以下 |
+| 8 | `reservations[].protectedPrincipal` | 整数 | 実在保護原資c、必須、int64、0以上、9007199254740991以下、points以下、HELD以外は0 |
+| 9 | `reservations[].reservedAt` | 文字列 | サーバー確定の不変の予約日時、必須、date-time |
+| 10 | `reservations[].epoch` | 整数 | 予約が属する不変の期限世代、必須、int64、1以上、9007199254740991以下 |
+| 11 | `reservations[].status` | 文字列 | リソース状態（Domain state）、必須、`HELD` / `CONSUMED` / `RELEASED` |
+| 12 | `reservations[].version` | 整数 | リソース版、必須、int64、0以上、9007199254740991以下 |
 
 ### レスポンスステータス
 
@@ -78,14 +81,17 @@ EC専用、checkoutId+attemptIdの一意条件。応答喪失時に予約状態�
 {
   "reservations": [
     {
-      "id": "11111111-1111-4111-8111-111111111111",
+      "id": "11111111-1111-7111-8111-111111111111",
       "memberId": "22222222-2222-4222-8222-222222222222",
       "checkoutId": "33333333-3333-4333-8333-333333333333",
       "attemptId": "44444444-4444-4444-8444-444444444444",
       "orderId": null,
       "points": 100,
+      "protectedPrincipal": 100,
+      "reservedAt": "2026-12-30T10:00:00Z",
+      "epoch": 1,
       "status": "HELD",
-      "version": 1
+      "version": 0
     }
   ]
 }

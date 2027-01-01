@@ -69,16 +69,19 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 | 項目名 | 型 | 必須・書式 | 説明 |
 |---|---|---|---|
 | `skuId` | 文字列 | 必須、uuid | 共通SKU ID |
+| `ecProductId` | 文字列 | 必須、uuid | 所属EC商品ID |
+| `state` | 文字列 | 必須、`ACTIVE` / `RETIRED`（候補） | EC SKU存続状態。sellEnabledとは別 |
 | `sellEnabled` | 真偽値 | 必須 | EC販売可 |
 | `pointEarnAllowed` | 真偽値 | 必須 | EC付与可 |
 | `pointRedeemAllowed` | 真偽値 | 必須 | EC利用可 |
 | `publicImages` | 画像参照[] | 任意 | 公開可のimageId・配信URL |
-| `imageIds` | 文字列[] | 必須、最小0件、最大100件 |  |
+| `imageIds` | 文字列[] | 必須、最小0件、最大100件 | 認可済み画像ID、position昇順 |
+| `imageLinks` | 画像リンク[] | 管理スタッフは必須、0〜100件。顧客/匿名は非返却 | 各imageId（uuid）・position（0〜2147483647、設計候補） |
 | `referenceTaxIncludedYen` | 整数 / null | 必須 |  |
 | `available` | 整数 / null | 必須 |  |
 | `version` | 整数 | 必須、最小0 | 状態版 |
 
-公開商品/SKUのレスポンスは任意フィールド `publicImages`（imageId と公開許可済み配信URLの配列）を含む。未公開画像やストレージ内部キーは返さない。
+管理権限のある対象のスタッフ応答では `imageLinks`（imageId・保存position）を必須とし、既存imageIdsと同じリンクをposition昇順で返す。公開商品/SKUでは顧客/匿名にimageLinksや未公開画像のID・位置・URLを返さず、imageIds/publicImagesは公開許可済みREADY画像だけをposition昇順で返す。公開不可の配信URL・ストレージ内部キー・ハッシュは返さない。`EcSku` には所属 `ecProductId` と独立した `state`（候補ACTIVE/RETIRED）を含み、公開応答はACTIVEに限る。
 
 ### レスポンスステータス
 
@@ -96,14 +99,24 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 
 ### 200 正常例
 
+認可済み管理スタッフの例。
+
 ```json
 {
   "skuId": "22222222-2222-4222-8222-222222222222",
+  "ecProductId": "11111111-1111-4111-8111-111111111111",
+  "state": "ACTIVE",
   "sellEnabled": true,
   "pointEarnAllowed": true,
   "pointRedeemAllowed": true,
   "imageIds": [
     "66666666-6666-4666-8666-666666666666"
+  ],
+  "imageLinks": [
+    {
+      "imageId": "66666666-6666-4666-8666-666666666666",
+      "position": 0
+    }
   ],
   "referenceTaxIncludedYen": 1000,
   "available": 8,

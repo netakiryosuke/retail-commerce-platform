@@ -33,6 +33,28 @@ class SaleDocumentDaoTest {
     private final SaleDocumentDao saleDocumentDao = new SaleDocumentDao(jdbcClient);
 
     @Test
+    @DisplayName("注文IDと出荷IDの双方を指定して元売上伝票IDを取得する")
+    void selectsOriginalSaleId() {
+        // Given
+        UUID orderId = UUID.randomUUID();
+        UUID sourceShipmentId = UUID.randomUUID();
+        UUID documentId = UUID.randomUUID();
+        JdbcClient.MappedQuerySpec<UUID> query = Mockito.mock(JdbcClient.MappedQuerySpec.class);
+        Mockito.when(jdbcClient.sql(Mockito.contains("WHERE order_id = :orderId AND source_shipment_id = :sourceShipmentId")))
+                .thenReturn(select);
+        Mockito.when(select.query(UUID.class)).thenReturn(query);
+        Mockito.when(query.optional()).thenReturn(Optional.of(documentId));
+
+        // When
+        Optional<UUID> result = saleDocumentDao.selectIdByOrderIdAndSourceShipmentId(orderId, sourceShipmentId);
+
+        // Then
+        Assertions.assertThat(result).contains(documentId);
+        Mockito.verify(select).param("orderId", orderId);
+        Mockito.verify(select).param("sourceShipmentId", sourceShipmentId);
+    }
+
+    @Test
     @DisplayName("固定原価・税・ポイントを含む物理行を読み取る")
     void readsJoinedRows() throws Exception {
         // Given

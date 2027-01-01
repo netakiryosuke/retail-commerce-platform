@@ -15,7 +15,7 @@
       "post": {
         "operationId": "registerMember",
         "summary": "会員登録",
-        "description": "同じPOST /membersに異なるRequestBodyの型（仮：同意のみ、本：同意＋プロフィール）。一つのControllerがbodyをoneOfで識別し、MemberRegistrationApplicationService.registerのオーバーロードへ。認証主体はApplicationService内で取得する。",
+        "description": "同じPOST /membersに異なるRequestBodyの型（仮：同意のみ、本：同意＋プロフィール）。一つのControllerがbodyをoneOfで識別し、MemberRegistrationApplicationService.registerのオーバーロードへ。認証主体はApplicationService内で取得する。 仮/本登録の冪等操作名は共通REGISTER。新規は現行規約版、成功記録7日（延長なし）。現在認可・成功版一致なら同じ会員ID/版で201、後の版変更・別入力・未削除期限切れ409、認可喪失403。",
         "security": [
           {
             "bearerAuth": []
@@ -107,7 +107,7 @@
             }
           },
           "409": {
-            "description": "状態・冪等キー競合または未完了取引",
+            "description": "状態・冪等キー競合、再送成功版からの変更、期限切れ記録または未完了取引",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -409,7 +409,7 @@
       "patch": {
         "operationId": "updateMember",
         "summary": "会員情報更新・本会員昇格",
-        "description": "JSON Merge Patch (RFC 7396)。Controllerは現在の本人Memberの許可表現に適用し、変更候補のMemberへ変換。status=FULL+必須profileは仮→本の昇格、それ以外はプロフィール/販促同意変更のみ。ApplicationServiceは対象、版、状態、生年月日/会員ID/code等の不変項目を再照合。禁止項目・必須項目null・型違いは422。gender:nullは性別未回答として消去。",
+        "description": "JSON Merge Patch (RFC 7396)。Controllerは現在の本人Memberの許可表現に適用し、変更候補のMemberへ変換。status=FULL+必須profileは仮→本の昇格、それ以外はプロフィール/販促同意変更のみ。ApplicationServiceは対象、版、状態、生年月日/会員ID/code等の不変項目を再照合。禁止項目・必須項目null・型違いは422。gender:nullは性別未回答として消去。 元bodyのstatus=FULL+必須profileはPROMOTE、他はUPDATE。再送時も元bodyから判別。同一キー・入力・元If-Matchの成功記録7日、現在認可・成功版一致なら再実行なしで200。後の版変更・別入力・未削除期限切れ409、認可喪失403、新規操作のIf-Match不一致412とは区別。",
         "security": [
           {
             "bearerAuth": []
@@ -501,7 +501,7 @@
             }
           },
           "409": {
-            "description": "状態・冪等キー競合または未完了取引",
+            "description": "状態・冪等キー競合、再送成功版からの変更、期限切れ記録または未完了取引",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1339,36 +1339,103 @@
             "maxLength": 36,
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
+          "memberId": {
+            "type": "string",
+            "format": "uuid",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "description": "退会処理が所属する認可済み会員の内部ID（pathと一致、BFF内部用）"
+          },
           "status": {
             "enum": [
               "PREPARING",
               "ABORTING",
               "REJECTED",
               "COMMITTED"
-            ]
+            ],
+            "description": "退会処理の状態（会員区分ではない）"
+          },
+          "requesterType": {
+            "enum": [
+              "SELF",
+              "DELEGATED"
+            ],
+            "description": "認証済み操作からサーバーが確定した依頼者区分（本人・本人確認済み代理）",
+            "type": "string"
           },
           "reasonCode": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 64
+            "maxLength": 64,
+            "description": "開示可能な安全な業務理由区分のみ。代理の入力理由や監査詳細は返さない"
           },
-          "updatedAt": {
+          "createdAt": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "description": "不変の依頼作成時刻"
+          },
+          "decidedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "最終結果の確定時刻。PREPARING/ABORTINGはnull、COMMITTED/REJECTEDはdate-time"
           },
           "version": {
             "type": "integer",
             "format": "int64",
-            "minimum": 0
+            "minimum": 0,
+            "description": "退会依頼自体の版（会員版ではない）"
           }
         },
         "required": [
           "requestId",
+          "memberId",
           "status",
-          "updatedAt",
+          "requesterType",
+          "createdAt",
+          "decidedAt",
           "version"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "enum": [
+                    "PREPARING",
+                    "ABORTING"
+                  ]
+                }
+              },
+              "required": [
+                "status"
+              ]
+            },
+            "then": {
+              "properties": {
+                "decidedAt": {
+                  "type": "null"
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "decidedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          }
+        ]
       },
       "SearchInput": {
         "type": "object",

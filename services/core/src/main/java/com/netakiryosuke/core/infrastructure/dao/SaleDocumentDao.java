@@ -26,6 +26,18 @@ public class SaleDocumentDao {
         this.jdbcClient = jdbcClient;
     }
 
+    public Optional<UUID> selectIdByOrderIdAndSourceShipmentId(UUID orderId, UUID sourceShipmentId) {
+        return jdbcClient.sql("""
+                SELECT id
+                FROM core.sale_documents
+                WHERE order_id = :orderId AND source_shipment_id = :sourceShipmentId
+                """)
+                .param("orderId", orderId)
+                .param("sourceShipmentId", sourceShipmentId)
+                .query(UUID.class)
+                .optional();
+    }
+
     public Optional<SaleDocumentRow> selectById(UUID id) {
         return jdbcClient.sql("""
                 SELECT

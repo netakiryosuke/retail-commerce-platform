@@ -83,6 +83,27 @@ flowchart LR
 
 HTTP名（from/to/groupBy/kind/categoryId等）とApplicationServiceの引数名はControllerで対応付ける。ReplayReasonCodeはHTTP reasonCodeの1〜64字を持つDomain値であり、HTTP型・項目名を変更しない。
 
+### UC04〜05 売上・返品伝票のHTTP表現（#250・PO確認済み）
+
+通常売上権限 `core-api` / `sales.read` の伝票検索・照会について、承認済みDomain業務属性の対応を次のように整理する。未実装の従来HTTP `lineId` は「元明細ID」と記載されていたが、基幹自身の明細IDへの意味補正をPO確認済みとし、EC元明細IDと基幹明細IDを別項目で明示する。Presentation実装はこの承認済み契約に従う。
+
+| HTTP属性 | SALE | RETURN |
+| --- | --- | --- |
+| `lineId` | `SaleLine.id`（基幹自身） | `ReturnLine.id`（基幹自身） |
+| `sourceLineId` | `SaleLine.sourceLineId`（EC元売上明細） | null |
+| `originalLineId` | null | `ReturnLine.originalLineId`（EC元返品対象明細） |
+| `saleLineId` | null | `ReturnLine.saleLineId`（基幹元売上明細） |
+| `sourceId` | `SaleDocument.sourceShipmentId` | `ReturnDocument.sourceReturnId` |
+| `originalDocumentId` | null | `ReturnDocument.saleDocumentId` |
+| `originalShipmentId` | null（出荷IDはsourceId） | `ReturnDocument.originalShipmentId` |
+| `earnedPoints` | `SaleLine.earnedPoints` | null |
+| `earnedPointsRevoked` | null | `ReturnLine.earnedPointsRevoked` |
+| `resellableQuantity` | null | `ReturnLine.resellableQuantity` |
+
+全項目は必須、上表で非該当の種別のみnull。IDは正本UUID、小文字36字（基幹自身の新規単独PKはUUIDv7）。付与・取消・再販数量の該当値は0〜9007199254740991の整数、取消数は正符号（0含む）、再販可能数量は0〜返品絶対数量、送料の該当値は0。RETURNの数量・金額は赤伝符号のまま返す。`pointDiscountAmount` はSALEでは `SaleLine.amounts.discountAmount == usedPoints`、RETURNでは `ReturnLine.signedAmounts.discountAmount == -usedPointsReturned`（1pt=1円）に対応するため、使用数/返還数そのものは重複追加せず既存名称・符号を維持する。付与・取消の伝票合計は明細から導出可能。商品名・分類・税率は固定した元売上スナップショットに従い、返品で当日値へ置換しない。
+
+原価版・単価・原価金額・返品損失・粗利、及び顧客PIIは通常伝票のHTTPレスポンスから除外し、既存の `sales.margin.read` 専用の原価レポートを維持する。金額/原価を含むDomainを直接無制限serializeせず、Presentationの許可項目表現で秘匿境界を守る（BFFのみの隠蔽に依存しない）。UC署名・Repository・TX・認可範囲・ERD・イベント・リクエスト・レポートAPIは変更しない。
+
 基幹のUCと公開業務メソッドを利用目的ごとに一対一（12件）とする。UC01から呼ぶ商品マスタ原価参照は外部基盤のUC（商品マスタ SkuCostApplicationService / List<SkuCost> lookupEffectiveCosts(List<SkuId> skuIds, Instant shipmentOccurredAt)）であり、基幹自身のUCとして重複計上しない。基幹側Application Port CostLookupPortで抽象化し#116と整合する。
 
 SalesApplicationServiceは売上Domain単位に凝集し、CRUD/レポートを理由に別のQuery Serviceを立てない。集計はDomainのSalesSummary/MarginSummaryを扱い、RepositoryのSQL集計結果もDomain値へ変換する。Controllerは業務リソースのHTTP表現を作成し、通常の表示整形はBFF。ApplicationServiceのMethod Security（@PreAuthorize）で従業員・機械の用途/対象・scopeを照合し、主体はSecurityContextから取得。イベント受口はInfrastructure、Kafka topic/group/schemaを検証の上ApplicationServiceを呼ぶ（外部HTTP計上APIを持たない）。原価API通信はDB TX外、台帳・受信冪等記録は同一TX。原価照会やraw DLTは経路別の許可権限、ECや通常売上スタッフに原価を公開しない。

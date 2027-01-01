@@ -240,6 +240,22 @@ flowchart LR
 
 匿名カート引継ぎの流れと復旧対象の具体例は [EC_DATA_MODEL.md](EC_DATA_MODEL.md) を参照する。SKUは商品マスタの一意なSkuIdをそのまま使い、EcSkuはEC固有の掲載・販売属性モデルであり、新たなSKU識別体系ではない。EcProductId・EcCategoryIdはEC固有、共通商品マスタのProductId・CategoryIdとは区別。親IDを指定するAPI/Serviceでは親子所属を検証する。仮引数の命名も情報を落とさず、型のEC境界や対象リソースを明確にする。
 
+### 復旧操作レスポンスのDomain対応（#250・PO設計レビュー候補）
+
+RecoveryOperationは承認済みUC62/63の業務モデル（現時点は未実装）であり、[EC_PHYSICAL_ERD.md](EC_PHYSICAL_ERD.md) の `ec_operations` を正本とする。管理スタッフの既存 `recovery.read`・対象/actor認可を確認した検索と単一照会の応答に限り、下記業務属性の追加を提案する。UC64/65の再試行・ケース参照・監査・MFAや既存request、scope、外部連携、業務状態、UC署名、ERD/DDLを変更しない。承認前にPresentationを確定しない。
+
+| 属性 | 対応と提案 |
+|---|---|
+| checkoutId / orderId / returnId / closureRequestId | 対象の `checkout_id` / `order_id` / `return_id` / `closure_request_id` に対応するcanonical UUID、各キー必須・該当なしはnull。操作対象の照合に必要な業務IDであり、他の関連リソース詳細を取得する権限は付与しない。いずれか一つだけと仮定しない。 |
+| version | `ec_operations.version` に対応する既存状態版（非負のJSON安全整数）。再確認時に同じ操作の状態変化を区別するが任意操作権・If-Match/再試行requestの追加はしない。 |
+| resultRef（要PO確認） | `ec_operations.result_ref` は成功/失敗/upload/通知も扱う内部の可変長結果参照であり、値種別の契約が未確定。**DBの生値を返さない。** 候補は、当該操作で確定・確認済みかつ既存認可範囲で公開可能と判断したEC内部の業務結果リソースIDだけをcanonical UUIDとして返す必須nullable属性。結果未観測、非該当、外部/機微な参照、許可できない種別はnull。結果IDがあること自体を操作成功の証明にせず、状態と併せて判断する。kindごとに公開可能なEC結果IDと参照元を明示合意するまで実装不可。 |
+
+結果参照の許可値について、例として注文形成で正本注文ID、出荷/返品処理でEC内部の確定出荷/返品リソースIDが既存操作結果に固定されていると確認できる場合に限定する案。外部PSP取引ID・外部冪等キー・アップロードobject/storage key・通知識別子・任意外部文字列をそのまま返さない（UUID形式だけで許可しない）。EC内部の安全な結果リソースがないoperationはnullとする。この種別の選択・UUID限定/nullableはPO確認事項であり、物理 `result_ref VARCHAR(200)` を変更しない。
+
+操作の存在・関連IDを顧客/匿名・別スタッフ権限・別対象に漏らさない。既存の運用スタッフ専用scopeと対象検証をAPIで行い、拒否は既存403/404。client_scope/内部operation namespace、idem_key_hash/input_digest、external_idempotency_key、lease_id/lease_until、内部ロック・生token/秘密、PIIを返さない。操作に固定されたverified_case_referenceは既存のRecoveryReplayの監査用応答とUC64/65の契約を維持し、RecoveryOperationへの追加は本候補の対象外（別途運用上の必要性を確認）。これらの省略は秘匿・認可・内部処理のためであり、画面都合ではない。通常業務属性だけを認可後に返し、ApplicationService/Repositoryに画面別DTOを作らない。
+
+検証候補：検索/照会の共通schema、対象IDの複数/該当なし、読み取りの版差、状態UNKNOWN時の未観測参照null、認められた確定参照と、外部/secret/内部保存キーや未承認kindの結果ref非公開、対象外スタッフ/顧客/匿名の拒否、内部digest/leaseのJSON非出力。状態遷移・再試行・既存スコープは不変。Markdown/OpenAPIを同期。
+
 ## 3. API・トランザクション共通契約
 
 GETは副作用を持たず、Page=0始まりsize上限100と安定順。POST作成201/Location、外部結果確認中は202/Location（Checkout・PaymentAttempt・Shipment等）、GET/PATCH200、DELETE204論理削除。全変更にIdempotency-Key、版管理する更新はIf-Match（強いETag）。同じ主体・操作キー・正規化入力digestだけ同一結果を再取得。同一キー異なる入力409、版不一致412、未知結果は503/202を明確に区別し、再送は同じ業務キー。情報開示不能404、認証401、権限403、形式400、業務入力422、依存障害503。スタッフの金額・個人情報・返金・復旧・調整はMFA・理由・監査。必要な場合に複数scopeをANDで確認。JSON Merge Patchの更新可能フィールドを明示、PUT旧リソース全置換や任意状態書換なし。

@@ -50,11 +50,19 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 | 項目名 | 型 | 必須・書式 | 説明 |
 |---|---|---|---|
 | `id` | 文字列 | 必須、uuid | リソースID |
+| `checkoutId` | 文字列 / null | 必須、非null時uuid | 対象Checkout ID |
+| `orderId` | 文字列 / null | 必須、非null時uuid | 対象注文ID |
+| `returnId` | 文字列 / null | 必須、非null時uuid | 対象返品ID |
+| `closureRequestId` | 文字列 / null | 必須、非null時uuid | 対象会員取引閉鎖依頼ID |
 | `kind` | 文字列 | 必須 | 用途コード |
 | `state` | 文字列 | 必須、`PENDING` / `UNKNOWN` / `RETRYING` / `SUCCEEDED` / `FAILED` | 復旧状態 |
+| `resultRef` | 文字列 / null | 必須、非null時uuid（候補） | 確認済み・認可済みEC内部業務結果IDのみ |
 | `nextAttemptAt` | 文字列 / null | 必須 |  |
 | `attemptCount` | 整数 | 必須、最小0 | 試行回数 |
+| `version` | 整数 | 必須、0〜9007199254740991 | 保存された復旧操作の状態版 |
 | `lastErrorCode` | 文字列 / null | 必須 |  |
+
+対象認可済みの運用スタッフに、該当する業務対象ID（該当なしはnull）・状態版を返す。`resultRef` は設計候補で、確認済み・公開許可済みのEC内部業務結果IDだけ。未観測・外部/秘匿値・非該当はnullとし、kind別許可値のPO合意前に実装しない。内部操作キー/外部冪等キー・ハッシュ・lease・PII/資格情報は返さず、結果IDがあることだけで成功と判断しない。
 
 ### レスポンスステータス
 
@@ -73,10 +81,16 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 ```json
 {
   "id": "44444444-4444-4444-8444-444444444444",
+  "checkoutId": "33333333-3333-4333-8333-333333333333",
+  "orderId": null,
+  "returnId": null,
+  "closureRequestId": null,
   "kind": "AUTHORIZE",
   "state": "UNKNOWN",
+  "resultRef": null,
   "nextAttemptAt": "2026-12-30T10:15:00Z",
   "attemptCount": 1,
+  "version": 1,
   "lastErrorCode": "TIMEOUT"
 }
 ```

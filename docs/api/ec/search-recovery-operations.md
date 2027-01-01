@@ -51,11 +51,13 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 
 | 項目名 | 型 | 必須・書式 | 説明 |
 |---|---|---|---|
-| `content` | RecoveryOperation[] | 必須、最小0件、最大100件 |  |
+| `content` | RecoveryOperation[] | 必須、最小0件、最大100件 | [単一照会](lookup-recovery-operation.md)と同じ認可済み属性 |
 | `number` | 整数 | 必須、最小0 | ページ番号 |
 | `size` | 整数 | 必須、最小1 | ページサイズ |
 | `totalElements` | 整数 | 必須、最小0 | 全件数 |
 | `totalPages` | 整数 | 必須、最小0 | 総ページ数 |
+
+対象認可済みの運用スタッフに、該当する業務対象ID（該当なしはnull）・状態版を返す。`resultRef` は設計候補で、確認済み・公開許可済みのEC内部業務結果IDだけ。未観測・外部/秘匿値・非該当はnullとし、kind別許可値のPO合意前に実装しない。内部操作キー/外部冪等キー・ハッシュ・lease・PII/資格情報は返さず、結果IDがあることだけで成功と判断しない。
 
 ### レスポンスステータス
 
@@ -76,10 +78,16 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
   "content": [
     {
       "id": "44444444-4444-4444-8444-444444444444",
+      "checkoutId": "33333333-3333-4333-8333-333333333333",
+      "orderId": null,
+      "returnId": null,
+      "closureRequestId": null,
       "kind": "AUTHORIZE",
       "state": "UNKNOWN",
+      "resultRef": null,
       "nextAttemptAt": "2026-12-30T10:15:00Z",
       "attemptCount": 1,
+      "version": 1,
       "lastErrorCode": "TIMEOUT"
     }
   ],

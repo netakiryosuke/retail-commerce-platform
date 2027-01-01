@@ -9784,10 +9784,16 @@
                   "content": [
                     {
                       "id": "44444444-4444-4444-8444-444444444444",
+                      "checkoutId": "33333333-3333-4333-8333-333333333333",
+                      "orderId": null,
+                      "returnId": null,
+                      "closureRequestId": null,
                       "kind": "AUTHORIZE",
                       "state": "UNKNOWN",
+                      "resultRef": null,
                       "nextAttemptAt": "2026-12-30T10:15:00Z",
                       "attemptCount": 1,
+                      "version": 1,
                       "lastErrorCode": "TIMEOUT"
                     }
                   ],
@@ -9911,10 +9917,16 @@
                 },
                 "example": {
                   "id": "44444444-4444-4444-8444-444444444444",
+                  "checkoutId": "33333333-3333-4333-8333-333333333333",
+                  "orderId": null,
+                  "returnId": null,
+                  "closureRequestId": null,
                   "kind": "AUTHORIZE",
                   "state": "UNKNOWN",
+                  "resultRef": null,
                   "nextAttemptAt": "2026-12-30T10:15:00Z",
                   "attemptCount": 1,
+                  "version": 1,
                   "lastErrorCode": "TIMEOUT"
                 }
               }
@@ -13232,6 +13244,66 @@
             "maxLength": 36,
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
+          "checkoutId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "description": "対象Checkout ID、該当なしはnull",
+                "minLength": 36,
+                "maxLength": 36,
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "orderId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "description": "対象注文ID、該当なしはnull",
+                "minLength": 36,
+                "maxLength": 36,
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "returnId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "description": "対象返品ID、該当なしはnull",
+                "minLength": 36,
+                "maxLength": 36,
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "closureRequestId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "description": "対象会員取引閉鎖依頼ID、該当なしはnull",
+                "minLength": 36,
+                "maxLength": 36,
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "kind": {
             "type": "string",
             "minLength": 1,
@@ -13248,6 +13320,21 @@
               "FAILED"
             ],
             "description": "復旧状態"
+          },
+          "resultRef": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "description": "確認済み・公開許可済みのEC内部業務結果IDのみ（設計候補）。未観測・外部/秘匿値・非該当はnull。result_refの生値ではない。",
+                "minLength": 36,
+                "maxLength": 36,
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "nextAttemptAt": {
             "anyOf": [
@@ -13267,6 +13354,12 @@
             "maximum": 9007199254740991,
             "description": "試行回数"
           },
+          "version": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "保存された復旧操作の状態版、クライアントに操作権を付与しない"
+          },
           "lastErrorCode": {
             "anyOf": [
               {
@@ -13283,12 +13376,19 @@
         },
         "required": [
           "id",
+          "checkoutId",
+          "orderId",
+          "returnId",
+          "closureRequestId",
           "kind",
           "state",
+          "resultRef",
           "nextAttemptAt",
           "attemptCount",
+          "version",
           "lastErrorCode"
-        ]
+        ],
+        "description": "対象認可済みの運用スタッフ専用復旧操作。対象業務ID・確認済みEC内部結果参照・状態版を返す。生の内部/外部操作キー、hash、lease、PII、資格情報は返さない。"
       },
       "RecoveryReplayCreate": {
         "type": "object",

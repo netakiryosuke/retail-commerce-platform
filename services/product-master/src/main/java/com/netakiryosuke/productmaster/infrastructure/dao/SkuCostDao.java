@@ -73,7 +73,7 @@ public class SkuCostDao {
                         version,
                         updated_at
                     FROM matching
-                    ORDER BY sku_id, effective_from, id
+                    ORDER BY effective_from, id
                     LIMIT :limit OFFSET :offset
                 )
                 SELECT
@@ -87,7 +87,7 @@ public class SkuCostDao {
                     page_rows.updated_at
                 FROM totals
                 LEFT JOIN page_rows ON TRUE
-                ORDER BY page_rows.sku_id, page_rows.effective_from, page_rows.id
+                ORDER BY page_rows.effective_from, page_rows.id
                 """)
                 .param("skuId", skuId)
                 .param("effectiveAt", timestamp)

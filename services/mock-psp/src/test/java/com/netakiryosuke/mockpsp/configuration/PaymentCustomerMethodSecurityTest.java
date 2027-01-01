@@ -1,0 +1,216 @@
+package com.netakiryosuke.mockpsp.configuration;
+
+import com.netakiryosuke.mockpsp.application.exception.PaymentCustomerNotFoundException;
+import com.netakiryosuke.mockpsp.application.service.PaymentCustomerApplicationService;
+import com.netakiryosuke.mockpsp.domain.entity.PaymentCustomer;
+import com.netakiryosuke.mockpsp.domain.repository.PaymentCustomerRepository;
+import com.netakiryosuke.mockpsp.domain.valueobject.MerchantCustomerReference;
+import com.netakiryosuke.mockpsp.domain.valueobject.MockInstrumentCode;
+import com.netakiryosuke.mockpsp.domain.valueobject.PaymentCustomerId;
+import com.netakiryosuke.mockpsp.domain.valueobject.PaymentMethodId;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.assertj.core.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
+import org.mockito.Mockito;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
+import org.springframework.transaction.support.SimpleTransactionStatus;
+
+@SpringJUnitConfig(PaymentCustomerMethodSecurityTest.TestConfiguration.class)
+class PaymentCustomerMethodSecurityTest {
+    private static final Instant NOW = Instant.parse("2027-01-01T00:00:00Z");
+    private static final String ISSUER = "https://example.invalid/realms/m2m";
+    private static final String MERCHANT = "fixture-merchant";
+    private static final PaymentCustomerId CUSTOMER_ID =
+            new PaymentCustomerId(UUID.fromString("00000000-0000-7000-8000-000000000001"));
+    private static final MerchantCustomerReference REFERENCE =
+            new MerchantCustomerReference(UUID.fromString("00000000-0000-7000-8000-000000000002"));
+
+    @Autowired
+    private PaymentCustomerApplicationService service;
+
+    @Autowired
+    private PaymentCustomerRepository repository;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    @BeforeEach
+    void prepare() {
+        Mockito.reset(repository, transactionManager);
+        Mockito.when(transactionManager.getTransaction(ArgumentMatchers.any(TransactionDefinition.class)))
+                .thenReturn(new SimpleTransactionStatus());
+    }
+
+    @AfterEach
+    void clearContext() {
+        SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    @DisplayName("商店内の顧客参照検索とID照会は同じDomain集約を読取専用TXで返す")
+    void returnsMerchantCustomer() {
+        // Given
+        authenticate("psp.customer.read");
+        PaymentCustomer expected = PaymentCustomer.register(CUSTOMER_ID, MERCHANT, REFERENCE)
+                .registerPaymentMethod(new PaymentMethodId(UUID.fromString("00000000-0000-7000-8000-000000000003")),
+                        MockInstrumentCode.MOCK_VISA, NOW);
+        Mockito.when(repository.findByMerchantIdAndMerchantCustomerReference(MERCHANT, REFERENCE)).thenReturn(Optional.of(expected));
+        Mockito.when(repository.findByMerchantIdAndId(MERCHANT, CUSTOMER_ID)).thenReturn(Optional.of(expected));
+        // When
+        List<PaymentCustomer> search = service.search(REFERENCE);
+        PaymentCustomer lookup = service.lookup(CUSTOMER_ID);
+        // Then
+        Assertions.assertThat(search).containsExactly(expected);
+        Assertions.assertThat(lookup).isEqualTo(expected);
+        Mockito.verify(repository).findByMerchantIdAndMerchantCustomerReference(MERCHANT, REFERENCE);
+        Mockito.verify(repository).findByMerchantIdAndId(MERCHANT, CUSTOMER_ID);
+        Mockito.verifyNoMoreInteractions(repository);
+        Mockito.verify(transactionManager, Mockito.times(2)).getTransaction(ArgumentMatchers.argThat(
+                definition -> definition.isReadOnly()
+                        && definition.getIsolationLevel() == TransactionDefinition.ISOLATION_REPEATABLE_READ));
+    }
+
+    @Test
+    @DisplayName("未観測顧客の参照検索は空一覧としID照会では不在を返す")
+    void returnsNotObserved() {
+        // Given
+        authenticate("psp.customer.read");
+        Mockito.when(repository.findByMerchantIdAndMerchantCustomerReference(MERCHANT, REFERENCE)).thenReturn(Optional.empty());
+        Mockito.when(repository.findByMerchantIdAndId(MERCHANT, CUSTOMER_ID)).thenReturn(Optional.empty());
+        // When
+        List<PaymentCustomer> search = service.search(REFERENCE);
+        Throwable failure = Assertions.catchThrowable(() -> service.lookup(CUSTOMER_ID));
+        // Then
+        Assertions.assertThat(search).isEmpty();
+        Assertions.assertThat(failure).isExactlyInstanceOf(PaymentCustomerNotFoundException.class)
+                .hasMessage("Payment customer not found");
+        Mockito.verify(repository).findByMerchantIdAndMerchantCustomerReference(MERCHANT, REFERENCE);
+        Mockito.verify(repository).findByMerchantIdAndId(MERCHANT, CUSTOMER_ID);
+        Mockito.verifyNoMoreInteractions(repository);
+    }
+
+    @Test
+    @DisplayName("商店・顧客ID・顧客参照が一致しないRepository結果を固定例外で拒否する")
+    void rejectsMismatchedCustomer() {
+        // Given
+        authenticate("psp.customer.read");
+        PaymentCustomer own = PaymentCustomer.register(CUSTOMER_ID, MERCHANT, REFERENCE);
+        PaymentCustomer foreign = PaymentCustomer.register(CUSTOMER_ID, "other-merchant", REFERENCE);
+        PaymentCustomerId otherId = new PaymentCustomerId(UUID.fromString("00000000-0000-7000-8000-000000000004"));
+        MerchantCustomerReference otherReference = new MerchantCustomerReference(UUID.randomUUID());
+        Mockito.when(repository.findByMerchantIdAndMerchantCustomerReference(MERCHANT, REFERENCE)).thenReturn(Optional.of(foreign));
+        Mockito.when(repository.findByMerchantIdAndMerchantCustomerReference(MERCHANT, otherReference)).thenReturn(Optional.of(own));
+        Mockito.when(repository.findByMerchantIdAndId(MERCHANT, CUSTOMER_ID)).thenReturn(Optional.of(foreign));
+        Mockito.when(repository.findByMerchantIdAndId(MERCHANT, otherId)).thenReturn(Optional.of(own));
+        // When
+        Throwable foreignSearch = Assertions.catchThrowable(() -> service.search(REFERENCE));
+        Throwable wrongReference = Assertions.catchThrowable(() -> service.search(otherReference));
+        Throwable foreignLookup = Assertions.catchThrowable(() -> service.lookup(CUSTOMER_ID));
+        Throwable wrongId = Assertions.catchThrowable(() -> service.lookup(otherId));
+        // Then
+        Assertions.assertThat(foreignSearch).isExactlyInstanceOf(IllegalStateException.class).hasMessage("Stored payment customer scope mismatch");
+        Assertions.assertThat(wrongReference).isExactlyInstanceOf(IllegalStateException.class).hasMessage("Stored payment customer scope mismatch");
+        Assertions.assertThat(foreignLookup).isExactlyInstanceOf(IllegalStateException.class).hasMessage("Stored payment customer scope mismatch");
+        Assertions.assertThat(wrongId).isExactlyInstanceOf(IllegalStateException.class).hasMessage("Stored payment customer scope mismatch");
+    }
+
+    @Test
+    @DisplayName("復元証跡の不整合を顧客未観測に置き換えない")
+    void doesNotTreatInvalidStoredCustomerAsMissing() {
+        // Given
+        authenticate("psp.customer.read");
+        Mockito.when(repository.findByMerchantIdAndMerchantCustomerReference(MERCHANT, REFERENCE))
+                .thenThrow(new IllegalStateException("Stored payment customer scope mismatch"));
+        Mockito.when(repository.findByMerchantIdAndId(MERCHANT, CUSTOMER_ID))
+                .thenThrow(new IllegalArgumentException("Invalid payment method membership"));
+        // When
+        Throwable search = Assertions.catchThrowable(() -> service.search(REFERENCE));
+        Throwable lookup = Assertions.catchThrowable(() -> service.lookup(CUSTOMER_ID));
+        // Then
+        Assertions.assertThat(search).isExactlyInstanceOf(IllegalStateException.class)
+                .hasMessage("Stored payment customer scope mismatch");
+        Assertions.assertThat(lookup).isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Invalid payment method membership");
+        Mockito.verify(repository).findByMerchantIdAndMerchantCustomerReference(MERCHANT, REFERENCE);
+        Mockito.verify(repository).findByMerchantIdAndId(MERCHANT, CUSTOMER_ID);
+        Mockito.verifyNoMoreInteractions(repository);
+    }
+
+    @Test
+    @DisplayName("未認証・別操作scope・別認証型は顧客照会と検索のTX開始前に拒否する")
+    void deniesBeforeTransaction() {
+        // Given
+        // When
+        Throwable unauthenticatedSearch = Assertions.catchThrowable(() -> service.search(REFERENCE));
+        Throwable unauthenticatedLookup = Assertions.catchThrowable(() -> service.lookup(CUSTOMER_ID));
+        authenticate("psp.customer.write");
+        Throwable writeOnlySearch = Assertions.catchThrowable(() -> service.search(REFERENCE));
+        Throwable writeOnlyLookup = Assertions.catchThrowable(() -> service.lookup(CUSTOMER_ID));
+        authenticate("psp.method.read");
+        Throwable methodOnlySearch = Assertions.catchThrowable(() -> service.search(REFERENCE));
+        Throwable methodOnlyLookup = Assertions.catchThrowable(() -> service.lookup(CUSTOMER_ID));
+        Jwt token = Jwt.withTokenValue("fixture-token").header("alg", "RS256").subject("fixture-sub").build();
+        SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(token,
+                List.of(new SimpleGrantedAuthority("SCOPE_psp.customer.read"))));
+        Throwable genericSearch = Assertions.catchThrowable(() -> service.search(REFERENCE));
+        Throwable genericLookup = Assertions.catchThrowable(() -> service.lookup(CUSTOMER_ID));
+        // Then
+        Assertions.assertThat(unauthenticatedSearch).isInstanceOf(AuthenticationException.class);
+        Assertions.assertThat(unauthenticatedLookup).isInstanceOf(AuthenticationException.class);
+        Assertions.assertThat(List.of(writeOnlySearch, writeOnlyLookup, methodOnlySearch, methodOnlyLookup,
+                genericSearch, genericLookup)).allSatisfy(failure -> Assertions.assertThat(failure).isInstanceOf(AccessDeniedException.class));
+        Mockito.verifyNoInteractions(repository, transactionManager);
+    }
+
+    private static void authenticate(String scope) {
+        PspTokenPolicy policy = new PspTokenPolicy(new PspSecurityProperties(true, ISSUER,
+                ISSUER + "/protocol/openid-connect/certs", "fixture-sub", MERCHANT), Clock.fixed(NOW, ZoneOffset.UTC));
+        Jwt token = Jwt.withTokenValue("fixture-token").header("alg", "RS256")
+                .issuer(ISSUER).subject("fixture-sub").audience(List.of("psp-api"))
+                .claim("azp", "ec-psp").claim("typ", "Bearer").claim("scope", scope)
+                .issuedAt(NOW.minusSeconds(1)).expiresAt(NOW.plusSeconds(299)).build();
+        SecurityContextHolder.getContext().setAuthentication(policy.authenticate(token));
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @EnableMethodSecurity
+    @EnableTransactionManagement
+    static class TestConfiguration {
+        @Bean
+        PaymentCustomerRepository repository() {
+            return Mockito.mock(PaymentCustomerRepository.class);
+        }
+
+        @Bean
+        PlatformTransactionManager transactionManager() {
+            return Mockito.mock(PlatformTransactionManager.class);
+        }
+
+        @Bean
+        PaymentCustomerApplicationService service(PaymentCustomerRepository repository) {
+            return new PaymentCustomerApplicationService(repository);
+        }
+    }
+}

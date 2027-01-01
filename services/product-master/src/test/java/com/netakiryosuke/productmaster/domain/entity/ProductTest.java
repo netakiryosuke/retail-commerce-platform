@@ -152,6 +152,36 @@ class ProductTest {
     }
 
     @Test
+    @DisplayName("新規SKU追加は有効かつ初期版0のみに限定し既存SKUの版を保持する")
+    void requiresInitialVersionWhenAddingSku() {
+        // Given
+        Sku existing = new Sku(UUID.randomUUID(), PRODUCT_ID, "SKU-1", null, "赤", null,
+                TAX_CLASSIFICATION_ID, STANDARD_PRICE, true, true, MasterStatus.ACTIVE, 4, NOW);
+        Product restored = new Product(PRODUCT_ID, "P", "商品", BRAND_ID, CATEGORY_ID,
+                MasterStatus.ACTIVE, 5, NOW, List.of(existing));
+        Sku nonInitial = new Sku(UUID.randomUUID(), PRODUCT_ID, "SKU-2", null, "青", null,
+                TAX_CLASSIFICATION_ID, STANDARD_PRICE, true, true, MasterStatus.ACTIVE, 1, NOW);
+        Sku initial = sku("SKU-3", null, "緑", null);
+        Sku retired = new Sku(UUID.randomUUID(), PRODUCT_ID, "SKU-4", null, "白", null,
+                TAX_CLASSIFICATION_ID, STANDARD_PRICE, true, true, MasterStatus.RETIRED, 0, NOW);
+
+        // When
+        Product updated = restored.addSku(initial, NOW);
+
+        // Then
+        Assertions.assertThatThrownBy(() -> restored.addSku(nonInitial, NOW))
+                .isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> restored.addSku(retired, NOW))
+                .isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThat(restored.skus()).containsExactly(existing);
+        Assertions.assertThat(restored.version()).isEqualTo(5);
+        Assertions.assertThat(updated.skus()).containsExactly(existing, initial);
+        Assertions.assertThat(updated.version()).isEqualTo(6);
+        Assertions.assertThat(updated.lookupSku(existing.id()).version()).isEqualTo(4);
+        Assertions.assertThat(updated.lookupSku(initial.id()).version()).isZero();
+    }
+
+    @Test
     @DisplayName("復元時も稼働状態、最少SKU件数、必須項目を検証する")
     void validatesRehydration() {
         // Given

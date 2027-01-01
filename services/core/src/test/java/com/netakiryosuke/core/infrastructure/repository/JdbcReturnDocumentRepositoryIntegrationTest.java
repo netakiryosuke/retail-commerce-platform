@@ -57,6 +57,37 @@ class JdbcReturnDocumentRepositoryIntegrationTest {
     }
 
     @Test
+    @DisplayName("注文IDと元返品IDを両方照合し同一注文の複数赤伝を区別する")
+    void findsReturnsByBusinessIdentifiers() {
+        // Given
+        CorePersistenceFixture fixture = fixture();
+        SaleDocument sale = CoreReturnFixture.sale();
+        SaleDocument anotherSale = CoreReturnFixture.sale();
+        ReturnDocument first = CoreReturnFixture.first(sale);
+        ReturnDocument second = CoreReturnFixture.second(sale, first);
+        ReturnDocument anotherReturn = CoreReturnFixture.first(anotherSale);
+        storeSale(fixture, sale);
+        storeSale(fixture, anotherSale);
+        storeReturn(fixture, sale, first, 3);
+        storeReturn(fixture, sale, second, 4);
+        storeReturn(fixture, anotherSale, anotherReturn, 3);
+
+        // When・Then
+        Assertions.assertThat(fixture.returnRepository.findByOrderIdAndSourceReturnId(
+                sale.orderId(), first.sourceReturnId())).contains(first);
+        Assertions.assertThat(fixture.returnRepository.findByOrderIdAndSourceReturnId(
+                sale.orderId(), second.sourceReturnId())).contains(second);
+        Assertions.assertThat(fixture.returnRepository.findByOrderIdAndSourceReturnId(
+                anotherSale.orderId(), anotherReturn.sourceReturnId())).contains(anotherReturn);
+        Assertions.assertThat(fixture.returnRepository.findByOrderIdAndSourceReturnId(
+                anotherSale.orderId(), first.sourceReturnId())).isEmpty();
+        Assertions.assertThat(fixture.returnRepository.findByOrderIdAndSourceReturnId(
+                sale.orderId(), anotherReturn.sourceReturnId())).isEmpty();
+        Assertions.assertThat(fixture.returnRepository.findByOrderIdAndSourceReturnId(
+                sale.orderId(), UUID.randomUUID())).isEmpty();
+    }
+
+    @Test
     @DisplayName("商品と送料の複数赤伝明細を欠落なく復元し送料原価・損失はゼロ")
     void restoresProductAndShippingLines() {
         // Given

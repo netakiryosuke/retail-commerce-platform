@@ -2,6 +2,7 @@ package com.netakiryosuke.point.support;
 
 import com.netakiryosuke.point.domain.repository.PointAccountRepository;
 import com.netakiryosuke.point.domain.repository.PointMutationRepository;
+import com.netakiryosuke.point.infrastructure.dao.JdbcPointAccountDao;
 import com.netakiryosuke.point.infrastructure.dao.PointMutationDao;
 import com.netakiryosuke.point.infrastructure.repository.JdbcPointAccountRepository;
 import com.netakiryosuke.point.infrastructure.repository.JdbcPointMutationRepository;
@@ -36,7 +37,7 @@ public final class PointPersistenceFixture {
         }
         DataSourceTransactionManager transactionManager = new DataSourceTransactionManager(dataSource);
         accountRepository = (PointAccountRepository) transactionalProxy(
-                new JdbcPointAccountRepository(jdbcClient), transactionManager);
+                new JdbcPointAccountRepository(jdbcClient, new JdbcPointAccountDao(jdbcClient)), transactionManager);
         mutationRepository = (PointMutationRepository) transactionalProxy(
                 new JdbcPointMutationRepository(new PointMutationDao(jdbcClient), accountRepository), transactionManager);
         transactionTemplate = new TransactionTemplate(transactionManager);

@@ -9,6 +9,8 @@ import com.netakiryosuke.point.domain.repository.PointAccountRepository;
 import com.netakiryosuke.point.domain.valueobject.PointAccountState;
 import com.netakiryosuke.point.domain.valueobject.PointReservationState;
 import com.netakiryosuke.point.domain.valueobject.PointTransactionKind;
+import com.netakiryosuke.point.infrastructure.dao.JdbcPointAccountDao;
+import com.netakiryosuke.point.infrastructure.dto.PointAccountRow;
 import jakarta.validation.ConstraintViolationException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -33,152 +35,67 @@ import org.springframework.transaction.annotation.Transactional;
 public class JdbcPointAccountRepository implements PointAccountRepository {
     private static final String UNSUPPORTED_HISTORY = "Stored point history is outside supported account movement";
     private final JdbcClient jdbcClient;
+    private final JdbcPointAccountDao pointAccountDao;
 
-    public JdbcPointAccountRepository(JdbcClient jdbcClient) {
+    public JdbcPointAccountRepository(JdbcClient jdbcClient, JdbcPointAccountDao pointAccountDao) {
         this.jdbcClient = jdbcClient;
+        this.pointAccountDao = pointAccountDao;
     }
 
     @Override
     public Optional<PointAccount> findById(UUID memberId) {
-        return jdbcClient.sql("""
-                WITH related_rows AS (
-                    SELECT point_validity_periods.epoch,
-                           CAST(NULL AS UUID) AS reservation_id
-                    FROM point.point_validity_periods
-                    WHERE point_validity_periods.member_id = :memberId
-                    UNION ALL
-                    SELECT CAST(NULL AS BIGINT) AS epoch,
-                           point_reservations.id AS reservation_id
-                    FROM point.point_reservations
-                    WHERE point_reservations.member_id = :memberId
-                ), earned AS (
-                    SELECT point_transactions.epoch,
-                           point_transactions.occurred_at,
-                           point_transactions.balance_delta,
-                           point_operations.kind AS operation_kind,
-                           point_operations.account_version_after,
-                           point_operations.completed_at,
-                           MIN(point_transactions.occurred_at) OVER (
-                               PARTITION BY point_transactions.epoch
-                           ) AS opened_at,
-                           ROW_NUMBER() OVER (
-                               PARTITION BY point_transactions.epoch
-                               ORDER BY point_operations.account_version_after,
-                                        point_transactions.sequence
-                           ) AS earn_order
-                    FROM point.point_transactions
-                    INNER JOIN point.point_operations
-                        ON point_operations.operation_key = point_transactions.operation_key
-                        AND point_operations.account_member_id = point_transactions.member_id
-                    WHERE point_transactions.member_id = :memberId
-                        AND point_transactions.kind = 'EARN'
-                )
-                SELECT point_accounts.member_id,
-                       point_accounts.balance,
-                       point_accounts.reserved,
-                       point_accounts.available_principal,
-                       point_accounts.realized_debt,
-                       point_accounts.state,
-                       point_accounts.version,
-                       point_accounts.current_epoch,
-                       EXISTS (
-                           SELECT point_operations.operation_key
-                           FROM point.point_operations
-                           WHERE point_operations.account_member_id = :memberId
-                               AND point_operations.account_version_after IS NOT NULL
-                               AND point_operations.kind NOT IN ('OrderShipped', 'ReturnRefunded', 'reserve')
-                       ) OR EXISTS (
-                           SELECT point_transactions.id
-                           FROM point.point_transactions
-                           WHERE point_transactions.member_id = :memberId
-                               AND point_transactions.kind NOT IN ('EARN', 'REVOKE', 'EXPIRE', 'RESERVE')
-                       ) AS unsupported_movement,
-                       point_validity_periods.epoch AS period_epoch,
-                       point_validity_periods.last_earned_on,
-                       point_validity_periods.valid_through,
-                       point_validity_periods.closed_at,
-                       earned.opened_at,
-                       earned.occurred_at AS first_earned_at,
-                       earned.balance_delta AS first_earned_points,
-                       earned.operation_kind AS first_earn_operation_kind,
-                       earned.account_version_after AS first_earn_version,
-                       earned.completed_at AS first_earn_completed_at,
-                       point_reservations.id AS reservation_id,
-                       point_reservations.member_id AS reservation_member_id,
-                       point_reservations.reservation_key,
-                       point_reservations.checkout_id,
-                       point_reservations.attempt_id,
-                       point_reservations.order_id,
-                       point_reservations.amount,
-                       point_reservations.protected_principal,
-                       point_reservations.reserved_at,
-                       point_reservations.epoch AS reservation_epoch,
-                       point_reservations.state AS reservation_state,
-                       point_reservations.version AS reservation_version
-                FROM point.point_accounts
-                LEFT JOIN related_rows ON TRUE
-                LEFT JOIN point.point_validity_periods
-                    ON point_validity_periods.member_id = point_accounts.member_id
-                    AND point_validity_periods.epoch = related_rows.epoch
-                LEFT JOIN earned ON earned.epoch = point_validity_periods.epoch
-                    AND earned.earn_order = 1
-                LEFT JOIN point.point_reservations ON point_reservations.id = related_rows.reservation_id
-                    AND point_reservations.member_id = point_accounts.member_id
-                WHERE point_accounts.member_id = :memberId
-                ORDER BY point_validity_periods.epoch,
-                         point_reservations.reserved_at,
-                         point_reservations.id
-                """)
-                .param("memberId", memberId)
-                .query((ResultSetExtractor<Optional<PointAccount>>) rows -> {
-                    if (!rows.next()) {
-                        return Optional.empty();
+        List<PointAccountRow> rows = pointAccountDao.selectById(memberId);
+        if (rows.isEmpty()) {
+            return Optional.empty();
+        }
+        PointAccountRow accountRow = rows.getFirst();
+        if (!Objects.equals(accountRow.state(), "ACTIVE") || accountRow.unsupportedMovement()) {
+            throw new IllegalStateException(UNSUPPORTED_HISTORY);
+        }
+
+        List<PointValidityPeriod> periods = new ArrayList<>();
+        List<PointReservation> reservations = new ArrayList<>();
+        try {
+            for (PointAccountRow row : rows) {
+                if (row.periodEpoch() != null) {
+                    Instant openedAt = row.openedAt() == null ? null : row.openedAt().toInstant();
+                    Instant firstEarnedAt = row.firstEarnedAt() == null ? null : row.firstEarnedAt().toInstant();
+                    Instant firstEarnCompletedAt = row.firstEarnCompletedAt() == null ? null : row.firstEarnCompletedAt().toInstant();
+                    if (openedAt == null || !openedAt.equals(firstEarnedAt) || row.firstEarnedPoints() <= 0
+                            || !Objects.equals(row.firstEarnOperationKind(), "OrderShipped")
+                            || row.firstEarnVersion() == null || row.firstEarnVersion().longValue() > accountRow.version()
+                            || firstEarnCompletedAt == null || openedAt.isAfter(firstEarnCompletedAt)) {
+                        throw new IllegalStateException("Stored validity period differs from its history");
                     }
-                    UUID storedMemberId = rows.getObject("member_id", UUID.class);
-                    long balance = rows.getLong("balance");
-                    long reserved = rows.getLong("reserved");
-                    long principal = rows.getLong("available_principal");
-                    long debt = rows.getLong("realized_debt");
-                    long version = rows.getLong("version");
-                    Long epoch = rows.getObject("current_epoch", Long.class);
-                    if (!Objects.equals(rows.getString("state"), "ACTIVE") || rows.getBoolean("unsupported_movement")) {
+                    periods.add(new PointValidityPeriod(row.periodEpoch(), openedAt, row.lastEarnedOn(),
+                            row.validThrough(), row.closedAt() == null ? null : row.closedAt().toInstant()));
+                }
+                if (row.reservationId() != null) {
+                    PointReservation reservation = new PointReservation(
+                            row.reservationId(),
+                            row.reservationMemberId(),
+                            row.reservationKey(),
+                            row.checkoutId(),
+                            row.attemptId(),
+                            row.orderId(),
+                            row.amount(),
+                            row.protectedPrincipal(),
+                            row.reservedAt() == null ? null : row.reservedAt().toInstant(),
+                            row.reservationEpoch(),
+                            PointReservationState.valueOf(row.reservationState()),
+                            row.reservationVersion());
+                    if (reservation.state() != PointReservationState.HELD || reservation.orderId() != null) {
                         throw new IllegalStateException(UNSUPPORTED_HISTORY);
                     }
-
-                    List<PointValidityPeriod> periods = new ArrayList<>();
-                    List<PointReservation> reservations = new ArrayList<>();
-                    try {
-                        do {
-                            Long periodEpoch = rows.getObject("period_epoch", Long.class);
-                            if (periodEpoch != null) {
-                                Instant openedAt = instant(rows, "opened_at");
-                                Long firstEarnVersion = rows.getObject("first_earn_version", Long.class);
-                                Instant firstEarnCompletedAt = instant(rows, "first_earn_completed_at");
-                                if (openedAt == null || !openedAt.equals(instant(rows, "first_earned_at"))
-                                        || rows.getLong("first_earned_points") <= 0
-                                        || !Objects.equals(rows.getString("first_earn_operation_kind"), "OrderShipped")
-                                        || firstEarnVersion == null || firstEarnVersion.longValue() > version
-                                        || firstEarnCompletedAt == null || openedAt.isAfter(firstEarnCompletedAt)) {
-                                    throw new IllegalStateException("Stored validity period differs from its history");
-                                }
-                                periods.add(new PointValidityPeriod(periodEpoch, openedAt,
-                                        rows.getObject("last_earned_on", LocalDate.class),
-                                        rows.getObject("valid_through", LocalDate.class), instant(rows, "closed_at")));
-                            }
-                            if (rows.getObject("reservation_id", UUID.class) != null) {
-                                PointReservation reservation = readReservation(rows);
-                                if (reservation.state() != PointReservationState.HELD || reservation.orderId() != null) {
-                                    throw new IllegalStateException(UNSUPPORTED_HISTORY);
-                                }
-                                reservations.add(reservation);
-                            }
-                        } while (rows.next());
-                        return Optional.of(new PointAccount(storedMemberId, balance, principal, debt, reserved,
-                                PointAccountState.ACTIVE, version, epoch, periods, reservations));
-                    } catch (IllegalArgumentException | ConstraintViolationException | ArithmeticException exception) {
-                        throw new IllegalStateException("Stored point account is invalid", exception);
-                    }
-                });
+                    reservations.add(reservation);
+                }
+            }
+            return Optional.of(new PointAccount(accountRow.memberId(), accountRow.balance(),
+                    accountRow.availablePrincipal(), accountRow.realizedDebt(), accountRow.reserved(),
+                    PointAccountState.ACTIVE, accountRow.version(), accountRow.currentEpoch(), periods, reservations));
+        } catch (IllegalArgumentException | ConstraintViolationException | ArithmeticException exception) {
+            throw new IllegalStateException("Stored point account is invalid", exception);
+        }
     }
 
     @Override

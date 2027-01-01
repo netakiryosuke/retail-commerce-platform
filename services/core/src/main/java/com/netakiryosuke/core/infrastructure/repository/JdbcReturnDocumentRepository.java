@@ -30,6 +30,12 @@ public class JdbcReturnDocumentRepository implements ReturnDocumentRepository {
     }
 
     @Override
+    public Optional<ReturnDocument> findByOrderIdAndSourceReturnId(UUID orderId, UUID sourceReturnId) {
+        return returnDocumentDao.selectIdByOrderIdAndSourceReturnId(orderId, sourceReturnId)
+                .flatMap(this::findById);
+    }
+
+    @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public List<ReturnDocument> findBySaleDocumentIdForUpdate(UUID saleDocumentId) {
         returnDocumentDao.lockOriginalSaleLines(saleDocumentId);

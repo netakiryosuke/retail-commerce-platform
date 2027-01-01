@@ -27,6 +27,20 @@ public class ReturnDocumentDao {
         this.jdbcClient = jdbcClient;
     }
 
+    public Optional<UUID> selectIdByOrderIdAndSourceReturnId(UUID orderId, UUID sourceReturnId) {
+        return jdbcClient.sql("""
+                SELECT return_documents.id
+                FROM core.return_documents
+                INNER JOIN core.sale_documents ON sale_documents.id = return_documents.sale_document_id
+                WHERE sale_documents.order_id = :orderId
+                    AND return_documents.source_return_id = :sourceReturnId
+                """)
+                .param("orderId", orderId)
+                .param("sourceReturnId", sourceReturnId)
+                .query(UUID.class)
+                .optional();
+    }
+
     public Optional<ReturnDocumentRow> selectById(UUID id) {
         return select(id, false).stream().findFirst();
     }

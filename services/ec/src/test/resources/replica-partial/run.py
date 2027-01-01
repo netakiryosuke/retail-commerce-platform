@@ -1,0 +1,350 @@
+"""Disposable PG17 logical-replication test for the implemented five public tables."""
+import json
+from pathlib import Path
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[5]
+SOURCE = ROOT / "services/product-master"
+CATALOG = HERE.parent / "replica-contract"
+SUB_DB = "ec_subscriber_contract_fixture"
+SUB_OWNER = "ec_subscriber_fixture_owner"
+RUNTIME = "ec_replica_fixture_runtime"
+REPL = "product_fixture_replicator"
+ADMIN = "fixture_admin"
+
+PUBLIC = {
+    "brands": "id,code,name,status,version,updated_at",
+    "product_categories": "id,code,name,parent_id,status,version,updated_at",
+    "tax_classifications": "id,code,name,status,version,updated_at",
+    "products": "id,code,name,brand_id,category_id,status,version,updated_at",
+    "skus": "id,product_id,code,jan,color,size,tax_classification_id,standard_price_yen,"
+            "standard_price_type,point_earn_allowed,point_redeem_allowed,status,version,updated_at",
+}
+PRIVATE = ("sku_costs", "master_audits", "idempotency_records")
+PENDING = ("tax_rates", "replication_heartbeats")
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def new_port():
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+        require(port != 5432, "Refuse default database port")
+        return port
+
+
+class Fixture:
+    def __init__(self, bin_dir):
+        self.bin = bin_dir.resolve(strict=True)
+        self.port = new_port()
+        self.root = Path(tempfile.mkdtemp(prefix="dot53-pg-")).resolve()
+        self.data = self.root / "data"
+        self.log = self.root / "postgres.log"
+        self.passwords = {name: secrets.token_hex(24) for name in
+                          (ADMIN, "product_master_owner", "product_master_app", "product_master_cleanup",
+                           SUB_OWNER, RUNTIME, REPL)}
+        self.markers = {db: secrets.token_hex(32) for db in ("product_master", SUB_DB)}
+        self.slot = "dot53_" + secrets.token_hex(12)
+        self.pub = "partial_public_five"
+        self.sub = "partial_subscriber"
+        self.subscription_created = False
+        self.slot_created = False
+
+    def run(self, program, args, *, sql=None, env=None, timeout=30, allow_failure=False):
+        clean_env = {"PATH": str(self.bin) + ":/usr/bin:/bin", "LC_ALL": "C"}
+        if env:
+            clean_env.update(env)
+        result = subprocess.run([str(self.bin / program), *map(str, args)], input=sql, text=True,
+                                capture_output=True, env=clean_env, timeout=timeout, check=False)
+        if result.returncode and not allow_failure:
+            detail = result.stderr.strip() or result.stdout.strip()
+            for secret in [*self.passwords.values(), *self.markers.values()]:
+                detail = detail.replace(secret, "[redacted]")
+            raise RuntimeError(f"{program} failed: {detail[-700:]}")
+        return result
+
+    def psql(self, db, user, sql, *, allow_failure=False, extra_env=None):
+        env = {"PGPASSWORD": self.passwords[user]}
+        if extra_env:
+            env.update(extra_env)
+        return self.run("psql", ["-X", "-w", "-qAt", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1",
+                                  "-p", self.port, "-U", user, "-d", db],
+                        sql=sql, env=env, allow_failure=allow_failure)
+
+    def check_owner(self, db="postgres"):
+        pidfile = self.data / "postmaster.pid"
+        fields = pidfile.read_text().splitlines()
+        pid = int(fields[0])
+        require(Path(f"/proc/{pid}/exe").resolve(strict=True) == (self.bin / "postgres").resolve(strict=True)
+                and fields[1] == str(self.data) and int(fields[3]) == self.port,
+                "Cannot verify the fixture server process")
+        actual = self.psql(db, ADMIN, "SHOW data_directory;").stdout.strip()
+        require(actual == str(self.data), "Database data path does not match owned cluster")
+
+    def start(self):
+        self.run("pg_ctl", ["-D", self.data, "-l", self.log, "-o",
+                           f"-h 127.0.0.1 -p {self.port} -c unix_socket_directories='' "
+                           "-c wal_level=logical -c max_replication_slots=12 -c max_wal_senders=12 "
+                           "-c max_worker_processes=12 -c max_logical_replication_workers=8 "
+                           "-c log_statement=none -c log_min_error_statement=panic -c log_error_verbosity=terse",
+                           "-w", "-t", 25, "start"], timeout=35)
+        self.check_owner()
+
+    def initialize(self):
+        require("17." in self.run("postgres", ["--version"]).stdout, "PostgreSQL 17 is required")
+        password_file = self.root / "admin-password"
+        password_file.write_text(self.passwords[ADMIN] + "\n")
+        password_file.chmod(0o600)
+        try:
+            self.run("initdb", ["-D", self.data, "--auth-host=scram-sha-256", "--auth-local=scram-sha-256",
+                                "--username", ADMIN, "--pwfile", password_file, "--no-locale", "-E", "UTF8"],
+                     timeout=60)
+        finally:
+            password_file.unlink(missing_ok=True)
+        self.start()
+
+    def catalog(self, db, owner, mode):
+        marker = self.markers[db]
+        self.check_owner(db)
+        self.psql(db, owner, f"SET replica_contract.expected_marker='{marker}';"
+                  f"SET replica_contract.mode='{mode}';\n" + (CATALOG / "verify-catalog.sql").read_text())
+
+    def prepare(self):
+        self.check_owner()
+        self.psql("postgres", ADMIN, "CREATE DATABASE product_master;")
+        self.psql("product_master", ADMIN, (SOURCE / "init.sql").read_text(), extra_env={
+            "PRODUCT_MASTER_PASSWORD": self.passwords["product_master_app"],
+            "PRODUCT_MASTER_OWNER_PASSWORD": self.passwords["product_master_owner"],
+            "PRODUCT_MASTER_CLEANUP_PASSWORD": self.passwords["product_master_cleanup"],
+        })
+        owner = "product_master_owner"
+        p = SOURCE / "src/main/resources/db/migration"
+        self.psql("product_master", owner, (p / "V1__create_service_schema.sql").read_text())
+        self.psql("product_master", owner, (p / "V2__create_product_master_tables.sql").read_text())
+        self.psql("product_master", owner, "CREATE TABLE public.flyway_schema_history (version VARCHAR(50));")
+        self.psql("product_master", owner, (p / "V3__create_mutation_records.sql").read_text())
+        for role in (SUB_OWNER, RUNTIME, REPL):
+            repl = "REPLICATION" if role == REPL else "NOREPLICATION"
+            self.psql("postgres", ADMIN, f"CREATE ROLE {role} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE "
+                      f"{repl} NOBYPASSRLS PASSWORD '{self.passwords[role]}';")
+        self.psql("postgres", ADMIN, f"CREATE DATABASE {SUB_DB} OWNER {SUB_OWNER};")
+        for db, marker in self.markers.items():
+            self.psql("postgres", ADMIN, f"ALTER DATABASE {db} SET replica_contract.fixture_marker TO '{marker}';")
+        self.psql(SUB_DB, ADMIN, f"REVOKE ALL ON DATABASE {SUB_DB} FROM PUBLIC; "
+                  f"GRANT CONNECT ON DATABASE {SUB_DB} TO {RUNTIME}; REVOKE ALL ON SCHEMA public FROM PUBLIC;")
+        marker = self.markers[SUB_DB]
+        self.psql(SUB_DB, SUB_OWNER, f"SET replica_contract.expected_marker='{marker}';\n"
+                  + (CATALOG / "subscriber-schema.sql").read_text())
+        self.catalog("product_master", owner, "source")
+        self.catalog(SUB_DB, SUB_OWNER, "subscriber")
+        for table in PENDING:
+            require(self.psql("product_master", owner, f"SELECT to_regclass('product_master.{table}') IS NULL;")
+                    .stdout.strip() == "t", "Unexpected source pending table; update this partial fixture separately")
+        tables = ", ".join(f"product_master.{table}" for table in PUBLIC)
+        self.psql("product_master", owner,
+                  f"GRANT CONNECT ON DATABASE product_master TO {REPL}; "
+                  f"GRANT USAGE ON SCHEMA product_master TO {REPL}; GRANT SELECT ON TABLE {tables} TO {REPL};")
+        self.psql(SUB_DB, SUB_OWNER,
+                  f"REVOKE ALL ON SCHEMA product_master FROM PUBLIC, {RUNTIME}; "
+                  f"REVOKE ALL ON ALL TABLES IN SCHEMA product_master FROM PUBLIC, {RUNTIME}; "
+                  f"GRANT USAGE ON SCHEMA product_master TO {RUNTIME}; GRANT SELECT ON TABLE {tables} TO {RUNTIME};")
+        self.psql("product_master", owner, seed(1))
+        self.psql("product_master", owner, private_seed())
+        entries = ", ".join(f"product_master.{table} ({columns})" for table, columns in PUBLIC.items())
+        self.psql("product_master", owner, f"CREATE PUBLICATION {self.pub} FOR TABLE {entries} "
+                  "WITH (publish = 'insert, update, delete');")
+        expected = {f"product_master.{table}": columns.split(",") for table, columns in PUBLIC.items()}
+        actual = self.psql("product_master", owner,
+                           f"SELECT jsonb_object_agg(schemaname || '.' || tablename, attnames)::text FROM pg_publication_tables "
+                           f"WHERE pubname='{self.pub}';").stdout
+        require({k: set(v) for k, v in json.loads(actual).items()} ==
+                {k: set(v) for k, v in expected.items()}, "Publication columns differ")
+        require(self.psql("product_master", owner,
+                  f"SELECT NOT puballtables AND pubinsert AND pubupdate AND pubdelete AND NOT pubtruncate "
+                  f"FROM pg_publication WHERE pubname='{self.pub}';").stdout.strip() == "t",
+                "Publication operation scope differs")
+        self.check_owner("product_master")
+        self.psql("product_master", ADMIN,
+                  f"SELECT pg_create_logical_replication_slot('{self.slot}', 'pgoutput');")
+        self.slot_created = True
+        conn = (f"host=127.0.0.1 port={self.port} dbname=product_master user={REPL} "
+                f"password={self.passwords[REPL]} connect_timeout=5")
+        self.psql(SUB_DB, ADMIN, f"CREATE SUBSCRIPTION {self.sub} CONNECTION '{conn}' PUBLICATION {self.pub} "
+                  f"WITH (create_slot=false, slot_name='{self.slot}', copy_data=true);")
+        self.subscription_created = True
+
+    def snapshot(self, db, user):
+        entries = ", ".join(f"'{table}', (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) "
+                            f"FROM product_master.{table} t)" for table in PUBLIC)
+        return self.psql(db, user, f"SET TIME ZONE 'UTC'; SELECT jsonb_build_object({entries})::text;").stdout.strip()
+
+    def wait(self, condition, description):
+        deadline = time.monotonic() + 40
+        while time.monotonic() < deadline:
+            if condition():
+                print(description + ": PASS")
+                return
+            time.sleep(0.2)
+        raise RuntimeError(description + ": timeout")
+
+    def matched(self):
+        return self.snapshot("product_master", "product_master_owner") == self.snapshot(SUB_DB, SUB_OWNER)
+
+    def source_rows(self, expected_versions):
+        rows = json.loads(self.snapshot("product_master", "product_master_owner"))
+        for group, table in enumerate(PUBLIC, 1):
+            expected = {identifier(group, ordinal): version for ordinal, version in expected_versions.items()}
+            actual = {row["id"]: row["version"] for row in (rows[table] or [])}
+            require(actual == expected, f"Source fixture mutation differs: {table}")
+        for row in rows["skus"]:
+            require(row["point_earn_allowed"] == (row["version"] % 2 == 0)
+                    and row["point_redeem_allowed"] == (row["version"] % 2 == 1),
+                    "Source point flags differ")
+
+    def verification(self):
+        self.source_rows({1: 0})
+        self.wait(lambda: self.psql(SUB_DB, ADMIN,
+                  "SELECT count(*)=5 AND bool_and(srsubstate='r') FROM pg_subscription_rel;").stdout.strip() == "t"
+                  and self.matched(), "Initial copy of five tables")
+        source = "product_master_owner"
+        self.psql("product_master", source, seed(2))
+        self.source_rows({1: 0, 2: 0})
+        self.wait(self.matched, "INSERT propagation")
+        self.psql("product_master", source, update(2))
+        self.source_rows({1: 0, 2: 1})
+        self.wait(self.matched, "UPDATE propagation")
+        self.psql("product_master", source, delete(2))
+        self.source_rows({1: 0})
+        self.wait(self.matched, "DELETE propagation")
+        self.psql(SUB_DB, ADMIN, f"ALTER SUBSCRIPTION {self.sub} DISABLE;")
+        self.wait(lambda: self.psql(SUB_DB, ADMIN,
+                  f"SELECT NOT EXISTS (SELECT 1 FROM pg_stat_subscription WHERE subname='{self.sub}' AND pid IS NOT NULL);")
+                  .stdout.strip() == "t", "Subscription stopped")
+        before = self.snapshot(SUB_DB, SUB_OWNER)
+        self.psql("product_master", source, update(1))
+        self.source_rows({1: 1})
+        require(before == self.snapshot(SUB_DB, SUB_OWNER) and not self.matched(), "Stopped subscriber changed")
+        self.psql(SUB_DB, ADMIN, f"ALTER SUBSCRIPTION {self.sub} ENABLE;")
+        self.wait(self.matched, "Subscription restarted and caught up")
+        self.check_owner()
+        self.run("pg_ctl", ["-D", self.data, "-m", "fast", "-w", "-t", 25, "stop"], timeout=35)
+        self.start()
+        self.psql("product_master", source, update(1))
+        self.source_rows({1: 2})
+        self.wait(self.matched, "Cluster restarted and replicated new change")
+        for table in PRIVATE:
+            require(self.psql("product_master", source, f"SELECT count(*) FROM product_master.{table};").stdout.strip() == "1",
+                    "Private source fixture absent")
+            require(self.psql(SUB_DB, SUB_OWNER, f"SELECT to_regclass('product_master.{table}') IS NULL;")
+                    .stdout.strip() == "t", "Private relation leaked")
+            self.denied("product_master", REPL, f"SELECT * FROM product_master.{table};")
+        for table in PENDING:
+            require(self.psql(SUB_DB, SUB_OWNER, f"SELECT count(*) FROM product_master.{table};").stdout.strip() == "0",
+                    "Pending table unexpectedly has rows")
+        self.denied("product_master", RUNTIME, "SELECT 1;")
+        require(self.snapshot(SUB_DB, RUNTIME) == self.snapshot(SUB_DB, SUB_OWNER), "Runtime read mismatch")
+        for statement in ("INSERT INTO product_master.brands VALUES (NULL,NULL,NULL,NULL,NULL,NULL);",
+                          "UPDATE product_master.skus SET version=version WHERE FALSE;",
+                          "DELETE FROM product_master.products WHERE FALSE;",
+                          "TRUNCATE product_master.tax_classifications;",
+                          "CREATE TABLE product_master.forbidden_fixture (id INTEGER);"):
+            self.denied(SUB_DB, RUNTIME, statement)
+        print("Private source tables not replicated; runtime read-only/source connect denied: PASS")
+        print("PENDING (source not implemented): tax_rates, replication_heartbeats")
+
+    def denied(self, db, user, sql):
+        result = self.psql(db, user, sql, allow_failure=True)
+        require(result.returncode != 0 and "permission denied" in result.stderr.lower(), "Expected permission denial")
+
+    def cleanup(self):
+        if not (self.data / "postmaster.pid").exists():
+            shutil.rmtree(self.root)
+            return
+        self.check_owner()
+        try:
+            if self.subscription_created:
+                self.psql(SUB_DB, ADMIN, f"ALTER SUBSCRIPTION {self.sub} DISABLE;")
+                self.wait(lambda: self.psql("product_master", ADMIN,
+                    f"SELECT NOT active FROM pg_replication_slots WHERE slot_name='{self.slot}';").stdout.strip()
+                    == "t", "Fixture slot inactive")
+                self.psql(SUB_DB, ADMIN, f"ALTER SUBSCRIPTION {self.sub} SET (slot_name=NONE);")
+                self.psql(SUB_DB, ADMIN, f"DROP SUBSCRIPTION {self.sub};")
+            if self.slot_created:
+                self.psql("product_master", ADMIN, f"SELECT pg_drop_replication_slot('{self.slot}');")
+                require(self.psql("product_master", ADMIN, f"SELECT count(*) FROM pg_replication_slots "
+                        f"WHERE slot_name='{self.slot}';").stdout.strip() == "0", "Fixture slot remains")
+        finally:
+            self.check_owner()
+            self.run("pg_ctl", ["-D", self.data, "-m", "fast", "-w", "-t", 25, "stop"], timeout=35)
+            shutil.rmtree(self.root)
+            print("Owned fixture cluster stopped and removed")
+
+
+def identifier(group, ordinal):
+    return f"00000000-0000-7000-8000-{group:04x}{ordinal:08x}"
+
+
+def seed(n):
+    b, c, t, p, s = (identifier(group, n) for group in range(1, 6))
+    return f"""
+    BEGIN;
+    INSERT INTO product_master.brands VALUES ('{b}','B{n}','brand','ACTIVE',0,now());
+    INSERT INTO product_master.product_categories VALUES ('{c}','C{n}','category',NULL,'ACTIVE',0,now());
+    INSERT INTO product_master.tax_classifications VALUES ('{t}','T{n}','tax','ACTIVE',0,now());
+    INSERT INTO product_master.products VALUES ('{p}','P{n}','product','{b}','{c}','ACTIVE',0,now());
+    INSERT INTO product_master.skus (id,product_id,code,jan,color,size,tax_classification_id,standard_price_yen,
+            standard_price_type,point_earn_allowed,point_redeem_allowed,status,version,updated_at)
+    VALUES ('{s}','{p}','S{n}',NULL,NULL,NULL,'{t}',100,'INCLUSIVE',TRUE,FALSE,'ACTIVE',0,now());
+    COMMIT;
+    """
+
+
+def update(n):
+    updates = [f"UPDATE product_master.{table} SET version=version+1,updated_at=now() "
+               f"WHERE id='{identifier(group,n)}';"
+               for group, table in enumerate(PUBLIC, 1)]
+    updates.append(f"UPDATE product_master.skus SET point_earn_allowed=NOT point_earn_allowed,"
+                   f"point_redeem_allowed=NOT point_redeem_allowed WHERE id='{identifier(5,n)}';")
+    return "BEGIN;" + "".join(updates) + "COMMIT;"
+
+
+def delete(n):
+    return "BEGIN;" + "".join(f"DELETE FROM product_master.{table} WHERE id='{identifier(group,n)}';"
+                              for group, table in reversed(list(enumerate(PUBLIC, 1)))) + "COMMIT;"
+
+
+def private_seed():
+    return f"""
+    INSERT INTO product_master.sku_costs VALUES ('{identifier(6,1)}','{identifier(5,1)}',50,now(),NULL,0,now());
+    INSERT INTO product_master.master_audits VALUES ('{identifier(7,1)}','PRODUCT','{identifier(4,1)}',0,
+            'fixture','CREATED','fixture',now());
+    INSERT INTO product_master.idempotency_records VALUES ('{'a'*64}','createProduct','{'b'*64}','{'c'*64}',
+            'fixture','{identifier(4,1)}','SUCCEEDED',now());
+    """
+
+
+def main():
+    require(len(sys.argv) == 2 and sys.platform.startswith("linux"),
+            "Usage (Linux): python3 run.py /path/to/postgresql/17/bin")
+    fixture = Fixture(Path(sys.argv[1]))
+    try:
+        fixture.initialize()
+        fixture.prepare()
+        fixture.verification()
+    finally:
+        fixture.cleanup()
+
+
+if __name__ == "__main__":
+    main()

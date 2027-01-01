@@ -83,7 +83,7 @@ ApplicationService・RepositoryはDomain（PointAccount/PointReservation/PointTr
 - PointAccountApplicationService.lookup(MemberId memberId) は PointAccountEvaluation を返す。独立した識別子・ライフサイクルを持たないDomain Value Objectであり、PointAccount、サーバーClockで一度取得した evaluatedAt (Instant)、会員基盤から得た信頼済み memberCanRedeem を保持し、Domainの PointAccount.availableAt(evaluatedAt, memberCanRedeem) により利用可能数を評価する。独立Repository、永続化、QueryServiceは設けない。既存PointAccountRepositoryはPointAccountのみを取得する。
 - ApplicationServiceは既存の対象・用途認可を行い、会員基盤の現在資格を口座行ロックの外で取得する。読取のみで状態更新・失効履歴の追記をしない。資格/依存/口座評価不能は503とし、利用可能0へ置換しない。認証・認可エラーや存在しない対象は既存契約のまま。仮会員など利用資格なし、ACTIVE以外は利用可能0。
 - HTTPでは既存の平坦な応答を維持。保存値 balance(B)、reserved(R)、availablePrincipal(A)、realizedDebt(D)、state、version、currentEpoch（未付与null）、validityPeriods と、評価時刻 evaluatedAt・派生値 available を返す。Aは未記録失効の前は期限経過後も正になり得る。利用可能は資格ありかつACTIVEなら、期限切れはmax(0,B−A−R)、期限内はmax(0,B−R)。資格なし/非ACTIVEなら0。保存値を評価値で書き換えない。
-- validThrough は現在世代の最終有効期限（JST業務日）を返し、期限切れ・閉鎖後も過去日を保持する。未付与のみnull。期限当日の終了まで有効。validityPeriods は世代順の全履歴（epoch、openedAt、lastEarnedOn、validThrough、closedAt）。closedAtは実閉鎖記録であり、期限経過だけでは生成しない。openedAtは世代最初の確定EARNのoccurred_at（現Repositoryは世代単位MIN、台帳版・sequence順との整合も検証）から復元。0pt付与・作成日時・出荷時刻は代用しない。欠落・不整合は正常応答にしない。物理列追加不要。
+- validThrough は現在世代の最終有効期限（JST業務日）を返し、期限切れ・閉鎖後も過去日を保持する。未付与のみnull。期限当日の終了まで有効。validityPeriods は世代順の全履歴（epoch、openedAt、lastEarnedOn、validThrough、closedAt）。closedAtは実閉鎖記録であり、期限経過だけでは生成しない。openedAtは世代最初の確定EARNのoccurred_atから復元（業務操作の口座版・sequence順の最初とMINの整合を確認）。0pt付与・作成日時・出荷時刻は代用しない。復元に必要な初回付与の欠落・矛盾、現在値の不整合は正常応答にしない。物理列追加不要。通常照会での履歴検査範囲は下記§2.3に従う。
 - 実装前提：現JdbcPointAccountRepositoryの復元対応はACTIVE・予約なし・EARN/REVOKE/EXPIREの履歴に限る。UC01を実装する前に承認済みの予約および非ACTIVE口座状態を正しく復元できるよう整備する。真正な未対応状態を正常な利用可能0として返してはならない。
 - 本人・許可スタッフ・許可EC M2Mの既存認可内で共通の口座属性を返す。予約個別明細（他チャネル含む）、内部予約/操作キー・ハッシュ、主体PIIは返さない。予約個別照会は既存UC04〜07の認可を維持。memberCanRedeemはサーバー内評価入力であり、要求項目に追加しない。
 
@@ -227,7 +227,7 @@ erDiagram
 制約・索引：
 - 会員IDは他サービスID、DB横断FKなし。口座1件/会員、state ACTIVE/PREPARED/CLOSED。閉鎖した旧IDで再作成しない。reserved>=0、balanceは符号付き、available_principal(A)>=0、realized_debt(D)>=0、AとDが同時に正不可。行ロック下でB=A+Σc−D、R=Σr（HELDのみ）、0<=c<=r、履歴差分と照合する。state・current_epoch・versionを一貫更新。
 - validityはPK(member_id,epoch)、closed_at nullable、open世代は口座ごと最大1件。口座 current_epoch は初期未付与NULL可。reservation amount(r)>0、protected_principal(c) 0〜amount、予約日時を固定し取消時のcの減額順序を決定、終端状態ではc=0、(member_id,epoch) FK、HELD/CONSUMED/RELEASED、order_id は未成立時NULL・成立後固定。Checkout/attemptとreservation keyを一意化、同一注文に複数HELD/CONSUMED禁止。
-- transaction UNIQUE(operation_key,sequence)、追記のみ。結果値と差分・epoch、因果キー、理由/操作者を保存。INDEX(member_id,occurred_at,id)。epochなしの操作はNULL可。A/D差分を同一transactionへ、cの増減はpoint_reservation_principal_changes（PK transaction_id/reservation_id）に追記。全差分からB/R/A/D/cを再構成・同一口座制約を検証する。元の履歴・監査を更新しない。
+- transaction UNIQUE(operation_key,sequence)、追記のみ。結果値と差分・epoch、因果キー、理由/操作者を保存。INDEX(member_id,occurred_at,id)。epochなしの操作はNULL可。A/D差分を同一transactionへ、cの増減はpoint_reservation_principal_changes（PK transaction_id/reservation_id）に追記。全差分からB/R/A/D/cを再構成・同一口座制約を検証できることを維持し、更新時の現在値照合と必要時の全履歴監査を§2.3の責務に分ける。元の履歴・監査を更新しない。
 - earn_rules有効時間帯非重複（排他制約/直列化）、unit_yen>0、points>=0。採用版は参照可能、不変。終了時刻設定以外に採用済み版を変更しない。
 - 出荷元の使用/付与は非負、数量はイベント契約の正値、UNIQUE(shipment_id,source_line_id)、元版・旧世代を保存。送料対象外。返品 UNIQUE(return_id,source_allocation_id)、first_unit_ordinal は元明細で確定した未返品通番の先頭（1始まり）、quantity は今回連続して使用する通番件数。原行ロック下で先行金融イベント適用・同一returnId冪等性・通番範囲の重複/欠落不可・累計数量<=元Qを検証。使用/付与それぞれの元明細合計Pに対しF(k)=floor(P/Q)×k+min(k,P mod Q)、今回pt=F(k+n)−F(k)（k=既済数量、n=今回数量）をイベント値と照合し、全量で元配賦と一致させる。金額や税の再計算はECの責務。
 - 操作キーと入力hashを保存し、同一キー別入力拒否。イベントIDは操作キーのnamespaceに区別、イベント種別/業務キーも一意（同じ内容の別IDは重複扱い、矛盾は隔離）。注文イベントはorder_id/order_sequenceを同一TXで記録し、イベントに限り組を一意化。注文内先行sequence未適用なら保留、同期操作は両値NULL。重要操作結果と履歴同一TX。PointAccountClosureはabort/commit競合を防ぎ、口座あたり未確定最大1件。履歴・注文割当は個人情報を保存しない。
@@ -260,6 +260,21 @@ Unicodeの文字数はOpenAPI/JSON SchemaとPostgreSQL UTF-8のVARCHAR/char_leng
 PointAccount、PointReservation、PointTransaction、PointAccountClosure、EarnRuleと各Value Objectに適切な@NotNull/@Pattern/数値制約/@Validと上記長さ制約を適用。共通DomainValidatorはValidatorFactory/Validatorを再利用し、Spring非依存で初期化済みフィールドを明示検証。record compact constructorで暗黙代入前のthisを検証せず、明示canonical constructorで代入後に検証する等の方式を取る。HTTP、Consumer、Repository復元、更新経路で同一不変条件を検証し、nullable属性の意味を変えない。B/R/A/D/c、予約終端、期限世代、固定通番、元イベント照合、順序・一意性、退会静穏/閉鎖状態等の相関/状態条件を既存Domain/ロック/DB制約に維持し、単項目アノテーションで置き換えない。既存の422/409等へ安全に変換し、拒否値や生キー・PIIを例外/ログに出さない。復元不正は内部整合性障害として扱う。
 
 #145は先に設計POレビュー、業務実装Issueへ引継ぎ。既存業務表がある場合は既存値検査・切捨てなし・適用済みmigrationの書換えなしの前方migration。直接生成/復元/更新、Unicode補助文字/結合文字と境界+1、UUIDと外部参照の区別、金額/数量/通番の境界とoverflow、実DB制約、同一キー別入力/イベント順序/重複、0ptの正常な初回OrderAccepted→初回付与、遅延・未知注文の保留/矛盾隔離、UUID大文字表現の業務隔離、同eventId異payloadの隔離、予約解除と消費や閉鎖prepareとの競合を独立/公式/CI/Harnessで検証する。共有イベントschema/HTTPのUUID表記は#155に揃える。HTTPパス/フィールド/金額型、ポイントの業務判断/静穏契約は変更しない。
+
+### 2.3 口座復元と履歴整合性の検査責務（#86 / #316 / #332、PO方針確認済み）
+
+[#332 PO確認](https://github.com/netakiryosuke/retail-commerce-platform/pull/332#discussion_r5117061504) に従い、口座照会の度に全履歴を読み込んでDomainの付与・取消・予約を再実行する方式は採用しない。現在状態と履歴は既存の一貫した正本データであり、用途に応じて以下の責務を分離する。UC署名・ERD・DDL・HTTP/認可を変更しない。
+
+| 時点 | 責務 |
+| --- | --- |
+| 通常のRepository読取（`findById`） | 同じ読み取りスナップショットで口座の保存値B/R/A/D/state/version/currentEpoch、全期限世代、同一口座の予約の保存属性を取得し、PointAccount/PointReservation/PointValidityPeriodへ直接マッピング。履歴から必要なのは世代初回確定EARNのoccurred_at（openedAt）の導出とその根拠の照合のみ。既存Domain constructorがB=A+Σc−D、R=Σr、予約所属・時刻・状態・一意性、世代連続/現世代、非負・上限等を検証する。存在しない口座は既存Optional.emptyのまま。段階実装の対応範囲では保存状態・版付き操作/履歴種別の存在確認で未対応を拒否する（状態を変更しない既存口座なし0pt記録等は従来どおり）。全履歴の再生・正常値への補正・書込は行わない。 |
+| 更新開始（`findByIdForUpdate` の口座行ロック下） | 同じ口座の現在状態を取得し、永続履歴のB/R/A/D差分の累計、予約ごとのcの差分/結果値、対象会員、操作の前後版とsequence/欠落・重複、期限のEARN/EXPIRE記録との整合を現在値と照合する。単に口座の計算式だけで、履歴欠損や他会員の差分混入を許容しない。既知の不整合・未対応移動は安全な内部例外として拒否し、更新・成功記録を確定しない。照合は対象口座に限定したSQL集約・因果順等を利用し、通常照会とは分離する。 |
+| 更新確定（既存ApplicationServiceのTXとRepository） | Domainの次状態とPointMutation/台帳の全差分、予約/期限状態、操作/版・冪等キー等を検証し、行ロック/楽観版条件の下で履歴・現在値を同一TXに保存する。保存結果と期待状態が一致することを確認し、途中失敗は全rollback。既存の書込制約を弱めない。 |
+| 必要時の監査・障害調査 | 同一口座を一貫したスナップショットで全履歴の因果順（口座版・operation内sequence）から検証し、過去各時点のB/R/A/D/c、版・操作形状、予約原資の配賦順、世代履歴、同一口座制約と現在値を照合する。過去の誤配賦のように現在値の累計だけでは判別不能な破損も検出する。システムの通常応答を生成するための毎回の再実行ではない。結果不一致を警告/障害として扱い、履歴の書換え・正常値推測・自動補正は禁止。監査の実装、起動方法・権限は別sliceで明確化し、未実装の監査を実行済みとは扱わない。 |
+
+通常照会で既存Domainの不変条件・openedAtの根拠が満たされる一方、過去履歴だけの破損がある場合、照会すべてで全履歴の健全性を保証する仕様ではない。この破損は更新時の整合性照合または必要時監査で拒否/検出する。外部資格や現在値の評価不能は従来どおり503であり利用可能0とは区別する。現在実装の対応範囲は段階的に拡張し、追加sliceではACTIVE・未固定注文のHELD予約、EARN/REVOKE/EXPIRE/RESERVEを対象にする。閉鎖・拘束注文・終端予約等の未対応状態/移動を推測して正常口座に変換しない。最終UC01公開前に承認済みの全対象状態を正しく復元できることを確認する。
+
+試験では旧来の正常な付与/取消/期限・版、予約保護原資/未記録失効の直接復元を維持し、現在値不整合・初回EARN欠損/矛盾の通常照会拒否、履歴差分欠損・版/順序・他会員原資混入・期限履歴の更新ロック時拒否を確認する。現在値に現れない過去配賦の誤りは必要時監査で検出する試験をその実装sliceに移す。既存の不正履歴ケースを単に削除/期待成功へ変更せず、責務の移動先で同様の拒否/検出を検証する。監査へ移す既存検査の移動先が未実装の間は更新ロック時の既存検査を残し、監査への移動とその実テストを同一sliceで行う。未対応状態の正常値偽装、履歴検査の無断撤去、監査履歴の上書きは禁止する。
 
 ## 3. API定義（private Spring API）
 

@@ -52,3 +52,6 @@ jobs:
       - name: Verify Java, Maven build, SQL and API contracts
         run: ./mvnw -B -ntp clean verify
       - run: ./smoke.sh
+      - name: Verify isolated EC database roles
+        if: inputs.service == 'ec'
+        run: bash role-isolation-smoke.sh

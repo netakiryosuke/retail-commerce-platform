@@ -122,11 +122,11 @@ POSTのRequestBodyは仮登録にProfileなし、本登録に必須Profileあり
 退会ボタン画面で注意喚起・意思確認を行い、DELETEで直接退会処理に入る。論理削除・旧資格遮断・マスクであり物理DELETEではない。別途の申請作成や審査は不要、内部のWithdrawalRequestは分散処理/障害回復・監査・冪等性のために作る。未完了取引があれば409、未確定障害は202/503を区別、完了は204。代理退会は本人確認済み案件と理由、MFAを必須にし、通常の制約を迂回しない。DELETEのBodyは使わない。#14で合意した応答喪失時の受付番号は、最終意思確認前にBFFが暗号学的に安全なUUIDを生成・表示し、DELETEのIdempotency-Key兼requestIdとして使用する。会員基盤は受付時に操作主体/対象に固定し、同一キー別入力・別主体による照会を拒否する。番号だけの匿名照会は設けない。 
 資格は会員IDを識別子とする1:1のMemberEligibility業務モデル（memberId, purchaseAllowed, pointEarnAllowed, pointRedeemAllowed, memberVersion）。会員状態・退会調整・IdP有効/確認状態から都度算出し、別DBテーブルを作らない。仮は購入/付与可・利用不可、本は全可、退会調整中/退会済み/主体無効は全不可。未登録IDは404、依存不通は503。EC/ポイントにはこの非PIIリソースだけを許可し、商品・在庫・残高判定は各基盤の責務。配送先候補はBFFが通常会員照会で住所を取得するため専用住所APIは設けない。注文/販促メール送信ワーカーは初期デモの明示スコープ外とし、通知宛先専用HTTP APIを今回設けない。#32はメール確認・変更と確認済宛先/販促同意を参照するモック試験まで（実送信は後続）。メール変更/再認証はKeycloak、会員APIで生パスワードやメールを変更しない。PII・query・JWTをログに載せない。
 
-### UC08/11 退会処理レスポンスの見直し（#250・PO確認待ち）
+### UC08/11 退会処理レスポンスの見直し（#250・PO確認済み）
 
-`WithdrawalStatus` は未実装の退会処理Domain `WithdrawalRequest` のうち、現在の本人または案件照合済みの担当スタッフに開示できる業務状態の認可済みHTTP表現。独立した別業務モデルは作らない。DELETEの202とGETの200に同じ表現を用い、処理状態（会員区分とは別）・依頼ID・依頼版に加え、ERDの所属 `memberId`（認可済みpathの会員IDと一致）、依頼作成時刻 `createdAt`（不変）、最終結果の確定時刻 `decidedAt`、処理の依頼者種別 `requesterType` を返す候補とする。memberIdは従来どおりBFF内部で利用し、ブラウザへ露出しない。
+`WithdrawalStatus` は未実装の退会処理Domain `WithdrawalRequest` のうち、現在の本人または案件照合済みの担当スタッフに開示できる業務状態の認可済みHTTP表現。独立した別業務モデルは作らない。DELETEの202とGETの200に同じ表現を用い、処理状態（会員区分とは別）・依頼ID・依頼版に加え、ERDの所属 `memberId`（認可済みpathの会員IDと一致）、依頼作成時刻 `createdAt`（不変）、最終結果の確定時刻 `decidedAt`、処理の依頼者種別 `requesterType` を返す。memberIdは従来どおりBFF内部で利用し、ブラウザへ露出しない。
 
-PO確認事項：`requesterType` は本人を `SELF`、本人確認済み代理を `DELEGATED` とする候補（認証済み操作からサーバーが確定）。`decidedAt` はPREPARING/ABORTING（処理未完了）の間はnull、COMMITTED/REJECTEDで最終結果が確定した時刻を一度保存する候補。中止決定とabort完了が分かれるため、ABORTING開始時刻とは区別する。現ERDに `updated_at` がなく、作成・決定時刻や後処理の日時は最終更新時刻と同義でないため、`updatedAt` は新HTTP表現から除く候補とする。現在の依頼版・ETagを状態変化の照合に利用し、後処理時刻や現在時刻から見かけ上の更新時刻を作らない。別途状態変更時刻が業務上必要ならDomain/DB変更を別途設計・承認する。
+PO確認済み：`requesterType` は本人を `SELF`、本人確認済み代理を `DELEGATED` とする（認証済み操作からサーバーが確定）。`decidedAt` はPREPARING/ABORTING（処理未完了）の間はnull、COMMITTED/REJECTEDで最終結果が確定した時刻を一度保存する。COMMITTEDは会員原簿の退会成立TX、REJECTEDは必要なabort確認後の最終却下であり、外部後処理完了時刻ではない。中止決定とabort完了が分かれるため、ABORTING開始時刻とは区別する。現ERDに `updated_at` がなく、作成・決定時刻や後処理の日時は最終更新時刻と同義でないため、`updatedAt` は新HTTP表現から除く。現在の依頼版・ETagを状態変化の照合に利用し、後処理時刻や現在時刻から見かけ上の更新時刻を作らない。別途状態変更時刻が業務上必要ならDomain/DB変更を別途設計・承認する。
 
 既存の任意 `reasonCode` は開示可能な安全な業務理由区分のみ（非該当または開示できなければ省略）。代理退会の入力理由・窓口案件・担当者参照やPIIをそのまま返さず、actorRef/caseRef、本人確認資料、認証主体、生キー/ハッシュ、後処理内部情報は非公開。`expectedMemberVersion` は開始時のIf-Match照合に用いる内部の会員版であり、処理状態の依頼版ではないため返さない。既存の本人資格・対象・案件・用途照合・退会成立後の旧本人アクセス停止、DELETE入力/204無本文/202 Location、GET認可/ETag、UC署名、物理ERD・DBは変更しない。本候補のHTTPレスポンス変更はPO承認後に適用する。
 

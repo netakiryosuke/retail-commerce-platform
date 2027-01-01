@@ -187,6 +187,7 @@ class Fixture:
         self.slot_created = True
         conn = (f"host=127.0.0.1 port={self.port} dbname=product_master user={REPL} "
                 f"password={self.passwords[REPL]} connect_timeout=5")
+        require(not self.ready(1, 0, observed_second=0, max_age=5), "Absent subscription accepted")
         self.psql(SUB_DB, ADMIN, f"CREATE SUBSCRIPTION {self.sub} CONNECTION '{conn}' PUBLICATION {self.pub} "
                   f"WITH (create_slot=false, slot_name='{self.slot}', copy_data=true);")
         self.subscription_created = True
@@ -232,11 +233,49 @@ class Fixture:
                   for row in (rows["replication_heartbeats"] or [])}
         require(actual == expected, "Source synthetic heartbeat fixture differs")
 
+    def ready(self, ordinal, version, *, observed_second, max_age):
+        # Fixture-only observer: ADMIN reads subscription catalogs, not the EC runtime.
+        # All inputs are synthetic; these are not operational stream/clock/lag/version policies.
+        expected_tables = ", ".join(f"('product_master.{table}'::regclass)" for table in PUBLIC)
+        versions = " AND ".join(
+            f"EXISTS (SELECT 1 FROM product_master.{table} WHERE id='{identifier(group, ordinal)}' "
+            f"AND version={version})" for group, table in enumerate(UUID_TABLES, 1))
+        return self.psql(SUB_DB, ADMIN, f"""
+            WITH expected(relid) AS (VALUES {expected_tables}),
+            subscription AS (
+                SELECT oid, subenabled FROM pg_subscription
+                WHERE subdbid = (SELECT oid FROM pg_database WHERE datname = current_database())
+                    AND subname = '{self.sub}'
+            )
+            SELECT COALESCE((SELECT subenabled FROM subscription), FALSE)
+                AND (SELECT count(*) FROM pg_subscription_rel relation
+                    JOIN subscription ON subscription.oid = relation.srsubid) = 7
+                AND NOT EXISTS (
+                    SELECT 1 FROM expected
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM pg_subscription_rel relation
+                        JOIN subscription ON subscription.oid = relation.srsubid
+                        WHERE relation.srrelid = expected.relid AND relation.srsubstate = 'r'
+                    )
+                )
+                AND EXISTS (
+                    SELECT 1 FROM product_master.replication_heartbeats
+                    WHERE stream = '{fixture_stream(ordinal)}'
+                        AND TIMESTAMPTZ '2027-01-01T00:00:00Z' + {observed_second} * INTERVAL '1 second'
+                            - published_at BETWEEN INTERVAL '0 seconds' AND {max_age} * INTERVAL '1 second'
+                )
+                AND {versions};
+        """).stdout.strip() == "t"
+
     def verification(self):
         self.source_rows({1: 0})
         self.wait(lambda: self.psql(SUB_DB, ADMIN,
                   "SELECT count(*)=7 AND bool_and(srsubstate='r') FROM pg_subscription_rel;").stdout.strip() == "t"
                   and self.matched(), "Initial copy of seven tables")
+        require(self.ready(1, 0, observed_second=0, max_age=5), "Ready initial copy rejected")
+        require(not self.ready(1, 1, observed_second=0, max_age=5), "Missing required versions accepted")
+        require(not self.ready(1, 0, observed_second=6, max_age=5), "Synthetic stale heartbeat accepted")
+        print("Absent subscription, initial readiness, missing version and synthetic lag checks: PASS")
         source = "product_master_owner"
         self.psql("product_master", source, seed(2))
         self.source_rows({1: 0, 2: 0})
@@ -255,14 +294,41 @@ class Fixture:
         self.psql("product_master", source, update(1))
         self.source_rows({1: 1})
         require(before == self.snapshot(SUB_DB, SUB_OWNER) and not self.matched(), "Stopped subscriber changed")
+        require(not self.ready(1, 0, observed_second=0, max_age=5),
+                "Disabled subscription accepted despite fresh heartbeat and matching versions")
+        require(not self.ready(1, 1, observed_second=1, max_age=5), "Unreplicated required version accepted")
         self.psql(SUB_DB, ADMIN, f"ALTER SUBSCRIPTION {self.sub} ENABLE;")
         self.wait(self.matched, "Subscription restarted and caught up")
+        require(self.ready(1, 1, observed_second=1, max_age=5), "Caught-up subscription rejected")
         self.check_owner()
         self.run("pg_ctl", ["-D", self.data, "-m", "fast", "-w", "-t", 25, "stop"], timeout=35)
         self.start()
         self.psql("product_master", source, update(1))
         self.source_rows({1: 2})
         self.wait(self.matched, "Cluster restarted and replicated new change")
+        require(self.ready(1, 2, observed_second=2, max_age=5), "Restarted subscription rejected")
+        self.psql("product_master", source,
+                  f"DELETE FROM product_master.replication_heartbeats WHERE stream='{fixture_stream(1)}';")
+        self.wait(self.matched, "Missing heartbeat propagated")
+        require(not self.ready(1, 2, observed_second=2, max_age=5), "Missing heartbeat accepted")
+        self.psql("product_master", source,
+                  f"INSERT INTO product_master.replication_heartbeats VALUES ('{fixture_stream(1)}', 102, "
+                  "TIMESTAMPTZ '2027-01-01T00:00:02Z');")
+        self.wait(self.matched, "Restored synthetic heartbeat propagated")
+        require(self.ready(1, 2, observed_second=2, max_age=5), "Restored heartbeat rejected")
+        self.source_rows({1: 2})
+        print("Disabled/unsynced, recovery and missing heartbeat readiness checks: PASS")
+        self.psql("product_master", source,
+                  f"ALTER PUBLICATION {self.pub} DROP TABLE product_master.brands;")
+        self.psql(SUB_DB, ADMIN, f"ALTER SUBSCRIPTION {self.sub} REFRESH PUBLICATION WITH (copy_data=false);")
+        require(self.matched() and not self.ready(1, 2, observed_second=2, max_age=5),
+                "Six registered tables accepted despite matching data and heartbeat")
+        self.psql("product_master", source,
+                  f"ALTER PUBLICATION {self.pub} ADD TABLE product_master.brands ({PUBLIC['brands']});")
+        self.psql(SUB_DB, ADMIN, f"ALTER SUBSCRIPTION {self.sub} REFRESH PUBLICATION WITH (copy_data=false);")
+        self.wait(lambda: self.ready(1, 2, observed_second=2, max_age=5),
+                  "All seven registered relations restored")
+
         for table in PRIVATE:
             require(self.psql("product_master", source, f"SELECT count(*) FROM product_master.{table};").stdout.strip() == "1",
                     "Private source fixture absent")

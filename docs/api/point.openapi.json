@@ -2136,6 +2136,20 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "availablePrincipalDelta": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "未予約原資Aの符号付き差分"
+          },
+          "realizedDebtDelta": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "確定債務Dの符号付き差分"
+          },
           "resultingBalance": {
             "type": "integer",
             "format": "int64",
@@ -2148,24 +2162,50 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
+          "epoch": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "該当期限世代。世代なしはnull"
+          },
           "occurredAt": {
             "type": "string",
             "format": "date-time"
           },
           "operationRef": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 128
+            "format": "uuid",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "description": "同じ業務操作の不透明外部参照（sequence=1の履歴ID）。内部操作キー、生キー及び外部取引参照ではない"
+          },
+          "sequence": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 2147483647,
+            "description": "同じ業務操作内の正の順番（注文イベントsequenceとは別）"
           },
           "reasonCode": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 64
+            "maxLength": 64,
+            "description": "監査情報の開示権限を持つスタッフにのみ必要時返す運用理由コード"
           },
           "actorRef": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 128
+            "maxLength": 128,
+            "description": "監査情報の開示権限を持つスタッフにのみ必要時返す不透明な操作者参照"
           }
         },
         "required": [
@@ -2174,10 +2214,14 @@
           "kind",
           "balanceDelta",
           "reservedDelta",
+          "availablePrincipalDelta",
+          "realizedDebtDelta",
           "resultingBalance",
           "resultingReserved",
+          "epoch",
           "occurredAt",
-          "operationRef"
+          "operationRef",
+          "sequence"
         ],
         "additionalProperties": false
       },

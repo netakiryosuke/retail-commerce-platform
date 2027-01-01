@@ -49,7 +49,7 @@ public record EcSku(
 
     private static List<EcImageLink> orderedLinks(List<EcImageLink> imageLinks) {
         if (imageLinks == null) {
-            return null;
+            throw new IllegalArgumentException("EC SKUの画像リンクは必須です");
         }
         List<EcImageLink> ordered = new ArrayList<>(imageLinks);
         ordered.sort(Comparator.nullsLast(Comparator.comparingInt(EcImageLink::position)));

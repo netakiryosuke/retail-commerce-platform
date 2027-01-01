@@ -52,6 +52,31 @@ class SaleDocumentTest {
     }
 
     @Test
+    @DisplayName("一出荷に異なるIDの送料明細が複数あれば合計が一致しても拒否する")
+    void rejectsMultipleShippingLines() {
+        // Given
+        SaleDocument original = SalesLedgerFixture.twoUnits();
+        LedgerAmounts firstAmount = new LedgerAmounts(100, 0, 100, 0, 100);
+        LedgerAmounts secondAmount = new LedgerAmounts(200, 0, 200, 0, 200);
+        SaleLine first = new SaleLine(SalesLedgerFixture.id(10), SalesLedgerFixture.id(30),
+                SaleLineType.SHIPPING, null, 1, firstAmount, 0, 0, 0, null);
+        SaleLine second = new SaleLine(SalesLedgerFixture.id(11), SalesLedgerFixture.id(31),
+                SaleLineType.SHIPPING, null, 1, secondAmount, 0, 0, 0, null);
+        List<SaleLine> lines = new ArrayList<>(original.lines());
+        lines.add(first);
+        lines.add(second);
+        LedgerAmounts totals = original.amounts().plus(firstAmount).plus(secondAmount);
+
+        // When・Then
+        Assertions.assertThatThrownBy(() -> new SaleDocument(SalesLedgerFixture.id(40), original.orderId(),
+                original.sourceShipmentId(), original.eventId(), original.postingTime(), totals, lines))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("Duplicate shipping line");
+        Assertions.assertThatThrownBy(() -> SaleDocument.post(SalesLedgerFixture.id(40), original.orderId(),
+                original.sourceShipmentId(), original.eventId(), original.postingTime(), totals, lines))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("Duplicate shipping line");
+    }
+
+    @Test
     @DisplayName("伝票明細の集計が安全整数範囲を超える場合は拒否する")
     void rejectsTotalOverflow() {
         // Given

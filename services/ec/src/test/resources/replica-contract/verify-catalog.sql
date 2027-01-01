@@ -105,6 +105,20 @@ BEGIN
             RAISE EXCEPTION 'Column or primary key contract mismatch: %', contract.table_name;
         END IF;
 
+        IF contract.table_name IN ('products', 'skus', 'brands', 'product_categories', 'tax_classifications')
+            AND NOT EXISTS (
+                SELECT 1 FROM pg_index index_definition
+                INNER JOIN pg_attribute attribute ON attribute.attrelid = index_definition.indrelid
+                    AND attribute.attname = 'code'
+                WHERE index_definition.indrelid = relation_id AND index_definition.indisunique
+                    AND index_definition.indisvalid AND index_definition.indisready AND index_definition.indislive
+                    AND index_definition.indnkeyatts = 1 AND index_definition.indkey[0] = attribute.attnum
+                    AND index_definition.indcollation[0] = attribute.attcollation
+                    AND index_definition.indpred IS NULL AND index_definition.indexprs IS NULL
+            ) THEN
+            RAISE EXCEPTION 'Required code uniqueness contract mismatch: %', contract.table_name;
+        END IF;
+
         IF verification_mode = 'subscriber'
             AND EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = relation_id AND contype = 'f') THEN
             RAISE EXCEPTION 'Unexpected subscriber foreign key: %', contract.table_name;

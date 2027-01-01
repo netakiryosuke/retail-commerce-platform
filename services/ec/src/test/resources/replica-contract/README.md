@@ -3,8 +3,8 @@
 正本は #116 の [公開契約](../../../../../../docs/PRODUCT_API_ERD_USECASES.md)、[EC物理ERD](../../../../../../docs/EC_PHYSICAL_ERD.md) と [ECデータモデル](../../../../../../docs/EC_DATA_MODEL.md)。このfixtureは **新規使い捨てPostgreSQL DBのみ** を対象とし、現行Flyway、#353 role-isolation fixture、既存サービス設定、実運用DB/ACL、CI、POM、例外台帳は変更しない。
 
 - `subscriber-schema.sql` は購読先の形状見本のみ。7表の列型・NULL条件・PKを固定し、ERDで明示されたcode UKは維持。sourceの業務CHECK、FK、税率期間重複、heartbeatの値・鮮度や運用ACLを追加しない。テーブル所有者は試験専用owner、既定REPLICA IDENTITY DEFAULT。
-- `verify-catalog.sql` はカタログのみ読取。subscriberは7表完全一致と非公開リソース/追加リレーション不在、sourceは実V1〜V3の公開5表と非公開3表の存在を確認する。sourceのtax/heartbeatは未実装なら明示的にPENDINGを出す（存在した場合は同契約で照合）。V4の未マージ候補を転写しない。publication/subscriptionがあれば失敗する。
-- この検査で確認するのは列/型/NULL/PK/既定identity等の形状まで。sourceへのEC runtime接続拒否、subscriber書込拒否、初期/継続同期、slot/再起動/停止復旧、公開列の実publication、heartbeat更新・閾値は後続の実PG隔離fixtureで検証する。#53完了の証跡ではない。
+- `verify-catalog.sql` はカタログのみ読取。subscriberは7表完全一致と非公開リソース/追加リレーション不在、sourceは実V1〜V3の公開5表と非公開3表の存在を確認する。両方の公開5マスタ表で、列と同じ照合順序の単一codeに対する有効な非部分・非式UNIQUE indexを確認する。sourceのtax/heartbeatは未実装なら明示的にPENDINGを出す（存在した場合は同契約で照合）。V4の未マージ候補を転写しない。publication/subscriptionがあれば失敗する。
+- この検査で確認するのは列/型/NULL/PK/code UK/既定identity等の形状まで。sourceへのEC runtime接続拒否、subscriber書込拒否、初期/継続同期、slot/再起動/停止復旧、公開列の実publication、heartbeat更新・閾値は後続の実PG隔離fixtureで検証する。#53完了の証跡ではない。
 
 ## 隔離DBで再実行する場合
 

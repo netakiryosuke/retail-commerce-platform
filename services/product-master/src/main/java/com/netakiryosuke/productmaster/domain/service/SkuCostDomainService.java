@@ -10,10 +10,7 @@ import java.util.Set;
 import java.util.UUID;
 
 public final class SkuCostDomainService {
-    private SkuCostDomainService() {
-    }
-
-    public static List<SkuCost> requireCompleteEffectiveCosts(List<UUID> targetSkuIds, Instant shipmentOccurredAt,
+    public List<SkuCost> resolveEffectiveCosts(List<UUID> targetSkuIds, Instant shipmentOccurredAt,
             List<SkuCost> effectiveCosts) {
         Set<UUID> targetSkuIdSet = new HashSet<>(targetSkuIds);
         Map<UUID, SkuCost> effectiveCostsBySkuId = new HashMap<>();

@@ -19,9 +19,11 @@ import org.springframework.transaction.annotation.Transactional;
 public class SkuCostApplicationService {
     private static final int MAX_BATCH_SIZE = 100;
     private final SkuCostRepository skuCostRepository;
+    private final SkuCostDomainService skuCostDomainService;
 
-    public SkuCostApplicationService(SkuCostRepository skuCostRepository) {
+    public SkuCostApplicationService(SkuCostRepository skuCostRepository, SkuCostDomainService skuCostDomainService) {
         this.skuCostRepository = skuCostRepository;
+        this.skuCostDomainService = skuCostDomainService;
     }
 
     @PreAuthorize("@coreCostMethodAuthorization.canLookup()")
@@ -38,7 +40,7 @@ public class SkuCostApplicationService {
 
         List<SkuCost> effectiveCosts = skuCostRepository.findBySkuIdInAndEffectiveAt(targetSkuIds, shipmentOccurredAt);
         try {
-            return SkuCostDomainService.requireCompleteEffectiveCosts(targetSkuIds, shipmentOccurredAt, effectiveCosts);
+            return skuCostDomainService.resolveEffectiveCosts(targetSkuIds, shipmentOccurredAt, effectiveCosts);
         } catch (MissingEffectiveSkuCostsException exception) {
             throw new ProductResourceNotFoundException(exception);
         } catch (ConflictingEffectiveSkuCostsException exception) {

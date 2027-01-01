@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 class SkuCostDomainServiceTest {
     private static final Instant FROM = Instant.parse("2027-01-01T00:00:00Z");
     private static final Instant SHIPPED_AT = FROM.plusSeconds(1);
+    private final SkuCostDomainService skuCostDomainService = new SkuCostDomainService();
     private final UUID firstSkuId = UUID.randomUUID();
     private final UUID secondSkuId = UUID.randomUUID();
 
@@ -24,7 +25,7 @@ class SkuCostDomainServiceTest {
         List<UUID> targetSkuIds = List.of(firstSkuId, secondSkuId);
 
         // When
-        List<SkuCost> result = SkuCostDomainService.requireCompleteEffectiveCosts(
+        List<SkuCost> result = skuCostDomainService.resolveEffectiveCosts(
                 targetSkuIds, SHIPPED_AT, List.of(second, first));
 
         // Then
@@ -39,9 +40,9 @@ class SkuCostDomainServiceTest {
         List<SkuCost> incomplete = List.of(cost(firstSkuId, FROM, null));
 
         // When・Then
-        Assertions.assertThatThrownBy(() -> SkuCostDomainService.requireCompleteEffectiveCosts(
+        Assertions.assertThatThrownBy(() -> skuCostDomainService.resolveEffectiveCosts(
                 targetSkuIds, SHIPPED_AT, incomplete)).isInstanceOf(MissingEffectiveSkuCostsException.class);
-        Assertions.assertThatThrownBy(() -> SkuCostDomainService.requireCompleteEffectiveCosts(
+        Assertions.assertThatThrownBy(() -> skuCostDomainService.resolveEffectiveCosts(
                 targetSkuIds, SHIPPED_AT, List.of())).isInstanceOf(MissingEffectiveSkuCostsException.class);
     }
 
@@ -55,10 +56,10 @@ class SkuCostDomainServiceTest {
         SkuCost unrelated = cost(UUID.randomUUID(), FROM, null);
 
         // When・Then
-        Assertions.assertThatThrownBy(() -> SkuCostDomainService.requireCompleteEffectiveCosts(
+        Assertions.assertThatThrownBy(() -> skuCostDomainService.resolveEffectiveCosts(
                 targetSkuIds, SHIPPED_AT, List.of(first, overlapping)))
                 .isInstanceOf(ConflictingEffectiveSkuCostsException.class);
-        Assertions.assertThatThrownBy(() -> SkuCostDomainService.requireCompleteEffectiveCosts(
+        Assertions.assertThatThrownBy(() -> skuCostDomainService.resolveEffectiveCosts(
                 targetSkuIds, SHIPPED_AT, List.of(first, unrelated)))
                 .isInstanceOf(ConflictingEffectiveSkuCostsException.class);
     }
@@ -72,7 +73,7 @@ class SkuCostDomainServiceTest {
         List<UUID> targetSkuIds = List.of(firstSkuId, secondSkuId);
 
         // When・Then
-        Assertions.assertThatThrownBy(() -> SkuCostDomainService.requireCompleteEffectiveCosts(
+        Assertions.assertThatThrownBy(() -> skuCostDomainService.resolveEffectiveCosts(
                 targetSkuIds, SHIPPED_AT, List.of(first, second)))
                 .isInstanceOf(ConflictingEffectiveSkuCostsException.class);
     }
@@ -86,11 +87,11 @@ class SkuCostDomainServiceTest {
         SkuCost future = cost(firstSkuId, SHIPPED_AT.plusSeconds(1), null);
 
         // When・Then
-        Assertions.assertThatThrownBy(() -> SkuCostDomainService.requireCompleteEffectiveCosts(
+        Assertions.assertThatThrownBy(() -> skuCostDomainService.resolveEffectiveCosts(
                 targetSkuIds, SHIPPED_AT, List.of(expired))).isInstanceOf(ConflictingEffectiveSkuCostsException.class);
-        Assertions.assertThatThrownBy(() -> SkuCostDomainService.requireCompleteEffectiveCosts(
+        Assertions.assertThatThrownBy(() -> skuCostDomainService.resolveEffectiveCosts(
                 targetSkuIds, SHIPPED_AT, List.of(future))).isInstanceOf(ConflictingEffectiveSkuCostsException.class);
-        Assertions.assertThatThrownBy(() -> SkuCostDomainService.requireCompleteEffectiveCosts(
+        Assertions.assertThatThrownBy(() -> skuCostDomainService.resolveEffectiveCosts(
                 targetSkuIds, SHIPPED_AT, Arrays.asList((SkuCost) null))).isInstanceOf(ConflictingEffectiveSkuCostsException.class);
     }
 

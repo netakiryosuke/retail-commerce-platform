@@ -2,6 +2,7 @@ package com.netakiryosuke.productmaster.application.service;
 
 import com.netakiryosuke.productmaster.domain.entity.SkuCost;
 import com.netakiryosuke.productmaster.domain.repository.SkuCostRepository;
+import com.netakiryosuke.productmaster.domain.service.SkuCostDomainService;
 import com.netakiryosuke.productmaster.domain.valueobject.SkuId;
 import java.time.Instant;
 import java.util.Arrays;
@@ -19,7 +20,8 @@ class SkuCostApplicationServiceTest {
     private final UUID firstSkuId = UUID.randomUUID();
     private final UUID secondSkuId = UUID.randomUUID();
     private final SkuCostRepository skuCostRepository = Mockito.mock(SkuCostRepository.class);
-    private final SkuCostApplicationService skuCostApplicationService = new SkuCostApplicationService(skuCostRepository);
+    private final SkuCostApplicationService skuCostApplicationService = new SkuCostApplicationService(skuCostRepository,
+            new SkuCostDomainService());
 
     @Test
     @DisplayName("全SKUの出荷時点の版が揃う場合は一括取得して指定順に返す")

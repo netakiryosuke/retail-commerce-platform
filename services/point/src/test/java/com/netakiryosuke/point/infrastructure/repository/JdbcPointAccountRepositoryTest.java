@@ -1,9 +1,11 @@
 package com.netakiryosuke.point.infrastructure.repository;
 
 import com.netakiryosuke.point.domain.entity.PointAccount;
-import com.netakiryosuke.point.infrastructure.dao.JdbcPointAccountDao;
+import com.netakiryosuke.point.infrastructure.dao.PointAccountDao;
 import com.netakiryosuke.point.infrastructure.dto.PointAccountRow;
 import java.sql.ResultSet;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -18,7 +20,7 @@ class JdbcPointAccountRepositoryTest {
     private final JdbcClient jdbcClient = Mockito.mock(JdbcClient.class);
     private final JdbcClient.StatementSpec statement =
             Mockito.mock(JdbcClient.StatementSpec.class, Mockito.RETURNS_SELF);
-    private final JdbcPointAccountDao pointAccountDao = Mockito.mock(JdbcPointAccountDao.class);
+    private final PointAccountDao pointAccountDao = Mockito.mock(PointAccountDao.class);
     private final JdbcPointAccountRepository repository = new JdbcPointAccountRepository(jdbcClient, pointAccountDao);
     private final UUID memberId = UUID.randomUUID();
 
@@ -60,6 +62,28 @@ class JdbcPointAccountRepositoryTest {
     }
 
     @Test
+    @DisplayName("付与根拠行の必須数量および予約行の必須数量がnullなら通常照会を拒否する")
+    void rejectsMalformedPresentRows() {
+        // Given
+        OffsetDateTime now = OffsetDateTime.parse("2027-01-01T00:00:00Z");
+        PointAccountRow malformedPeriod = new PointAccountRow(memberId, 100, 0, 100, 0, "ACTIVE", 1, 1L, false,
+                1L, LocalDate.of(2027, 1, 1), LocalDate.of(2028, 1, 1), null, now, now,
+                null, "OrderShipped", 1L, now, null, null, null, null, null, null, null, null, null, null, null, null);
+        PointAccountRow malformedReservation = new PointAccountRow(memberId, 100, 80, 20, 0, "ACTIVE", 2, 1L, false,
+                null, null, null, null, null, null, null, null, null, null,
+                UUID.randomUUID(), memberId, "fixture", UUID.randomUUID(), UUID.randomUUID(), null,
+                null, 80L, now, 1L, "HELD", 0L);
+        Mockito.when(pointAccountDao.selectById(memberId)).thenReturn(List.of(malformedPeriod), List.of(malformedReservation));
+
+        // When・Then
+        Assertions.assertThatThrownBy(() -> repository.findById(memberId))
+                .isInstanceOf(IllegalStateException.class);
+        Assertions.assertThatThrownBy(() -> repository.findById(memberId))
+                .isInstanceOf(IllegalStateException.class);
+        Mockito.verifyNoInteractions(jdbcClient);
+    }
+
+    @Test
     @DisplayName("原資履歴を持たない予約行を正常な空口座として復元しない")
     void rejectsReservationWithoutHistory() throws Exception {
         // Given
@@ -94,8 +118,8 @@ class JdbcPointAccountRepositoryTest {
 
     private PointAccountRow emptyRow(long balance) {
         return new PointAccountRow(memberId, balance, 0, 0, 0, "ACTIVE", 0, null, false,
-                null, null, null, null, null, null, 0, null, null, null,
-                null, null, null, null, null, null, 0, 0, null, 0, null, 0);
+                null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     private void stubAccountRows(ResultSet rows) {

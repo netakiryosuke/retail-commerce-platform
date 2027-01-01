@@ -20,7 +20,7 @@ public record PointAccountRow(
         OffsetDateTime closedAt,
         OffsetDateTime openedAt,
         OffsetDateTime firstEarnedAt,
-        long firstEarnedPoints,
+        Long firstEarnedPoints,
         String firstEarnOperationKind,
         Long firstEarnVersion,
         OffsetDateTime firstEarnCompletedAt,
@@ -30,12 +30,12 @@ public record PointAccountRow(
         UUID checkoutId,
         UUID attemptId,
         UUID orderId,
-        long amount,
-        long protectedPrincipal,
+        Long amount,
+        Long protectedPrincipal,
         OffsetDateTime reservedAt,
-        long reservationEpoch,
+        Long reservationEpoch,
         String reservationState,
-        long reservationVersion) {
+        Long reservationVersion) {
 
     @Override
     public String toString() {

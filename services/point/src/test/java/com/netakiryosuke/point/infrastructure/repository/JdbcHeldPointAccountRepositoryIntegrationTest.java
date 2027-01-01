@@ -5,11 +5,14 @@ import com.netakiryosuke.point.domain.entity.PointLedgerDelta;
 import com.netakiryosuke.point.domain.entity.PointMutation;
 import com.netakiryosuke.point.domain.entity.PointReservation;
 import com.netakiryosuke.point.domain.entity.PointValidityPeriod;
+import com.netakiryosuke.point.infrastructure.dao.PointAccountDao;
 import com.netakiryosuke.point.infrastructure.dao.PointMutationDao;
+import com.netakiryosuke.point.infrastructure.dto.PointAccountRow;
 import com.netakiryosuke.point.support.PointPersistenceFixture;
 import java.sql.Types;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import org.assertj.core.api.Assertions;
@@ -154,6 +157,72 @@ class JdbcHeldPointAccountRepositoryIntegrationTest {
                     .isInstanceOf(IllegalStateException.class);
             Assertions.assertThatThrownBy(() -> fixture.accountRepository.findByIdForUpdate(otherMemberId))
                     .isInstanceOf(IllegalStateException.class);
+            status.setRollbackOnly();
+        });
+    }
+
+    @Test
+    @DisplayName("実PGのクラスマッピングで口座なし・ゼロ口座・期限のみ・予約行のnullと実値0を区別する")
+    void classMapsActualAccountRows() {
+        // Given
+        PointAccountDao dao = new PointAccountDao(fixture.jdbcClient);
+        UUID emptyMemberId = UUID.randomUUID();
+        UUID earnedMemberId = UUID.randomUUID();
+        UUID heldMemberId = UUID.randomUUID();
+
+        // When・Then
+        fixture.transactionTemplate.executeWithoutResult(status -> {
+            Assertions.assertThat(dao.selectById(emptyMemberId)).isEmpty();
+            pointMutationDao.insertAccount(PointAccount.empty(emptyMemberId));
+            PointAccountRow empty = dao.selectById(emptyMemberId).getFirst();
+            Assertions.assertThat(empty.memberId()).isEqualTo(emptyMemberId);
+            Assertions.assertThat(empty.balance()).isZero();
+            Assertions.assertThat(empty.version()).isZero();
+            Assertions.assertThat(empty.currentEpoch()).isNull();
+            Assertions.assertThat(empty.firstEarnedPoints()).isNull();
+            Assertions.assertThat(empty.reservationId()).isNull();
+            Assertions.assertThat(empty.protectedPrincipal()).isNull();
+            Assertions.assertThat(fixture.accountRepository.findById(emptyMemberId)).contains(PointAccount.empty(emptyMemberId));
+
+            PointAccount initial = PointAccount.empty(earnedMemberId);
+            pointMutationDao.insertAccount(initial);
+            PointMutation earned = initial.earn(100, NOW);
+            persistMovement(earned, "OrderShipped");
+            List<PointAccountRow> periodRows = dao.selectById(earnedMemberId);
+            Assertions.assertThat(periodRows).hasSize(1);
+            PointAccountRow period = periodRows.getFirst();
+            Assertions.assertThat(period.memberId()).isEqualTo(earnedMemberId);
+            Assertions.assertThat(period.periodEpoch()).isEqualTo(1L);
+            Assertions.assertThat(period.openedAt().toInstant()).isEqualTo(NOW);
+            Assertions.assertThat(period.firstEarnedAt().toInstant()).isEqualTo(NOW);
+            Assertions.assertThat(period.firstEarnCompletedAt().toInstant()).isEqualTo(NOW);
+            Assertions.assertThat(period.firstEarnedPoints()).isEqualTo(100L);
+            Assertions.assertThat(period.firstEarnVersion()).isEqualTo(1L);
+            Assertions.assertThat(period.amount()).isNull();
+            Assertions.assertThat(period.reservationVersion()).isNull();
+            Assertions.assertThat(fixture.accountRepository.findById(earnedMemberId)).contains(earned.account());
+
+            PointAccount held = seedHeld(heldMemberId);
+            List<PointAccountRow> heldRows = dao.selectById(heldMemberId);
+            Assertions.assertThat(heldRows).hasSize(2);
+            Assertions.assertThat(heldRows.getFirst().periodEpoch()).isEqualTo(1L);
+            PointAccountRow reservation = heldRows.getLast();
+            Assertions.assertThat(reservation.periodEpoch()).isNull();
+            Assertions.assertThat(reservation.firstEarnedPoints()).isNull();
+            Assertions.assertThat(reservation.reservationId()).isEqualTo(held.reservations().getFirst().id());
+            Assertions.assertThat(reservation.reservedAt().toInstant()).isEqualTo(NOW);
+            Assertions.assertThat(reservation.amount()).isEqualTo(80L);
+            Assertions.assertThat(reservation.protectedPrincipal()).isEqualTo(80L);
+            Assertions.assertThat(reservation.reservationEpoch()).isEqualTo(1L);
+            Assertions.assertThat(reservation.reservationVersion()).isZero();
+            Assertions.assertThat(reservation.toString()).isEqualTo("PointAccountRow[redacted]");
+
+            PointMutation revoked = held.revoke(100, NOW.plusSeconds(1));
+            persistMovement(revoked, "ReturnRefunded");
+            PointAccountRow exhausted = dao.selectById(heldMemberId).getLast();
+            Assertions.assertThat(exhausted.protectedPrincipal()).isZero();
+            Assertions.assertThat(exhausted.reservationVersion()).isEqualTo(1L);
+            Assertions.assertThat(fixture.accountRepository.findById(heldMemberId)).contains(revoked.account());
             status.setRollbackOnly();
         });
     }

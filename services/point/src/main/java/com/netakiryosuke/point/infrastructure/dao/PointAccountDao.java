@@ -1,18 +1,16 @@
 package com.netakiryosuke.point.infrastructure.dao;
 
 import com.netakiryosuke.point.infrastructure.dto.PointAccountRow;
-import java.time.LocalDate;
-import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-public class JdbcPointAccountDao {
+public class PointAccountDao {
     private final JdbcClient jdbcClient;
 
-    public JdbcPointAccountDao(JdbcClient jdbcClient) {
+    public PointAccountDao(JdbcClient jdbcClient) {
         this.jdbcClient = jdbcClient;
     }
 
@@ -107,38 +105,7 @@ public class JdbcPointAccountDao {
                          point_reservations.id
                 """)
                 .param("memberId", memberId)
-                .query((row, rowNumber) -> new PointAccountRow(
-                        row.getObject("member_id", UUID.class),
-                        row.getLong("balance"),
-                        row.getLong("reserved"),
-                        row.getLong("available_principal"),
-                        row.getLong("realized_debt"),
-                        row.getString("state"),
-                        row.getLong("version"),
-                        row.getObject("current_epoch", Long.class),
-                        row.getBoolean("unsupported_movement"),
-                        row.getObject("period_epoch", Long.class),
-                        row.getObject("last_earned_on", LocalDate.class),
-                        row.getObject("valid_through", LocalDate.class),
-                        row.getObject("closed_at", OffsetDateTime.class),
-                        row.getObject("opened_at", OffsetDateTime.class),
-                        row.getObject("first_earned_at", OffsetDateTime.class),
-                        row.getLong("first_earned_points"),
-                        row.getString("first_earn_operation_kind"),
-                        row.getObject("first_earn_version", Long.class),
-                        row.getObject("first_earn_completed_at", OffsetDateTime.class),
-                        row.getObject("reservation_id", UUID.class),
-                        row.getObject("reservation_member_id", UUID.class),
-                        row.getString("reservation_key"),
-                        row.getObject("checkout_id", UUID.class),
-                        row.getObject("attempt_id", UUID.class),
-                        row.getObject("order_id", UUID.class),
-                        row.getLong("amount"),
-                        row.getLong("protected_principal"),
-                        row.getObject("reserved_at", OffsetDateTime.class),
-                        row.getLong("reservation_epoch"),
-                        row.getString("reservation_state"),
-                        row.getLong("reservation_version")))
+                .query(PointAccountRow.class)
                 .list();
     }
 }

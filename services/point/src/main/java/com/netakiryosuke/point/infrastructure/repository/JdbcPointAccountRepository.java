@@ -9,7 +9,7 @@ import com.netakiryosuke.point.domain.repository.PointAccountRepository;
 import com.netakiryosuke.point.domain.valueobject.PointAccountState;
 import com.netakiryosuke.point.domain.valueobject.PointReservationState;
 import com.netakiryosuke.point.domain.valueobject.PointTransactionKind;
-import com.netakiryosuke.point.infrastructure.dao.JdbcPointAccountDao;
+import com.netakiryosuke.point.infrastructure.dao.PointAccountDao;
 import com.netakiryosuke.point.infrastructure.dto.PointAccountRow;
 import jakarta.validation.ConstraintViolationException;
 import java.sql.ResultSet;
@@ -35,9 +35,9 @@ import org.springframework.transaction.annotation.Transactional;
 public class JdbcPointAccountRepository implements PointAccountRepository {
     private static final String UNSUPPORTED_HISTORY = "Stored point history is outside supported account movement";
     private final JdbcClient jdbcClient;
-    private final JdbcPointAccountDao pointAccountDao;
+    private final PointAccountDao pointAccountDao;
 
-    public JdbcPointAccountRepository(JdbcClient jdbcClient, JdbcPointAccountDao pointAccountDao) {
+    public JdbcPointAccountRepository(JdbcClient jdbcClient, PointAccountDao pointAccountDao) {
         this.jdbcClient = jdbcClient;
         this.pointAccountDao = pointAccountDao;
     }
@@ -61,7 +61,8 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
                     Instant openedAt = row.openedAt() == null ? null : row.openedAt().toInstant();
                     Instant firstEarnedAt = row.firstEarnedAt() == null ? null : row.firstEarnedAt().toInstant();
                     Instant firstEarnCompletedAt = row.firstEarnCompletedAt() == null ? null : row.firstEarnCompletedAt().toInstant();
-                    if (openedAt == null || !openedAt.equals(firstEarnedAt) || row.firstEarnedPoints() <= 0
+                    if (openedAt == null || !openedAt.equals(firstEarnedAt)
+                            || row.firstEarnedPoints() == null || row.firstEarnedPoints().longValue() <= 0
                             || !Objects.equals(row.firstEarnOperationKind(), "OrderShipped")
                             || row.firstEarnVersion() == null || row.firstEarnVersion().longValue() > accountRow.version()
                             || firstEarnCompletedAt == null || openedAt.isAfter(firstEarnCompletedAt)) {
@@ -71,6 +72,11 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
                             row.validThrough(), row.closedAt() == null ? null : row.closedAt().toInstant()));
                 }
                 if (row.reservationId() != null) {
+                    if (row.amount() == null || row.protectedPrincipal() == null
+                            || row.reservationEpoch() == null || row.reservationVersion() == null
+                            || row.reservationState() == null) {
+                        throw new IllegalStateException("Stored point account is invalid");
+                    }
                     PointReservation reservation = new PointReservation(
                             row.reservationId(),
                             row.reservationMemberId(),

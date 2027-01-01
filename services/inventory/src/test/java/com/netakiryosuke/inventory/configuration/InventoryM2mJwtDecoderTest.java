@@ -151,6 +151,35 @@ class InventoryM2mJwtDecoderTest {
         Assertions.assertThat(requests.get()).isPositive();
     }
 
+    @Test
+    @Timeout(value = 8, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    @DisplayName("固定JWKS応答のヘッダー受信後も本文待機に上限を設ける")
+    void refusesStalledJwksBody() throws Exception {
+        // Given
+        AtomicInteger requests = new AtomicInteger();
+        server.createContext(CERTS, exchange -> {
+            requests.incrementAndGet();
+            byte[] jwks = new JWKSet(signingKey.toPublicJWK()).toString().getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, jwks.length);
+            try (OutputStream body = exchange.getResponseBody()) {
+                body.write(jwks, 0, 1);
+                body.flush();
+                Thread.sleep(6000);
+                body.write(jwks, 1, jwks.length - 1);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+            } finally {
+                exchange.close();
+            }
+        });
+        InventoryM2mJwtDecoder decoder = decoder(SUBJECT);
+        String valid = token(JWSAlgorithm.RS256, signingKey, NOW, NOW.plusSeconds(60));
+        // When・Then
+        Assertions.assertThatThrownBy(() -> decoder.decode(valid)).isInstanceOf(BadJwtException.class);
+        Assertions.assertThat(requests.get()).isPositive();
+    }
+
     private void serveJwks(AtomicReference<RSAKey> publishedKey) {
         server.createContext(CERTS, exchange -> {
             byte[] jwks = new JWKSet(publishedKey.get().toPublicJWK()).toString().getBytes(StandardCharsets.UTF_8);

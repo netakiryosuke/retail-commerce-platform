@@ -5,6 +5,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
 import javax.sql.DataSource;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
@@ -38,6 +40,36 @@ class InventoryApplicationTest {
         // Then
         Assertions.assertThat(response.statusCode()).isEqualTo(503);
         Assertions.assertThat(response.body()).isEqualTo("{\"status\":\"DOWN\"}");
+    }
+
+    @Test
+    @DisplayName("実HTTPでは公開health以外のフレームワーク経路も認証境界で拒否する")
+    void deniesAnonymousFrameworkPaths() throws Exception {
+        // Given
+        Mockito.clearInvocations(dataSource);
+        String base = "http://127.0.0.1:" + port;
+        List<HttpRequest> requests = List.of(
+                HttpRequest.newBuilder(URI.create(base + "/unmapped/fixture")).build(),
+                HttpRequest.newBuilder(URI.create(base + "/actuator/env")).build(),
+                HttpRequest.newBuilder(URI.create(base + "/error")).build(),
+                HttpRequest.newBuilder(URI.create(base + "/actuator/health"))
+                        .POST(HttpRequest.BodyPublishers.noBody()).build());
+        // When
+        List<HttpResponse<String>> responses = new ArrayList<>();
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            for (HttpRequest request : requests) {
+                responses.add(client.send(request, HttpResponse.BodyHandlers.ofString()));
+            }
+        }
+        // Then
+        Assertions.assertThat(responses).allSatisfy(response -> {
+            Assertions.assertThat(response.statusCode()).isEqualTo(401);
+            Assertions.assertThat(response.headers().firstValue("WWW-Authenticate")).contains("Bearer");
+            Assertions.assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");
+            Assertions.assertThat(response.body()).contains("UNAUTHORIZED")
+                    .doesNotContain("/unmapped/", "/actuator/", "/error");
+        });
+        Mockito.verifyNoInteractions(dataSource);
     }
 
     @Test

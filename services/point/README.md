@@ -25,3 +25,12 @@ DB はホストに公開しません。専用 DB `point`、非 superuser のロ�
   -Dharness.repository="$(git rev-parse --show-toplevel)" \
   -Dharness.base="$(git rev-parse origin/main)" -Dharness.head="$(git rev-parse HEAD)"
 ```
+
+
+## 口座・有効期限・履歴の内部永続化（#86）
+
+V2は既存ERDの口座・期限世代・操作・履歴を対象とします。予約を含まない、呼出側で認証・注文順序・元配賦の検証が済んだ付与/取消のPointMutationのみ、同一READ COMMITTED TXで口座ロック/版、操作一意性、履歴、期限を保存します。[#239承認済み設計](../../docs/POINT_OPERATION_SEQUENCE.md) に従い、口座の実変更のみ操作にaccount_member_idと版の前後を記録します。DB復元は版0から保存版までの連鎖、操作内sequence、因果順での残高/原資/債務の差分と合計、期限世代開始/終了を検証します。公開表示履歴順は不変です。口座なし0pt初回成立を口座参照NULL/版NULLで保持でき、後続付与後も旧操作に履歴を結び付けられない物理制約を整えます。Consumerや冪等結果照会・認証・注文順序/配賦検証自体、予約、原資変動、手動調整、閉鎖処理、HTTP公開は後続です。予約紐付け等の版変動と履歴件数が一致しない業務は現在の永続化対象に含めず、復元時も拒否します。V2は未マージのためこの差分ではその定義を更新し、既存mainの適用済みmigrationは変更しません。既存環境に旧V2データが存在する場合は適用済みV2を改変せず、根拠あるデータ保全移行を別途設計します。
+
+後続のApplicationServiceが業務単位の外側の`@Transactional`（READ COMMITTED）を所有します。RepositoryのMANDATORY参加は同じDataSourceの既存書込TXを要求し、途中例外を呼出側が捕捉してもrollback-onlyとする安全策であり、Repositoryが独立した業務TXを開始するものではありません。
+
+GitHub Actionsのsmokeは専有Composeのランダムなマーカーを毎物理接続で確認したうえで、実DBの付与/取消、期限復元、ロールバック、版/重複拒否、不整合復元拒否を試験します。個人/本番DBでは実行しません。

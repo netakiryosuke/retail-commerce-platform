@@ -213,6 +213,14 @@ flowchart LR
 | 56 | TransactionDocumentApplicationService | TransactionDocument lookup(DocumentId documentId) | 発行状態・不変番号・対象認可。 |
 | 57 | TransactionDocumentApplicationService | DocumentContent download(DocumentId documentId) | 発行済原本、非公開ストレージ、BFF中継。 |
 
+#### UC48〜54 出荷・返品の認可済み業務属性（#250・PO合意範囲）
+
+- 出荷UC48/49のスタッフ専用認可は維持する。CAPTUREDは決済成功後の出荷未確定状態であり、CONFIRMED（外部成功・税明細・出荷確定記録・Outboxの確定）と区別する。請求0円を架空captureとして扱わない。確定前はlines=[]、shippedAtとoperationalDateはnull。確定後は実際の出荷明細と確定日時・業務日を返す。versionは出荷自身の版で、親OrderのIf-Matchと混同しない。
+- 出荷明細は出荷自身のlineIdと元注文明細sourceOrderLineIdを区別する（送料は元注文明細なし）。確定商品・分類のsnapshot、数量・税込額・値引・請求額・税額・税抜額・確定税率・利用/付与pt・保存済み採用ルール版を返す。商品最大100行と送料最大1行、送料は数量1・値引/使用/付与pt=0。注文見積・現行マスタを確定明細に代用しない。既存amounts.grossAmount（商品税込額）とshippingAmount（税込送料）の意味は維持する。物理gross_yenからの集約額変換、送料行ルール版の非適用値・null許容は未承認であり、OpenAPIのnullableは暫定スキーマに過ぎない。これらの詳細は実装前に別途確認し、値の捏造・新規デフォルトを設けない。
+- 返品UC50〜54は既存の本人・認可済みスタッフ・代理条件を維持。返品自身のlineIdに加え、元確定出荷ID originalShipmentId と既存originalLineId（元出荷PRODUCT明細ID、注文明細IDではない）を返す。固定元税込額/値引/請求/税/税抜/使用pt/付与ptの配賦を記録済みの場合のみ返し、未確定nullと確定0を区別する。金融処理結果不明は返金成功と扱わず、refundAmountは確定返金額の既存意味を維持する。decidedAtは実際に保存された検品判断時刻。本人取消の時刻を同じ属性に含めるかは別途確認。
+- 申請/検品入力・UC署名は変更しない。ReturnInspectのstate(APPROVED/REJECTED)とUC53の数量・理由を受ける署名の関係、高位#18の状態整合、firstUnitOrdinalの公開可否、店舗都合全返品送料返金と明細配賦の対応は別判断であり、本差分で新しい状態遷移・返金総額と明細の単純一致・架空の送料返品行を定めない。
+- BFFは画面表示用の整形を行う。APIは既存認可に従い業務属性を返し、memberId・監査操作者/検品者・本人確認ケース参照・内部理由・外部決済操作キー/ID・在庫外部操作ID・内部lease/監査/配送PII・原価を自動露出しない。requesterKind/decisionReason/inspectionReason/firstUnitOrdinalの新規公開は別途PO判断。既存の返品理由の認可範囲は維持する。
+
 ### 4. 退会連携・復旧・個人情報保全
 
 ```mermaid

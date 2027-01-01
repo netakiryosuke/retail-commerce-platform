@@ -51,24 +51,22 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.web.context.request.RequestContextHolder;
-import org.springframework.web.context.request.ServletRequestAttributes;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"spring.flyway.enabled=false", "server.address=127.0.0.1"})
-class MemberControllerTest {
+class MemberRestControllerTest {
     private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
     private static final KeyPair KEY_PAIR = keyPair();
     private static final AtomicReference<String> TOKEN = new AtomicReference<>();
     private static final AtomicInteger USERINFO_STATUS = new AtomicInteger(200);
     private static final AtomicInteger USERINFO_CALLS = new AtomicInteger();
+    private static final AtomicInteger USERINFO_REJECT_AFTER = new AtomicInteger(Integer.MAX_VALUE);
     private static final AtomicReference<Boolean> VERIFIED = new AtomicReference<>(true);
     private static final AtomicReference<String> CURRENT_SUBJECT = new AtomicReference<>();
     private static final AtomicReference<String> CURRENT_EMAIL = new AtomicReference<>();
@@ -107,6 +105,7 @@ class MemberControllerTest {
     void prepare() {
         USERINFO_STATUS.set(200);
         USERINFO_CALLS.set(0);
+        USERINFO_REJECT_AFTER.set(Integer.MAX_VALUE);
         VERIFIED.set(true);
         CURRENT_SUBJECT.set(SUBJECT);
         CURRENT_EMAIL.set("fixture@example.test");
@@ -150,9 +149,9 @@ class MemberControllerTest {
                 }
                 """));
         Assertions.assertThat(response.body()).doesNotContain(SUBJECT, token);
-        Assertions.assertThat(USERINFO_CALLS.get()).isEqualTo(1);
-        Mockito.verify(identityRepository).findByIssuerAndSubject(ISSUER, SUBJECT);
-        Mockito.verify(memberRepository).findById(MEMBER_ID);
+        Assertions.assertThat(USERINFO_CALLS.get()).isEqualTo(2);
+        Mockito.verify(identityRepository, Mockito.times(2)).findByIssuerAndSubject(ISSUER, SUBJECT);
+        Mockito.verify(memberRepository, Mockito.times(2)).findById(MEMBER_ID);
     }
 
     @Test
@@ -198,9 +197,9 @@ class MemberControllerTest {
                 }
                 """));
         Assertions.assertThat(response.body()).doesNotContain(SUBJECT, token);
-        Assertions.assertThat(USERINFO_CALLS.get()).isEqualTo(1);
-        Mockito.verify(identityRepository).findByIssuerAndSubject(ISSUER, SUBJECT);
-        Mockito.verify(memberRepository).findById(MEMBER_ID);
+        Assertions.assertThat(USERINFO_CALLS.get()).isEqualTo(2);
+        Mockito.verify(identityRepository, Mockito.times(2)).findByIssuerAndSubject(ISSUER, SUBJECT);
+        Mockito.verify(memberRepository, Mockito.times(2)).findById(MEMBER_ID);
     }
 
     @Test
@@ -214,7 +213,24 @@ class MemberControllerTest {
         HttpResponse<String> response = request(MEMBER_ID, token);
         // Then
         assertProblem(response, 403, "FORBIDDEN", "Forbidden", "The requested operation is not permitted.");
+        Assertions.assertThat(USERINFO_CALLS.get()).isEqualTo(3);
+        Mockito.verify(memberRepository, Mockito.times(2)).findById(MEMBER_ID);
+    }
+
+    @Test
+    @DisplayName("会員照会後に現在資格を失った場合はメールも会員情報も返さない")
+    void currentnessFailureBeforeEmailDiscardsResponse() throws Exception {
+        // Given
+        String token = accessToken("member-api", "storefront", "openid email member.read");
+        USERINFO_REJECT_AFTER.set(1);
+
+        // When
+        HttpResponse<String> response = request(MEMBER_ID, token);
+
+        // Then
+        assertProblem(response, 403, "FORBIDDEN", "Forbidden", "The requested operation is not permitted.");
         Assertions.assertThat(USERINFO_CALLS.get()).isEqualTo(2);
+        Mockito.verify(identityRepository).findByIssuerAndSubject(ISSUER, SUBJECT);
         Mockito.verify(memberRepository).findById(MEMBER_ID);
     }
 
@@ -297,8 +313,6 @@ class MemberControllerTest {
         context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
                 "fixture", "synthetic", List.of(new SimpleGrantedAuthority("SCOPE_other"))));
         SecurityContextHolder.setContext(context);
-        ServletRequestAttributes request = new ServletRequestAttributes(new MockHttpServletRequest());
-        RequestContextHolder.setRequestAttributes(request);
         // When
         Throwable memberFailure;
         Throwable emailFailure;
@@ -306,8 +320,6 @@ class MemberControllerTest {
             memberFailure = Assertions.catchThrowable(() -> memberApplicationService.lookup(MEMBER_ID));
             emailFailure = Assertions.catchThrowable(() -> memberApplicationService.lookupVerifiedEmail(MEMBER_ID));
         } finally {
-            request.requestCompleted();
-            RequestContextHolder.resetRequestAttributes();
             SecurityContextHolder.clearContext();
         }
         // Then
@@ -464,8 +476,8 @@ class MemberControllerTest {
                             "kty", "RSA", "kid", "fixture", "alg", "RS256", "use", "sig",
                             "n", unsigned(key.getModulus()), "e", unsigned(key.getPublicExponent())))))));
             server.createContext("/realms/customer/protocol/openid-connect/userinfo", exchange -> {
-                USERINFO_CALLS.incrementAndGet();
-                int status = USERINFO_STATUS.get();
+                int calls = USERINFO_CALLS.incrementAndGet();
+                int status = calls > USERINFO_REJECT_AFTER.get() ? 401 : USERINFO_STATUS.get();
                 if (!Objects.equals("Bearer " + TOKEN.get(), exchange.getRequestHeaders().getFirst("Authorization"))) {
                     status = 401;
                 }

@@ -40,7 +40,7 @@ class MemberControllerAdvice extends ResponseEntityExceptionHandler {
         return error(HttpStatus.SERVICE_UNAVAILABLE);
     }
 
-    @ExceptionHandler(MemberController.InvalidMemberIdException.class)
+    @ExceptionHandler(MemberRestController.InvalidMemberIdException.class)
     ResponseEntity<ProblemDetail> invalidInput() {
         return error(HttpStatus.UNPROCESSABLE_CONTENT);
     }

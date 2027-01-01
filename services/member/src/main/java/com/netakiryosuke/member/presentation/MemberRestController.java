@@ -18,11 +18,11 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/members")
 @ConditionalOnProperty(prefix = "member.security.customer", name = "issuer")
-public class MemberController {
+public class MemberRestController {
     private static final Pattern CANONICAL_UUID = Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
     private final MemberApplicationService memberApplicationService;
 
-    public MemberController(MemberApplicationService memberApplicationService) {
+    public MemberRestController(MemberApplicationService memberApplicationService) {
         this.memberApplicationService = memberApplicationService;
     }
 

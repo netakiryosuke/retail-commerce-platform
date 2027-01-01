@@ -58,6 +58,11 @@ class MemberApplicationServiceTest {
         order.verify(identityRepository).findByIssuerAndSubject(ISSUER, SUBJECT);
         order.verify(memberRepository).findById(memberId);
         order.verify(transactionManager).commit(transactionStatus);
+        order.verify(identityProvider).current();
+        order.verify(transactionManager).getTransaction(definition.capture());
+        order.verify(identityRepository).findByIssuerAndSubject(ISSUER, SUBJECT);
+        order.verify(memberRepository).findById(memberId);
+        order.verify(transactionManager).commit(transactionStatus);
         Assertions.assertThat(definition.getValue().isReadOnly()).isTrue();
         Assertions.assertThat(definition.getValue().getIsolationLevel())
                 .isEqualTo(TransactionDefinition.ISOLATION_REPEATABLE_READ);
@@ -108,7 +113,7 @@ class MemberApplicationServiceTest {
     }
 
     @Test
-    @DisplayName("取得済み本人と別の対象を同じHTTP応答で要求してもキャッシュを開示しない")
+    @DisplayName("本人照会後に別の対象を指定しても所有者を再確認して拒否する")
     void rejectOtherTargetAfterLookup() {
         // Given
         Mockito.when(identityProvider.current()).thenReturn(customer());
@@ -121,40 +126,71 @@ class MemberApplicationServiceTest {
         Throwable failure = Assertions.catchThrowable(() -> service.lookupVerifiedEmail(UUID.randomUUID()));
         // Then
         Assertions.assertThat(failure).isInstanceOf(MemberNotFoundException.class);
-        Mockito.verify(identityProvider).current();
-        Mockito.verify(transactionManager).getTransaction(Mockito.any(TransactionDefinition.class));
-        Mockito.verify(identityRepository).findByIssuerAndSubject(ISSUER, SUBJECT);
+        Mockito.verify(identityProvider, Mockito.times(2)).current();
+        Mockito.verify(transactionManager, Mockito.times(2)).getTransaction(Mockito.any(TransactionDefinition.class));
+        Mockito.verify(identityRepository, Mockito.times(2)).findByIssuerAndSubject(ISSUER, SUBJECT);
         Mockito.verify(memberRepository).findById(memberId);
         Mockito.verify(transactionManager).commit(transactionStatus);
+        Mockito.verify(transactionManager).rollback(transactionStatus);
         Mockito.verifyNoMoreInteractions(identityProvider, transactionManager, identityRepository, memberRepository);
     }
 
     @Test
-    @DisplayName("メールを先に取得しても同じ本人会員スナップショットを共有する")
-    void emailFirstUsesSameSnapshot() {
+    @DisplayName("同じApplicationServiceでも別主体の本人照会とメールは独立して認可する")
+    void distinctSubjectsNeverShareState() {
         // Given
-        AuthenticatedIdentityProvider.VerifiedCustomer current = customer();
-        Mockito.when(identityProvider.current()).thenReturn(current);
+        AuthenticatedIdentityProvider.VerifiedCustomer firstCustomer = customer();
+        String secondSubject = "second-fixture-customer";
+        AuthenticatedIdentityProvider.VerifiedCustomer secondCustomer =
+                new AuthenticatedIdentityProvider.VerifiedCustomer(
+                        new AuthenticatedIdentity(ISSUER, secondSubject), new VerifiedEmail("second@example.test"));
+        UUID secondId = UUID.randomUUID();
+        Member secondMember = new Member.Provisional(secondId, UUID.randomUUID(), 0,
+                new Consent("2026-12", Instant.EPOCH));
+        Mockito.when(identityProvider.current()).thenReturn(firstCustomer, secondCustomer, secondCustomer);
+        stubTransaction();
+        Mockito.when(identityRepository.findByIssuerAndSubject(ISSUER, SUBJECT))
+                .thenReturn(Optional.of(new MemberIdentityLink(ISSUER, SUBJECT, memberId)));
+        Mockito.when(identityRepository.findByIssuerAndSubject(ISSUER, secondSubject))
+                .thenReturn(Optional.of(new MemberIdentityLink(ISSUER, secondSubject, secondId)));
+        Mockito.when(memberRepository.findById(memberId)).thenReturn(Optional.of(member));
+        Mockito.when(memberRepository.findById(secondId)).thenReturn(Optional.of(secondMember));
+
+        // When
+        Member firstResult = service.lookup(memberId);
+        Member secondResult = service.lookup(secondId);
+        VerifiedEmail secondEmail = service.lookupVerifiedEmail(secondId).orElseThrow();
+
+        // Then
+        Assertions.assertThat(firstResult).isSameAs(member);
+        Assertions.assertThat(secondResult).isSameAs(secondMember);
+        Assertions.assertThat(secondEmail).isEqualTo(secondCustomer.verifiedEmail());
+        Mockito.verify(identityProvider, Mockito.times(3)).current();
+        Mockito.verify(identityRepository).findByIssuerAndSubject(ISSUER, SUBJECT);
+        Mockito.verify(identityRepository, Mockito.times(2)).findByIssuerAndSubject(ISSUER, secondSubject);
+        Mockito.verify(memberRepository).findById(memberId);
+        Mockito.verify(memberRepository, Mockito.times(2)).findById(secondId);
+    }
+
+    @Test
+    @DisplayName("会員照会後に現在資格確認が不明ならメールを返さない")
+    void emailRechecksCurrentIdentity() {
+        // Given
+        Mockito.when(identityProvider.current()).thenReturn(customer()).thenThrow(new IdentityUnavailableException());
         stubTransaction();
         Mockito.when(identityRepository.findByIssuerAndSubject(ISSUER, SUBJECT))
                 .thenReturn(Optional.of(new MemberIdentityLink(ISSUER, SUBJECT, memberId)));
         Mockito.when(memberRepository.findById(memberId)).thenReturn(Optional.of(member));
+        service.lookup(memberId);
 
         // When
-        VerifiedEmail verifiedEmail = service.lookupVerifiedEmail(memberId).orElseThrow();
-        Member result = service.lookup(memberId);
-        Member repeatedResult = service.lookup(memberId);
+        Throwable failure = Assertions.catchThrowable(() -> service.lookupVerifiedEmail(memberId));
 
         // Then
-        Assertions.assertThat(verifiedEmail).isSameAs(current.verifiedEmail());
-        Assertions.assertThat(result).isSameAs(member);
-        Assertions.assertThat(repeatedResult).isSameAs(member);
-        Mockito.verify(identityProvider).current();
-        Mockito.verify(transactionManager).getTransaction(Mockito.any(TransactionDefinition.class));
+        Assertions.assertThat(failure).isInstanceOf(IdentityUnavailableException.class);
+        Mockito.verify(identityProvider, Mockito.times(2)).current();
         Mockito.verify(identityRepository).findByIssuerAndSubject(ISSUER, SUBJECT);
         Mockito.verify(memberRepository).findById(memberId);
-        Mockito.verify(transactionManager).commit(transactionStatus);
-        Mockito.verifyNoMoreInteractions(identityProvider, transactionManager, identityRepository, memberRepository);
     }
 
     private void stubTransaction() {

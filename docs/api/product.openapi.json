@@ -5345,12 +5345,20 @@
           "code": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 64
+            "maxLength": 64,
+            "not": {
+              "type": "string",
+              "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]"
+            }
           },
           "name": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 100
+            "maxLength": 100,
+            "not": {
+              "type": "string",
+              "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]"
+            }
           }
         },
         "required": [
@@ -5365,7 +5373,11 @@
           "name": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 100
+            "maxLength": 100,
+            "not": {
+              "type": "string",
+              "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]"
+            }
           }
         },
         "required": [],
@@ -5394,12 +5406,20 @@
           "code": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 64
+            "maxLength": 64,
+            "not": {
+              "type": "string",
+              "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]"
+            }
           },
           "name": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 100
+            "maxLength": 100,
+            "not": {
+              "type": "string",
+              "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]"
+            }
           },
           "status": {
             "enum": [
@@ -5424,12 +5444,20 @@
           "code": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 64
+            "maxLength": 64,
+            "not": {
+              "type": "string",
+              "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]"
+            }
           },
           "name": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 100
+            "maxLength": 100,
+            "not": {
+              "type": "string",
+              "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]"
+            }
           },
           "parentId": {
             "anyOf": [
@@ -5458,7 +5486,11 @@
           "name": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 100
+            "maxLength": 100,
+            "not": {
+              "type": "string",
+              "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]"
+            }
           },
           "parentId": {
             "anyOf": [
@@ -5501,12 +5533,20 @@
           "code": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 64
+            "maxLength": 64,
+            "not": {
+              "type": "string",
+              "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]"
+            }
           },
           "name": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 100
+            "maxLength": 100,
+            "not": {
+              "type": "string",
+              "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]"
+            }
           },
           "parentId": {
             "anyOf": [
@@ -5546,12 +5586,20 @@
           "code": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 64
+            "maxLength": 64,
+            "not": {
+              "type": "string",
+              "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]"
+            }
           },
           "name": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 100
+            "maxLength": 100,
+            "not": {
+              "type": "string",
+              "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]"
+            }
           }
         },
         "required": [
@@ -5566,7 +5614,11 @@
           "name": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 100
+            "maxLength": 100,
+            "not": {
+              "type": "string",
+              "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]"
+            }
           }
         },
         "required": [],
@@ -5595,12 +5647,20 @@
           "code": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 64
+            "maxLength": 64,
+            "not": {
+              "type": "string",
+              "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]"
+            }
           },
           "name": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 100
+            "maxLength": 100,
+            "not": {
+              "type": "string",
+              "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]"
+            }
           },
           "status": {
             "enum": [
@@ -5666,7 +5726,11 @@
           "code": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 64
+            "maxLength": 64,
+            "not": {
+              "type": "string",
+              "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]"
+            }
           },
           "jan": {
             "type": [
@@ -5680,7 +5744,11 @@
               {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 64
+                "maxLength": 64,
+                "not": {
+                  "type": "string",
+                  "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]"
+                }
               },
               {
                 "type": "null"
@@ -5692,7 +5760,11 @@
               {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 64
+                "maxLength": 64,
+                "not": {
+                  "type": "string",
+                  "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]"
+                }
               },
               {
                 "type": "null"
@@ -5740,7 +5812,11 @@
               {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 64
+                "maxLength": 64,
+                "not": {
+                  "type": "string",
+                  "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]"
+                }
               },
               {
                 "type": "null"
@@ -5752,7 +5828,11 @@
               {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 64
+                "maxLength": 64,
+                "not": {
+                  "type": "string",
+                  "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]"
+                }
               },
               {
                 "type": "null"
@@ -5810,7 +5890,11 @@
           "code": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 64
+            "maxLength": 64,
+            "not": {
+              "type": "string",
+              "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]"
+            }
           },
           "jan": {
             "type": [
@@ -5824,7 +5908,11 @@
               {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 64
+                "maxLength": 64,
+                "not": {
+                  "type": "string",
+                  "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]"
+                }
               },
               {
                 "type": "null"
@@ -5836,7 +5924,11 @@
               {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 64
+                "maxLength": 64,
+                "not": {
+                  "type": "string",
+                  "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]"
+                }
               },
               {
                 "type": "null"
@@ -5889,12 +5981,20 @@
           "code": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 64
+            "maxLength": 64,
+            "not": {
+              "type": "string",
+              "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]"
+            }
           },
           "name": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 200
+            "maxLength": 200,
+            "not": {
+              "type": "string",
+              "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]"
+            }
           },
           "brandId": {
             "type": "string",
@@ -5934,7 +6034,11 @@
           "name": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 200
+            "maxLength": 200,
+            "not": {
+              "type": "string",
+              "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]"
+            }
           },
           "brandId": {
             "type": "string",
@@ -5977,12 +6081,20 @@
           "code": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 64
+            "maxLength": 64,
+            "not": {
+              "type": "string",
+              "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]"
+            }
           },
           "name": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 200
+            "maxLength": 200,
+            "not": {
+              "type": "string",
+              "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]"
+            }
           },
           "brandId": {
             "type": "string",

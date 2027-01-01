@@ -8,7 +8,6 @@ import com.netakiryosuke.mockpsp.domain.valueobject.OperationDecision;
 import com.netakiryosuke.mockpsp.domain.valueobject.OperationOutcome;
 import com.netakiryosuke.mockpsp.domain.valueobject.OperationState;
 import com.netakiryosuke.mockpsp.domain.valueobject.RefundId;
-import jakarta.validation.ConstraintViolationException;
 import java.time.Instant;
 import java.util.UUID;
 import org.assertj.core.api.Assertions;
@@ -83,16 +82,16 @@ class RefundTest {
         // Given
         OperationDecision decision = new OperationDecision(OperationOutcome.SUCCEEDED, EFFECTIVE_AT, null);
         // When・Then
-        Assertions.assertThatExceptionOfType(ConstraintViolationException.class).isThrownBy(() -> new Refund(
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Refund(
                 REFUND_ID, null, MERCHANT_ID, REFERENCE, AMOUNT, OperationState.PENDING, decision));
-        Assertions.assertThatExceptionOfType(ConstraintViolationException.class).isThrownBy(() -> new Refund(
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Refund(
                 REFUND_ID, CAPTURE_ID, MERCHANT_ID, null, AMOUNT, OperationState.PENDING, decision));
-        Assertions.assertThatExceptionOfType(ConstraintViolationException.class).isThrownBy(() -> new Refund(
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Refund(
                 REFUND_ID, CAPTURE_ID, " ", REFERENCE, AMOUNT, OperationState.PENDING, decision));
-        Assertions.assertThatExceptionOfType(ConstraintViolationException.class).isThrownBy(() -> new Refund(
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Refund(
                 REFUND_ID, CAPTURE_ID, "x".repeat(129), REFERENCE, AMOUNT, OperationState.PENDING, decision));
-        Assertions.assertThatExceptionOfType(ConstraintViolationException.class).isThrownBy(() -> new RefundId(null));
-        Assertions.assertThatExceptionOfType(ConstraintViolationException.class).isThrownBy(() -> new MerchantRefundReference(null));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new RefundId(null));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new MerchantRefundReference(null));
     }
 
     @Test

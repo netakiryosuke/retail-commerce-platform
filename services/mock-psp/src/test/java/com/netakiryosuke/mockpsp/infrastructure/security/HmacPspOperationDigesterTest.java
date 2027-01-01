@@ -111,6 +111,12 @@ class HmacPspOperationDigesterTest {
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("Invalid PSP merchant identifier");
         Assertions.assertThatThrownBy(() -> digester.voidInputHash(" ", AUTHORIZATION_ID))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("Invalid PSP merchant identifier");
+        Assertions.assertThatThrownBy(() -> digester.keyHash(MERCHANT_ID, null, IDEMPOTENCY_KEY))
+                .isInstanceOf(NullPointerException.class).hasMessage("PSP operation is required");
+        Assertions.assertThatThrownBy(() -> digester.keyHash(MERCHANT_ID, PspOperationType.VOID, null))
+                .isInstanceOf(NullPointerException.class).hasMessage("Idempotency key is required");
+        Assertions.assertThatThrownBy(() -> digester.voidInputHash(MERCHANT_ID, null))
+                .isInstanceOf(NullPointerException.class).hasMessage("Authorization ID is required");
         Assertions.assertThatThrownBy(() -> new HmacPspOperationDigester(null))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("Invalid PSP operation digest key");
         Assertions.assertThatThrownBy(() -> new HmacPspOperationDigester(new byte[31]))

@@ -83,7 +83,7 @@ public final class HmacPspOperationDigester implements PspOperationDigestPort {
             mac.init(secretKey);
             return new OperationDigest(HexFormat.of().formatHex(mac.doFinal(input)));
         } catch (GeneralSecurityException exception) {
-            throw new IllegalStateException("PSP operation digest unavailable", exception);
+            throw new IllegalStateException("PSP operation digest unavailable");
         } finally {
             Arrays.fill(input, (byte) 0);
         }

@@ -8,23 +8,6 @@ import java.util.List;
 public interface ProductImportParser {
     ParsedProductImport parse(InputStream csv) throws IOException;
 
-    final class CsvReadException extends IllegalArgumentException {
-        private final Reason reason;
-
-        public CsvReadException(Reason reason) {
-            super(reason.name());
-            this.reason = reason;
-        }
-
-        public Reason reason() {
-            return reason;
-        }
-
-        public enum Reason {
-            BYTE_LIMIT_EXCEEDED, ROW_LIMIT_EXCEEDED, INVALID_ENCODING, INVALID_HEADER, INVALID_RECORD, NO_DATA
-        }
-    }
-
     enum RowErrorReason {
         REQUIRED, INVALID_OPERATION, INVALID_TEXT, INVALID_JAN, INVALID_PRICE, INVALID_PRICE_TYPE, INVALID_BOOLEAN
     }

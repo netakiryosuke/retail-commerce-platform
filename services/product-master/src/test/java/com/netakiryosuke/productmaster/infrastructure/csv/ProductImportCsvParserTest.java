@@ -1,7 +1,7 @@
 package com.netakiryosuke.productmaster.infrastructure.csv;
 
 import com.netakiryosuke.productmaster.application.port.ProductImportParser;
-import com.netakiryosuke.productmaster.application.port.ProductImportParser.CsvReadException;
+import com.netakiryosuke.productmaster.application.exception.CsvReadException;
 import com.netakiryosuke.productmaster.application.port.ProductImportParser.ParsedProductImport;
 import com.netakiryosuke.productmaster.application.port.ProductImportParser.RowError;
 import com.netakiryosuke.productmaster.application.port.ProductImportParser.RowErrorReason;

@@ -96,7 +96,7 @@ SQL
     MOCK_PSP_JDBC_TEST_URL="jdbc:postgresql://$db_address:5432/mock_psp" \
     MOCK_PSP_JDBC_TEST_USER=mock_psp_app \
     MOCK_PSP_JDBC_TEST_PASSWORD="$MOCK_PSP_PASSWORD" \
-    ./mvnw -B -ntp -Dtest=JdbcAuthorizationRepositoryIntegrationTest,GuardedPspFixtureDataSourceTest test
+    ./mvnw -B -ntp -Dtest=JdbcAuthorizationRepositoryIntegrationTest,JdbcRefundRepositoryIntegrationTest,GuardedPspFixtureDataSourceTest test
 fi
 
 echo '実DB停止時に情報を漏らさず503を返し、DBのみ再開後に同じアプリで回復する'

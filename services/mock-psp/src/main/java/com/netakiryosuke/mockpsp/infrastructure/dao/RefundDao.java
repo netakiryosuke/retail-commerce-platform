@@ -1,0 +1,87 @@
+package com.netakiryosuke.mockpsp.infrastructure.dao;
+
+import com.netakiryosuke.mockpsp.infrastructure.dto.RefundRow;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public class RefundDao {
+    private final JdbcClient jdbcClient;
+
+    public RefundDao(JdbcClient jdbcClient) {
+        this.jdbcClient = jdbcClient;
+    }
+
+    public Optional<RefundRow> selectByMerchantIdAndId(String merchantId, UUID refundId) {
+        return jdbcClient.sql("""
+                SELECT
+                    refund_row.id,
+                    refund_row.capture_id,
+                    refund_row.merchant_id,
+                    refund_row.merchant_refund_reference,
+                    refund_row.amount,
+                    refund_row.currency,
+                    refund_row.state,
+                    refund_row.final_outcome,
+                    refund_row.effective_at,
+                    refund_row.failure_code
+                FROM mock_psp.refunds AS refund_row
+                INNER JOIN mock_psp.captures AS capture_row
+                    ON capture_row.id = refund_row.capture_id
+                    AND capture_row.state = 'SUCCEEDED'
+                    AND refund_row.amount <= capture_row.amount
+                INNER JOIN mock_psp.authorizations AS authorization_row
+                    ON authorization_row.id = capture_row.authorization_id
+                    AND authorization_row.merchant_id = refund_row.merchant_id
+                INNER JOIN mock_psp.payment_methods AS payment_method_row
+                    ON payment_method_row.id = authorization_row.method_id
+                INNER JOIN mock_psp.payment_customers AS payment_customer_row
+                    ON payment_customer_row.id = payment_method_row.customer_id
+                    AND payment_customer_row.merchant_id = refund_row.merchant_id
+                WHERE refund_row.merchant_id = :merchantId
+                    AND refund_row.id = :refundId
+                """)
+                .param("merchantId", merchantId)
+                .param("refundId", refundId)
+                .query(RefundRow.class)
+                .optional();
+    }
+
+    public Optional<RefundRow> selectByMerchantIdAndMerchantRefundReference(String merchantId,
+            UUID merchantRefundReference) {
+        return jdbcClient.sql("""
+                SELECT
+                    refund_row.id,
+                    refund_row.capture_id,
+                    refund_row.merchant_id,
+                    refund_row.merchant_refund_reference,
+                    refund_row.amount,
+                    refund_row.currency,
+                    refund_row.state,
+                    refund_row.final_outcome,
+                    refund_row.effective_at,
+                    refund_row.failure_code
+                FROM mock_psp.refunds AS refund_row
+                INNER JOIN mock_psp.captures AS capture_row
+                    ON capture_row.id = refund_row.capture_id
+                    AND capture_row.state = 'SUCCEEDED'
+                    AND refund_row.amount <= capture_row.amount
+                INNER JOIN mock_psp.authorizations AS authorization_row
+                    ON authorization_row.id = capture_row.authorization_id
+                    AND authorization_row.merchant_id = refund_row.merchant_id
+                INNER JOIN mock_psp.payment_methods AS payment_method_row
+                    ON payment_method_row.id = authorization_row.method_id
+                INNER JOIN mock_psp.payment_customers AS payment_customer_row
+                    ON payment_customer_row.id = payment_method_row.customer_id
+                    AND payment_customer_row.merchant_id = refund_row.merchant_id
+                WHERE refund_row.merchant_id = :merchantId
+                    AND refund_row.merchant_refund_reference = :merchantRefundReference
+                """)
+                .param("merchantId", merchantId)
+                .param("merchantRefundReference", merchantRefundReference)
+                .query(RefundRow.class)
+                .optional();
+    }
+}

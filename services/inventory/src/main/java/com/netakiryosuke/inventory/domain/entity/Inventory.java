@@ -4,6 +4,8 @@ import com.netakiryosuke.inventory.domain.InventoryLimits;
 import com.netakiryosuke.inventory.domain.validation.DomainValidator;
 import com.netakiryosuke.inventory.domain.valueobject.InventoryAdjustmentKind;
 import com.netakiryosuke.inventory.domain.valueobject.InventoryAvailability;
+import com.netakiryosuke.inventory.domain.valueobject.InventoryReservationLine;
+import com.netakiryosuke.inventory.domain.valueobject.ReservationId;
 import com.netakiryosuke.inventory.domain.valueobject.SkuId;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -11,7 +13,10 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 public record Inventory(
         @NotNull
@@ -22,16 +27,23 @@ public record Inventory(
         long onHand,
         @PositiveOrZero
         @Max(InventoryLimits.MAX_QUANTITY)
-        long effectiveReserved,
+        Long effectiveReserved,
         @PositiveOrZero
         @Max(InventoryLimits.MAX_QUANTITY)
         long version,
         @NotNull
         Instant updatedAt,
-        @NotNull
         Instant evaluatedAt
 ) {
+    public Inventory(SkuId skuId, long onHand, long version, Instant updatedAt) {
+        this(skuId, onHand, null, version, updatedAt, null);
+    }
+
     public Inventory(SkuId skuId, long onHand, long effectiveReserved, long version, Instant updatedAt, Instant evaluatedAt) {
+        this(skuId, onHand, Long.valueOf(effectiveReserved), version, updatedAt, evaluatedAt);
+    }
+
+    public Inventory(SkuId skuId, long onHand, Long effectiveReserved, long version, Instant updatedAt, Instant evaluatedAt) {
         this.skuId = skuId;
         this.onHand = onHand;
         this.effectiveReserved = effectiveReserved;
@@ -39,10 +51,13 @@ public record Inventory(
         this.updatedAt = updatedAt;
         this.evaluatedAt = evaluatedAt;
         DomainValidator.validate(this);
-        if (updatedAt.getNano() % 1_000 != 0 || evaluatedAt.getNano() % 1_000 != 0) {
+        if ((effectiveReserved == null) != (evaluatedAt == null)) {
+            throw new IllegalArgumentException("Inventory evaluation is incomplete");
+        }
+        if (updatedAt.getNano() % 1_000 != 0 || (evaluatedAt != null && evaluatedAt.getNano() % 1_000 != 0)) {
             throw new IllegalArgumentException("Invalid inventory time precision");
         }
-        if (effectiveReserved > onHand) {
+        if (effectiveReserved != null && effectiveReserved > onHand) {
             throw new IllegalArgumentException("Reserved quantity exceeds stock");
         }
     }
@@ -52,8 +67,43 @@ public record Inventory(
         return new Inventory(skuId, 0, 0, 0, registeredAt, registeredAt);
     }
 
+    public Inventory evaluate(List<InventoryReservation> reservations, Instant evaluationTime) {
+        Objects.requireNonNull(evaluationTime);
+        if (evaluationTime.getNano() % 1_000 != 0
+                || (evaluatedAt != null && evaluationTime.isBefore(evaluatedAt))) {
+            throw new IllegalArgumentException("Invalid inventory evaluation time");
+        }
+        Objects.requireNonNull(reservations);
+        Set<ReservationId> reservationIds = new HashSet<>();
+        long reserved = 0;
+        for (InventoryReservation reservation : reservations) {
+            if (reservation == null || !reservationIds.add(reservation.id())) {
+                throw new IllegalArgumentException("Invalid or duplicate inventory reservation");
+            }
+            InventoryReservation evaluated = reservation.evaluate(evaluationTime);
+            if (evaluated.holdsStock()) {
+                for (InventoryReservationLine line : evaluated.lines()) {
+                    if (skuId.equals(line.skuId())) {
+                        reserved = Math.addExact(reserved, line.quantity());
+                        if (reserved > onHand) {
+                            throw new IllegalArgumentException("Reserved quantity exceeds stock");
+                        }
+                    }
+                }
+            }
+        }
+        return new Inventory(skuId, onHand, reserved, version, updatedAt, evaluationTime);
+    }
+
+    public Long effectiveReserved() {
+        if (effectiveReserved == null) {
+            throw new IllegalStateException("Inventory has not been evaluated");
+        }
+        return effectiveReserved;
+    }
+
     public long available() {
-        return onHand - effectiveReserved;
+        return onHand - effectiveReserved();
     }
 
     public InventoryAvailability availability() {
@@ -63,7 +113,7 @@ public record Inventory(
     public Inventory adjust(long quantityDelta, InventoryAdjustmentKind adjustmentKind, Instant now) {
         Objects.requireNonNull(adjustmentKind).validateDelta(quantityDelta);
         long resultingOnHand = Math.addExact(onHand, quantityDelta);
-        if (resultingOnHand < effectiveReserved) {
+        if (resultingOnHand < effectiveReserved()) {
             throw new IllegalStateException("Adjustment would consume reserved stock");
         }
         return new Inventory(skuId, resultingOnHand, effectiveReserved, Math.incrementExact(version),

@@ -2508,6 +2508,18 @@
       "approvedAt": "2027-01-01T17:56:13Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/391#issuecomment-8287300009",
       "reason": "#183/#390 UTF-8変換例外のcauseは生CSV由来の内容を含み得るため、固定の安全な構文例外に変換し非露出とする。#391承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.check-scope-change",
+      "file": "services/ec/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/executions/typed-outbox-validation-migration/configuration/files",
+      "fingerprint": "091bc21779276645ec03f75413993b427593f0af70a425cb7a29ddfa7aded88d",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T18:48:55Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/403#issuecomment-8288327421",
+      "reason": "#33/#401 本番migrationとの版衝突回避のためOutbox test-only fixtureを同一blobのV900000へ移動し既存検査対象パスを更新。#403承認済み実測指紋のみ。"
     }
   ]
 }

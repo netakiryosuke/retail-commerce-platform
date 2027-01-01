@@ -41,10 +41,10 @@ Product集約内にSKUを追加。親ロック、商品状態、コード/JAN/�
 
 | | 項目名 | 型 | 必須・書式 | 説明 |
 | --- | --- | --- | --- | --- |
-| 1 | `code` | 文字列 | 必須、最小1文字、最大64文字 | 業務コード（不変） |
+| 1 | `code` | 文字列 | 必須、最小1文字、最大64文字 | 業務コード（不変）、Unicode Cc不可 |
 | 2 | `jan` | 文字列 / null | 任意、`^(?:[0-9]{8}\|[0-9]{13})$` | JAN（任意） |
-| 3 | `color` | 文字列 / null | 任意 | 色（任意） |
-| 4 | `size` | 文字列 / null | 任意 | サイズ（任意） |
+| 3 | `color` | 文字列 / null | 任意 | 色（任意）、非NULL時Unicode Cc不可 |
+| 4 | `size` | 文字列 / null | 任意 | サイズ（任意）、非NULL時Unicode Cc不可 |
 | 5 | `taxClassificationId` | 文字列 | 必須、uuid | 税分類ID |
 | 6 | `standardPrice` | オブジェクト | 必須、オブジェクト | 標準価格VO |
 | 7 | `standardPrice.yen` | 整数 | 必須、int64、0以上、9007199254740991以下 | 標準価格（整数円） |
@@ -89,10 +89,10 @@ Product集約内にSKUを追加。親ロック、商品状態、コード/JAN/�
 | 2 | `productId` | 文字列 | 所属商品ID、必須、uuid |
 | 3 | `version` | 整数 | リソース版、必須、int64、0以上 |
 | 4 | `updatedAt` | 文字列 | サーバー更新時刻、必須、date-time |
-| 5 | `code` | 文字列 | 業務コード（不変）、必須、最小1文字、最大64文字 |
+| 5 | `code` | 文字列 | 業務コード（不変）、必須、最小1文字、最大64文字、Unicode Cc不可 |
 | 6 | `jan` | 文字列 / null | JAN（任意）、必須、`^(?:[0-9]{8}\|[0-9]{13})$` |
-| 7 | `color` | 文字列 / null | 色（任意）、必須 |
-| 8 | `size` | 文字列 / null | サイズ（任意）、必須 |
+| 7 | `color` | 文字列 / null | 色（任意）、必須、非NULL時Unicode Cc不可 |
+| 8 | `size` | 文字列 / null | サイズ（任意）、必須、非NULL時Unicode Cc不可 |
 | 9 | `taxClassificationId` | 文字列 | 税分類ID、必須、uuid |
 | 10 | `standardPrice` | オブジェクト | 必須、オブジェクト |
 | 11 | `standardPrice.yen` | 整数 | 標準価格（整数円）、必須、int64、0以上、9007199254740991以下 |

@@ -6,7 +6,17 @@ import java.io.InputStream;
 import java.util.List;
 
 public interface ProductImportParser {
-    ParsedProductImport parse(InputStream csv) throws IOException;
+    ParseResult parse(InputStream csv) throws IOException;
+
+    sealed interface ParseResult permits ParsedProductImport, SyntaxFailure {
+    }
+
+    enum SyntaxFailureReason {
+        BYTE_LIMIT_EXCEEDED, ROW_LIMIT_EXCEEDED, INVALID_ENCODING, INVALID_HEADER, INVALID_RECORD, NO_DATA
+    }
+
+    record SyntaxFailure(SyntaxFailureReason reason) implements ParseResult {
+    }
 
     enum RowErrorReason {
         REQUIRED, INVALID_OPERATION, INVALID_TEXT, INVALID_JAN, INVALID_PRICE, INVALID_PRICE_TYPE, INVALID_BOOLEAN
@@ -25,7 +35,7 @@ public interface ProductImportParser {
         }
     }
 
-    record ParsedProductImport(long byteSize, String sha256, int rowCount, TypedRows typedRows) {
+    record ParsedProductImport(long byteSize, String sha256, int rowCount, TypedRows typedRows) implements ParseResult {
         @Override
         public String toString() {
             return "ParsedProductImport[redacted]";

@@ -1,10 +1,11 @@
 package com.netakiryosuke.productmaster.infrastructure.csv;
 
 import com.netakiryosuke.productmaster.application.port.ProductImportParser;
-import com.netakiryosuke.productmaster.application.exception.CsvReadException;
 import com.netakiryosuke.productmaster.application.port.ProductImportParser.ParsedProductImport;
 import com.netakiryosuke.productmaster.application.port.ProductImportParser.RowError;
 import com.netakiryosuke.productmaster.application.port.ProductImportParser.RowErrorReason;
+import com.netakiryosuke.productmaster.application.port.ProductImportParser.SyntaxFailure;
+import com.netakiryosuke.productmaster.application.port.ProductImportParser.SyntaxFailureReason;
 import com.netakiryosuke.productmaster.domain.valueobject.ProductImportOperation;
 import com.netakiryosuke.productmaster.domain.valueobject.ProductImportRow;
 import com.netakiryosuke.productmaster.domain.valueobject.StandardPrice;
@@ -44,7 +45,7 @@ class ProductImportCsvParserTest {
         };
 
         // When
-        ParsedProductImport result = parser.parse(stream);
+        ParsedProductImport result = (ParsedProductImport) parser.parse(stream);
 
         // Then
         Assertions.assertThat(result.byteSize()).isEqualTo(bytes.length);
@@ -81,7 +82,7 @@ class ProductImportCsvParserTest {
                 .getBytes(StandardCharsets.UTF_8);
 
         // When
-        ParsedProductImport result = parser.parse(new ByteArrayInputStream(bytes));
+        ParsedProductImport result = (ParsedProductImport) parser.parse(new ByteArrayInputStream(bytes));
 
         // Then
         Assertions.assertThat(result.byteSize()).isEqualTo(bytes.length);
@@ -99,28 +100,29 @@ class ProductImportCsvParserTest {
 
     @Test
     @DisplayName("有効行の後にCSV構文が破損した場合は型付け結果を返さず固定構文エラーとする")
-    void preservesSyntaxFailureBoundary() {
+    void preservesSyntaxFailureBoundary() throws IOException {
         // Given
         byte[] malformed = (HEADER + "\n" + ROW + "\n" + ROW.replace("商品", "\"unclosed-secret"))
                 .getBytes(StandardCharsets.UTF_8);
         byte[] invalidEncoding = {(byte) 0xc3, (byte) 0x28};
 
         // When・Then
-        Assertions.assertThatExceptionOfType(CsvReadException.class)
-                .isThrownBy(() -> parser.parse(new ByteArrayInputStream(malformed)))
-                .satisfies(exception -> {
-                    Assertions.assertThat(exception.reason()).isEqualTo(CsvReadException.Reason.INVALID_RECORD);
-                    Assertions.assertThat(exception.getMessage()).isEqualTo("INVALID_RECORD");
-                });
-        Assertions.assertThatExceptionOfType(CsvReadException.class)
-                .isThrownBy(() -> parser.parse(new ByteArrayInputStream(invalidEncoding)))
-                .satisfies(exception -> Assertions.assertThat(exception.reason())
-                        .isEqualTo(CsvReadException.Reason.INVALID_ENCODING));
+        Assertions.assertThat(parser.parse(new ByteArrayInputStream(malformed)))
+                .isEqualTo(new SyntaxFailure(SyntaxFailureReason.INVALID_RECORD))
+                .hasToString("SyntaxFailure[reason=INVALID_RECORD]");
+        Assertions.assertThat(parser.parse(new ByteArrayInputStream(invalidEncoding)))
+                .isEqualTo(new SyntaxFailure(SyntaxFailureReason.INVALID_ENCODING));
+        Assertions.assertThat(parser.parse(new ByteArrayInputStream(("wrong" + HEADER + "\n" + ROW)
+                .getBytes(StandardCharsets.UTF_8)))).isEqualTo(new SyntaxFailure(SyntaxFailureReason.INVALID_HEADER));
+        Assertions.assertThat(parser.parse(new ByteArrayInputStream(HEADER.getBytes(StandardCharsets.UTF_8))))
+                .isEqualTo(new SyntaxFailure(SyntaxFailureReason.NO_DATA));
+        Assertions.assertThat(parser.parse(new ByteArrayInputStream((HEADER + "\n" + (ROW + "\n").repeat(1001))
+                .getBytes(StandardCharsets.UTF_8)))).isEqualTo(new SyntaxFailure(SyntaxFailureReason.ROW_LIMIT_EXCEEDED));
     }
 
     @Test
     @DisplayName("ファイル上限超過と読取障害を既存の安全な失敗として伝播しストリームを閉じない")
-    void preservesBoundedReadAndSafeFailure() {
+    void preservesBoundedReadAndSafeFailure() throws IOException {
         // Given
         int maxBytes = 2 * 1024 * 1024;
         ByteArrayInputStream oversized = new ByteArrayInputStream(new byte[maxBytes + 2]) {
@@ -142,10 +144,8 @@ class ProductImportCsvParserTest {
         };
 
         // When・Then
-        Assertions.assertThatExceptionOfType(CsvReadException.class)
-                .isThrownBy(() -> parser.parse(oversized))
-                .satisfies(exception -> Assertions.assertThat(exception.reason())
-                        .isEqualTo(CsvReadException.Reason.BYTE_LIMIT_EXCEEDED));
+        Assertions.assertThat(parser.parse(oversized))
+                .isEqualTo(new SyntaxFailure(SyntaxFailureReason.BYTE_LIMIT_EXCEEDED));
         Assertions.assertThat(oversized.available()).isEqualTo(1);
         Assertions.assertThatExceptionOfType(IOException.class)
                 .isThrownBy(() -> parser.parse(unreadable))

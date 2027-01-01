@@ -8,6 +8,7 @@ import com.netakiryosuke.member.infrastructure.dao.MemberDao;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Repository
 class JdbcMemberRepository implements MemberRepository {
@@ -21,7 +22,20 @@ class JdbcMemberRepository implements MemberRepository {
 
     @Override
     public Optional<Member> findById(UUID id) {
-        return memberDao.selectById(id).flatMap(row -> consentDao.selectByMemberId(id)
+        return restore(memberDao.selectById(id), id);
+    }
+
+    @Override
+    public Optional<Member> findByIdForUpdate(UUID id) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                || TransactionSynchronizationManager.isCurrentTransactionReadOnly()) {
+            throw new IllegalStateException("会員のロックには書込みトランザクションが必要です");
+        }
+        return restore(memberDao.selectByIdForUpdate(id), id);
+    }
+
+    private Optional<Member> restore(Optional<MemberDao.MemberRow> selected, UUID id) {
+        return selected.flatMap(row -> consentDao.selectByMemberId(id)
                 .<Member>map(consent -> switch (row.status()) {
                     case "PROVISIONAL" -> new Member.Provisional(row.id(), row.code(), row.version(), consent);
                     case "FULL" -> new Member.Full(row.id(), row.code(), row.version(), consent,

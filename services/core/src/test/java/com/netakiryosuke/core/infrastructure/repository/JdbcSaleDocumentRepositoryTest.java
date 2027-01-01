@@ -55,6 +55,56 @@ class JdbcSaleDocumentRepositoryTest {
     }
 
     @Test
+    @DisplayName("注文IDと元出荷IDの照合後に原価を固定した売上伝票集約を復元する")
+    void restoresOriginalSale() {
+        // Given
+        LedgerAmounts amounts = new LedgerAmounts(2200, 1, 1999, 200, 2199);
+        SaleLine line = new SaleLine(id(), UUID.randomUUID(), SaleLineType.PRODUCT,
+                new ProductSnapshot(UUID.randomUUID(), UUID.randomUUID(), "試験商品", "分類"), 2,
+                amounts, 1, 3, 1000, new CostSnapshot(UUID.randomUUID(), 7, 600));
+        SaleDocument expected = SaleDocument.post(id(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                PostingTime.recorded(NOW, NOW), amounts, List.of(line));
+        SaleDocumentRow row = new SaleDocumentRow(
+                expected.id(), expected.orderId(), expected.sourceShipmentId(), expected.eventId(),
+                expected.postingTime().businessDate(), NOW.atOffset(ZoneOffset.UTC), NOW.atOffset(ZoneOffset.UTC),
+                2200, 1, 1999, 200, 2199,
+                List.of(new SaleLineRow(
+                        line.id(), line.sourceLineId(), "PRODUCT", line.product().skuId(),
+                        line.product().commonCategoryId(), "分類", "試験商品", 2,
+                        2200, 1, 1999, 200, 2199, 1, 3, 1000, 600,
+                        line.cost().costVersionId(), 7L)));
+        Mockito.when(saleDocumentDao.selectIdByOrderIdAndSourceShipmentId(expected.orderId(), expected.sourceShipmentId()))
+                .thenReturn(Optional.of(expected.id()));
+        Mockito.when(saleDocumentDao.selectById(expected.id())).thenReturn(Optional.of(row));
+
+        // When
+        Optional<SaleDocument> result = repository.findByOrderIdAndSourceShipmentId(expected.orderId(), expected.sourceShipmentId());
+
+        // Then
+        Assertions.assertThat(result).contains(expected);
+        InOrder order = Mockito.inOrder(saleDocumentDao);
+        order.verify(saleDocumentDao).selectIdByOrderIdAndSourceShipmentId(expected.orderId(), expected.sourceShipmentId());
+        order.verify(saleDocumentDao).selectById(expected.id());
+    }
+
+    @Test
+    @DisplayName("注文と出荷の組が存在しない場合は伝票を復元しない")
+    void missingOriginalSale() {
+        // Given
+        UUID orderId = UUID.randomUUID();
+        UUID sourceShipmentId = UUID.randomUUID();
+        Mockito.when(saleDocumentDao.selectIdByOrderIdAndSourceShipmentId(orderId, sourceShipmentId))
+                .thenReturn(Optional.empty());
+
+        // When
+        Optional<SaleDocument> result = repository.findByOrderIdAndSourceShipmentId(orderId, sourceShipmentId);
+
+        // Then
+        Assertions.assertThat(result).isEmpty();
+        Mockito.verify(saleDocumentDao, Mockito.never()).selectById(Mockito.any());
+    }
+
+    @Test
     @DisplayName("物理行がない場合は空結果を返す")
     void missingDocument() {
         // Given

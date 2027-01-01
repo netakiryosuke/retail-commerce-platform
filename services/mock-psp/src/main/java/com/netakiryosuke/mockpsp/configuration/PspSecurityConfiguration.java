@@ -1,0 +1,103 @@
+package com.netakiryosuke.mockpsp.configuration;
+
+import java.io.IOException;
+import java.net.URI;
+import java.time.Clock;
+import java.util.UUID;
+import java.util.List;
+import java.util.Map;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
+import org.springframework.http.server.ServletServerHttpResponse;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
+import org.springframework.security.oauth2.jwt.BadJwtException;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.jwt.MappedJwtClaimSetConverter;
+import org.springframework.security.web.SecurityFilterChain;
+
+@Configuration(proxyBeanMethods = false)
+@EnableMethodSecurity
+@EnableConfigurationProperties(PspSecurityProperties.class)
+class PspSecurityConfiguration {
+    @Bean
+    PspTokenPolicy pspTokenPolicy(PspSecurityProperties properties, Clock clock) {
+        return new PspTokenPolicy(properties, clock);
+    }
+
+    @Bean
+    JwtDecoder jwtDecoder(PspSecurityProperties properties, PspTokenPolicy policy) {
+        if (!properties.enabled()) {
+            return token -> {
+                throw new BadJwtException("PSP authentication disabled");
+            };
+        }
+        NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(properties.jwkSetUri())
+                .jwsAlgorithm(SignatureAlgorithm.RS256).build();
+        MappedJwtClaimSetConverter defaults = MappedJwtClaimSetConverter.withDefaults(Map.of());
+        decoder.setClaimSetConverter(claims -> {
+            for (String name : List.of("iss", "azp", "sub", "typ", "scope")) {
+                if (!(claims.get(name) instanceof String)) {
+                    throw new BadJwtException("Invalid PSP access token claims");
+                }
+            }
+            return defaults.convert(claims);
+        });
+        decoder.setJwtValidator(policy);
+        return decoder;
+    }
+
+    @Bean
+    SecurityFilterChain securityFilterChain(HttpSecurity http, JwtDecoder decoder,
+            PspTokenPolicy policy) throws Exception {
+        return http
+                .csrf(AbstractHttpConfigurer::disable)
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .requestCache(AbstractHttpConfigurer::disable)
+                .authorizeHttpRequests(requests -> requests
+                        .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
+                        .anyRequest().denyAll())
+                .exceptionHandling(errors -> errors
+                        .authenticationEntryPoint((request, response, exception) -> unauthorized(response))
+                        .accessDeniedHandler((request, response, exception) -> forbidden(response)))
+                .oauth2ResourceServer(resource -> resource
+                        .authenticationEntryPoint((request, response, exception) -> unauthorized(response))
+                        .accessDeniedHandler((request, response, exception) -> forbidden(response))
+                        .jwt(jwt -> jwt.decoder(decoder).jwtAuthenticationConverter(policy::authenticate)))
+                .build();
+    }
+
+    private static void unauthorized(HttpServletResponse response) throws IOException {
+        response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
+        writeProblem(response, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Authentication is required.");
+    }
+
+    private static void forbidden(HttpServletResponse response) throws IOException {
+        writeProblem(response, HttpStatus.FORBIDDEN, "FORBIDDEN", "The requested operation is not permitted.");
+    }
+
+    private static void writeProblem(HttpServletResponse response, HttpStatus status,
+            String code, String detail) throws IOException {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
+        problem.setType(URI.create("about:blank"));
+        problem.setInstance(URI.create("urn:uuid:" + UUID.randomUUID()));
+        problem.setProperty("code", code);
+        problem.setProperty("correlationId", UUID.randomUUID().toString());
+        response.setStatus(status.value());
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+        new JacksonJsonHttpMessageConverter().write(problem, MediaType.APPLICATION_PROBLEM_JSON,
+                new ServletServerHttpResponse(response));
+    }
+}

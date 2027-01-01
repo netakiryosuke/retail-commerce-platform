@@ -17,7 +17,15 @@ BEGIN
         OR NOT EXISTS (
             SELECT 1 FROM pg_database database INNER JOIN pg_roles role ON role.oid = database.datdba
             INNER JOIN pg_db_role_setting setting ON setting.setdatabase = database.oid AND setting.setrole = 0
-            WHERE database.datname = current_database() AND role.rolname = current_user
+            WHERE database.datname = current_database()
+                AND (role.rolname = current_user OR (
+                    verification_mode = 'subscriber' AND role.rolname = 'fixture_admin'
+                    AND EXISTS (
+                        SELECT 1 FROM pg_namespace namespace
+                        INNER JOIN pg_roles schema_owner ON schema_owner.oid = namespace.nspowner
+                        WHERE namespace.nspname = 'product_master' AND schema_owner.rolname = current_user
+                    )
+                ))
                 AND setting.setconfig @> ARRAY['replica_contract.fixture_marker='
                     || current_setting('replica_contract.expected_marker', true)]
         )

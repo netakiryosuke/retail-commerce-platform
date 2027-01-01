@@ -1,13 +1,14 @@
 package com.netakiryosuke.productmaster.infrastructure.csv;
 
+import com.netakiryosuke.productmaster.application.port.ProductImportParser;
+import com.netakiryosuke.productmaster.application.port.ProductImportParser.CsvReadException;
+import com.netakiryosuke.productmaster.application.port.ProductImportParser.ParsedProductImport;
+import com.netakiryosuke.productmaster.application.port.ProductImportParser.RowError;
+import com.netakiryosuke.productmaster.application.port.ProductImportParser.RowErrorReason;
 import com.netakiryosuke.productmaster.domain.valueobject.ProductImportOperation;
 import com.netakiryosuke.productmaster.domain.valueobject.ProductImportRow;
 import com.netakiryosuke.productmaster.domain.valueobject.StandardPrice;
 import com.netakiryosuke.productmaster.domain.valueobject.StandardPriceType;
-import com.netakiryosuke.productmaster.infrastructure.csv.ProductImportCsvParser.ParsedProductImport;
-import com.netakiryosuke.productmaster.infrastructure.csv.ProductImportCsvReader.CsvReadException;
-import com.netakiryosuke.productmaster.infrastructure.csv.ProductImportRowParser.Reason;
-import com.netakiryosuke.productmaster.infrastructure.csv.ProductImportRowParser.RowError;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -24,7 +25,7 @@ class ProductImportCsvParserTest {
             + "sku_operation,sku_code,jan,color,size,tax_classification_code,standard_price_yen,"
             + "standard_price_type,point_earn_allowed,point_redeem_allowed";
     private static final String ROW = "CREATE,0001,商品,BRAND,CAT,CREATE,0002,,Blue,S,TAX,2000,INCLUSIVE,true,false";
-    private final ProductImportCsvParser parser =
+    private final ProductImportParser parser =
             new ProductImportCsvParser(new ProductImportCsvReader(), new ProductImportRowParser());
 
     @Test
@@ -89,9 +90,9 @@ class ProductImportCsvParserTest {
         Assertions.assertThat(result.rowCount()).isEqualTo(4);
         Assertions.assertThat(result.typedRows().rows()).isEmpty();
         Assertions.assertThat(result.typedRows().errors()).containsExactly(
-                new RowError(2, "product_name", Reason.INVALID_TEXT),
-                new RowError(4, "size", Reason.INVALID_TEXT),
-                new RowError(5, "product_code", Reason.REQUIRED));
+                new RowError(2, "product_name", RowErrorReason.INVALID_TEXT),
+                new RowError(4, "size", RowErrorReason.INVALID_TEXT),
+                new RowError(5, "product_code", RowErrorReason.REQUIRED));
         Assertions.assertThat(result.typedRows().toString()).doesNotContain("secret", rejectedText);
         Assertions.assertThat(result.toString()).doesNotContain("secret", rejectedText);
     }
@@ -108,13 +109,13 @@ class ProductImportCsvParserTest {
         Assertions.assertThatExceptionOfType(CsvReadException.class)
                 .isThrownBy(() -> parser.parse(new ByteArrayInputStream(malformed)))
                 .satisfies(exception -> {
-                    Assertions.assertThat(exception.reason()).isEqualTo(ProductImportCsvReader.Reason.INVALID_RECORD);
+                    Assertions.assertThat(exception.reason()).isEqualTo(CsvReadException.Reason.INVALID_RECORD);
                     Assertions.assertThat(exception.getMessage()).isEqualTo("INVALID_RECORD");
                 });
         Assertions.assertThatExceptionOfType(CsvReadException.class)
                 .isThrownBy(() -> parser.parse(new ByteArrayInputStream(invalidEncoding)))
                 .satisfies(exception -> Assertions.assertThat(exception.reason())
-                        .isEqualTo(ProductImportCsvReader.Reason.INVALID_ENCODING));
+                        .isEqualTo(CsvReadException.Reason.INVALID_ENCODING));
     }
 
     @Test
@@ -144,7 +145,7 @@ class ProductImportCsvParserTest {
         Assertions.assertThatExceptionOfType(CsvReadException.class)
                 .isThrownBy(() -> parser.parse(oversized))
                 .satisfies(exception -> Assertions.assertThat(exception.reason())
-                        .isEqualTo(ProductImportCsvReader.Reason.BYTE_LIMIT_EXCEEDED));
+                        .isEqualTo(CsvReadException.Reason.BYTE_LIMIT_EXCEEDED));
         Assertions.assertThat(oversized.available()).isEqualTo(1);
         Assertions.assertThatExceptionOfType(IOException.class)
                 .isThrownBy(() -> parser.parse(unreadable))

@@ -1,8 +1,8 @@
 package com.netakiryosuke.productmaster.infrastructure.csv;
 
-import com.netakiryosuke.productmaster.infrastructure.csv.ProductImportCsvReader.CsvReadException;
+import com.netakiryosuke.productmaster.application.port.ProductImportParser.CsvReadException;
+import com.netakiryosuke.productmaster.application.port.ProductImportParser.CsvReadException.Reason;
 import com.netakiryosuke.productmaster.infrastructure.csv.ProductImportCsvReader.ParsedCsv;
-import com.netakiryosuke.productmaster.infrastructure.csv.ProductImportCsvReader.Reason;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;

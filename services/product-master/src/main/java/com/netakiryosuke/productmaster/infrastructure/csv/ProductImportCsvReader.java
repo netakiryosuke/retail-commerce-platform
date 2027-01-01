@@ -1,5 +1,7 @@
 package com.netakiryosuke.productmaster.infrastructure.csv;
 
+import com.netakiryosuke.productmaster.application.port.ProductImportParser.CsvReadException;
+import com.netakiryosuke.productmaster.application.port.ProductImportParser.CsvReadException.Reason;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
@@ -141,23 +143,6 @@ public final class ProductImportCsvReader {
 
     private enum FieldState {
         START, UNQUOTED, QUOTED, AFTER_QUOTE
-    }
-
-    public enum Reason {
-        BYTE_LIMIT_EXCEEDED, ROW_LIMIT_EXCEEDED, INVALID_ENCODING, INVALID_HEADER, INVALID_RECORD, NO_DATA
-    }
-
-    public static final class CsvReadException extends IllegalArgumentException {
-        private final Reason reason;
-
-        private CsvReadException(Reason reason) {
-            super(reason.name());
-            this.reason = reason;
-        }
-
-        public Reason reason() {
-            return reason;
-        }
     }
 
     public record ParsedCsv(long byteSize, String sha256, List<RawRow> rows) {

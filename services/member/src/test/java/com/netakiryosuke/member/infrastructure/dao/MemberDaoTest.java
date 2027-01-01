@@ -56,6 +56,22 @@ class MemberDaoTest {
     }
 
     @Test
+    @DisplayName("更新用照会は会員行の排他ロックを取得する")
+    void selectForUpdate() {
+        // Given
+        JdbcClient.MappedQuerySpec<MemberDao.MemberRow> query = Mockito.mock();
+        Mockito.when(jdbcClient.sql(Mockito.anyString())).thenReturn(statement);
+        Mockito.when(statement.query(Mockito.<RowMapper<MemberDao.MemberRow>>any())).thenReturn(query);
+        Mockito.when(query.optional()).thenReturn(Optional.empty());
+        // When
+        Optional<MemberDao.MemberRow> result = memberDao.selectByIdForUpdate(provisional.id());
+        // Then
+        Assertions.assertThat(result).isEmpty();
+        Mockito.verify(jdbcClient).sql(Mockito.contains("WHERE id = :id FOR UPDATE"));
+        Mockito.verify(statement).param("id", provisional.id());
+    }
+
+    @Test
     @DisplayName("仮登録は識別子とコードを束縛して一行を挿入する")
     void insertProvisional() {
         // Given

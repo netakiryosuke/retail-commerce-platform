@@ -1,9 +1,11 @@
 package com.netakiryosuke.mockpsp.configuration;
 
+import com.nimbusds.jose.JWSObject;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.text.ParseException;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
@@ -27,6 +29,7 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.BadJwtException;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.MappedJwtClaimSetConverter;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
@@ -62,7 +65,21 @@ class PspSecurityConfiguration {
             return defaults.convert(claims);
         });
         decoder.setJwtValidator(policy);
-        return decoder;
+        return token -> {
+            Jwt verified = decoder.decode(token);
+            validateRawClaims(token);
+            return verified;
+        };
+    }
+
+    private static void validateRawClaims(String token) {
+        try {
+            if (!PspRawClaims.valid(JWSObject.parse(token).getPayload().toJSONObject())) {
+                throw new BadJwtException("Invalid PSP access token claims");
+            }
+        } catch (ParseException exception) {
+            throw new BadJwtException("Invalid PSP access token claims");
+        }
     }
 
     private static RestTemplate jwksRestOperations() {

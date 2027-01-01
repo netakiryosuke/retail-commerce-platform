@@ -2196,6 +2196,18 @@
       "approvedAt": "2027-01-01T10:09:10Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/287#issuecomment-8278621004",
       "reason": "#215/#287 IdP確認済み主体/メールの不整合時、入力のPIIをcause経由で漏らさない固定503例外変換。 PO承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.direct-dependency-change",
+      "file": "services/member/pom.xml",
+      "target": "com.github.f4b6a3:uuid-creator:jar: (追加前) → 6.1.1",
+      "fingerprint": "460be514a48db10bf43523a4981789f64f34776286cafd6cef2eec5078ff50be",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T10:03:43Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/286#issuecomment-8278530963",
+      "reason": "#277 POレビュー指示により自前UUIDv7生成を公式UUID Creator 6.1.1固定版に置き換える依存追加。#286承認済み実測指紋のみ。"
     }
   ]
 }

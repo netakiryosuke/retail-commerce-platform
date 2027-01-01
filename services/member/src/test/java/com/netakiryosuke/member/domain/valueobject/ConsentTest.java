@@ -34,6 +34,20 @@ class ConsentTest {
     }
 
     @Test
+    @DisplayName("同意時刻の確定は元の同意と販促選択を変えず新しい同意を生成する")
+    void acceptAt() {
+        // Given
+        Consent original = new Consent("v2", Instant.EPOCH, true, false);
+        Instant acceptedAt = Instant.EPOCH.plusSeconds(1);
+        // When
+        Consent accepted = original.acceptAt(acceptedAt);
+        // Then
+        Assertions.assertThat(accepted).isNotSameAs(original);
+        Assertions.assertThat(accepted).isEqualTo(new Consent("v2", acceptedAt, true, false));
+        Assertions.assertThat(original).isEqualTo(new Consent("v2", Instant.EPOCH, true, false));
+    }
+
+    @Test
     @DisplayName("規約版の空文字と同意時刻の欠落を拒否する")
     void invalid() {
         // Given

@@ -12,7 +12,7 @@
 
 ## 2. 照合：成立OrderLine（既存Domain・物理列）
 
-[実OrderLine](../services/ec/src/main/java/com/netakiryosuke/ec/domain/entity/OrderLine.java) は `order_lines` の19属性を固定し、使用pt=配賦値引、配賦値引<=税込商品額、利用不可SKUの使用pt=0、税込商品額−配賦値引=請求額を構築時に保証する。既存OASの `OrderLine` には12の応答属性と、確定後のみ `shipmentLineId` がある。下表は既決の意味と、POに確認する応答名・可視化候補を分けたもの。**候補名をOASへ適用するのは設計承認後だけ。**
+[実OrderLine](../services/ec/src/main/java/com/netakiryosuke/ec/domain/entity/OrderLine.java) は `order_lines` の19属性を固定し、使用pt=配賦値引、配賦値引<=税込商品額、利用不可SKUの使用pt=0、税込商品額−配賦値引=請求額を構築時に保証する。既存OASの `OrderLine` には12属性（`shipmentLineId` を含む）がある。下表は既決の意味と、POに確認する応答名・可視化候補を分けたもの。**候補名をOASへ適用するのは設計承認後だけ。**
 
 | 既存Domain属性（物理列） | 既存HTTP | 応答候補／意味 |
 |---|---|---|

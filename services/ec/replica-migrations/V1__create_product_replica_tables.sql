@@ -8,6 +8,7 @@ BEGIN
         OR current_setting('ec_replica.expected_owner', true) IS DISTINCT FROM current_user
         OR current_database() = 'product_master'
         OR current_user = 'ec_app'
+        OR has_database_privilege(current_user, current_database(), 'CREATE')
         OR EXISTS (
             SELECT 1 FROM pg_roles WHERE rolname = current_user
                 AND (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)

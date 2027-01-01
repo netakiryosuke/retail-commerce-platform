@@ -241,6 +241,11 @@ class Fixture:
         apply(SUB_OWNER, SUB_DB, RUNTIME, guard_error)
         apply(RUNTIME, SUB_DB, RUNTIME, guard_error)
         apply(ADMIN, SUB_DB, ADMIN, guard_error)
+        self.psql(SUB_DB, ADMIN, f"GRANT CREATE ON DATABASE {SUB_DB} TO {SUB_OWNER};")
+        apply(SUB_OWNER, SUB_DB, SUB_OWNER, guard_error)
+        self.psql(SUB_DB, ADMIN, f"REVOKE CREATE ON DATABASE {SUB_DB} FROM {SUB_OWNER};")
+        require(self.psql(SUB_DB, ADMIN, count_sql).stdout.strip() == "0",
+                "Rejected DDL with database CREATE created replica relations")
         self.psql(SUB_DB, SUB_OWNER, f"GRANT USAGE ON SCHEMA product_master TO {RUNTIME};")
         apply(SUB_OWNER, SUB_DB, SUB_OWNER, guard_error)
         self.psql(SUB_DB, SUB_OWNER, f"REVOKE USAGE ON SCHEMA product_master FROM {RUNTIME};")

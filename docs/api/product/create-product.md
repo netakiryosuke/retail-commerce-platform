@@ -39,15 +39,15 @@
 
 | | 項目名 | 型 | 必須・書式 | 説明 |
 | --- | --- | --- | --- | --- |
-| 1 | `code` | 文字列 | 必須、最小1文字、最大64文字 | 業務コード（不変） |
-| 2 | `name` | 文字列 | 必須、最小1文字、最大200文字 | 名称 |
+| 1 | `code` | 文字列 | 必須、最小1文字、最大64文字 | 業務コード（不変）、Unicode Cc不可 |
+| 2 | `name` | 文字列 | 必須、最小1文字、最大200文字 | 名称、Unicode Cc不可 |
 | 3 | `brandId` | 文字列 | 必須、uuid | ブランドID |
 | 4 | `categoryId` | 文字列 | 必須、uuid | 共通商品分類ID |
 | 5 | `skus` | 配列<オブジェクト> | 必須、最小1件、最大100件 | 商品に属するSKU |
-| 6 | `skus[].code` | 文字列 | 必須、最小1文字、最大64文字 | 業務コード（不変） |
+| 6 | `skus[].code` | 文字列 | 必須、最小1文字、最大64文字 | 業務コード（不変）、Unicode Cc不可 |
 | 7 | `skus[].jan` | 文字列 / null | 任意、`^(?:[0-9]{8}\|[0-9]{13})$` | JAN（任意） |
-| 8 | `skus[].color` | 文字列 / null | 任意 | 色（任意） |
-| 9 | `skus[].size` | 文字列 / null | 任意 | サイズ（任意） |
+| 8 | `skus[].color` | 文字列 / null | 任意 | 色（任意）、非NULL時Unicode Cc不可 |
+| 9 | `skus[].size` | 文字列 / null | 任意 | サイズ（任意）、非NULL時Unicode Cc不可 |
 | 10 | `skus[].taxClassificationId` | 文字列 | 必須、uuid | 税分類ID |
 | 11 | `skus[].standardPrice` | オブジェクト | 必須、オブジェクト | 標準価格VO |
 | 12 | `skus[].standardPrice.yen` | 整数 | 必須、int64、0以上、9007199254740991以下 | 標準価格（整数円） |
@@ -99,8 +99,8 @@
 | 1 | `id` | 文字列 | サーバー生成内部ID、必須、uuid |
 | 2 | `version` | 整数 | リソース版、必須、int64、0以上 |
 | 3 | `updatedAt` | 文字列 | サーバー更新時刻、必須、date-time |
-| 4 | `code` | 文字列 | 業務コード（不変）、必須、最小1文字、最大64文字 |
-| 5 | `name` | 文字列 | 名称、必須、最小1文字、最大200文字 |
+| 4 | `code` | 文字列 | 業務コード（不変）、必須、最小1文字、最大64文字、Unicode Cc不可 |
+| 5 | `name` | 文字列 | 名称、必須、最小1文字、最大200文字、Unicode Cc不可 |
 | 6 | `brandId` | 文字列 | ブランドID、必須、uuid |
 | 7 | `categoryId` | 文字列 | 共通商品分類ID、必須、uuid |
 | 8 | `status` | 文字列 | 状態、必須、`ACTIVE` / `RETIRED` |
@@ -109,10 +109,10 @@
 | 11 | `skus[].productId` | 文字列 | 所属商品ID、必須、uuid |
 | 12 | `skus[].version` | 整数 | リソース版、必須、int64、0以上 |
 | 13 | `skus[].updatedAt` | 文字列 | サーバー更新時刻、必須、date-time |
-| 14 | `skus[].code` | 文字列 | 業務コード（不変）、必須、最小1文字、最大64文字 |
+| 14 | `skus[].code` | 文字列 | 業務コード（不変）、必須、最小1文字、最大64文字、Unicode Cc不可 |
 | 15 | `skus[].jan` | 文字列 / null | JAN（任意）、必須、`^(?:[0-9]{8}\|[0-9]{13})$` |
-| 16 | `skus[].color` | 文字列 / null | 色（任意）、必須 |
-| 17 | `skus[].size` | 文字列 / null | サイズ（任意）、必須 |
+| 16 | `skus[].color` | 文字列 / null | 色（任意）、必須、非NULL時Unicode Cc不可 |
+| 17 | `skus[].size` | 文字列 / null | サイズ（任意）、必須、非NULL時Unicode Cc不可 |
 | 18 | `skus[].taxClassificationId` | 文字列 | 税分類ID、必須、uuid |
 | 19 | `skus[].standardPrice` | オブジェクト | 必須、オブジェクト |
 | 20 | `skus[].standardPrice.yen` | 整数 | 標準価格（整数円）、必須、int64、0以上、9007199254740991以下 |

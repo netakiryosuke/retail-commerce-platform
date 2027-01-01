@@ -148,7 +148,7 @@
             <configuration>
               <resourceSet>sql</resourceSet>
               <files>
-                <file>src/test/resources/typed-outbox/db/migration/V3__outbox_fixture.sql</file>
+                <file>src/test/resources/typed-outbox/db/migration/V900000__outbox_fixture.sql</file>
               </files>
             </configuration>
           </execution>

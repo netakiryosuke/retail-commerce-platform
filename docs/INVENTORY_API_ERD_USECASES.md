@@ -69,6 +69,8 @@ flowchart LR
 
 UC01〜03の `Inventory` は `skuId`, `onHand`, `effectiveReserved`, `version`, `updatedAt`, `evaluatedAt` を持つ在庫スナップショットとし、`available()` は同じ評価から計算する。`updatedAt` は `inventory_balances.updated_at`（残高更新時刻）、`evaluatedAt` は有効引当を集計するサーバーの単一評価時刻。後者は永続列を設けず、同一読取スナップショットの全行で共通、登録時はサーバー採時が両者に一致する。単なる照会や引当の評価では残高の更新時刻を変更しない。HTTPで有効引当合計は `effectiveReserved` とし、Domain全属性と派生 `available` を返す。通常の画面整形はBFFで行い、在庫専用レスポンスDTOを増やさない。UC04の販売可能数は用途限定の `InventoryAvailability`、UC05〜07の調整履歴は `InventoryAdjustment` の全属性を返す。
 
+UC01〜04の在庫評価もDomainで実施する（#52 PO合意）。通常の `InventoryRepository.findById(SkuId)` / `findByIds(List<SkuId>)` はSKU残高の保存属性を未評価Entityとして復元し、有効引当数・評価時刻は未確定（永続列なし）。ApplicationServiceは対象SKU群の予約を一括取得し、残高と予約は同一読取スナップショット、サーバーClockの評価時刻は1回・全SKU共通とする。Domainの `Inventory.evaluate(reservations, now)` は各予約の `evaluate(now)` / `holdsStock()` を使い、対象SKUの明細数量を正確に集計して新しい評価済みEntityを返す。重複予約、欠損・矛盾した在庫数、上限超過を成功として扱わない。未評価では有効引当数・販売可能数・調整を使用できない。登録時だけ初期在庫のゼロ引当を同時確定する。評価は元Entity・残高更新時刻・版を変更せず、調整時はSKUロック後の最新評価を使い、評価時刻と残高更新時刻の既存区別を維持する。既存の公開ApplicationService署名・HTTP属性は変更しない。
+
 UC08/09/10/13/14の `InventoryReservation` は同じEntityで保存状態と評価済み状態を扱う（#395 PO合意）。RepositoryはIDで保存済みEntityをそのまま復元し、`evaluatedAt` は未評価（null、永続列なし）。ApplicationServiceは信頼できるサーバーClockのマイクロ秒精度の時刻を1回取得し、`reservation.evaluate(now)` で評価済みEntityを生成する。期限に達したHELDは新しいEntityのstateをEXPIREDとし、元Entity・版・明細は変更しない。評価時刻は初回確保時刻より前または直前の評価より前にはできず、EXPIREDは再評価してもHELDに戻らない。応答は必ず評価済みEntityを返すため、既存の公開ApplicationService署名とHTTPのstate/evaluatedAtの契約は変更しない。未評価Entityでの有効状態判定・延長・正式引当・出荷は禁止する。
 
 GETでは評価済みEntityを保存しない。更新は既存のSKUロック→予約再読取後に同一のサーバー時刻で評価し、延長・正式引当などの成功した業務遷移だけを保存する。読取で導出したEXPIREDはそれだけでDB状態や版を変更する指示ではない。後続の失効確定・解除の永続化は承認済み状態遷移と未決事項の解決に従い、保存版・保存状態の照合を省略しない。
@@ -237,6 +239,33 @@ DomainのEntity/Value ObjectはJakarta Bean Validationでローカル制約（@N
 | 18 | GET | /inventory-returns/{returnId} |
 
 /inventory-reservations/{reservationId} PATCHはJSON Merge PatchでCOMMITTED＋orderId または RELEASED＋reason（必要に応じorderId）の片方だけ受け入れる。HTTP mappingは1つ、内容からサービスメソッドを選択する。共通transition権限に加えCOMMITTEDならec.inventory.commit、RELEASEDならec.inventory.releaseを検証する。外部から予約明細/期限/確定済みorderIdを任意上書きさせない。期限延長は監査可能な別業務リソース（Extension）で、APIクライアントが任意のexpiresAtを指定しない。出荷/返品は個別の取引リソース。GETは副作用なし。
+
+### 4.1 在庫認証境界の具体化案（#410・POレビュー前）
+
+承認済み [#284/#285 共通認証契約](ARCHITECTURE.md#m2m-共通認証契約284) を適用する。全在庫 API の既存 audience `inventory-api` と [個別 API の操作権限](api/inventory/README.md) は変更しない。同一 audience でも認証主体・発行元・client・権限 claim を分離し、以下の組を独立に確認する。
+
+- スタッフ：staff Realm の EC 管理 BFF 専用 confidential client `admin`（既存共通契約）を使用し、`member-admin` を流用しない。Authorization Code + PKCE、既存 staff と同じ必須 MFA、署名済み `azp` の `admin`、単一 audience `inventory-api`、`resource_access.inventory-api.roles` の対象操作 role を完全一致で照合する案。staff 側も信頼済み環境設定で staff Realm の issuer、RS256、JWKS を固定し、未検証 issuer から URL を選択しない。署名、access token 種別、期限（exp、nbf が存在する場合は nbf）、非空の正しい subject と必要 claim の型・値を検証する。既存の在庫閲覧/調整権限は別であり、調整から閲覧への暗黙昇格は行わない。機微操作では既存方針どおり現在の権限・MFA 確認を Security Filter 内で完了し、確認不能なら拒否して ApplicationService/業務 TX に進めない。UC03/07 は登録・調整の既存 MFA 条件を維持する。MFA の強度、再確認条件、現行性確認の具体的な実装方法は既存スタッフ認証契約に従い、本差分で増減させない。商品・在庫・EC の各対象 API 専用 token の取得・保管は #63 で確定する。
+- EC backend：機械専用 `m2m` Realm、在庫との接続用途専用 confidential client `ec-inventory`（新規 client 名の提案）、Client Credentials のみ、単一 audience `inventory-api` と署名済み `azp`/`sub` の登録組を照合する。署名済み `scope` claim を空白区切りの完全一致で扱い、初期 UC04 の許可 scope は `ec.inventory.read` のみ。UC08–18 は対応する業務実装の有効化時に、下表の既存 scope のみを段階付与する。許可集合外の scope や role による代用、接頭辞/wildcard、他 client/subject/issuer、ユーザー token、ID token、Auth.js JWT は拒否する。共通契約の issuer/RS256/JWKS 固定、最大5分の短命 JWT（受理上限を clock skew で延長しない）、通常の毎要求 introspection 不要、緊急時に対象 allowlist を全稼働インスタンスで失効させる方針を維持する。
+- 同一 audience でも固定 issuer ごとに専用 decoder/validator と権限 namespace を分離し、設定がない場合や確認不能の場合はその経路を拒否する。実 Keycloak でスタッフの MFA と既存機微操作の現行性確認が成立すると実証できるまで staff 経路を有効化しない。権限の namespace は staff の対象 API client role と M2M の `scope` を混用しない。有効な認証済み主体だけを SecurityContext に設定し、ApplicationService の Method Security で対象操作・用途と業務上の対象/状態を確認する。EC は自身の永続 Checkout/Order/Shipment/Return 参照のみを扱い、在庫管理や全調整履歴にはアクセスできない。スタッフに EC 引当/出荷/返品操作の権限を与えない。この境界で原価・価格・顧客データは公開しない。
+
+| 主体 | UC | 既存の必要権限（変更なし） |
+|---|---|---|
+| staff | 01/02/05/06 | `inventory.read` |
+| staff | 03/07 | `inventory.adjust`（登録・調整の MFA 条件を維持） |
+| EC M2M | 04 | `ec.inventory.read` |
+| EC M2M | 08 | `ec.inventory.reserve` |
+| EC M2M | 09/10/12 | `ec.inventory.reservation.read` |
+| EC M2M | 11 | `ec.inventory.extend` |
+| EC M2M | 13 | `ec.inventory.transition` ＋ `ec.inventory.commit` |
+| EC M2M | 14 | `ec.inventory.transition` ＋ `ec.inventory.release` |
+| EC M2M | 15 | `ec.inventory.ship` |
+| EC M2M | 16 | `ec.inventory.ship.read` |
+| EC M2M | 17 | `ec.inventory.return` |
+| EC M2M | 18 | `ec.inventory.return.read` |
+
+UC03 の在庫→商品 SKU 存在/所属確認は既存 `inventory.product.read` の別 M2M 接続用途であり、今回の受信 client を流用しない。その client 名・環境設定は UC03 の実装前に別途確定する。実 issuer URL、service-account sub、secret は環境設定・秘密管理の対象で、本設計に実値を記載しない。
+
+認証境界の実装は #410 の設計レビュー後、専用 decoder/validator と標準 Resource Server/Method Security を用い、業務 API を公開せず health のみ匿名、未設定・検証不能・他経路 fail closed とする。実 Keycloak で staff/EC 正常 token と issuer/client/audience/subject/scope/role/種別/期限（最大5分境界）/鍵更新/MFA/機微操作の現行性/緊急失効の負例を検証し、認可拒否時に業務 DB に到達しないことを確認する。401/403 は [共通 Problem Details](api/PROBLEM_DETAILS.md) に従う。必要な POM 変更・Harness 指紋は別途限定承認を取得する。#52 の UC01/02/04 等の業務実装はこの認証境界が通ってから行う。既存の全17 API、HTTP/JSON、ERD、UC、Domain、数量・状態遷移・権限は変更しない。
 
 ## 5. 受入・依存
 

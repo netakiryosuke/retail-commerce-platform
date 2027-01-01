@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
@@ -40,6 +41,40 @@ class JdbcSaleDocumentRepositoryIntegrationTest {
 
         // Then
         Assertions.assertThat(fixture.repository.findById(document.id())).contains(document);
+    }
+
+    @Test
+    @DisplayName("元注文・出荷IDの完全一致で伝票を復元し別注文出荷との混合を拒否する")
+    void findsOnlyMatchingOrderAndShipment() {
+        // Given
+        CorePersistenceFixture fixture = fixture();
+        SaleDocument first = document();
+        SaleDocument second = document();
+        fixture.transactionTemplate.executeWithoutResult(status -> {
+            inbound(fixture, first);
+            fixture.repository.save(first);
+            inbound(fixture, second);
+            fixture.repository.save(second);
+        });
+
+        // When
+        Optional<SaleDocument> firstResult = fixture.repository.findByOrderIdAndSourceShipmentId(
+                first.orderId(), first.sourceShipmentId());
+        Optional<SaleDocument> secondResult = fixture.repository.findByOrderIdAndSourceShipmentId(
+                second.orderId(), second.sourceShipmentId());
+        Optional<SaleDocument> crossedFirst = fixture.repository.findByOrderIdAndSourceShipmentId(
+                first.orderId(), second.sourceShipmentId());
+        Optional<SaleDocument> crossedSecond = fixture.repository.findByOrderIdAndSourceShipmentId(
+                second.orderId(), first.sourceShipmentId());
+        Optional<SaleDocument> unknown = fixture.repository.findByOrderIdAndSourceShipmentId(
+                UUID.randomUUID(), UUID.randomUUID());
+
+        // Then
+        Assertions.assertThat(firstResult).contains(first);
+        Assertions.assertThat(secondResult).contains(second);
+        Assertions.assertThat(crossedFirst).isEmpty();
+        Assertions.assertThat(crossedSecond).isEmpty();
+        Assertions.assertThat(unknown).isEmpty();
     }
 
     @Test

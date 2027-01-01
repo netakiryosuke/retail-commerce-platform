@@ -166,6 +166,48 @@ class JdbcAuthorizationRepositoryIntegrationTest {
     }
 
     @Test
+    @DisplayName("確認状態照会は商店と確認IDを厳密に照合し元手段・使用状態を復元する")
+    void readsVerificationByMerchantAndId() {
+        // Given
+        VerificationId missingId = new VerificationId(newUuidV7());
+        // When
+        VerificationLookup result = transactions.execute(transaction -> {
+            try {
+                Fixture fixture = seed();
+                Fixture otherCustomer = seed(MockInstrumentCode.MOCK_VISA, fixture.merchantId());
+                Fixture foreign = seed();
+                MockVerification unused = verificationRepository.findByMerchantIdAndId(fixture.merchantId(),
+                        fixture.verification().id()).orElseThrow();
+                MockVerification other = verificationRepository.findByMerchantIdAndId(fixture.merchantId(),
+                        otherCustomer.verification().id()).orElseThrow();
+                MockVerification consumed = fixture.verification().consume(fixture.verification().paymentMethodId(), NOW);
+                verificationRepository.save(consumed);
+                MockVerification used = verificationRepository.findByMerchantIdAndId(fixture.merchantId(),
+                        fixture.verification().id()).orElseThrow();
+                boolean foreignAbsent = verificationRepository.findByMerchantIdAndId(fixture.merchantId(),
+                        foreign.verification().id()).isEmpty();
+                boolean reverseAbsent = verificationRepository.findByMerchantIdAndId(foreign.merchantId(),
+                        fixture.verification().id()).isEmpty();
+                boolean missing = verificationRepository.findByMerchantIdAndId(fixture.merchantId(), missingId).isEmpty();
+                return new VerificationLookup(fixture.verification(), otherCustomer.verification(),
+                        unused, other, consumed, used, foreignAbsent, reverseAbsent, missing);
+            } finally {
+                transaction.setRollbackOnly();
+            }
+        });
+        // Then
+        Assertions.assertThat(result.unused()).isEqualTo(result.expected());
+        Assertions.assertThat(result.unused().usedAt()).isNull();
+        Assertions.assertThat(result.other()).isEqualTo(result.expectedOther());
+        Assertions.assertThat(result.other().paymentMethodId()).isNotEqualTo(result.unused().paymentMethodId());
+        Assertions.assertThat(result.used()).isEqualTo(result.consumed());
+        Assertions.assertThat(result.used().usedAt()).isEqualTo(NOW);
+        Assertions.assertThat(result.foreignAbsent()).isTrue();
+        Assertions.assertThat(result.reverseAbsent()).isTrue();
+        Assertions.assertThat(result.missing()).isTrue();
+    }
+
+    @Test
     @DisplayName("遅延与信の予定期限と確認消費時刻・操作結果参照を同一TXで保存復元する")
     void roundTripsPendingAuthorizationAndReplay() {
         // Given
@@ -727,6 +769,18 @@ class JdbcAuthorizationRepositoryIntegrationTest {
         PspOperation originalOperation,
         Instant usedAt,
         boolean foreignAuthorizationAbsent
+    ) {}
+
+    private record VerificationLookup(
+        MockVerification expected,
+        MockVerification expectedOther,
+        MockVerification unused,
+        MockVerification other,
+        MockVerification consumed,
+        MockVerification used,
+        boolean foreignAbsent,
+        boolean reverseAbsent,
+        boolean missing
     ) {}
 
     private record CustomerLookup(

@@ -54,6 +54,28 @@ class JdbcMockVerificationRepositoryTest {
     }
 
     @Test
+    @DisplayName("状態照会は商店と確認IDを単一の所属検索に束縛し未観測なら空を返す")
+    void bindsMerchantAndVerificationId() {
+        // Given
+        JdbcClient.MappedQuerySpec<MockVerification> query = Mockito.mock();
+        Mockito.when(jdbcClient.sql(Mockito.anyString())).thenReturn(statement);
+        Mockito.when(statement.query(Mockito.<RowMapper<MockVerification>>any())).thenReturn(query);
+        Mockito.when(query.optional()).thenReturn(Optional.empty());
+        // When
+        Optional<MockVerification> value = repository.findByMerchantIdAndId("merchant", verification.id());
+        // Then
+        Assertions.assertThat(value).isEmpty();
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        Mockito.verify(jdbcClient).sql(sql.capture());
+        Assertions.assertThat(sql.getValue()).contains("method_row.id = verification_row.method_id",
+                "customer_row.id = method_row.customer_id", "customer_row.merchant_id = :merchantId",
+                "verification_row.id = :verificationId").doesNotContain("FOR UPDATE");
+        Mockito.verify(statement).param("merchantId", "merchant");
+        Mockito.verify(statement).param("verificationId", verification.id().value());
+        Mockito.verifyNoMoreInteractions(jdbcClient);
+    }
+
+    @Test
     @DisplayName("確認消費の不変証跡と時刻を束縛し、更新行ゼロを拒否する")
     void rejectsConsumptionConflict() {
         // Given

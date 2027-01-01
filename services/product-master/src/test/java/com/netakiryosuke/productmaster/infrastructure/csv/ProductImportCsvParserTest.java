@@ -1,10 +1,10 @@
 package com.netakiryosuke.productmaster.infrastructure.csv;
 
 import com.netakiryosuke.productmaster.application.port.ProductImportParser;
+import com.netakiryosuke.productmaster.application.port.ProductImportParser.ParseResult;
 import com.netakiryosuke.productmaster.application.port.ProductImportParser.ParsedProductImport;
 import com.netakiryosuke.productmaster.application.port.ProductImportParser.RowError;
 import com.netakiryosuke.productmaster.application.port.ProductImportParser.RowErrorReason;
-import com.netakiryosuke.productmaster.application.port.ProductImportParser.SyntaxFailure;
 import com.netakiryosuke.productmaster.application.port.ProductImportParser.SyntaxFailureReason;
 import com.netakiryosuke.productmaster.domain.valueobject.ProductImportOperation;
 import com.netakiryosuke.productmaster.domain.valueobject.ProductImportRow;
@@ -45,9 +45,11 @@ class ProductImportCsvParserTest {
         };
 
         // When
-        ParsedProductImport result = (ParsedProductImport) parser.parse(stream);
+        ParseResult outcome = parser.parse(stream);
+        ParsedProductImport result = outcome.parsed();
 
         // Then
+        Assertions.assertThat(outcome.syntaxFailureReason()).isNull();
         Assertions.assertThat(result.byteSize()).isEqualTo(bytes.length);
         Assertions.assertThat(result.sha256()).isEqualTo(
                 HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)));
@@ -82,9 +84,11 @@ class ProductImportCsvParserTest {
                 .getBytes(StandardCharsets.UTF_8);
 
         // When
-        ParsedProductImport result = (ParsedProductImport) parser.parse(new ByteArrayInputStream(bytes));
+        ParseResult outcome = parser.parse(new ByteArrayInputStream(bytes));
+        ParsedProductImport result = outcome.parsed();
 
         // Then
+        Assertions.assertThat(outcome.syntaxFailureReason()).isNull();
         Assertions.assertThat(result.byteSize()).isEqualTo(bytes.length);
         Assertions.assertThat(result.sha256()).isEqualTo(
                 HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)));
@@ -108,16 +112,33 @@ class ProductImportCsvParserTest {
 
         // When・Then
         Assertions.assertThat(parser.parse(new ByteArrayInputStream(malformed)))
-                .isEqualTo(new SyntaxFailure(SyntaxFailureReason.INVALID_RECORD))
-                .hasToString("SyntaxFailure[reason=INVALID_RECORD]");
+                .isEqualTo(ParseResult.fromSyntaxFailure(SyntaxFailureReason.INVALID_RECORD))
+                .hasToString("ParseResult[parsed=null, syntaxFailureReason=INVALID_RECORD]");
         Assertions.assertThat(parser.parse(new ByteArrayInputStream(invalidEncoding)))
-                .isEqualTo(new SyntaxFailure(SyntaxFailureReason.INVALID_ENCODING));
+                .isEqualTo(ParseResult.fromSyntaxFailure(SyntaxFailureReason.INVALID_ENCODING));
         Assertions.assertThat(parser.parse(new ByteArrayInputStream(("wrong" + HEADER + "\n" + ROW)
-                .getBytes(StandardCharsets.UTF_8)))).isEqualTo(new SyntaxFailure(SyntaxFailureReason.INVALID_HEADER));
+                .getBytes(StandardCharsets.UTF_8)))).isEqualTo(ParseResult.fromSyntaxFailure(SyntaxFailureReason.INVALID_HEADER));
         Assertions.assertThat(parser.parse(new ByteArrayInputStream(HEADER.getBytes(StandardCharsets.UTF_8))))
-                .isEqualTo(new SyntaxFailure(SyntaxFailureReason.NO_DATA));
+                .isEqualTo(ParseResult.fromSyntaxFailure(SyntaxFailureReason.NO_DATA));
         Assertions.assertThat(parser.parse(new ByteArrayInputStream((HEADER + "\n" + (ROW + "\n").repeat(1001))
-                .getBytes(StandardCharsets.UTF_8)))).isEqualTo(new SyntaxFailure(SyntaxFailureReason.ROW_LIMIT_EXCEEDED));
+                .getBytes(StandardCharsets.UTF_8)))).isEqualTo(ParseResult.fromSyntaxFailure(SyntaxFailureReason.ROW_LIMIT_EXCEEDED));
+    }
+
+    @Test
+    @DisplayName("解析済み結果と構文失敗を同時にも両方なしにも構築できない")
+    void rejectsInconsistentParseResult() throws IOException {
+        // Given
+        ParsedProductImport parsed = parser.parse(new ByteArrayInputStream((HEADER + "\n" + ROW)
+                .getBytes(StandardCharsets.UTF_8))).parsed();
+
+        // When・Then
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new ParseResult(null, null));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                new ParseResult(parsed, SyntaxFailureReason.INVALID_RECORD));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> ParseResult.fromParsed(null));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> ParseResult.fromSyntaxFailure(null));
+        Assertions.assertThat(ParseResult.fromSyntaxFailure(SyntaxFailureReason.INVALID_RECORD).parsed()).isNull();
+        Assertions.assertThat(ParseResult.fromParsed(parsed).syntaxFailureReason()).isNull();
     }
 
     @Test
@@ -145,7 +166,7 @@ class ProductImportCsvParserTest {
 
         // When・Then
         Assertions.assertThat(parser.parse(oversized))
-                .isEqualTo(new SyntaxFailure(SyntaxFailureReason.BYTE_LIMIT_EXCEEDED));
+                .isEqualTo(ParseResult.fromSyntaxFailure(SyntaxFailureReason.BYTE_LIMIT_EXCEEDED));
         Assertions.assertThat(oversized.available()).isEqualTo(1);
         Assertions.assertThatExceptionOfType(IOException.class)
                 .isThrownBy(() -> parser.parse(unreadable))

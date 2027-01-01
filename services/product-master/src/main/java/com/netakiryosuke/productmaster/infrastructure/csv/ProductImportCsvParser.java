@@ -23,7 +23,7 @@ public final class ProductImportCsvParser implements ProductImportParser {
         try {
             parsed = reader.read(csv);
         } catch (CsvReadException exception) {
-            return new SyntaxFailure(switch (exception.reason()) {
+            return ParseResult.fromSyntaxFailure(switch (exception.reason()) {
                 case BYTE_LIMIT_EXCEEDED -> SyntaxFailureReason.BYTE_LIMIT_EXCEEDED;
                 case ROW_LIMIT_EXCEEDED -> SyntaxFailureReason.ROW_LIMIT_EXCEEDED;
                 case INVALID_ENCODING -> SyntaxFailureReason.INVALID_ENCODING;
@@ -33,6 +33,7 @@ public final class ProductImportCsvParser implements ProductImportParser {
             });
         }
         TypedRows typedRows = rowParser.parse(parsed);
-        return new ParsedProductImport(parsed.byteSize(), parsed.sha256(), parsed.rows().size(), typedRows);
+        return ParseResult.fromParsed(new ParsedProductImport(
+                parsed.byteSize(), parsed.sha256(), parsed.rows().size(), typedRows));
     }
 }

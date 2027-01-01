@@ -8,14 +8,24 @@ import java.util.List;
 public interface ProductImportParser {
     ParseResult parse(InputStream csv) throws IOException;
 
-    sealed interface ParseResult permits ParsedProductImport, SyntaxFailure {
+    record ParseResult(ParsedProductImport parsed, SyntaxFailureReason syntaxFailureReason) {
+        public ParseResult {
+            if ((parsed == null) == (syntaxFailureReason == null)) {
+                throw new IllegalArgumentException("Invalid CSV parse result");
+            }
+        }
+
+        public static ParseResult fromParsed(ParsedProductImport parsed) {
+            return new ParseResult(parsed, null);
+        }
+
+        public static ParseResult fromSyntaxFailure(SyntaxFailureReason reason) {
+            return new ParseResult(null, reason);
+        }
     }
 
     enum SyntaxFailureReason {
         BYTE_LIMIT_EXCEEDED, ROW_LIMIT_EXCEEDED, INVALID_ENCODING, INVALID_HEADER, INVALID_RECORD, NO_DATA
-    }
-
-    record SyntaxFailure(SyntaxFailureReason reason) implements ParseResult {
     }
 
     enum RowErrorReason {
@@ -35,7 +45,7 @@ public interface ProductImportParser {
         }
     }
 
-    record ParsedProductImport(long byteSize, String sha256, int rowCount, TypedRows typedRows) implements ParseResult {
+    record ParsedProductImport(long byteSize, String sha256, int rowCount, TypedRows typedRows) {
         @Override
         public String toString() {
             return "ParsedProductImport[redacted]";

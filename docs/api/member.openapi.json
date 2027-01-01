@@ -1283,20 +1283,6 @@
         "additionalProperties": false,
         "minProperties": 1
       },
-      "MemberPatch": {
-        "type": "object",
-        "properties": {
-          "profile": {
-            "$ref": "#/components/schemas/ProfilePatch"
-          },
-          "marketingConsent": {
-            "$ref": "#/components/schemas/MarketingPatch"
-          }
-        },
-        "required": [],
-        "additionalProperties": false,
-        "minProperties": 1
-      },
       "RegisterRequest": {
         "oneOf": [
           {

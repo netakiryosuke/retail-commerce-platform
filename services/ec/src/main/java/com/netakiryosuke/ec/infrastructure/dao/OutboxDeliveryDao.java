@@ -14,7 +14,6 @@ public class OutboxDeliveryDao {
         this.jdbcClient = jdbcClient;
     }
 
-    // DBロックは外部送信に持ち出さず、処理権を永続化してからコミットする。
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Optional<ClaimedOutboxEvent> claim() {
         return jdbcClient.sql("""

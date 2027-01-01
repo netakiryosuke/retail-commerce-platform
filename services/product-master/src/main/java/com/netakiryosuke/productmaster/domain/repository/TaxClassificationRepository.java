@@ -9,6 +9,5 @@ public interface TaxClassificationRepository {
 
     Optional<TaxClassification> findByIdForUpdate(UUID taxClassificationId);
 
-    // 新規版0はINSERTのみ、版1以上は直前版に対する楽観UPDATEのみ。
     TaxClassification save(TaxClassification taxClassification);
 }

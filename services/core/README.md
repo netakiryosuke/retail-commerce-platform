@@ -18,12 +18,12 @@ docker compose down
 
 smoke.sh は別の一時プロジェクト・動的ポートで初回適用履歴、専用ロールの権限、ポート公開範囲、アプリ再起動、DB停止時の503と回復を検証し、その試験ボリュームのみ片付けます。
 
-[会員基盤と同じ検査手順](../member/README.md) で Harness 0.6.0 の全 Java 規約セット、ビルド、埋め込みSQL、マイグレーションを検査します。OpenAPI はサービス内の対象追加時に有効化されます。#68/#69 の例外は流用していません。Domain がないため規約検査でエラー等が出る可能性がありますが、未承認の規約除外は行わず、実測した結果を #107 の承認・修正候補として扱います。失敗時は合格扱いしません。
+[会員基盤と同じ検査手順](../member/README.md) で Harness 0.7.0 の全 Java 規約セット、ビルド、埋め込みSQL、マイグレーションを検査します。OpenAPI はサービス内の対象追加時に有効化されます。#68/#69 の例外は流用していません。Domain がないため規約検査でエラー等が出る可能性がありますが、未承認の規約除外は行わず、実測した結果を #107 の承認・修正候補として扱います。失敗時は合格扱いしません。
 
 差分検査は完全な Git 履歴で以下を実行します。
 
 ```bash
-./mvnw -B -ntp io.github.netakiryosuke:spring-api-harness-maven-plugin:0.6.0:check-diff \
+./mvnw -B -ntp io.github.netakiryosuke:spring-api-harness-maven-plugin:0.7.0:check-diff \
   -Dharness.repository="$(git rev-parse --show-toplevel)" \
   -Dharness.base="$(git rev-parse origin/main)" -Dharness.head="$(git rev-parse HEAD)"
 ```

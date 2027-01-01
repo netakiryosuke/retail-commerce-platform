@@ -51,7 +51,6 @@ final class FrameworkProblemDetails {
             headers.setAcceptPatch(safeMediaTypes(frameworkHeaders, true));
         }
         if (status.value() == HttpStatus.UNAUTHORIZED.value()) {
-            // 401の標準challengeに上流の任意の説明や資格情報を混入させない。
             headers.set(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
         }
         if (status.value() == 413 || status.value() == 429 || status.value() == 503) {

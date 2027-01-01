@@ -209,7 +209,6 @@ public record Authorization(
                 || !expiresAt.equals(decision.plannedExpiresAt())) {
             throw new IllegalArgumentException("Authorized state lacks valid authorization");
         }
-        // 遅延確定時刻からは受付が期限内だったか判断できない。
         if (capture != null && (!id.equals(capture.authorizationId()) || !amount.equals(capture.amount())
                 || capture.acceptedAt().isBefore(decision.effectiveAt())
                 || !capture.acceptedAt().isBefore(expiresAt))) {

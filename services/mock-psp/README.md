@@ -7,12 +7,12 @@ JDK 25、Python 3、Docker Compose v2、Bash、curl、OpenSSL を用意し、こ
 ```bash
 ./mvnw -B -ntp clean verify
 ./smoke.sh
-./mvnw -B -ntp io.github.netakiryosuke:spring-api-harness-maven-plugin:0.6.0:check-diff \
+./mvnw -B -ntp io.github.netakiryosuke:spring-api-harness-maven-plugin:0.7.0:check-diff \
   -Dharness.repository="$(git rev-parse --show-toplevel)" \
   -Dharness.base="$(git rev-parse origin/main)" -Dharness.head="$(git rev-parse HEAD)"
 ```
 
-[会員基盤と同じ検査手順](../member/README.md)で Harness 0.6.0 の全 Java 規約セット、ビルド、埋め込み SQL、マイグレーションを検査します。OpenAPI は対象追加時に有効化されます。既存他サービスの一時除外や差分承認はこの基盤に適用しません。FAIL・ERROR は未解決のまま合格扱いにせず、必要なら実際の検査結果に基づき Issue 上で承認を求めます。共通 CI のサービス選択対象追加は別途調整します。
+[会員基盤と同じ検査手順](../member/README.md)で Harness 0.7.0 の全 Java 規約セット、ビルド、埋め込み SQL、マイグレーションを検査します。OpenAPI は対象追加時に有効化されます。既存他サービスの一時除外や差分承認はこの基盤に適用しません。FAIL・ERROR は未解決のまま合格扱いにせず、必要なら実際の検査結果に基づき Issue 上で承認を求めます。共通 CI のサービス選択対象追加は別途調整します。
 
 ## 単独起動
 

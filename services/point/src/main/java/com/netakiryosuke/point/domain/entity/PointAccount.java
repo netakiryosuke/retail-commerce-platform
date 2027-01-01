@@ -234,7 +234,6 @@ public record PointAccount(
         long fromPrincipal = Math.min(before.availablePrincipal, points);
         long remaining = points - fromPrincipal;
         List<PointReservation> adjusted = new ArrayList<>(before.reservations);
-        // 予約の保証額は変えず、実在原資だけを新しい予約から減らす。
         List<PointReservation> ordered = before.reservations.stream()
                 .filter(reservation -> reservation.state() == PointReservationState.HELD)
                 .sorted(Comparator.comparing(PointReservation::reservedAt).reversed()
@@ -326,7 +325,6 @@ public record PointAccount(
         }
         PointAccount after = before.updated(before.availablePrincipal, before.realizedDebt, before.validityPeriods,
                 before.replaceReservation(reservation.complete(PointReservationState.RELEASED, orderId)), before.currentEpoch);
-        // 解放は保証額、失効は実在原資にだけ対応する。
         PointLedgerDelta release = new PointLedgerDelta(PointTransactionKind.RELEASE, 0, -reservation.amount(),
                 0, 0, before.balance, after.reserved, reservation.epoch(), now, List.of());
         PointLedgerDelta expiry = principal == 0 ? null : before.delta(after, PointTransactionKind.EXPIRE,
@@ -345,7 +343,6 @@ public record PointAccount(
             throw new IllegalArgumentException("Return predates point validity period");
         }
         if (!before.isOpenEpoch(sourceEpoch)) {
-            // 元世代が閉鎖済みなら返還と同額失効を一つの操作で記録する。
             long returnedBalance = PointAmounts.checked(Math.addExact(before.balance, points));
             PointLedgerDelta returned = new PointLedgerDelta(PointTransactionKind.RETURN, points, 0, 0, 0,
                     returnedBalance, before.reserved, sourceEpoch, now, List.of());

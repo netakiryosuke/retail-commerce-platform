@@ -13,7 +13,6 @@ public final class DomainValidator {
 
     public static <T> void validate(T target) {
         if (!VALIDATOR.validate(target).isEmpty()) {
-            // ConstraintViolation に拒否値が残るため、その例外を外部へ渡さない。
             throw new IllegalArgumentException("Invalid mock PSP domain state");
         }
     }

@@ -36,7 +36,10 @@ BEGIN
         OR (SELECT COUNT(*) FROM public.flyway_schema_history
             WHERE installed_by = current_user AND success
                 AND ((version = '1' AND script = 'V1__create_service_schema.sql')
-                    OR (version = '2' AND script = 'V2__create_cart_tables.sql'))) <> 2 THEN
+                    OR (version = '2' AND script = 'V2__create_cart_tables.sql'))) <> 2
+        OR EXISTS (SELECT 1 FROM ec.carts)
+        OR EXISTS (SELECT 1 FROM ec.cart_items)
+        OR EXISTS (SELECT 1 FROM ec.cart_claims) THEN
         RAISE EXCEPTION 'Disposable EC owner fixture verification failed';
     END IF;
 END;

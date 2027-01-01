@@ -20,9 +20,10 @@ BEGIN
         OR has_schema_privilege(current_user, 'ec', 'CREATE')
         OR has_schema_privilege(current_user, 'public', 'CREATE')
         OR has_table_privilege(current_user, (SELECT c.oid FROM pg_class c INNER JOIN pg_namespace n ON c.relnamespace = n.oid
-            WHERE n.nspname = 'public' AND c.relname = 'flyway_schema_history'), 'SELECT')
-        OR has_table_privilege(current_user, 'ec.cart_claims', 'UPDATE')
-        OR has_table_privilege(current_user, 'ec.cart_claims', 'DELETE')
+            WHERE n.nspname = 'public' AND c.relname = 'flyway_schema_history'), 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+        OR has_table_privilege(current_user, 'ec.carts', 'DELETE,TRUNCATE,REFERENCES,TRIGGER')
+        OR has_table_privilege(current_user, 'ec.cart_items', 'TRUNCATE,REFERENCES,TRIGGER')
+        OR has_table_privilege(current_user, 'ec.cart_claims', 'UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
         OR NOT has_schema_privilege(current_user, 'ec', 'USAGE') THEN
         RAISE EXCEPTION 'Disposable EC runtime fixture verification failed';
     END IF;
@@ -38,9 +39,32 @@ BEGIN
     EXCEPTION
         WHEN insufficient_privilege THEN NULL;
     END;
+    BEGIN
+        UPDATE public.flyway_schema_history SET success = success WHERE FALSE;
+        RAISE EXCEPTION 'Runtime unexpectedly permitted Flyway history update';
+    EXCEPTION
+        WHEN insufficient_privilege THEN NULL;
+    END;
     INSERT INTO ec.carts (id, version, created_at, updated_at, state)
     VALUES ('11111111-1111-4111-8111-111111111111', 0, TIMESTAMPTZ '2027-01-01 00:00:00+00',
             TIMESTAMPTZ '2027-01-01 00:00:00+00', 'ACTIVE');
+    UPDATE ec.carts SET version = 1, updated_at = TIMESTAMPTZ '2027-01-01 00:00:01+00'
+    WHERE id = '11111111-1111-4111-8111-111111111111';
+    IF (SELECT version FROM ec.carts WHERE id = '11111111-1111-4111-8111-111111111111') IS DISTINCT FROM 1 THEN
+        RAISE EXCEPTION 'Runtime own-cart update verification failed';
+    END IF;
+    BEGIN
+        DELETE FROM ec.carts WHERE FALSE;
+        RAISE EXCEPTION 'Runtime unexpectedly permitted cart delete';
+    EXCEPTION
+        WHEN insufficient_privilege THEN NULL;
+    END;
+    BEGIN
+        TRUNCATE ec.cart_claims;
+        RAISE EXCEPTION 'Runtime unexpectedly permitted cart truncate';
+    EXCEPTION
+        WHEN insufficient_privilege THEN NULL;
+    END;
     INSERT INTO ec.cart_items (cart_id, sku_id, quantity, line_version)
     VALUES ('11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222', 1, 0);
     UPDATE ec.cart_items
@@ -68,3 +92,13 @@ BEGIN
 END;
 $app_guard$;
 ROLLBACK;
+DO $rollback_guard$
+BEGIN
+    IF EXISTS (SELECT 1 FROM ec.carts)
+        OR EXISTS (SELECT 1 FROM ec.cart_items)
+        OR EXISTS (SELECT 1 FROM ec.cart_claims)
+        OR to_regclass('ec.denied_runtime_fixture') IS NOT NULL THEN
+        RAISE EXCEPTION 'Disposable EC runtime fixture rollback verification failed';
+    END IF;
+END;
+$rollback_guard$;

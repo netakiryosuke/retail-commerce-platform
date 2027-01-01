@@ -3,11 +3,23 @@ set -euo pipefail
 trap 'echo "失敗行 $LINENO" >&2' ERR
 cd "$(dirname "$0")"
 # このscriptは既定Composeとは別の合成専用fixtureだけを起動する。
-test -f target/ec.jar
 [[ -z "${DOCKER_HOST:-}" ]]
 docker_context=$(docker context show)
 docker_endpoint=$(docker context inspect "$docker_context" --format '{{.Endpoints.docker.Host}}')
 [[ "$docker_endpoint" == unix://* || "$docker_endpoint" == npipe://* ]]
+build_head=$(git rev-parse HEAD)
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+  test "$build_head" = "$GITHUB_SHA"
+fi
+test -z "$(git status --porcelain --untracked-files=all)"
+# 新しい成果物をこのexact checkoutから作る。通常verifyの代替ではない。
+./mvnw -B -ntp clean package -DskipTests
+test "$(git rev-parse HEAD)" = "$build_head"
+test -z "$(git status --porcelain --untracked-files=all)"
+test -f target/ec.jar
+artifact_sha=$(openssl dgst -sha256 -r target/ec.jar | cut -d " " -f 1)
+[[ "$artifact_sha" =~ ^[0-9a-f]{64}$ ]]
+printf 'fixture checkout=%s artifact.sha256=%s\n' "$build_head" "$artifact_sha"
 export COMPOSE_PROJECT_NAME="ec-role-check-$(openssl rand -hex 16)"
 [[ "$COMPOSE_PROJECT_NAME" =~ ^ec-role-check-[0-9a-f]{32}$ ]]
 compose=(docker compose -f src/test/resources/role-isolation/compose.yaml -p "$COMPOSE_PROJECT_NAME")
@@ -111,6 +123,12 @@ test "$(docker inspect -f '{{len .HostConfig.PortBindings}}' "$db_container")" =
 test "$(docker inspect -f '{{len .HostConfig.PortBindings}}' "$("${compose[@]}" ps -q ec)")" = 0
 test "$(docker inspect -f '{{.State.ExitCode}}' "$("${compose[@]}" ps -a -q ec-migrate)")" = 0
 test "$(docker inspect -f '{{.State.ExitCode}}' "$("${compose[@]}" ps -a -q ec-grants)")" = 0
+for service in ec ec-migrate; do
+  service_container=$("${compose[@]}" ps -a -q "$service")
+  [[ "$service_container" =~ ^[0-9a-f]{64}$ ]]
+  test "$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/app/ec.jar"}}{{.Type}}:{{.RW}}{{end}}{{end}}' "$service_container")" = "bind:false"
+done
+test "$("${compose[@]}" exec -T ec sha256sum /app/ec.jar | cut -d " " -f 1)" = "$artifact_sha"
 "${compose[@]}" exec -T db sh -ec 'PGPASSWORD="$EC_OWNER_PASSWORD" exec psql -X -h 127.0.0.1 -U ec_owner -d ec -v ON_ERROR_STOP=1 -v "fixture_marker=$EC_ROLE_FIXTURE_MARKER"' < src/test/resources/role-isolation/verify-owner.sql
 "${compose[@]}" exec -T db sh -ec 'PGPASSWORD="$EC_PASSWORD" exec psql -X -h 127.0.0.1 -U ec_app -d ec -v ON_ERROR_STOP=1 -v "fixture_marker=$EC_ROLE_FIXTURE_MARKER"' < src/test/resources/role-isolation/verify-runtime.sql
 verify_project_ownership
@@ -125,3 +143,6 @@ done
 [[ "$health" == healthy ]]
 verify_project_ownership
 "${compose[@]}" exec -T db sh -ec 'PGPASSWORD="$EC_OWNER_PASSWORD" exec psql -X -h 127.0.0.1 -U ec_owner -d ec -v ON_ERROR_STOP=1 -v "fixture_marker=$EC_ROLE_FIXTURE_MARKER"' < src/test/resources/role-isolation/verify-owner.sql
+"${compose[@]}" exec -T db sh -ec 'PGPASSWORD="$EC_PASSWORD" exec psql -X -h 127.0.0.1 -U ec_app -d ec -v ON_ERROR_STOP=1 -v "fixture_marker=$EC_ROLE_FIXTURE_MARKER"' < src/test/resources/role-isolation/verify-runtime.sql
+test "$(git rev-parse HEAD)" = "$build_head"
+test "$(openssl dgst -sha256 -r target/ec.jar | cut -d " " -f 1)" = "$artifact_sha"

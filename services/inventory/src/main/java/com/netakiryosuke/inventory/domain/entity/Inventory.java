@@ -3,6 +3,7 @@ package com.netakiryosuke.inventory.domain.entity;
 import com.netakiryosuke.inventory.domain.InventoryLimits;
 import com.netakiryosuke.inventory.domain.validation.DomainValidator;
 import com.netakiryosuke.inventory.domain.valueobject.InventoryAdjustmentKind;
+import com.netakiryosuke.inventory.domain.valueobject.InventoryAvailability;
 import com.netakiryosuke.inventory.domain.valueobject.SkuId;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -53,6 +54,10 @@ public record Inventory(
 
     public long available() {
         return onHand - effectiveReserved;
+    }
+
+    public InventoryAvailability availability() {
+        return new InventoryAvailability(skuId, available(), evaluatedAt);
     }
 
     public Inventory adjust(long quantityDelta, InventoryAdjustmentKind adjustmentKind, Instant now) {

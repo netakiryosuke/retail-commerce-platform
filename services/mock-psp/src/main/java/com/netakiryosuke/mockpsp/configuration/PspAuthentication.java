@@ -24,6 +24,11 @@ public final class PspAuthentication extends AbstractAuthenticationToken {
     }
 
     @Override
+    public String toString() {
+        return "PspAuthentication[authenticated=" + isAuthenticated() + "]";
+    }
+
+    @Override
     public void setAuthenticated(boolean authenticated) {
         if (authenticated) {
             throw new IllegalArgumentException("Cannot promote authentication");

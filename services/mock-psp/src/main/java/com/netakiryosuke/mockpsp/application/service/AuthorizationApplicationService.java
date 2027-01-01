@@ -29,7 +29,8 @@ public class AuthorizationApplicationService {
         this.clock = clock;
     }
 
-    @PreAuthorize("hasAuthority('SCOPE_psp.authorization.read')")
+    @PreAuthorize("isAuthenticated() and authentication instanceof T(com.netakiryosuke.mockpsp.configuration.PspAuthentication)"
+            + " and hasAuthority('SCOPE_psp.authorization.read')")
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<Authorization> search(MerchantAttemptId merchantAttemptId) {
         String merchantId = currentMerchant();
@@ -45,7 +46,8 @@ public class AuthorizationApplicationService {
         return List.of(resolve(candidate));
     }
 
-    @PreAuthorize("hasAuthority('SCOPE_psp.authorization.read')")
+    @PreAuthorize("isAuthenticated() and authentication instanceof T(com.netakiryosuke.mockpsp.configuration.PspAuthentication)"
+            + " and hasAuthority('SCOPE_psp.authorization.read')")
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Authorization lookup(AuthorizationId authorizationId) {
         String merchantId = currentMerchant();

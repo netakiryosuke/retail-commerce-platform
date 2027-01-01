@@ -14,6 +14,11 @@ public record PspSecurityProperties(boolean enabled, String issuer, String jwkSe
         }
     }
 
+    @Override
+    public String toString() {
+        return "PspSecurityProperties[enabled=" + enabled + "]";
+    }
+
     private static boolean validEndpoint(String value) {
         if (value == null) {
             return false;

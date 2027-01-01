@@ -31,6 +31,22 @@ class PspTokenPolicyTest {
     }
 
     @Test
+    @DisplayName("設定値・認証主体・詳細を文字列表現に出さない")
+    void redactsIdentity() {
+        // Given
+        PspSecurityProperties properties = new PspSecurityProperties(true, ISSUER,
+                ISSUER + "/protocol/openid-connect/certs", "fixture-sub", "fixture-merchant");
+        PspAuthentication authentication = policy.authenticate(valid().build());
+        authentication.setDetails("fixture-sensitive-details");
+        // When
+        String renderedProperties = properties.toString();
+        String renderedAuthentication = authentication.toString();
+        // Then
+        assertThat(renderedProperties).doesNotContain(ISSUER, "fixture-sub", "fixture-merchant");
+        assertThat(renderedAuthentication).doesNotContain("fixture-merchant", "fixture-sensitive-details", "fixture-token");
+    }
+
+    @Test
     @DisplayName("誤った主体・種別・audience・claim型・scopeは認証できない")
     void rejectsIncorrectIdentity() {
         // Given

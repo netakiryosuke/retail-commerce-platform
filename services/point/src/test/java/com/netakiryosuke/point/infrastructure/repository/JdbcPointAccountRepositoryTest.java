@@ -2,8 +2,8 @@ package com.netakiryosuke.point.infrastructure.repository;
 
 import com.netakiryosuke.point.domain.entity.PointAccount;
 import com.netakiryosuke.point.infrastructure.dao.PointAccountDao;
+import com.netakiryosuke.point.infrastructure.dto.PointAccountHistoryRow;
 import com.netakiryosuke.point.infrastructure.dto.PointAccountRow;
-import java.sql.ResultSet;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -12,16 +12,12 @@ import java.util.UUID;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.mockito.Mockito;
-import org.springframework.jdbc.core.ResultSetExtractor;
-import org.springframework.jdbc.core.simple.JdbcClient;
 
 class JdbcPointAccountRepositoryTest {
-    private final JdbcClient jdbcClient = Mockito.mock(JdbcClient.class);
-    private final JdbcClient.StatementSpec statement =
-            Mockito.mock(JdbcClient.StatementSpec.class, Mockito.RETURNS_SELF);
     private final PointAccountDao pointAccountDao = Mockito.mock(PointAccountDao.class);
-    private final JdbcPointAccountRepository repository = new JdbcPointAccountRepository(jdbcClient, pointAccountDao);
+    private final JdbcPointAccountRepository repository = new JdbcPointAccountRepository(pointAccountDao);
     private final UUID memberId = UUID.randomUUID();
 
     @Test
@@ -34,7 +30,7 @@ class JdbcPointAccountRepositoryTest {
         // Then
         Assertions.assertThat(account).isEmpty();
         Mockito.verify(pointAccountDao).selectById(memberId);
-        Mockito.verifyNoInteractions(jdbcClient);
+        Mockito.verifyNoMoreInteractions(pointAccountDao);
     }
 
     @Test
@@ -47,7 +43,7 @@ class JdbcPointAccountRepositoryTest {
         // Then
         Assertions.assertThat(account).contains(PointAccount.empty(memberId));
         Mockito.verify(pointAccountDao).selectById(memberId);
-        Mockito.verifyNoInteractions(jdbcClient);
+        Mockito.verifyNoMoreInteractions(pointAccountDao);
     }
 
     @Test
@@ -80,19 +76,33 @@ class JdbcPointAccountRepositoryTest {
                 .isInstanceOf(IllegalStateException.class);
         Assertions.assertThatThrownBy(() -> repository.findById(memberId))
                 .isInstanceOf(IllegalStateException.class);
-        Mockito.verifyNoInteractions(jdbcClient);
+        Mockito.verify(pointAccountDao, Mockito.times(2)).selectById(memberId);
+        Mockito.verifyNoMoreInteractions(pointAccountDao);
     }
 
     @Test
     @DisplayName("原資履歴を持たない予約行を正常な空口座として復元しない")
-    void rejectsReservationWithoutHistory() throws Exception {
+    void rejectsReservationWithoutHistory() {
         // Given
-        ResultSet rows = emptyAccountRows();
-        Mockito.when(rows.getLong("reservation_count")).thenReturn(1L);
-        stubAccountRows(rows);
-        JdbcClient.MappedQuerySpec<UUID> query = Mockito.mock();
-        Mockito.when(statement.query(UUID.class)).thenReturn(query);
-        Mockito.when(query.list()).thenReturn(List.of(memberId));
+        Mockito.when(pointAccountDao.lockById(memberId)).thenReturn(Optional.of(memberId));
+        Mockito.when(pointAccountDao.selectHistoryById(memberId)).thenReturn(List.of(historyRow(1, null)));
+
+        // When・Then
+        Assertions.assertThatThrownBy(() -> repository.findByIdForUpdate(memberId))
+                .isInstanceOf(IllegalStateException.class);
+        InOrder inOrder = Mockito.inOrder(pointAccountDao);
+        inOrder.verify(pointAccountDao).lockById(memberId);
+        inOrder.verify(pointAccountDao).selectHistoryById(memberId);
+        Mockito.verifyNoMoreInteractions(pointAccountDao);
+    }
+
+    @Test
+    @DisplayName("履歴行が存在して必須通番や差分がnullの場合は更新ロック時に拒否する")
+    void rejectsMalformedHistoryRow() {
+        // Given
+        Mockito.when(pointAccountDao.lockById(memberId)).thenReturn(Optional.of(memberId));
+        Mockito.when(pointAccountDao.selectHistoryById(memberId)).thenReturn(List.of(historyRow(0, UUID.randomUUID())));
+
         // When・Then
         Assertions.assertThatThrownBy(() -> repository.findByIdForUpdate(memberId))
                 .isInstanceOf(IllegalStateException.class);
@@ -102,18 +112,15 @@ class JdbcPointAccountRepositoryTest {
     @DisplayName("ロック対象がなければ後続復元を呼ばない")
     void missingLockedAccount() {
         // Given
-        JdbcClient.MappedQuerySpec<UUID> query = Mockito.mock();
-        Mockito.when(jdbcClient.sql(Mockito.anyString())).thenReturn(statement);
-        Mockito.when(statement.query(UUID.class)).thenReturn(query);
-        Mockito.when(query.list()).thenReturn(List.of());
+        Mockito.when(pointAccountDao.lockById(memberId)).thenReturn(Optional.empty());
+
         // When
         Optional<PointAccount> account = repository.findByIdForUpdate(memberId);
+
         // Then
         Assertions.assertThat(account).isEmpty();
-        Mockito.verify(jdbcClient).sql(Mockito.contains("FOR UPDATE"));
-        Mockito.verify(statement).param("memberId", memberId);
-        Mockito.verifyNoMoreInteractions(jdbcClient);
-        Mockito.verifyNoInteractions(pointAccountDao);
+        Mockito.verify(pointAccountDao).lockById(memberId);
+        Mockito.verifyNoMoreInteractions(pointAccountDao);
     }
 
     private PointAccountRow emptyRow(long balance) {
@@ -122,20 +129,11 @@ class JdbcPointAccountRepositoryTest {
                 null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
-    private void stubAccountRows(ResultSet rows) {
-        Mockito.when(jdbcClient.sql(Mockito.anyString())).thenReturn(statement);
-        Mockito.when(statement.query(Mockito.<ResultSetExtractor<Optional<PointAccount>>>any()))
-                .thenAnswer(invocation -> {
-                    ResultSetExtractor<Optional<PointAccount>> extractor = invocation.getArgument(0);
-                    return extractor.extractData(rows);
-                });
-    }
-
-    private ResultSet emptyAccountRows() throws Exception {
-        ResultSet rows = Mockito.mock(ResultSet.class);
-        Mockito.when(rows.next()).thenReturn(true, false);
-        Mockito.when(rows.getObject("member_id", UUID.class)).thenReturn(memberId);
-        Mockito.when(rows.getString("state")).thenReturn("ACTIVE");
-        return rows;
+    private PointAccountHistoryRow historyRow(long reservationCount, UUID transactionId) {
+        return new PointAccountHistoryRow(
+                memberId, 0, 0, 0, 0, "ACTIVE", 0, null, 0, 0, reservationCount, 0,
+                transactionId, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null);
     }
 }

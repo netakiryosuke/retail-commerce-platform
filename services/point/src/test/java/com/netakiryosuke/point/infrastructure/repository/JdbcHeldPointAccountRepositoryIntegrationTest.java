@@ -7,6 +7,7 @@ import com.netakiryosuke.point.domain.entity.PointReservation;
 import com.netakiryosuke.point.domain.entity.PointValidityPeriod;
 import com.netakiryosuke.point.infrastructure.dao.PointAccountDao;
 import com.netakiryosuke.point.infrastructure.dao.PointMutationDao;
+import com.netakiryosuke.point.infrastructure.dto.PointAccountHistoryRow;
 import com.netakiryosuke.point.infrastructure.dto.PointAccountRow;
 import com.netakiryosuke.point.support.PointPersistenceFixture;
 import java.sql.Types;
@@ -173,6 +174,7 @@ class JdbcHeldPointAccountRepositoryIntegrationTest {
         // When・Then
         fixture.transactionTemplate.executeWithoutResult(status -> {
             Assertions.assertThat(dao.selectById(emptyMemberId)).isEmpty();
+            Assertions.assertThat(dao.lockById(emptyMemberId)).isEmpty();
             pointMutationDao.insertAccount(PointAccount.empty(emptyMemberId));
             PointAccountRow empty = dao.selectById(emptyMemberId).getFirst();
             Assertions.assertThat(empty.memberId()).isEqualTo(emptyMemberId);
@@ -183,6 +185,14 @@ class JdbcHeldPointAccountRepositoryIntegrationTest {
             Assertions.assertThat(empty.reservationId()).isNull();
             Assertions.assertThat(empty.protectedPrincipal()).isNull();
             Assertions.assertThat(fixture.accountRepository.findById(emptyMemberId)).contains(PointAccount.empty(emptyMemberId));
+            Assertions.assertThat(dao.lockById(emptyMemberId)).contains(emptyMemberId);
+            List<PointAccountHistoryRow> emptyHistory = dao.selectHistoryById(emptyMemberId);
+            Assertions.assertThat(emptyHistory).hasSize(1);
+            Assertions.assertThat(emptyHistory.getFirst().transactionId()).isNull();
+            Assertions.assertThat(emptyHistory.getFirst().sequence()).isNull();
+            Assertions.assertThat(emptyHistory.getFirst().balanceDelta()).isNull();
+            Assertions.assertThat(emptyHistory.getFirst().reservationVersion()).isNull();
+            Assertions.assertThat(fixture.accountRepository.findByIdForUpdate(emptyMemberId)).contains(PointAccount.empty(emptyMemberId));
 
             PointAccount initial = PointAccount.empty(earnedMemberId);
             pointMutationDao.insertAccount(initial);
@@ -223,6 +233,20 @@ class JdbcHeldPointAccountRepositoryIntegrationTest {
             Assertions.assertThat(exhausted.protectedPrincipal()).isZero();
             Assertions.assertThat(exhausted.reservationVersion()).isEqualTo(1L);
             Assertions.assertThat(fixture.accountRepository.findById(heldMemberId)).contains(revoked.account());
+            Assertions.assertThat(dao.lockById(heldMemberId)).contains(heldMemberId);
+            List<PointAccountHistoryRow> history = dao.selectHistoryById(heldMemberId);
+            Assertions.assertThat(history).extracting(PointAccountHistoryRow::transactionKind)
+                    .containsExactly("EARN", "RESERVE", "REVOKE");
+            Assertions.assertThat(history.getFirst().occurredAt().toInstant()).isEqualTo(NOW);
+            Assertions.assertThat(history.getFirst().accountVersionAfter()).isEqualTo(1L);
+            Assertions.assertThat(history.getFirst().principalDelta()).isNull();
+            Assertions.assertThat(history.get(1).balanceDelta()).isZero();
+            Assertions.assertThat(history.get(1).principalDelta()).isEqualTo(80L);
+            Assertions.assertThat(history.getLast().resultingPrincipal()).isZero();
+            Assertions.assertThat(history.getLast().protectedPrincipal()).isZero();
+            Assertions.assertThat(history.getLast().reservationVersion()).isEqualTo(1L);
+            Assertions.assertThat(history.getLast().toString()).isEqualTo("PointAccountHistoryRow[redacted]");
+            Assertions.assertThat(fixture.accountRepository.findByIdForUpdate(heldMemberId)).contains(revoked.account());
             status.setRollbackOnly();
         });
     }

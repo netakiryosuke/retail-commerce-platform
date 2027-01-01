@@ -1,7 +1,9 @@
 package com.netakiryosuke.point.infrastructure.dao;
 
+import com.netakiryosuke.point.infrastructure.dto.PointAccountHistoryRow;
 import com.netakiryosuke.point.infrastructure.dto.PointAccountRow;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -106,6 +108,96 @@ public class PointAccountDao {
                 """)
                 .param("memberId", memberId)
                 .query(PointAccountRow.class)
+                .list();
+    }
+
+    public Optional<UUID> lockById(UUID memberId) {
+        return jdbcClient.sql("""
+                SELECT member_id
+                FROM point.point_accounts
+                WHERE member_id = :memberId
+                FOR UPDATE
+                """)
+                .param("memberId", memberId)
+                .query(UUID.class)
+                .optional();
+    }
+
+    public List<PointAccountHistoryRow> selectHistoryById(UUID memberId) {
+        return jdbcClient.sql("""
+                SELECT point_accounts.member_id,
+                       point_accounts.balance,
+                       point_accounts.reserved,
+                       point_accounts.available_principal,
+                       point_accounts.realized_debt,
+                       point_accounts.state,
+                       point_accounts.version,
+                       point_accounts.current_epoch,
+                       (SELECT COUNT(*) FROM point.point_operations
+                        WHERE point_operations.account_member_id = :memberId
+                            AND point_operations.account_version_after IS NOT NULL) AS operation_count,
+                       (SELECT COUNT(*) FROM point.point_validity_periods WHERE point_validity_periods.member_id = :memberId) AS period_count,
+                       (SELECT COUNT(*) FROM point.point_reservations WHERE point_reservations.member_id = :memberId) AS reservation_count,
+                       (SELECT COUNT(*) FROM point.point_reservation_principal_changes
+                        INNER JOIN point.point_reservations
+                            ON point_reservations.id = point_reservation_principal_changes.reservation_id
+                        INNER JOIN point.point_transactions
+                            ON point_transactions.id = point_reservation_principal_changes.transaction_id
+                        WHERE point_reservations.member_id = :memberId
+                            AND point_transactions.member_id <> :memberId) AS foreign_change_count,
+                       point_transactions.id AS transaction_id,
+                       point_transactions.operation_key,
+                       point_transactions.sequence,
+                       point_transactions.kind AS transaction_kind,
+                       point_transactions.balance_delta,
+                       point_transactions.reserved_delta,
+                       point_transactions.available_principal_delta,
+                       point_transactions.realized_debt_delta,
+                       point_transactions.resulting_balance,
+                       point_transactions.resulting_reserved,
+                       point_transactions.epoch AS transaction_epoch,
+                       point_transactions.occurred_at,
+                       point_operations.kind AS operation_kind,
+                       point_operations.account_version_before,
+                       point_operations.account_version_after,
+                       point_operations.completed_at,
+                       point_validity_periods.epoch AS period_epoch,
+                       point_validity_periods.last_earned_on,
+                       point_validity_periods.valid_through,
+                       point_validity_periods.closed_at,
+                       point_reservation_principal_changes.reservation_id AS changed_reservation_id,
+                       point_reservation_principal_changes.principal_delta,
+                       point_reservation_principal_changes.resulting_principal,
+                       point_reservations.id AS reservation_id,
+                       point_reservations.member_id AS reservation_member_id,
+                       point_reservations.reservation_key,
+                       point_reservations.checkout_id,
+                       point_reservations.attempt_id,
+                       point_reservations.order_id,
+                       point_reservations.amount,
+                       point_reservations.protected_principal,
+                       point_reservations.reserved_at,
+                       point_reservations.epoch AS reservation_epoch,
+                       point_reservations.state AS reservation_state,
+                       point_reservations.version AS reservation_version
+                FROM point.point_accounts
+                LEFT JOIN point.point_transactions ON point_transactions.member_id = point_accounts.member_id
+                LEFT JOIN point.point_operations ON point_operations.operation_key = point_transactions.operation_key
+                    AND point_operations.account_member_id = point_accounts.member_id
+                LEFT JOIN point.point_validity_periods ON point_validity_periods.member_id = point_accounts.member_id
+                    AND point_validity_periods.epoch = point_transactions.epoch
+                LEFT JOIN point.point_reservation_principal_changes
+                    ON point_reservation_principal_changes.transaction_id = point_transactions.id
+                LEFT JOIN point.point_reservations
+                    ON point_reservations.id = point_reservation_principal_changes.reservation_id
+                WHERE point_accounts.member_id = :memberId
+                ORDER BY point_operations.account_version_after,
+                         point_transactions.sequence,
+                         point_transactions.id,
+                         point_reservation_principal_changes.reservation_id
+                """)
+                .param("memberId", memberId)
+                .query(PointAccountHistoryRow.class)
                 .list();
     }
 }

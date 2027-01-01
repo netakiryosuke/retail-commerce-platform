@@ -37,7 +37,7 @@ public final class PointPersistenceFixture {
         }
         DataSourceTransactionManager transactionManager = new DataSourceTransactionManager(dataSource);
         accountRepository = (PointAccountRepository) transactionalProxy(
-                new JdbcPointAccountRepository(jdbcClient, new PointAccountDao(jdbcClient)), transactionManager);
+                new JdbcPointAccountRepository(new PointAccountDao(jdbcClient)), transactionManager);
         mutationRepository = (PointMutationRepository) transactionalProxy(
                 new JdbcPointMutationRepository(new PointMutationDao(jdbcClient), accountRepository), transactionManager);
         transactionTemplate = new TransactionTemplate(transactionManager);

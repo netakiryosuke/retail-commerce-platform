@@ -41,3 +41,16 @@ DB はホストに公開しません。専用 DB `inventory` とロール `inven
 [承認済み在庫の物理設計](../../docs/INVENTORY_API_ERD_USECASES.md#3-物理erd候補) に従いV2でSKU残高と調整履歴の二表のみを作成する。V1は変更せず、商品マスタへの外部FKや引当済数・販売可能数の保存列は作成しない。数量、版、調整種別・調整前後の範囲、監査文字数、同一DB内FK・索引を維持する。UC06向けの調整履歴のRepositoryは読取だけで、公開ApplicationServiceやHTTPは未実装。履歴を追記する経路は残高更新・冪等確定の同一TX、調整の有効引当の集計は#56の予約データと同じSKUロックが必要なため本候補から除外する。引当量0を仮定してInventoryを復元する実装は行わない。DB owner権限を使った履歴不変の保証も本候補の範囲外であり、後続の書込み経路と運用権限で確定する。
 
 smoke.shはランダムな専用Compose projectの実名・所有ラベルとDB専用volume/networkを照合する。新規空DBのFlyway履歴・role/schema/IP/portを同一psql接続で確認して試験専用マーカーを設定し、SQL制約試験はその後も接続実体を照合してrollbackする。Linux GitHub ActionsのJDBC試験は同じ使い捨てDBのプライベートIPv4へ接続し、全物理接続でDB・role・schema・実IP/port・Flyway履歴とマーカーを確認する。通常DBや既存ボリュームでこの試験を行わない。
+
+## EC M2M認証境界の隔離検証（#410）
+
+既定では `inventory.security.ec-m2m.enabled=false`、業務HTTPは未公開（GET health のみ匿名）です。有効化は信頼済み環境の固定 `issuer`（`/realms/m2m`）と `subjects` allowlist を設定して行い、JWKSはそのissuerの固定certs pathのみを利用します。空allowlistまたは無効化は拒否にフォールバックします。緊急失効時には全インスタンスの設定を更新して再起動・拒否を確認します。実主体や秘密値はこのリポジトリに保存しません。スタッフ認証と業務APIは別途実装します。
+
+通常JUnit/HTTP試験に加え、`InventoryKeycloakFixtureIntegrationTest` は明示opt-inの**使い捨て合成Keycloakのみ**を対象とします。#205固定版の隔離ローカルKeycloakのm2m Realmで正規Client Credentials tokenを新規取得し、同じ実験用issuerの別client、別audience、別scopeの正常発行tokenも用意します。既存の利用者・運用Realm、実トークン、実資格情報を使用しないこと。試験は次の環境変数から合成fixtureだけを読みます（issuerは `http://127.0.0.1:<port>/realms/m2m` 限定、token/subjectはログ出力しません）。
+
+- `INVENTORY_KEYCLOAK_FIXTURE=true`
+- `INVENTORY_KEYCLOAK_FIXTURE_ISSUER`、`INVENTORY_KEYCLOAK_FIXTURE_SUBJECT`
+- `INVENTORY_KEYCLOAK_FIXTURE_ACCESS_TOKEN`
+- `INVENTORY_KEYCLOAK_FIXTURE_OTHER_CLIENT_TOKEN`、`INVENTORY_KEYCLOAK_FIXTURE_OTHER_AUDIENCE_TOKEN`、`INVENTORY_KEYCLOAK_FIXTURE_OTHER_SCOPE_TOKEN`
+
+実署名・固定JWKS・用途別tokenの拒否・allowlist削除を検証します。既存環境に対する設定変更・鍵更新を行う試験ではありません。鍵更新、別issuer、期限境界等の実Keycloak試験は同じ使い捨て環境で後続の検証ゲートとして実施し、未実測を完了扱いしません。

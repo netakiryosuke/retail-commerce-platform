@@ -50,6 +50,8 @@ VALUES ('00000000-0000-4000-8000-000000000041', '00000000-0000-4000-8000-0000000
         'DELIVERY', 1000, '2027-04-01', NULL, 0, now());
 
 DO $$
+DECLARE
+    rejected_constraint TEXT;
 BEGIN
     IF (SELECT count(*) FROM product_master.skus) <> 7 THEN
         RAISE EXCEPTION 'Exact variation fixtures were not preserved';
@@ -63,6 +65,15 @@ BEGIN
         UPDATE product_master.products SET name = U&'\0009\2000' WHERE code = 'P';
         RAISE EXCEPTION 'Blank product name was accepted';
     EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE product_master.products SET name = U&'\0020\2000' WHERE code = 'P';
+        RAISE EXCEPTION 'Cc-free blank product name was accepted';
+    EXCEPTION WHEN check_violation THEN
+        GET STACKED DIAGNOSTICS rejected_constraint = CONSTRAINT_NAME;
+        IF rejected_constraint IS DISTINCT FROM 'products_name_check' THEN
+            RAISE EXCEPTION 'Cc-free blank product name rejected by unexpected constraint';
+        END IF;
     END;
     BEGIN
         UPDATE product_master.skus SET color = '赤' WHERE code = 'S2';
@@ -252,5 +263,110 @@ BEGIN
     END IF;
 END
 $$;
+
+
+DO $cc_matrix$
+DECLARE
+    target RECORD;
+    codepoint INTEGER;
+    text_value TEXT;
+    stored_value TEXT;
+    fixture_row JSONB;
+    insert_row JSONB;
+    rejected_constraint TEXT;
+    rejected_count INTEGER := 0;
+    accepted_count INTEGER := 0;
+BEGIN
+    FOR target IN SELECT * FROM (VALUES
+        ('brands', 'code', 'brands_code_no_cc', '00000000-0000-4000-8000-000000000001'::UUID),
+        ('brands', 'name', 'brands_name_no_cc', '00000000-0000-4000-8000-000000000001'::UUID),
+        ('product_categories', 'code', 'product_categories_code_no_cc', '00000000-0000-4000-8000-000000000002'::UUID),
+        ('product_categories', 'name', 'product_categories_name_no_cc', '00000000-0000-4000-8000-000000000002'::UUID),
+        ('tax_classifications', 'code', 'tax_classifications_code_no_cc', '00000000-0000-4000-8000-000000000003'::UUID),
+        ('tax_classifications', 'name', 'tax_classifications_name_no_cc', '00000000-0000-4000-8000-000000000003'::UUID),
+        ('products', 'code', 'products_code_no_cc', '00000000-0000-4000-8000-000000000004'::UUID),
+        ('products', 'name', 'products_name_no_cc', '00000000-0000-4000-8000-000000000004'::UUID),
+        ('skus', 'code', 'skus_code_no_cc', '00000000-0000-4000-8000-000000000011'::UUID),
+        ('skus', 'color', 'skus_color_no_cc', '00000000-0000-4000-8000-000000000011'::UUID),
+        ('skus', 'size', 'skus_size_no_cc', '00000000-0000-4000-8000-000000000011'::UUID)
+    ) AS targets(table_name, column_name, constraint_name, fixture_id)
+    LOOP
+        EXECUTE format('SELECT to_jsonb(row_value) FROM product_master.%I row_value WHERE id = $1',
+                       target.table_name) INTO fixture_row USING target.fixture_id;
+        IF fixture_row IS NULL THEN
+            RAISE EXCEPTION 'Cc matrix source fixture absent';
+        END IF;
+        insert_row := fixture_row || jsonb_build_object('id', '00000000-0000-4000-8000-000000000099',
+                                                         'code', 'matrix-insert-code');
+        IF target.table_name = 'skus' THEN
+            insert_row := insert_row || jsonb_build_object('jan', NULL, 'color', 'matrix-insert-color',
+                                                          'size', 'matrix-insert-size');
+        END IF;
+        FOR codepoint IN SELECT generate_series(1, 31) UNION ALL SELECT generate_series(127, 159)
+        LOOP
+            FOREACH text_value IN ARRAY ARRAY[chr(codepoint) || 'AB', 'A' || chr(codepoint) || 'B', 'AB' || chr(codepoint)]
+            LOOP
+                BEGIN
+                    EXECUTE format('INSERT INTO product_master.%I SELECT (jsonb_populate_record(NULL::product_master.%I, $1)).*',
+                                   target.table_name, target.table_name)
+                    USING insert_row || jsonb_build_object(target.column_name, text_value);
+                    RAISE EXCEPTION 'Cc INSERT unexpectedly accepted';
+                EXCEPTION WHEN check_violation THEN
+                    GET STACKED DIAGNOSTICS rejected_constraint = CONSTRAINT_NAME;
+                    IF rejected_constraint IS DISTINCT FROM target.constraint_name THEN
+                        RAISE EXCEPTION 'Cc INSERT rejected by unexpected constraint';
+                    END IF;
+                    rejected_count := rejected_count + 1;
+                END;
+                BEGIN
+                    EXECUTE format('UPDATE product_master.%I SET %I = $1 WHERE id = $2',
+                                   target.table_name, target.column_name)
+                    USING text_value, target.fixture_id;
+                    RAISE EXCEPTION 'Cc UPDATE unexpectedly accepted';
+                EXCEPTION WHEN check_violation THEN
+                    GET STACKED DIAGNOSTICS rejected_constraint = CONSTRAINT_NAME;
+                    IF rejected_constraint IS DISTINCT FROM target.constraint_name THEN
+                        RAISE EXCEPTION 'Cc UPDATE rejected by unexpected constraint';
+                    END IF;
+                    rejected_count := rejected_count + 1;
+                END;
+            END LOOP;
+        END LOOP;
+        FOREACH text_value IN ARRAY ARRAY['raw A B', 'raw~value', 'raw' || chr(160) || 'value',
+                                          'raw' || chr(8205) || 'value', 'raw' || chr(65279) || 'value',
+                                          'raw🛍value', 'raw' || chr(233) || 'value',
+                                          'rawe' || chr(769) || 'value', ' raw Ａa ']
+        LOOP
+            EXECUTE format('UPDATE product_master.%I SET %I = $1 WHERE id = $2', target.table_name, target.column_name)
+            USING text_value, target.fixture_id;
+            EXECUTE format('SELECT %I FROM product_master.%I WHERE id = $1', target.column_name, target.table_name)
+            INTO stored_value USING target.fixture_id;
+            IF convert_to(stored_value, 'UTF8') IS DISTINCT FROM convert_to(text_value, 'UTF8') THEN
+                RAISE EXCEPTION 'Permitted raw text was changed';
+            END IF;
+            accepted_count := accepted_count + 1;
+        END LOOP;
+        IF target.column_name IN ('color', 'size') THEN
+            FOREACH text_value IN ARRAY ARRAY[NULL::TEXT, ' ']
+            LOOP
+                EXECUTE format('UPDATE product_master.%I SET %I = $1 WHERE id = $2', target.table_name, target.column_name)
+                USING text_value, target.fixture_id;
+                EXECUTE format('SELECT %I FROM product_master.%I WHERE id = $1', target.column_name, target.table_name)
+                INTO stored_value USING target.fixture_id;
+                IF convert_to(stored_value, 'UTF8') IS DISTINCT FROM convert_to(text_value, 'UTF8') THEN
+                    RAISE EXCEPTION 'Permitted optional text was changed';
+                END IF;
+                accepted_count := accepted_count + 1;
+            END LOOP;
+        END IF;
+        EXECUTE format('UPDATE product_master.%I SET %I = $1 WHERE id = $2', target.table_name, target.column_name)
+        USING fixture_row ->> target.column_name, target.fixture_id;
+    END LOOP;
+    IF rejected_count <> 4224 OR accepted_count <> 103 THEN
+        RAISE EXCEPTION 'Cc test coverage count mismatch';
+    END IF;
+    RAISE NOTICE 'Cc matrix: % rejections, % raw-preserving updates', rejected_count, accepted_count;
+END;
+$cc_matrix$;
 
 ROLLBACK;

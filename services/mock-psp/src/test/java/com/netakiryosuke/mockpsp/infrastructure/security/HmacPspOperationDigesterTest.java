@@ -1,0 +1,139 @@
+package com.netakiryosuke.mockpsp.infrastructure.security;
+
+import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationId;
+import com.netakiryosuke.mockpsp.domain.valueobject.IdempotencyKey;
+import com.netakiryosuke.mockpsp.domain.valueobject.OperationDigest;
+import com.netakiryosuke.mockpsp.domain.valueobject.PspOperationType;
+import java.util.Arrays;
+import java.util.HexFormat;
+import java.util.UUID;
+import org.assertj.core.api.Assertions;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+class HmacPspOperationDigesterTest {
+    private static final String MERCHANT_ID = "fixture-merchant";
+    private static final IdempotencyKey IDEMPOTENCY_KEY = new IdempotencyKey("fixture-key-123456");
+    private static final AuthorizationId AUTHORIZATION_ID =
+            new AuthorizationId(UUID.fromString("018f0000-0000-7000-8000-000000000001"));
+
+    @Test
+    @DisplayName("取消要求の符号化とHMACは承認済みv1固定ベクトルに一致する")
+    void matchesVoidVectors() {
+        // Given
+        HmacPspOperationDigester digester = new HmacPspOperationDigester(syntheticKey());
+        // When
+        byte[] keyBytes = HmacPspOperationDigester.encodeKey(MERCHANT_ID, PspOperationType.VOID, IDEMPOTENCY_KEY);
+        byte[] inputBytes = HmacPspOperationDigester.encodeVoidInput(MERCHANT_ID, AUTHORIZATION_ID);
+        OperationDigest keyHash = digester.keyHash(MERCHANT_ID, PspOperationType.VOID, IDEMPOTENCY_KEY);
+        OperationDigest inputHash = digester.voidInputHash(MERCHANT_ID, AUTHORIZATION_ID);
+        // Then
+        Assertions.assertThat(HexFormat.of().formatHex(keyBytes)).isEqualTo(
+                "000000107073702d6f7065726174696f6e2f7631000000034b455900000010666978747572652d6d65726368616e7400000004564f494400000012666978747572652d6b65792d313233343536");
+        Assertions.assertThat(HexFormat.of().formatHex(inputBytes)).isEqualTo(
+                "000000107073702d6f7065726174696f6e2f763100000005494e50555400000010666978747572652d6d65726368616e7400000004564f4944018f0000000070008000000000000001");
+        Assertions.assertThat(keyHash.value()).isEqualTo("883a93600f8fe6b014491e157ac196962c75fbbbeee531ce2a1ca8251673269d");
+        Assertions.assertThat(inputHash.value()).isEqualTo("4b2bd359b4dab8d1e35309afbe7d347b18074c972fd2fb4e54e55e8104db5c3a");
+    }
+
+    @Test
+    @DisplayName("共通のキー指紋は既存操作名ごとに固定ベクトルと一致する")
+    void matchesOtherKeyVectors() {
+        // Given
+        HmacPspOperationDigester digester = new HmacPspOperationDigester(syntheticKey());
+        // When
+        OperationDigest authorize = digester.keyHash(MERCHANT_ID, PspOperationType.AUTHORIZE, IDEMPOTENCY_KEY);
+        OperationDigest capture = digester.keyHash(MERCHANT_ID, PspOperationType.CAPTURE, IDEMPOTENCY_KEY);
+        // Then
+        Assertions.assertThat(authorize.value()).isEqualTo("ad4f3fdf27f8d78a96fd50572a875d05374e5d679d2565b2be649e03882816b7");
+        Assertions.assertThat(capture.value()).isEqualTo("589029d8cd675ace9c80a42498c5fa17235cb1da5faa56b4ad3bd488120eab49");
+    }
+
+    @Test
+    @DisplayName("用途と商店・操作・キー・元与信IDの差は個別の指紋になる")
+    void separatesScopeAndInputs() {
+        // Given
+        HmacPspOperationDigester digester = new HmacPspOperationDigester(syntheticKey());
+        IdempotencyKey otherKey = new IdempotencyKey("fixture-key-123457");
+        AuthorizationId otherAuthorizationId =
+                new AuthorizationId(UUID.fromString("018f0000-0000-7000-8000-000000000002"));
+        // When
+        OperationDigest keyHash = digester.keyHash(MERCHANT_ID, PspOperationType.VOID, IDEMPOTENCY_KEY);
+        OperationDigest inputHash = digester.voidInputHash(MERCHANT_ID, AUTHORIZATION_ID);
+        // Then
+        Assertions.assertThat(digester.keyHash(MERCHANT_ID, PspOperationType.VOID, IDEMPOTENCY_KEY)).isEqualTo(keyHash);
+        Assertions.assertThat(digester.voidInputHash(MERCHANT_ID, AUTHORIZATION_ID)).isEqualTo(inputHash);
+        Assertions.assertThat(keyHash).isNotEqualTo(inputHash);
+        Assertions.assertThat(digester.keyHash("another-merchant", PspOperationType.VOID, IDEMPOTENCY_KEY))
+                .isNotEqualTo(keyHash);
+        Assertions.assertThat(digester.keyHash(MERCHANT_ID, PspOperationType.CAPTURE, IDEMPOTENCY_KEY))
+                .isNotEqualTo(keyHash);
+        Assertions.assertThat(digester.keyHash(MERCHANT_ID, PspOperationType.VOID, otherKey)).isNotEqualTo(keyHash);
+        Assertions.assertThat(digester.voidInputHash("another-merchant", AUTHORIZATION_ID)).isNotEqualTo(inputHash);
+        Assertions.assertThat(digester.voidInputHash(MERCHANT_ID, otherAuthorizationId)).isNotEqualTo(inputHash);
+    }
+
+    @Test
+    @DisplayName("補助文字はUTF-8バイト長で符号化し元の文字列を正規化しない")
+    void preservesUnicodeAndByteLengths() {
+        // Given
+        HmacPspOperationDigester digester = new HmacPspOperationDigester(syntheticKey());
+        IdempotencyKey supplementary = new IdempotencyKey("🛍".repeat(16));
+        IdempotencyKey composed = new IdempotencyKey("a".repeat(16) + "é");
+        IdempotencyKey decomposed = new IdempotencyKey("a".repeat(16) + "e\u0301");
+        IdempotencyKey spaced = new IdempotencyKey(" " + composed.value());
+        // When
+        byte[] encoded = HmacPspOperationDigester.encodeKey("🛍", PspOperationType.VOID, supplementary);
+        // Then
+        Assertions.assertThat(HexFormat.of().formatHex(encoded)).isEqualTo(
+                "000000107073702d6f7065726174696f6e2f7631000000034b455900000004f09f9b8d00000004564f494400000040"
+                        + "f09f9b8d".repeat(16));
+        Assertions.assertThat(digester.keyHash(MERCHANT_ID, PspOperationType.VOID, composed))
+                .isNotEqualTo(digester.keyHash(MERCHANT_ID, PspOperationType.VOID, decomposed))
+                .isNotEqualTo(digester.keyHash(MERCHANT_ID, PspOperationType.VOID, spaced));
+        Assertions.assertThat(digester.keyHash("🛍".repeat(128), PspOperationType.VOID,
+                new IdempotencyKey("🛍".repeat(128))).value()).hasSize(64);
+    }
+
+    @Test
+    @DisplayName("不正な商店識別子・鍵を拒否して値を例外に含めない")
+    void rejectsInvalidMerchantAndKey() {
+        // Given
+        HmacPspOperationDigester digester = new HmacPspOperationDigester(syntheticKey());
+        String invalidMerchant = "fixture-merchant" + Character.toString(0);
+        String invalidSurrogate = "fixture-merchant" + Character.toString(Character.MIN_SURROGATE);
+        // When・Then
+        Assertions.assertThatThrownBy(() -> digester.keyHash(invalidMerchant, PspOperationType.VOID, IDEMPOTENCY_KEY))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("Invalid PSP operation digest input");
+        Assertions.assertThatThrownBy(() -> digester.voidInputHash(invalidSurrogate, AUTHORIZATION_ID))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("Invalid PSP operation digest input");
+        Assertions.assertThatThrownBy(() -> digester.voidInputHash("🛍".repeat(129), AUTHORIZATION_ID))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("Invalid PSP merchant identifier");
+        Assertions.assertThatThrownBy(() -> digester.voidInputHash(" ", AUTHORIZATION_ID))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("Invalid PSP merchant identifier");
+        Assertions.assertThatThrownBy(() -> new HmacPspOperationDigester(null))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("Invalid PSP operation digest key");
+        Assertions.assertThatThrownBy(() -> new HmacPspOperationDigester(new byte[31]))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("Invalid PSP operation digest key");
+        Assertions.assertThatThrownBy(() -> new HmacPspOperationDigester(new byte[33]))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("Invalid PSP operation digest key");
+    }
+
+    @Test
+    @DisplayName("生成後の配列変更が鍵を変更せずダイジェスターの文字列表現も秘匿する")
+    void keepsKeyImmutableAndRedacted() {
+        // Given
+        byte[] secret = syntheticKey();
+        HmacPspOperationDigester digester = new HmacPspOperationDigester(secret);
+        // When
+        Arrays.fill(secret, (byte) 0);
+        OperationDigest hash = digester.keyHash(MERCHANT_ID, PspOperationType.VOID, IDEMPOTENCY_KEY);
+        // Then
+        Assertions.assertThat(hash.value()).isEqualTo("883a93600f8fe6b014491e157ac196962c75fbbbeee531ce2a1ca8251673269d");
+        Assertions.assertThat(digester.toString()).isEqualTo("HmacPspOperationDigester[redacted]");
+    }
+
+    private static byte[] syntheticKey() {
+        return HexFormat.of().parseHex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f");
+    }
+}

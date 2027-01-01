@@ -1,4 +1,4 @@
-package com.netakiryosuke.member.security;
+package com.netakiryosuke.member.configuration;
 
 import java.net.URI;
 import java.util.Objects;

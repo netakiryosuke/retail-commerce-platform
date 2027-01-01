@@ -15,12 +15,12 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
 import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 
-final class CustomerJwtValidator implements OAuth2TokenValidator<Jwt> {
+public final class CustomerJwtValidator implements OAuth2TokenValidator<Jwt> {
     private final JwtIssuerValidator issuerValidator;
     private final JwtTimestampValidator timestampValidator;
     private final Clock clock;
 
-    CustomerJwtValidator(String issuer, Clock clock) {
+    public CustomerJwtValidator(String issuer, Clock clock) {
         this.issuerValidator = new JwtIssuerValidator(issuer);
         this.clock = clock;
         this.timestampValidator = new JwtTimestampValidator(Duration.ZERO);

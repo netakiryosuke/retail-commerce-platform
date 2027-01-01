@@ -1,6 +1,7 @@
 package com.netakiryosuke.member.security;
 
 import com.netakiryosuke.member.domain.valueobject.VerifiedEmail;
+import java.net.URI;
 import java.util.Objects;
 
 import org.springframework.http.HttpStatus;
@@ -13,12 +14,14 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import tools.jackson.databind.JsonNode;
 
-final class KeycloakCustomerIdentityProvider implements AuthenticatedIdentityProvider {
-    private final CustomerIssuerProperties properties;
+public final class KeycloakCustomerIdentityProvider implements AuthenticatedIdentityProvider {
+    private final String expectedIssuer;
+    private final URI userInfoUri;
     private final RestClient restClient;
 
-    KeycloakCustomerIdentityProvider(CustomerIssuerProperties properties, RestClient restClient) {
-        this.properties = properties;
+    public KeycloakCustomerIdentityProvider(String expectedIssuer, URI userInfoUri, RestClient restClient) {
+        this.expectedIssuer = expectedIssuer;
+        this.userInfoUri = userInfoUri;
         this.restClient = restClient;
     }
 
@@ -30,14 +33,14 @@ final class KeycloakCustomerIdentityProvider implements AuthenticatedIdentityPro
         }
         String issuer = jwtAuthentication.getToken().getClaimAsString("iss");
         String subject = jwtAuthentication.getToken().getSubject();
-        if (!Objects.equals(properties.issuer(), issuer) || subject == null || subject.isBlank()) {
+        if (!Objects.equals(expectedIssuer, issuer) || subject == null || subject.isBlank()) {
             throw new AccessDeniedException("認証主体を確認できません");
         }
 
         JsonNode response;
         try {
             response = restClient.get()
-                    .uri(properties.userInfoUri())
+                    .uri(userInfoUri)
                     .headers(headers -> headers.setBearerAuth(jwtAuthentication.getToken().getTokenValue()))
                     .accept(MediaType.APPLICATION_JSON)
                     .exchange((request, userInfo) -> {

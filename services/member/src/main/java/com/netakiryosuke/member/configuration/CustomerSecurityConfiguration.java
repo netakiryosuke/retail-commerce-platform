@@ -1,5 +1,9 @@
-package com.netakiryosuke.member.security;
+package com.netakiryosuke.member.configuration;
 
+import com.netakiryosuke.member.security.AuthenticatedIdentityProvider;
+import com.netakiryosuke.member.security.CustomerJwt;
+import com.netakiryosuke.member.security.CustomerJwtValidator;
+import com.netakiryosuke.member.security.KeycloakCustomerIdentityProvider;
 import java.net.http.HttpClient;
 import java.time.Clock;
 import java.time.Duration;
@@ -32,7 +36,7 @@ class CustomerSecurityConfiguration {
     @Bean
     AuthenticatedIdentityProvider authenticatedIdentityProvider(CustomerIssuerProperties properties) {
         RestClient client = RestClient.builder().requestFactory(requestFactory()).build();
-        return new KeycloakCustomerIdentityProvider(properties, client);
+        return new KeycloakCustomerIdentityProvider(properties.issuer(), properties.userInfoUri(), client);
     }
 
     private JdkClientHttpRequestFactory requestFactory() {

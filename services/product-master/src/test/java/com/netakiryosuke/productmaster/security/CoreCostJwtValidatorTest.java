@@ -8,9 +8,10 @@ import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jwt.Jwt;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import org.assertj.core.api.Assertions;
 
 class CoreCostJwtValidatorTest {
     private static final String ISSUER = "https://idp.example.invalid/realms/m2m";
@@ -25,10 +26,10 @@ class CoreCostJwtValidatorTest {
         Jwt jwt = token(Map.of());
 
         // When
-        var result = validator.validate(jwt);
+        OAuth2TokenValidatorResult result = validator.validate(jwt);
 
         // Then
-        assertThat(result.hasErrors()).isFalse();
+        Assertions.assertThat(result.hasErrors()).isFalse();
     }
 
     @Test
@@ -48,10 +49,10 @@ class CoreCostJwtValidatorTest {
                 Map.of("typ", "ID"));
 
         // When
-        var results = invalidClaims.stream().map(claims -> validator.validate(token(claims))).toList();
+        List<OAuth2TokenValidatorResult> results = invalidClaims.stream().map(claims -> validator.validate(token(claims))).toList();
 
         // Then
-        assertThat(results).allMatch(result -> result.hasErrors());
+        Assertions.assertThat(results).allMatch(result -> result.hasErrors());
     }
 
     @Test
@@ -65,10 +66,10 @@ class CoreCostJwtValidatorTest {
                 Map.of("nbf", NOW.plusSeconds(1)));
 
         // When
-        var results = invalidClaims.stream().map(claims -> validator.validate(token(claims))).toList();
+        List<OAuth2TokenValidatorResult> results = invalidClaims.stream().map(claims -> validator.validate(token(claims))).toList();
 
         // Then
-        assertThat(results).allMatch(result -> result.hasErrors());
+        Assertions.assertThat(results).allMatch(result -> result.hasErrors());
     }
 
     @Test
@@ -78,10 +79,10 @@ class CoreCostJwtValidatorTest {
         CoreCostJwtValidator revoked = new CoreCostJwtValidator(ISSUER, Set.of(), Clock.fixed(NOW, ZoneOffset.UTC));
 
         // When
-        var result = revoked.validate(token(Map.of()));
+        OAuth2TokenValidatorResult result = revoked.validate(token(Map.of()));
 
         // Then
-        assertThat(result.hasErrors()).isTrue();
+        Assertions.assertThat(result.hasErrors()).isTrue();
     }
 
     private Jwt token(Map<String, Object> overrides) {

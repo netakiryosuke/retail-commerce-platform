@@ -5,8 +5,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.env.MockEnvironment;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import org.assertj.core.api.Assertions;
 
 class CoreCostSecurityPropertiesTest {
     private static final String ISSUER = "https://private-fixture.example.invalid/realms/m2m";
@@ -24,10 +23,10 @@ class CoreCostSecurityPropertiesTest {
         CoreCostSecurityProperties properties = CoreCostSecurityProperties.bind(environment);
 
         // Then
-        assertThat(properties.issuer()).isEqualTo(ISSUER);
-        assertThat(properties.subjects()).containsExactly(SUBJECT);
-        assertThat(properties.jwkSetUri().toString()).isEqualTo(ISSUER + "/protocol/openid-connect/certs");
-        assertThat(properties.toString()).doesNotContain(ISSUER, SUBJECT);
+        Assertions.assertThat(properties.issuer()).isEqualTo(ISSUER);
+        Assertions.assertThat(properties.subjects()).containsExactly(SUBJECT);
+        Assertions.assertThat(properties.jwkSetUri().toString()).isEqualTo(ISSUER + "/protocol/openid-connect/certs");
+        Assertions.assertThat(properties.toString()).doesNotContain(ISSUER, SUBJECT);
     }
 
     @Test
@@ -40,7 +39,7 @@ class CoreCostSecurityPropertiesTest {
 
         // When
         // Then
-        assertThatThrownBy(() -> CoreCostSecurityProperties.bind(environment))
+        Assertions.assertThatThrownBy(() -> CoreCostSecurityProperties.bind(environment))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("M2M認証設定が不正です")
                 .hasNoCause()
@@ -58,7 +57,7 @@ class CoreCostSecurityPropertiesTest {
         CoreCostSecurityProperties properties = CoreCostSecurityProperties.bind(environment);
 
         // Then
-        assertThat(properties.subjects()).isEmpty();
+        Assertions.assertThat(properties.subjects()).isEmpty();
     }
 
     @Test
@@ -69,11 +68,11 @@ class CoreCostSecurityPropertiesTest {
 
         // When
         // Then
-        assertThatThrownBy(() -> new CoreCostSecurityProperties("http://private-fixture.example.invalid/realms/m2m", subjects))
+        Assertions.assertThatThrownBy(() -> new CoreCostSecurityProperties("http://private-fixture.example.invalid/realms/m2m", subjects))
                 .isInstanceOf(IllegalArgumentException.class).hasNoCause();
-        assertThatThrownBy(() -> new CoreCostSecurityProperties("https://private-fixture.example.invalid/realms/staff", subjects))
+        Assertions.assertThatThrownBy(() -> new CoreCostSecurityProperties("https://private-fixture.example.invalid/realms/staff", subjects))
                 .isInstanceOf(IllegalArgumentException.class).hasNoCause();
-        assertThatThrownBy(() -> new CoreCostSecurityProperties(ISSUER, Set.of(" ")))
+        Assertions.assertThatThrownBy(() -> new CoreCostSecurityProperties(ISSUER, Set.of(" ")))
                 .isInstanceOf(IllegalArgumentException.class).hasNoCause();
     }
 }

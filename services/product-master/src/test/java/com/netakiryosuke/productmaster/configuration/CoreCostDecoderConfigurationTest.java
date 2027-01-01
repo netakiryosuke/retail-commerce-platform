@@ -10,9 +10,9 @@ import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
 import com.sun.net.httpserver.HttpServer;
+import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -23,13 +23,13 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.security.oauth2.jwt.BadJwtException;
+import org.springframework.security.oauth2.jwt.Jwt;
 import tools.jackson.databind.json.JsonMapper;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import org.assertj.core.api.Assertions;
 
 class CoreCostDecoderConfigurationTest {
     private static final String CERTS = "/realms/m2m/protocol/openid-connect/certs";
@@ -66,13 +66,13 @@ class CoreCostDecoderConfigurationTest {
         hmac.sign(new MACSigner(new byte[32]));
 
         // When
-        var jwt = decoder.decode(valid);
+        Jwt jwt = decoder.decode(valid);
 
         // Then
-        assertThat(jwt.getSubject()).isEqualTo(SUBJECT);
-        assertThat(jwt.getAudience()).containsExactly("product-internal");
+        Assertions.assertThat(jwt.getSubject()).isEqualTo(SUBJECT);
+        Assertions.assertThat(jwt.getAudience()).containsExactly("product-internal");
         for (String rejected : List.of(invalidSignature, invalidAlgorithm, hmac.serialize(), "malformed-fixture")) {
-            assertThatThrownBy(() -> decoder.decode(rejected)).isInstanceOf(BadJwtException.class)
+            Assertions.assertThatThrownBy(() -> decoder.decode(rejected)).isInstanceOf(BadJwtException.class)
                     .hasMessage("Invalid M2M access token").hasNoCause();
         }
     }
@@ -117,7 +117,7 @@ class CoreCostDecoderConfigurationTest {
         // When
         // Then
         for (String invalid : invalidTokens) {
-            assertThatThrownBy(() -> decoder.decode(invalid)).isInstanceOf(BadJwtException.class)
+            Assertions.assertThatThrownBy(() -> decoder.decode(invalid)).isInstanceOf(BadJwtException.class)
                     .hasMessage("Invalid M2M access token").hasNoCause();
         }
     }
@@ -132,11 +132,11 @@ class CoreCostDecoderConfigurationTest {
         String numericSubject = token(JWSAlgorithm.RS256, signingKey, Map.of("sub", 42));
 
         // When
-        var jwt = decoder.decode(stringSubject);
+        Jwt jwt = decoder.decode(stringSubject);
 
         // Then
-        assertThat(jwt.getSubject()).isEqualTo("42");
-        assertThatThrownBy(() -> decoder.decode(numericSubject)).isInstanceOf(BadJwtException.class);
+        Assertions.assertThat(jwt.getSubject()).isEqualTo("42");
+        Assertions.assertThatThrownBy(() -> decoder.decode(numericSubject)).isInstanceOf(BadJwtException.class);
     }
 
     @Test
@@ -149,11 +149,11 @@ class CoreCostDecoderConfigurationTest {
         CoreCostJwtDecoder revoked = decoder("another-subject");
 
         // When
-        var jwt = allowed.decode(valid);
+        Jwt jwt = allowed.decode(valid);
 
         // Then
-        assertThat(jwt.getSubject()).isEqualTo(SUBJECT);
-        assertThatThrownBy(() -> revoked.decode(valid)).isInstanceOf(BadJwtException.class);
+        Assertions.assertThat(jwt.getSubject()).isEqualTo(SUBJECT);
+        Assertions.assertThatThrownBy(() -> revoked.decode(valid)).isInstanceOf(BadJwtException.class);
     }
 
     @Test
@@ -176,11 +176,12 @@ class CoreCostDecoderConfigurationTest {
 
         // When
         // Then
-        assertThatThrownBy(() -> decoder.decode(valid)).isInstanceOf(BadJwtException.class);
-        assertThat(redirected.get()).isZero();
+        Assertions.assertThatThrownBy(() -> decoder.decode(valid)).isInstanceOf(BadJwtException.class);
+        Assertions.assertThat(redirected.get()).isZero();
     }
 
     @Test
+    @Timeout(value = 8, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     @DisplayName("JWKS応答の無期限待機を許さない")
     void rejectsStalledJwksResponseWithinBound() throws Exception {
         // Given
@@ -188,7 +189,7 @@ class CoreCostDecoderConfigurationTest {
         server.createContext(CERTS, exchange -> {
             requested.incrementAndGet();
             try {
-                Thread.sleep(Duration.ofSeconds(10));
+                Thread.sleep(10000);
             } catch (InterruptedException exception) {
                 Thread.currentThread().interrupt();
             } finally {
@@ -200,9 +201,8 @@ class CoreCostDecoderConfigurationTest {
 
         // When
         // Then
-        assertTimeoutPreemptively(Duration.ofSeconds(8), () ->
-                assertThatThrownBy(() -> decoder.decode(valid)).isInstanceOf(BadJwtException.class));
-        assertThat(requested.get()).isPositive();
+        Assertions.assertThatThrownBy(() -> decoder.decode(valid)).isInstanceOf(BadJwtException.class);
+        Assertions.assertThat(requested.get()).isPositive();
     }
 
     private void serveJwks() {
@@ -210,7 +210,7 @@ class CoreCostDecoderConfigurationTest {
         server.createContext(CERTS, exchange -> {
             exchange.getResponseHeaders().set("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, jwks.length);
-            try (var responseBody = exchange.getResponseBody()) {
+            try (OutputStream responseBody = exchange.getResponseBody()) {
                 responseBody.write(jwks);
             }
         });

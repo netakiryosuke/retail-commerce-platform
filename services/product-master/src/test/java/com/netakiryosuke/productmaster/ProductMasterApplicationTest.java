@@ -4,6 +4,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.List;
 import java.sql.SQLException;
 import javax.sql.DataSource;
 import org.assertj.core.api.Assertions;
@@ -48,10 +49,10 @@ class ProductMasterApplicationTest {
     @DisplayName("通常のBoot起動では専用試験のdecoder、HTTP fixtureを登録しない")
     void excludesSecurityFixtureBeans() {
         // Given
-        var fixtureNames = java.util.List.of("genericJwtDecoder", "dedicatedJwtDecoder", "healthController", "genericCalls");
+        List<String> fixtureNames = List.of("genericJwtDecoder", "dedicatedJwtDecoder", "healthController", "genericCalls");
 
         // When
-        var registered = fixtureNames.stream().filter(applicationContext::containsBean).toList();
+        List<String> registered = fixtureNames.stream().filter(applicationContext::containsBean).toList();
 
         // Then
         Assertions.assertThat(registered).isEmpty();

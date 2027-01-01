@@ -26,16 +26,19 @@ public record Inventory(
         @Max(InventoryLimits.MAX_QUANTITY)
         long version,
         @NotNull
-        Instant updatedAt
+        Instant updatedAt,
+        @NotNull
+        Instant evaluatedAt
 ) {
-    public Inventory(SkuId skuId, long onHand, long effectiveReserved, long version, Instant updatedAt) {
+    public Inventory(SkuId skuId, long onHand, long effectiveReserved, long version, Instant updatedAt, Instant evaluatedAt) {
         this.skuId = skuId;
         this.onHand = onHand;
         this.effectiveReserved = effectiveReserved;
         this.version = version;
         this.updatedAt = updatedAt;
+        this.evaluatedAt = evaluatedAt;
         DomainValidator.validate(this);
-        if (updatedAt.getNano() % 1_000 != 0) {
+        if (updatedAt.getNano() % 1_000 != 0 || evaluatedAt.getNano() % 1_000 != 0) {
             throw new IllegalArgumentException("Invalid inventory time precision");
         }
         if (effectiveReserved > onHand) {
@@ -44,7 +47,8 @@ public record Inventory(
     }
 
     public static Inventory register(SkuId skuId, Instant now) {
-        return new Inventory(skuId, 0, 0, 0, now.truncatedTo(ChronoUnit.MICROS));
+        Instant registeredAt = now.truncatedTo(ChronoUnit.MICROS);
+        return new Inventory(skuId, 0, 0, 0, registeredAt, registeredAt);
     }
 
     public long available() {
@@ -57,6 +61,7 @@ public record Inventory(
         if (resultingOnHand < effectiveReserved) {
             throw new IllegalStateException("Adjustment would consume reserved stock");
         }
-        return new Inventory(skuId, resultingOnHand, effectiveReserved, Math.incrementExact(version), now.truncatedTo(ChronoUnit.MICROS));
+        return new Inventory(skuId, resultingOnHand, effectiveReserved, Math.incrementExact(version),
+                now.truncatedTo(ChronoUnit.MICROS), evaluatedAt);
     }
 }

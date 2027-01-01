@@ -49,10 +49,13 @@
 | 8 | `skus[].color` | 文字列 / null | 任意 | 色（任意） |
 | 9 | `skus[].size` | 文字列 / null | 任意 | サイズ（任意） |
 | 10 | `skus[].taxClassificationId` | 文字列 | 必須、uuid | 税分類ID |
-| 11 | `skus[].standardPriceYen` | 整数 | 必須、int64、0以上、9007199254740991以下 | 標準価格（整数円） |
-| 12 | `skus[].standardPriceType` | 文字列 | 必須、`INCLUSIVE` / `EXCLUSIVE` | 内税／外税 |
-| 13 | `skus[].pointEarnAllowed` | 真偽値 | 必須 | 共通契約上ポイント付与可 |
-| 14 | `skus[].pointRedeemAllowed` | 真偽値 | 必須 | 共通契約上ポイント利用可 |
+| 11 | `skus[].standardPrice` | オブジェクト | 必須、オブジェクト | 標準価格VO |
+| 12 | `skus[].standardPrice.yen` | 整数 | 必須、int64、0以上、9007199254740991以下 | 標準価格（整数円） |
+| 13 | `skus[].standardPrice.type` | 文字列 | 必須、`INCLUSIVE` / `EXCLUSIVE` | 内税／外税 |
+| 14 | `skus[].pointEarnAllowed` | 真偽値 | 必須 | 共通契約上ポイント付与可 |
+| 15 | `skus[].pointRedeemAllowed` | 真偽値 | 必須 | 共通契約上ポイント利用可 |
+
+`standardPrice` は Domain の値オブジェクトと同じ `yen/type` の組。所属商品ID・SKU ID・状態・版・時刻はサーバー確定のため入力不可。
 
 #### リクエスト例
 
@@ -69,8 +72,10 @@
       "color": null,
       "size": null,
       "taxClassificationId": "44444444-4444-4444-8444-444444444444",
-      "standardPriceYen": 1000,
-      "standardPriceType": "INCLUSIVE",
+      "standardPrice": {
+        "yen": 1000,
+        "type": "INCLUSIVE"
+      },
       "pointEarnAllowed": true,
       "pointRedeemAllowed": true
     }
@@ -101,18 +106,20 @@
 | 8 | `status` | 文字列 | 状態、必須、`ACTIVE` / `RETIRED` |
 | 9 | `skus` | 配列<オブジェクト> | 商品に属するSKU、必須、最小1件、最大100件 |
 | 10 | `skus[].id` | 文字列 | サーバー生成内部ID、必須、uuid |
-| 11 | `skus[].version` | 整数 | リソース版、必須、int64、0以上 |
-| 12 | `skus[].updatedAt` | 文字列 | サーバー更新時刻、必須、date-time |
-| 13 | `skus[].code` | 文字列 | 業務コード（不変）、必須、最小1文字、最大64文字 |
-| 14 | `skus[].jan` | 文字列 / null | JAN（任意）、必須、`^(?:[0-9]{8}\|[0-9]{13})$` |
-| 15 | `skus[].color` | 文字列 / null | 色（任意）、必須 |
-| 16 | `skus[].size` | 文字列 / null | サイズ（任意）、必須 |
-| 17 | `skus[].taxClassificationId` | 文字列 | 税分類ID、必須、uuid |
-| 18 | `skus[].standardPriceYen` | 整数 | 標準価格（整数円）、必須、int64、0以上、9007199254740991以下 |
-| 19 | `skus[].standardPriceType` | 文字列 | 内税／外税、必須、`INCLUSIVE` / `EXCLUSIVE` |
-| 20 | `skus[].pointEarnAllowed` | 真偽値 | 共通契約上ポイント付与可、必須 |
-| 21 | `skus[].pointRedeemAllowed` | 真偽値 | 共通契約上ポイント利用可、必須 |
-| 22 | `skus[].status` | 文字列 | 状態、必須、`ACTIVE` / `RETIRED` |
+| 11 | `skus[].productId` | 文字列 | 所属商品ID、必須、uuid |
+| 12 | `skus[].version` | 整数 | リソース版、必須、int64、0以上 |
+| 13 | `skus[].updatedAt` | 文字列 | サーバー更新時刻、必須、date-time |
+| 14 | `skus[].code` | 文字列 | 業務コード（不変）、必須、最小1文字、最大64文字 |
+| 15 | `skus[].jan` | 文字列 / null | JAN（任意）、必須、`^(?:[0-9]{8}\|[0-9]{13})$` |
+| 16 | `skus[].color` | 文字列 / null | 色（任意）、必須 |
+| 17 | `skus[].size` | 文字列 / null | サイズ（任意）、必須 |
+| 18 | `skus[].taxClassificationId` | 文字列 | 税分類ID、必須、uuid |
+| 19 | `skus[].standardPrice` | オブジェクト | 必須、オブジェクト |
+| 20 | `skus[].standardPrice.yen` | 整数 | 標準価格（整数円）、必須、int64、0以上、9007199254740991以下 |
+| 21 | `skus[].standardPrice.type` | 文字列 | 内税／外税、必須、`INCLUSIVE` / `EXCLUSIVE` |
+| 22 | `skus[].pointEarnAllowed` | 真偽値 | 共通契約上ポイント付与可、必須 |
+| 23 | `skus[].pointRedeemAllowed` | 真偽値 | 共通契約上ポイント利用可、必須 |
+| 24 | `skus[].status` | 文字列 | 状態、必須、`ACTIVE` / `RETIRED` |
 
 ### レスポンスステータス
 
@@ -143,6 +150,7 @@
   "skus": [
     {
       "id": "55555555-5555-4555-8555-555555555555",
+      "productId": "11111111-1111-4111-8111-111111111111",
       "version": 1,
       "updatedAt": "2026-12-30T10:00:00Z",
       "code": "SKU-001",
@@ -150,8 +158,10 @@
       "color": null,
       "size": null,
       "taxClassificationId": "44444444-4444-4444-8444-444444444444",
-      "standardPriceYen": 1000,
-      "standardPriceType": "INCLUSIVE",
+      "standardPrice": {
+        "yen": 1000,
+        "type": "INCLUSIVE"
+      },
       "pointEarnAllowed": true,
       "pointRedeemAllowed": true,
       "status": "ACTIVE"

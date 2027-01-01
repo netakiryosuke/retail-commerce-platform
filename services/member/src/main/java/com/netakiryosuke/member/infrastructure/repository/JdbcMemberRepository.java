@@ -8,6 +8,7 @@ import com.netakiryosuke.member.infrastructure.dao.MemberDao;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Repository
 class JdbcMemberRepository implements MemberRepository {
@@ -21,13 +22,26 @@ class JdbcMemberRepository implements MemberRepository {
 
     @Override
     public Optional<Member> findById(UUID id) {
-        return memberDao.selectById(id).flatMap(row -> consentDao.selectByMemberId(id)
+        return memberDao.selectById(id).flatMap(this::restore);
+    }
+
+    @Override
+    public Optional<Member> findByIdForUpdate(UUID id) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                || TransactionSynchronizationManager.isCurrentTransactionReadOnly()) {
+            throw new IllegalStateException("会員のロックには書込みトランザクションが必要です");
+        }
+        return memberDao.selectByIdForUpdate(id).flatMap(this::restore);
+    }
+
+    private Optional<Member> restore(MemberDao.MemberRow row) {
+        return consentDao.selectByMemberId(row.id())
                 .<Member>map(consent -> switch (row.status()) {
                     case "PROVISIONAL" -> new Member.Provisional(row.id(), row.code(), row.version(), consent);
                     case "FULL" -> new Member.Full(row.id(), row.code(), row.version(), consent,
                             new Profile(row.name(), row.kana(), row.birthDate(), row.phone(), row.address(), row.gender()));
                     default -> throw new IllegalStateException("不明な会員状態です");
-                }));
+                });
     }
 
     @Override

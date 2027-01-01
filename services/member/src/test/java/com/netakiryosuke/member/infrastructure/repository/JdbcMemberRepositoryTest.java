@@ -49,6 +49,16 @@ class JdbcMemberRepositoryTest {
     }
 
     @Test
+    @DisplayName("トランザクション外からの更新用照会は拒否する")
+    void lockWithoutTransaction() {
+        // Given
+        // When
+        // Then
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> memberRepository.findByIdForUpdate(id));
+        Mockito.verifyNoInteractions(memberDao, consentDao);
+    }
+
+    @Test
     @DisplayName("直接本登録では会員と同意を記録しDBから復元する")
     void insert() {
         // Given

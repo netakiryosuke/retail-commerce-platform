@@ -57,10 +57,13 @@
 | | 項目名 | 型 | 説明 |
 | --- | --- | --- | --- |
 | 1 | `requestId` | 文字列 | 退会処理識別子、必須、標準uuid（小文字ハイフン付き36字） |
-| 2 | `status` | 文字列 | 会員または退会処理状態、必須、`PREPARING` / `ABORTING` / `REJECTED` / `COMMITTED` |
-| 3 | `reasonCode` | 文字列 | 業務理由コード、任意、最小1文字、最大64文字 |
-| 4 | `updatedAt` | 文字列 | 更新日時、必須、date-time |
-| 5 | `version` | 整数 | リソース版、必須、int64、0以上 |
+| 2 | `memberId` | 文字列 | 所属会員ID、必須、標準uuid（小文字ハイフン付き36字）、認可済みpathと一致、BFF内部用 |
+| 3 | `status` | 文字列 | 退会処理状態（会員区分ではない）、必須、`PREPARING` / `ABORTING` / `REJECTED` / `COMMITTED` |
+| 4 | `requesterType` | 文字列 | 依頼者区分、必須、`SELF`（本人） / `DELEGATED`（本人確認済み代理） |
+| 5 | `reasonCode` | 文字列 | 開示可能な安全な業務理由区分のみ、任意、最小1文字、最大64文字。代理の入力理由や監査詳細は返さない |
+| 6 | `createdAt` | 文字列 | 不変の依頼作成時刻、必須、date-time |
+| 7 | `decidedAt` | 文字列 / null | 最終結果の確定時刻、必須、非null時date-time、PREPARING/ABORTINGはnull、COMMITTED/REJECTEDはdate-time |
+| 8 | `version` | 整数 | 退会依頼自体の版（会員版ではない）、必須、int64、0以上 |
 
 #### 204
 
@@ -86,8 +89,11 @@
 ```json
 {
   "requestId": "33333333-3333-4333-8333-333333333333",
+  "memberId": "11111111-1111-4111-8111-111111111111",
   "status": "PREPARING",
-  "updatedAt": "2026-12-30T10:00:00Z",
+  "requesterType": "SELF",
+  "createdAt": "2026-12-30T10:00:00Z",
+  "decidedAt": null,
   "version": 1
 }
 ```

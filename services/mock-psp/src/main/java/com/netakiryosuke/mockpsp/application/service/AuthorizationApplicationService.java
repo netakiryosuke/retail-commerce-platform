@@ -3,6 +3,7 @@ package com.netakiryosuke.mockpsp.application.service;
 import com.netakiryosuke.mockpsp.configuration.PspAuthentication;
 import com.netakiryosuke.mockpsp.domain.entity.Authorization;
 import com.netakiryosuke.mockpsp.domain.entity.AuthorizationVoid;
+import com.netakiryosuke.mockpsp.domain.entity.Capture;
 import com.netakiryosuke.mockpsp.domain.repository.AuthorizationRepository;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationId;
 import com.netakiryosuke.mockpsp.domain.valueobject.MerchantAttemptId;
@@ -62,6 +63,14 @@ public class AuthorizationApplicationService {
     public AuthorizationVoid lookupVoid(AuthorizationId authorizationId) {
         return findAuthorization(authorizationId).map(Authorization::authorizationVoid)
                 .orElseThrow(AuthorizationVoidNotFoundException::new);
+    }
+
+    @PreAuthorize("""
+            isAuthenticated() and authentication instanceof T(com.netakiryosuke.mockpsp.configuration.PspAuthentication) \
+            and hasAuthority('SCOPE_psp.capture.read')""")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public List<Capture> searchCaptures(AuthorizationId authorizationId) {
+        return findAuthorization(authorizationId).map(Authorization::capture).stream().toList();
     }
 
     private Optional<Authorization> findAuthorization(AuthorizationId authorizationId) {

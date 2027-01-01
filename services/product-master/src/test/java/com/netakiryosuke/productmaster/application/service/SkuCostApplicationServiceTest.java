@@ -22,21 +22,21 @@ class SkuCostApplicationServiceTest {
     private final SkuCostApplicationService skuCostApplicationService = new SkuCostApplicationService(skuCostRepository);
 
     @Test
-    @DisplayName("全SKUの出荷時点の版が揃う場合は一括取得して要求順に返す")
+    @DisplayName("全SKUの出荷時点の版が揃う場合は一括取得して指定順に返す")
     void lookupAllEffectiveCosts() {
         // Given
-        List<UUID> requested = List.of(firstSkuId, secondSkuId);
+        List<UUID> targetSkuIds = List.of(firstSkuId, secondSkuId);
         SkuCost first = cost(firstSkuId, FROM, null);
         SkuCost second = cost(secondSkuId, FROM, SHIPPED_AT.plusSeconds(1));
-        Mockito.when(skuCostRepository.findBySkuIdInAndEffectiveAt(requested, SHIPPED_AT))
+        Mockito.when(skuCostRepository.findBySkuIdInAndEffectiveAt(targetSkuIds, SHIPPED_AT))
                 .thenReturn(List.of(second, first));
 
         // When
-        List<SkuCost> result = skuCostApplicationService.lookupEffectiveCosts(requested.stream().map(SkuId::new).toList(), SHIPPED_AT);
+        List<SkuCost> result = skuCostApplicationService.lookupEffectiveCosts(targetSkuIds.stream().map(SkuId::new).toList(), SHIPPED_AT);
 
         // Then
         Assertions.assertThat(result).containsExactly(first, second);
-        Mockito.verify(skuCostRepository).findBySkuIdInAndEffectiveAt(requested, SHIPPED_AT);
+        Mockito.verify(skuCostRepository).findBySkuIdInAndEffectiveAt(targetSkuIds, SHIPPED_AT);
         Mockito.verifyNoMoreInteractions(skuCostRepository);
     }
 
@@ -44,14 +44,14 @@ class SkuCostApplicationServiceTest {
     @DisplayName("一部SKUの原価が欠損すれば補完や部分返却を行わない")
     void missingEffectiveCost() {
         // Given
-        List<UUID> requested = List.of(firstSkuId, secondSkuId);
-        Mockito.when(skuCostRepository.findBySkuIdInAndEffectiveAt(requested, SHIPPED_AT))
+        List<UUID> targetSkuIds = List.of(firstSkuId, secondSkuId);
+        Mockito.when(skuCostRepository.findBySkuIdInAndEffectiveAt(targetSkuIds, SHIPPED_AT))
                 .thenReturn(List.of(cost(firstSkuId, FROM, null)));
 
         // When・Then
-        Assertions.assertThatThrownBy(() -> skuCostApplicationService.lookupEffectiveCosts(requested.stream().map(SkuId::new).toList(), SHIPPED_AT))
+        Assertions.assertThatThrownBy(() -> skuCostApplicationService.lookupEffectiveCosts(targetSkuIds.stream().map(SkuId::new).toList(), SHIPPED_AT))
                 .isInstanceOf(ProductResourceNotFoundException.class);
-        Mockito.verify(skuCostRepository).findBySkuIdInAndEffectiveAt(requested, SHIPPED_AT);
+        Mockito.verify(skuCostRepository).findBySkuIdInAndEffectiveAt(targetSkuIds, SHIPPED_AT);
         Mockito.verifyNoMoreInteractions(skuCostRepository);
     }
 
@@ -59,13 +59,13 @@ class SkuCostApplicationServiceTest {
     @DisplayName("一SKUに有効版が複数あれば不整合として拒否する")
     void overlappingEffectiveCosts() {
         // Given
-        List<UUID> requested = List.of(firstSkuId);
-        Mockito.when(skuCostRepository.findBySkuIdInAndEffectiveAt(requested, SHIPPED_AT))
+        List<UUID> targetSkuIds = List.of(firstSkuId);
+        Mockito.when(skuCostRepository.findBySkuIdInAndEffectiveAt(targetSkuIds, SHIPPED_AT))
                 .thenReturn(List.of(cost(firstSkuId, FROM, null),
                         cost(firstSkuId, FROM.minusSeconds(1), null)));
 
         // When・Then
-        Assertions.assertThatThrownBy(() -> skuCostApplicationService.lookupEffectiveCosts(requested.stream().map(SkuId::new).toList(), SHIPPED_AT))
+        Assertions.assertThatThrownBy(() -> skuCostApplicationService.lookupEffectiveCosts(targetSkuIds.stream().map(SkuId::new).toList(), SHIPPED_AT))
                 .isInstanceOf(EffectiveSkuCostConflictException.class)
                 .hasMessage("Effective cost versions are inconsistent");
     }
@@ -74,15 +74,15 @@ class SkuCostApplicationServiceTest {
     @DisplayName("対象外SKUや終了境界の原価版を取得した場合も不整合として拒否する")
     void refusesUnexpectedCostVersion() {
         // Given
-        List<UUID> requested = List.of(firstSkuId);
-        Mockito.when(skuCostRepository.findBySkuIdInAndEffectiveAt(requested, SHIPPED_AT))
+        List<UUID> targetSkuIds = List.of(firstSkuId);
+        Mockito.when(skuCostRepository.findBySkuIdInAndEffectiveAt(targetSkuIds, SHIPPED_AT))
                 .thenReturn(List.of(cost(secondSkuId, FROM, null)),
                         List.of(cost(firstSkuId, FROM, SHIPPED_AT)));
 
         // When・Then
-        Assertions.assertThatThrownBy(() -> skuCostApplicationService.lookupEffectiveCosts(requested.stream().map(SkuId::new).toList(), SHIPPED_AT))
+        Assertions.assertThatThrownBy(() -> skuCostApplicationService.lookupEffectiveCosts(targetSkuIds.stream().map(SkuId::new).toList(), SHIPPED_AT))
                 .isInstanceOf(EffectiveSkuCostConflictException.class);
-        Assertions.assertThatThrownBy(() -> skuCostApplicationService.lookupEffectiveCosts(requested.stream().map(SkuId::new).toList(), SHIPPED_AT))
+        Assertions.assertThatThrownBy(() -> skuCostApplicationService.lookupEffectiveCosts(targetSkuIds.stream().map(SkuId::new).toList(), SHIPPED_AT))
                 .isInstanceOf(EffectiveSkuCostConflictException.class);
     }
 
@@ -92,13 +92,13 @@ class SkuCostApplicationServiceTest {
         // Given
         SkuCost first = cost(firstSkuId, FROM, null);
         SkuCost second = new SkuCost(first.id(), secondSkuId, 0, FROM, null, 0, FROM);
-        List<UUID> requested = List.of(firstSkuId, secondSkuId);
-        Mockito.when(skuCostRepository.findBySkuIdInAndEffectiveAt(requested, SHIPPED_AT))
+        List<UUID> targetSkuIds = List.of(firstSkuId, secondSkuId);
+        Mockito.when(skuCostRepository.findBySkuIdInAndEffectiveAt(targetSkuIds, SHIPPED_AT))
                 .thenReturn(List.of(first, second));
 
         // When・Then
         Assertions.assertThatThrownBy(() -> skuCostApplicationService.lookupEffectiveCosts(
-                requested.stream().map(SkuId::new).toList(), SHIPPED_AT))
+                targetSkuIds.stream().map(SkuId::new).toList(), SHIPPED_AT))
                 .isInstanceOf(EffectiveSkuCostConflictException.class);
     }
 
@@ -106,12 +106,12 @@ class SkuCostApplicationServiceTest {
     @DisplayName("一括照会は最大100件まで許容する")
     void acceptsMaximumBatchSize() {
         // Given
-        List<UUID> requested = IntStream.range(0, 100).mapToObj(index -> UUID.randomUUID()).toList();
-        List<SkuCost> costs = requested.stream().map(skuId -> cost(skuId, FROM, null)).toList();
-        Mockito.when(skuCostRepository.findBySkuIdInAndEffectiveAt(requested, SHIPPED_AT)).thenReturn(costs);
+        List<UUID> targetSkuIds = IntStream.range(0, 100).mapToObj(index -> UUID.randomUUID()).toList();
+        List<SkuCost> costs = targetSkuIds.stream().map(skuId -> cost(skuId, FROM, null)).toList();
+        Mockito.when(skuCostRepository.findBySkuIdInAndEffectiveAt(targetSkuIds, SHIPPED_AT)).thenReturn(costs);
 
         // When
-        List<SkuCost> result = skuCostApplicationService.lookupEffectiveCosts(requested.stream().map(SkuId::new).toList(), SHIPPED_AT);
+        List<SkuCost> result = skuCostApplicationService.lookupEffectiveCosts(targetSkuIds.stream().map(SkuId::new).toList(), SHIPPED_AT);
 
         // Then
         Assertions.assertThat(result).containsExactlyElementsOf(costs);
@@ -143,12 +143,12 @@ class SkuCostApplicationServiceTest {
     @DisplayName("永続化障害を原価欠損や競合に変換しない")
     void preservesRepositoryFailure() {
         // Given
-        List<UUID> requested = List.of(firstSkuId);
+        List<UUID> targetSkuIds = List.of(firstSkuId);
         IllegalStateException failure = new IllegalStateException("Stored cost version is invalid");
-        Mockito.when(skuCostRepository.findBySkuIdInAndEffectiveAt(requested, SHIPPED_AT)).thenThrow(failure);
+        Mockito.when(skuCostRepository.findBySkuIdInAndEffectiveAt(targetSkuIds, SHIPPED_AT)).thenThrow(failure);
 
         // When・Then
-        Assertions.assertThatThrownBy(() -> skuCostApplicationService.lookupEffectiveCosts(requested.stream().map(SkuId::new).toList(), SHIPPED_AT))
+        Assertions.assertThatThrownBy(() -> skuCostApplicationService.lookupEffectiveCosts(targetSkuIds.stream().map(SkuId::new).toList(), SHIPPED_AT))
                 .isSameAs(failure);
     }
 

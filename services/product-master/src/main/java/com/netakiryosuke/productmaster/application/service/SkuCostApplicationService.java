@@ -2,14 +2,14 @@ package com.netakiryosuke.productmaster.application.service;
 
 import com.netakiryosuke.productmaster.domain.entity.SkuCost;
 import com.netakiryosuke.productmaster.domain.repository.SkuCostRepository;
+import com.netakiryosuke.productmaster.domain.service.ConflictingEffectiveSkuCostsException;
+import com.netakiryosuke.productmaster.domain.service.MissingEffectiveSkuCostsException;
+import com.netakiryosuke.productmaster.domain.service.SkuCostDomainService;
 import com.netakiryosuke.productmaster.domain.valueobject.SkuId;
 import java.time.Instant;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
@@ -31,25 +31,18 @@ public class SkuCostApplicationService {
                 || skuIds.stream().anyMatch(Objects::isNull) || shipmentOccurredAt == null) {
             throw new IllegalArgumentException("Invalid effective cost lookup");
         }
-        List<UUID> requestedSkuIds = skuIds.stream().map(SkuId::value).toList();
-        Set<UUID> requestedSkuIdSet = new HashSet<>(requestedSkuIds);
-        if (requestedSkuIdSet.size() != requestedSkuIds.size()) {
+        List<UUID> targetSkuIds = skuIds.stream().map(SkuId::value).toList();
+        if (new HashSet<>(targetSkuIds).size() != targetSkuIds.size()) {
             throw new IllegalArgumentException("Duplicate SKU reference");
         }
 
-        List<SkuCost> effectiveCosts = skuCostRepository.findBySkuIdInAndEffectiveAt(requestedSkuIds, shipmentOccurredAt);
-        Map<UUID, SkuCost> effectiveCostsBySkuId = new HashMap<>();
-        Set<UUID> costVersionIds = new HashSet<>();
-        for (SkuCost skuCost : effectiveCosts) {
-            if (skuCost == null || !requestedSkuIdSet.contains(skuCost.skuId())
-                    || !skuCost.isEffectiveAt(shipmentOccurredAt) || !costVersionIds.add(skuCost.id())
-                    || effectiveCostsBySkuId.putIfAbsent(skuCost.skuId(), skuCost) != null) {
-                throw new EffectiveSkuCostConflictException();
-            }
+        List<SkuCost> effectiveCosts = skuCostRepository.findBySkuIdInAndEffectiveAt(targetSkuIds, shipmentOccurredAt);
+        try {
+            return SkuCostDomainService.requireCompleteEffectiveCosts(targetSkuIds, shipmentOccurredAt, effectiveCosts);
+        } catch (MissingEffectiveSkuCostsException exception) {
+            throw new ProductResourceNotFoundException(exception);
+        } catch (ConflictingEffectiveSkuCostsException exception) {
+            throw new EffectiveSkuCostConflictException(exception);
         }
-        if (effectiveCostsBySkuId.size() != requestedSkuIds.size()) {
-            throw new ProductResourceNotFoundException();
-        }
-        return requestedSkuIds.stream().map(effectiveCostsBySkuId::get).toList();
     }
 }

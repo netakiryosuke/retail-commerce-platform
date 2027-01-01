@@ -22,7 +22,7 @@ class JdbcMemberRepository implements MemberRepository {
 
     @Override
     public Optional<Member> findById(UUID id) {
-        return restore(memberDao.selectById(id), id);
+        return memberDao.selectById(id).flatMap(this::restore);
     }
 
     @Override
@@ -31,17 +31,17 @@ class JdbcMemberRepository implements MemberRepository {
                 || TransactionSynchronizationManager.isCurrentTransactionReadOnly()) {
             throw new IllegalStateException("会員のロックには書込みトランザクションが必要です");
         }
-        return restore(memberDao.selectByIdForUpdate(id), id);
+        return memberDao.selectByIdForUpdate(id).flatMap(this::restore);
     }
 
-    private Optional<Member> restore(Optional<MemberDao.MemberRow> selected, UUID id) {
-        return selected.flatMap(row -> consentDao.selectByMemberId(id)
+    private Optional<Member> restore(MemberDao.MemberRow row) {
+        return consentDao.selectByMemberId(row.id())
                 .<Member>map(consent -> switch (row.status()) {
                     case "PROVISIONAL" -> new Member.Provisional(row.id(), row.code(), row.version(), consent);
                     case "FULL" -> new Member.Full(row.id(), row.code(), row.version(), consent,
                             new Profile(row.name(), row.kana(), row.birthDate(), row.phone(), row.address(), row.gender()));
                     default -> throw new IllegalStateException("不明な会員状態です");
-                }));
+                });
     }
 
     @Override

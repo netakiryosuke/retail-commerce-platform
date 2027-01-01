@@ -1,0 +1,86 @@
+package com.netakiryosuke.productmaster.infrastructure.dao;
+
+import com.netakiryosuke.productmaster.domain.entity.TaxRate;
+import com.netakiryosuke.productmaster.domain.valueobject.SalesForm;
+import jakarta.validation.ConstraintViolationException;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public class TaxRateDao {
+    private final JdbcClient jdbcClient;
+
+    public TaxRateDao(JdbcClient jdbcClient) {
+        this.jdbcClient = jdbcClient;
+    }
+
+    public Optional<TaxRate> selectById(UUID taxRateId) {
+        return jdbcClient.sql("""
+                SELECT
+                    id,
+                    tax_classification_id,
+                    sales_form,
+                    rate_bps,
+                    effective_from,
+                    effective_to,
+                    version,
+                    updated_at
+                FROM product_master.tax_rates
+                WHERE id = :taxRateId
+                """)
+                .param("taxRateId", taxRateId)
+                .query(this::mapRate)
+                .optional();
+    }
+
+    public List<TaxRate> selectByTaxClassificationIdAndSalesForm(UUID taxClassificationId, SalesForm salesForm) {
+        return jdbcClient.sql("""
+                SELECT
+                    id,
+                    tax_classification_id,
+                    sales_form,
+                    rate_bps,
+                    effective_from,
+                    effective_to,
+                    version,
+                    updated_at
+                FROM product_master.tax_rates
+                WHERE tax_classification_id = :taxClassificationId
+                    AND sales_form = :salesForm
+                ORDER BY effective_from, id
+                """)
+                .param("taxClassificationId", taxClassificationId)
+                .param("salesForm", salesForm.name())
+                .query(this::mapRate)
+                .list();
+    }
+
+    private TaxRate mapRate(ResultSet resultSet, int rowNumber) throws SQLException {
+        try {
+            SalesForm salesForm = switch (resultSet.getString("sales_form")) {
+                case "DELIVERY" -> SalesForm.DELIVERY;
+                case "TAKEOUT" -> SalesForm.TAKEOUT;
+                case "DINE_IN" -> SalesForm.DINE_IN;
+                case null, default -> throw new IllegalArgumentException("Invalid stored sales form");
+            };
+            return new TaxRate(
+                    resultSet.getObject("id", UUID.class),
+                    resultSet.getObject("tax_classification_id", UUID.class),
+                    salesForm,
+                    resultSet.getObject("rate_bps", Integer.class),
+                    resultSet.getObject("effective_from", LocalDate.class),
+                    resultSet.getObject("effective_to", LocalDate.class),
+                    resultSet.getObject("version", Long.class),
+                    resultSet.getObject("updated_at", OffsetDateTime.class).toInstant());
+        } catch (IllegalArgumentException | ConstraintViolationException | NullPointerException exception) {
+            throw new IllegalStateException("Stored tax rate is invalid", exception);
+        }
+    }
+}

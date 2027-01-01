@@ -160,6 +160,41 @@ OrderReturnLineの各項目（全項目必須。整数は0〜9007199254740991、
 }
 ```
 
+### 202 正常例（他の取引、配賦確定済み・返金未確定）
+
+ポイント利用/付与対象外の商品を返品した場合の例。未確定の返金額はnull、確定した値引/使用pt/付与ptは0。
+
+```json
+{
+  "id": "11111111-1111-4111-8111-111111111111",
+  "orderId": "22222222-2222-4222-8222-222222222222",
+  "state": "REFUND_PENDING",
+  "lines": [
+    {
+      "originalLineId": "55555555-5555-4555-8555-555555555555",
+      "requestedQuantity": 1,
+      "approvedQuantity": 1,
+      "resellableQuantity": 1,
+      "lineId": "33333333-3333-4333-8333-333333333333",
+      "originalShipmentId": "44444444-4444-4444-8444-444444444444",
+      "allocatedGrossAmount": 1000,
+      "allocatedDiscountAmount": 0,
+      "allocatedChargeAmount": 1000,
+      "allocatedTaxAmount": 90,
+      "allocatedNetAmount": 910,
+      "allocatedUsedPoints": 0,
+      "allocatedEarnedPoints": 0
+    }
+  ],
+  "reason": "都合による返品",
+  "refundAmount": null,
+  "inventoryReturnState": "WAITING",
+  "version": 3,
+  "requestedAt": "2026-12-30T10:00:00Z",
+  "decidedAt": "2026-12-31T10:00:00Z"
+}
+```
+
 ### エラー例
 
 Content-Type: `application/problem+json`（[共通エラー契約](../PROBLEM_DETAILS.md)）

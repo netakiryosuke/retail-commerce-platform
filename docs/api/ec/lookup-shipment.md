@@ -72,7 +72,7 @@ ShipmentLineの各項目（全項目必須、整数は0〜9007199254740991。た
 | `grossAmount`, `pointDiscountAmount`, `chargeAmount` | 整数 | 固定税込額・値引・請求額 |
 | `taxAmount`, `netAmount`, `taxRateBps` | 整数 | 確定税額・税抜額・税率 |
 | `usedPoints`, `earnedPoints` | 整数 | 固定使用/付与pt、送料は0 |
-| `earnRuleVersion` | 文字列 / null | 保存済み採用版（1〜200文字）、非適用表現は別途確認 |
+| `earnRuleVersion` | 文字列 / null | 暫定schema。保存済み採用版（1〜200文字）、送料の非適用値/null許容は未承認、実装前に決定 |
 
 確定前のshippedAt/operationalDateはnull、linesは空配列。CAPTUREDとCONFIRMEDを区別し、既存amountsは税込商品総額・送料別の意味を維持する。
 
@@ -88,7 +88,7 @@ ShipmentLineの各項目（全項目必須、整数は0〜9007199254740991。た
 | 422 | 業務入力不正 |
 | 503 | 依存障害・結果不明 |
 
-### 200 正常例
+### 200 正常例（送料無料適用）
 
 ```json
 {
@@ -99,10 +99,10 @@ ShipmentLineの各項目（全項目必須、整数は0〜9007199254740991。た
   "amounts": {
     "grossAmount": 1000,
     "pointDiscountAmount": 100,
-    "shippingAmount": 300,
-    "chargeAmount": 1200,
-    "taxAmount": 109,
-    "netAmount": 1091,
+    "shippingAmount": 0,
+    "chargeAmount": 900,
+    "taxAmount": 81,
+    "netAmount": 819,
     "earnedPoints": 8
   },
   "operationalDate": "2026-12-29",
@@ -120,31 +120,12 @@ ShipmentLineの各項目（全項目必須、整数は0〜9007199254740991。た
       "grossAmount": 1000,
       "pointDiscountAmount": 100,
       "chargeAmount": 900,
-      "taxAmount": 82,
-      "netAmount": 818,
+      "taxAmount": 81,
+      "netAmount": 819,
       "taxRateBps": 1000,
       "usedPoints": 100,
       "earnedPoints": 8,
       "earnRuleVersion": "rule-1"
-    },
-    {
-      "lineId": "ffffffff-ffff-4fff-8fff-ffffffffffff",
-      "sourceOrderLineId": null,
-      "lineType": "SHIPPING",
-      "skuId": null,
-      "commonCategoryId": null,
-      "skuName": null,
-      "categoryName": null,
-      "quantity": 1,
-      "grossAmount": 300,
-      "pointDiscountAmount": 0,
-      "chargeAmount": 300,
-      "taxAmount": 27,
-      "netAmount": 273,
-      "taxRateBps": 1000,
-      "usedPoints": 0,
-      "earnedPoints": 0,
-      "earnRuleVersion": null
     }
   ]
 }

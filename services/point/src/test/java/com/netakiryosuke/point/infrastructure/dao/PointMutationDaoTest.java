@@ -49,7 +49,7 @@ class PointMutationDaoTest {
     @DisplayName("口座挿入が一行でなければ拒否する")
     void rejectsUnexpectedRowCount() {
         // Given
-        PointMutationRecord record = earned(PointAccount.empty(memberId));
+        PointMutationRecord record = PointMutationTestData.earned(PointAccount.empty(memberId));
         Mockito.when(jdbcClient.sql(Mockito.anyString())).thenReturn(statement);
         Mockito.when(statement.update()).thenReturn(0);
         // When・Then

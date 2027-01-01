@@ -44,7 +44,7 @@ class JdbcPointMutationRepositoryTest {
     void unchangedPeriodIsNotWritten() {
         // Given
         PointAccount before = PointAccount.empty(memberId).earn(10, PointMutationTestData.NOW).account();
-        PointMutationRecord record = earned(before);
+        PointMutationRecord record = PointMutationTestData.earned(before);
         Mockito.when(accountRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(before));
         Mockito.when(accountRepository.findById(memberId)).thenReturn(Optional.of(record.mutation().account()));
         // When
@@ -59,7 +59,7 @@ class JdbcPointMutationRepositoryTest {
     @DisplayName("口座スナップショットが異なれば書込み前に拒否する")
     void rejectsStaleAccount() {
         // Given
-        PointMutationRecord record = earned(PointAccount.empty(memberId));
+        PointMutationRecord record = PointMutationTestData.earned(PointAccount.empty(memberId));
         PointAccount current = PointAccount.empty(memberId).earn(5, PointMutationTestData.NOW).account();
         Mockito.when(accountRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(current));
         // When・Then
@@ -72,7 +72,7 @@ class JdbcPointMutationRepositoryTest {
     @DisplayName("口座挿入が一行でなければ後続書込みを行わない")
     void rejectsUnexpectedRowCount() {
         // Given
-        PointMutationRecord record = earned(PointAccount.empty(memberId));
+        PointMutationRecord record = PointMutationTestData.earned(PointAccount.empty(memberId));
         Mockito.when(accountRepository.findByIdForUpdate(memberId)).thenReturn(Optional.empty());
         Mockito.doThrow(new IllegalStateException("Unexpected point persistence row count"))
                 .when(pointMutationDao).insertAccount(record.mutation().before());

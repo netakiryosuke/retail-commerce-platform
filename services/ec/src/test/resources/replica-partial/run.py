@@ -13,6 +13,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[5]
 SOURCE = ROOT / "services/product-master"
 CATALOG = HERE.parent / "replica-contract"
+REPLICA_DDL = ROOT / "services/ec/replica-migrations/V1__create_product_replica_tables.sql"
 SUB_DB = "ec_subscriber_contract_fixture"
 SUB_OWNER = "ec_subscriber_fixture_owner"
 SUB_OPERATOR = "ec_subscriber_fixture_operator"
@@ -143,21 +144,16 @@ class Fixture:
             repl = "REPLICATION" if role == REPL else "NOREPLICATION"
             self.psql("postgres", ADMIN, f"CREATE ROLE {role} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE "
                       f"{repl} NOBYPASSRLS PASSWORD '{self.passwords[role]}';")
-        self.psql("postgres", ADMIN, f"CREATE DATABASE {SUB_DB} OWNER {SUB_OWNER};")
+        self.psql("postgres", ADMIN, f"CREATE DATABASE {SUB_DB} OWNER {ADMIN};")
         for db, marker in self.markers.items():
             self.psql("postgres", ADMIN, f"ALTER DATABASE {db} SET replica_contract.fixture_marker TO '{marker}';")
         self.psql(SUB_DB, ADMIN, f"REVOKE ALL ON DATABASE {SUB_DB} FROM PUBLIC; "
-                  f"GRANT CONNECT ON DATABASE {SUB_DB} TO {RUNTIME}, {SUB_OPERATOR}; "
+                  f"GRANT CONNECT ON DATABASE {SUB_DB} TO {SUB_OWNER}, {RUNTIME}, {SUB_OPERATOR}; "
                   "REVOKE ALL ON SCHEMA public FROM PUBLIC;")
-        marker = self.markers[SUB_DB]
-        self.psql(SUB_DB, SUB_OWNER, f"SET replica_contract.expected_marker='{marker}';\n"
-                  + (CATALOG / "subscriber-schema.sql").read_text())
+        self.psql(SUB_DB, ADMIN, f"CREATE SCHEMA product_master AUTHORIZATION {SUB_OWNER};")
+        self.verify_subscriber_ddl()
         self.catalog("product_master", owner, "source")
         self.catalog(SUB_DB, SUB_OWNER, "subscriber")
-        # The catalog fixture initially needs its DB owner. After schema verification,
-        # separate the DB owner from the replicated-table owner for the capability proof.
-        self.psql(SUB_DB, ADMIN, f"ALTER DATABASE {SUB_DB} OWNER TO {ADMIN}; "
-                  f"GRANT CONNECT ON DATABASE {SUB_DB} TO {SUB_OWNER};")
         require(self.psql(SUB_DB, ADMIN,
                   f"SELECT NOT has_database_privilege('{SUB_OWNER}', '{SUB_DB}', 'CREATE') "
                   f"AND (SELECT datdba = (SELECT oid FROM pg_roles WHERE rolname='{ADMIN}') "
@@ -208,6 +204,56 @@ class Fixture:
                 f"AND NOT subrunasowner AND subpasswordrequired FROM pg_subscription "
                 f"WHERE subname='{self.sub}';").stdout.strip() == "t",
                 "Unexpected subscription owner or security options")
+
+    def verify_subscriber_ddl(self):
+        ddl = REPLICA_DDL.read_text()
+        marker = self.markers[SUB_DB]
+        fixture_guard = f"""
+            DO $fixture_guard$
+            BEGIN
+                IF current_database() <> '{SUB_DB}'
+                    OR current_setting('replica_contract.fixture_marker', true) IS DISTINCT FROM '{marker}'
+                    OR NOT EXISTS (
+                        SELECT 1 FROM pg_database database
+                        INNER JOIN pg_db_role_setting setting ON setting.setdatabase = database.oid
+                        WHERE database.datname = current_database() AND setting.setrole = 0
+                            AND setting.setconfig @> ARRAY['replica_contract.fixture_marker={marker}']
+                    ) THEN
+                    RAISE EXCEPTION 'Subscriber DDL fixture identity mismatch';
+                END IF;
+            END;
+            $fixture_guard$;
+        """
+        def apply(user, expected_db=None, expected_owner=None, expected_error=None):
+            self.check_owner(SUB_DB)
+            settings = (f"SET ec_replica.expected_database='{expected_db}';" if expected_db else "")
+            settings += (f"SET ec_replica.expected_owner='{expected_owner}';" if expected_owner else "")
+            result = self.psql(SUB_DB, user, fixture_guard + settings + ddl, allow_failure=expected_error is not None)
+            if expected_error is not None:
+                require(result.returncode != 0 and expected_error in result.stderr,
+                        "Subscriber DDL failed to reject invalid prerequisites")
+
+        guard_error = "Subscriber replica owner or target prerequisites not satisfied"
+        count_sql = ("SELECT count(*) FROM pg_class relation JOIN pg_namespace namespace "
+                     "ON namespace.oid=relation.relnamespace WHERE namespace.nspname='product_master';")
+        apply(SUB_OWNER, expected_error=guard_error)
+        apply(SUB_OWNER, "wrong_fixture_database", SUB_OWNER, guard_error)
+        apply(SUB_OWNER, SUB_DB, RUNTIME, guard_error)
+        apply(RUNTIME, SUB_DB, RUNTIME, guard_error)
+        apply(ADMIN, SUB_DB, ADMIN, guard_error)
+        self.psql(SUB_DB, SUB_OWNER, f"GRANT USAGE ON SCHEMA product_master TO {RUNTIME};")
+        apply(SUB_OWNER, SUB_DB, SUB_OWNER, guard_error)
+        self.psql(SUB_DB, SUB_OWNER, f"REVOKE USAGE ON SCHEMA product_master FROM {RUNTIME};")
+        self.psql(SUB_DB, SUB_OWNER, f"ALTER DEFAULT PRIVILEGES IN SCHEMA product_master "
+                  f"GRANT SELECT ON TABLES TO {RUNTIME};")
+        apply(SUB_OWNER, SUB_DB, SUB_OWNER, "Unexpected subscriber replica table default privileges")
+        self.psql(SUB_DB, SUB_OWNER, f"ALTER DEFAULT PRIVILEGES IN SCHEMA product_master "
+                  f"REVOKE SELECT ON TABLES FROM {RUNTIME};")
+        require(self.psql(SUB_DB, ADMIN, count_sql).stdout.strip() == "0",
+                "Rejected DDL created replica relations")
+        apply(SUB_OWNER, SUB_DB, SUB_OWNER)
+        apply(SUB_OWNER, SUB_DB, SUB_OWNER, guard_error)
+        print("Standalone subscriber DDL: owner/target/ACL/rerun rejection, rollback and creation: PASS")
 
     def grant_replica_owner_set_role(self):
         self.psql(SUB_DB, ADMIN,

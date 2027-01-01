@@ -95,7 +95,7 @@ stateDiagram-v2
 
 - 取消とcaptureはAuthorizationをロック、現在状態・期限・未確定operationを照合。オーソリ結果PENDING中の新capture/voidは409（ECは結果確認して遅延成功を同じ取消キーでvoidする）。明確な取消成功、期限切れ（capture未実行確定）は精算なし。EXPIREDに対するvoidは未実行/取消不要の確定結果として返す。CLAIM済みCAPTURE_PENDINGは与信期限を超えても勝手に失敗扱いしない。captureは要求受理時にAUTHORIZEDと期限内を確認した一件のみ、元与信と同額（部分capture/金額変更/再オーソリ/分割出荷は対象外）。capture済みはvoid不可、返金の別操作。明確拒否で別キーのcaptureを無条件許可せず、デモ初期は運用へ。返品はcapture成功後のみ。 
 - 認証済みmerchant/operation/Idempotency-Keyの組と正規化入力digestを一意。元取引単位にも一意業務キーを設け、別Idempotency-Keyで同じ試行/元与信を再実行しない。異なる入力で同じキー又は業務IDを再利用すると409。論理取消/無効化があっても元capture/refundの履歴を消さない。
-- 模擬結果の再現：許可されたfixtureの固定結果と指定mock profile（通常成功/拒否/受理前接続失敗/確定後応答喪失/遅延確定等）を検証環境限定で設定する。商店一般APIに arbitrary outcome 指定を公開しない。受理後の明確な結果と effectiveAt を同一TXで固定・永続化。遅延時はPENDINGと初回予定を返し、GETは時刻と永続状態から実効結果を計算（副作用なし）、次回変更TXで期限/実効状態を再評価・確定履歴を保存。必要に応じmock HTTPアダプタ/テスト専用fault injectionでDB commit後の切断を再現、再送は同一operation・同一結果。未知状態から別の操作を勝手に成功扱いしない。実世界のPSP挙動そのものの保証ではない。レスポンスにはID・状態・金額・確定/期限時刻・許可された失敗コードのみ。ECジョブは既合意の#16、一方PSPに追加の常駐ジョブは不要。
+- 模擬結果の再現：許可されたfixtureの固定結果と指定mock profile（通常成功/拒否/受理前接続失敗/確定後応答喪失/遅延確定等）を検証環境限定で設定する。商店一般APIに arbitrary outcome 指定を公開しない。受理後の明確な結果と effectiveAt を同一TXで固定・永続化。遅延時はPENDINGと初回予定を返し、GETは時刻と永続状態から実効結果を計算（副作用なし）、次回変更TXで期限/実効状態を再評価・確定履歴を保存。必要に応じmock HTTPアダプタ/テスト専用fault injectionでDB commit後の切断を再現、再送は同一operation・同一結果。未知状態から別の操作を勝手に成功扱いしない。実世界のPSP挙動そのものの保証ではない。レスポンスには認可済みの取引ID・状態・金額・確定/期限時刻・許可された失敗コードのみ。#250 の追加候補（元支払手段ID・captureの実受付時刻、§5.1）も予定結果の非公開を維持する。ECジョブは既合意の#16、一方PSPに追加の常駐ジョブは不要。
 
 ## 3. 返金
 
@@ -242,6 +242,24 @@ Jakarta Bean Validation（@NotNull、@Min/@Max、@Pattern、@Valid等）と、Sp
 | 18 | GET | /refunds/{refundId} |
 
 一与信の取消は単一の子resource（名詞としてのvoid、一件のAuthorizationVoid）。capture/refundは外部の独自取引IDを照会する独立リソース。検索はmerchantReference/attemptId/authorizationId/refundReferenceのexactで最大1件、支払手段一覧のみPage。未実行保証がない404を最終失敗と誤解しない。
+
+### 5.1 認可済みレスポンスのDomain対応（#250 設計レビュー候補）
+
+対象はUC04〜06、UC08〜10、UC13〜15の既存レスポンスだけ。以下の2業務属性の追加と意図的な非公開項目の明示を提案する。承認前にPresentationを実装・変更しない。ApplicationService/Repositoryは引き続き既存Domainを返し、HTTPの変換はPresentationに限定する。業務ルール・UC署名・物理ERD・request・HTTPパス/ステータス・既存scope・商店/対象認可は変更しない。
+
+| 既存リソース・scope | Domain/ERDとの対応 | 提案 |
+|---|---|---|
+| PaymentMethod（作成：`psp.method.write`、検索・照会：`psp.method.read`） | `PaymentMethod.mockInstrumentCode` / `payment_methods.mock_instrument_code` は固定模擬fixture選択子。既存 `brand` / `lastFour` は同じfixtureの固定表示値 | 応答の `mockInstrumentCode` / `instrumentCode` は追加せず、既存のID・`customerId`・状態・模擬ブランド/末尾4桁・作成時刻を維持する。登録requestの `instrumentCode` は変更しない。 |
+| Authorization（作成：`psp.authorize`、検索・照会：`psp.authorization.read`） | `Authorization.paymentMethodId` / `authorizations.method_id` は受理時に固定した支払手段ID | 全状態で必須の `paymentMethodId`（canonical UUID、非NULL）を返し、応答喪失時の元試行・支払手段の照合を可能にする。与信requestの既存 `methodId` は変更しない。 |
+| Capture（作成：`psp.capture`、検索・照会：`psp.capture.read`） | `Capture.acceptedAt` は受理TXで固定した `psp_operations.created_at`（同じmerchant・CAPTURE・結果参照）に由来し、`captures.effective_at` ではない | 全状態で必須の `acceptedAt`（date-time、非NULL）を返す。受理時刻は再送・実効化で書き換えない。確定済みの場合は元の `completedAt` と区別し、`acceptedAt <= completedAt`。PENDING時は時刻として実受付だけを返し、`completedAt`・`failureCode` はNULL。 |
+
+固定fixture選択子をレスポンスから除外するのは、テスト環境の内部制御入力を通常の決済結果・支払手段表示契約に増やさないため。実装上、既存の模擬ブランド/末尾4桁とfixtureが一対一対応するため、fixture種別が推測不能になることを保証する秘匿ではない。推測不能な表示への変更はこの候補に含めない。既知の模擬fixtureが拒否用であっても、個別取引の内部予定結果・確定予定時刻・予定期限・将来失敗コード・fault profileは公開しない。
+
+元支払手段IDは当該与信の業務参照であり、返却しても支払手段自体の読取権限や他商店のリソース参照権限は得られない。Authorizationの内部 `merchantId`（サーバー側認可主体）・内部楽観版（既存の操作はID/冪等キーで排他し外部If-Match契約なし）、`AuthorizationDecision`（予定outcome/effectiveAt/plannedExpiresAt等）、子 `authorizationVoid` / `capture` をそのまま返さない。現在の公開状態と確定済み時刻/許可された失敗コードだけを使う。与信PENDING中の `authorizedAt`・`expiresAt`・`failureCode` はNULLであり、予定結果や予定期限を埋めない。取消結果・capture結果・支払手段詳細の別resourceは既存scope（`psp.authorization.read`、`psp.capture.read`、`psp.method.read`）・対象認可に従い、与信応答に子取引を埋め込んで権限を迂回しない。captureの内部 `OperationDecision` も非公開。元IDを返すことと別resource全体の公開を区別する。
+
+共通でPAN/CVC・実カード情報を受け付けず保存/返却しない。生確認token（UC19の既存発行応答以外）・token digest・冪等key/ハッシュ・認証資格情報・内部操作記録/監査主体・他商店の情報を返さない。JSONの応答型をDomainそのままにできない理由はこの秘密情報・操作別認可の境界であり、画面の都合ではない。認可済み属性のみを明示したPresentation表現を用いる。既存の画面用投影をApplicationService/Repositoryに新設しない。
+
+検証候補：作成・単一照会・exact検索で同一ID/受理時刻を返し、PENDING→確定・冪等再送・期限跨ぎの遅延確定で値が不変。PENDINGで予定結果/時刻/失敗コードを露出しない。別scope、別商店、未認証、非公開フィールドのJSON出力を負例で確認する。Markdown/OpenAPIの全該当応答を同期する。
 
 ## 6. 受入
 

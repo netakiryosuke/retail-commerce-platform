@@ -57,7 +57,7 @@ Member 集約が状態遷移・必須値・同意・資格の規則を守る。A
 
 ## 3. API と権限の候補
 
-パスは会員 API 配下。C は顧客 Realm、S はスタッフ Realm、M は機械用の許可済み issuer と client credentials 専用クライアント。M の Realm 配置は未決定。各行の audience と権限の両方を要求する。
+パスは会員 API 配下。C は顧客 Realm、S はスタッフ Realm、M は `m2m` Realm の許可済み issuer と用途別 Client Credentials 専用クライアント。[M2M 共通認証契約](ARCHITECTURE.md#m2m-共通認証契約284)（#284）に従う。各行の audience と権限の両方を要求する。
 
 | 主体 / audience | メソッド・パス | 必要な権限と制約 |
 | --- | --- | --- |
@@ -83,7 +83,7 @@ EC は自 API 向け顧客トークンを検証してから、自身の機械資
 - [Next.js のサーバー境界](https://nextjs.org/docs/app/guides/authentication)で OAuth callback と API 呼出しを server-only に閉じる。session callback は表示用の最小値だけを明示変換する。ブラウザ JS、RSC の props、HTML、URL、ログ、解析ツールにトークンを返さない。個人応答は共有キャッシュ禁止。変更系は POST 等に限定し、Origin・CSRF 対策と Server Action ごとの認可を行う。利用者指定の送信 URL は受けない。
 - [更新競合](https://authjs.dev/guides/refresh-token-rotation)にはセッション単位の排他・世代比較を用いる。先行1件だけが期限直前に更新し、後続は保存済みの新世代を再読込する。新 refresh token への置換は一括で行う。失効、再利用、応答喪失で消費済みか不明なら古い値で再送せずセッションを閉じる。更新中のログアウト後は世代不一致で保存を拒否する。業務 POST の自動再送は禁止。
 - アプリログアウトはストア失効と Cookie 削除を先に完了する。Realm の SSO は別に存在するため、通常は続けて [Keycloak のログアウト](https://www.keycloak.org/securing-apps/oidc-layers)へ誘導する（登録済み戻り先と client_id、トークンを URL に載せない）。失敗時は SSO が残る旨を表示し、次回は再認証を要求する。Realm 側からは署名・宛先・イベント・再送を検証した [Back-Channel Logout](https://openid.net/specs/openid-connect-backchannel-1_0.html) で宛先 client・issuer 内の該当 sid を失効する。sub もあれば一致を要求し、sub のみならその主体の全セッションを失効する。両方欠落は拒否する。退会は全端末を対象とする。
-- BFF → Spring では利用者の対象 API 用 access token のみを Bearer で渡す。Auth.js JWT、ID token、別 API 用 token を拒否する。複数 audience が必要なら許可した API ごとに scope と client を限定し、M2M と混在させない。匿名商品閲覧は公開品読取専用とする。
+- BFF → Spring では利用者の対象 API 用 access token のみを Bearer で渡す。Auth.js JWT、ID token、別 API 用 token を拒否する。複数 API を利用する場合も対象 API ごとの token を分離し、混合 audience や M2M との混在を認めない。EC 管理 BFF の複数 API 用 token 取得・保管は #63 で確定する。匿名商品閲覧は公開品読取専用とする。
 - [公開 hostname](https://www.keycloak.org/server/hostname) を HTTPS で固定し、issuer は Realm ごとの公開 URL と文字列一致させる。内部でも同一名・証明書で Discovery と JWKS に到達させる案。内部専用 URI を使う場合も信頼済み設定で固定し、Discovery の issuer と JWT の iss は公開値のまま。[Spring Resource Server](https://docs.spring.io/spring-security/reference/servlet/oauth2/resource-server/jwt.html) で署名・許可アルゴリズム、iss、aud、exp、nbf、トークン種別、許可 client・scope を毎回検証し、鍵更新後も検証不能なら拒否する。未検証の iss や鍵 URL から接続先を生成しない。
 - 署名が正しい期限内 JWT でも退会済み・無効化済みの可能性がある。顧客の保護操作では有効な IdP セッションと現在の会員状態を確認する。失効の即時反映が必要な操作は [introspection](https://www.keycloak.org/securing-apps/oidc-layers) と会員の正本照会を併用し、JWT の資格情報だけで許可しない。スタッフの機微操作も現行権限と MFA を再確認する。保護操作の可否を Spring の Application Service でも判定し、古い肯定キャッシュを使わない。
 - [公開入口](https://www.keycloak.org/server/reverseproxy)は Web と対象 Realm の必要な OIDC・ログイン・確認リンク経路だけを許可する。Admin Console、Admin REST、master、管理ポート、監視経路、全 Spring への外部直接通信を拒否する。管理 hostname の設定だけに依存しない。IdP 管理用資格は私設経路の専用アダプターで照会用と無効化用を分離し、Web に配らない。
@@ -154,4 +154,4 @@ EC は自 API 向け顧客トークンを検証してから、自身の機械資
 
 **後続依存** — F・F2 では会員側のマスク・利用停止と旧取引を識別できる連携契約を先行し、未実装の相手はモックで試す。公開前に #17 のポイント精算、#18 の退会後返品・証憑照会窓口と取引 PII 保持・消去方針を接続し、実サービス間で再検証する。法令上の具体的な保存期間はここでは定めない。
 
-**未決事項** — 本人確認案件の有効期限・窓口での追加確認、生年月日訂正手順、監査・拒否記録・バックアップの保持期限は運用設計で詰める。パスワード再認証を証明するフローと claim、Auth.js の採用版、共有セッションストアの要否・方式、M2M の Realm 配置と IdP 権限は技術検証と PO 確認後に判断する。
+**未決事項** — 本人確認案件の有効期限・窓口での追加確認、生年月日訂正手順、監査・拒否記録・バックアップの保持期限は運用設計で詰める。パスワード再認証を証明するフローと claim、Auth.js の採用版、共有セッションストアの要否・方式、会員連携固有の用途別 M2M client ID と IdP 権限は技術検証と PO 確認後に判断する。M2M Realm 配置・共通検証・失効方針は #284 で確定済み。

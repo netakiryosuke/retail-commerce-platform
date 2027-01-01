@@ -58,15 +58,31 @@ flowchart LR
 
 ## 認証と認可
 
-Keycloak の顧客 Realm とスタッフ Realm を分離し、OAuth 2.0 / OIDC を使う。各 BFF は Auth.js の JWT Session を暗号化した HttpOnly Cookie で扱い、access token と refresh token をブラウザ JS や画面用セッション情報に渡さない。
+同一 Keycloak の顧客 Realm、スタッフ Realm、機械専用 `m2m` Realm を分離し、OAuth 2.0 / OIDC を使う。各 BFF は Auth.js の JWT Session を暗号化した HttpOnly Cookie で扱い、access token と refresh token をブラウザ JS や画面用セッション情報に渡さない。
 
 | 経路 | 認証と制約 |
 | --- | --- |
 | BFF → Spring | 対象 API 向けの Keycloak 利用者 access token を Bearer で送る。Auth.js JWT と ID token は API で受け付けない。管理操作と顧客操作の権限を分離 |
 | 匿名の商品閲覧 | 公開商品読み取り専用のサービス権限に限定 |
-| Spring → Spring | Client Credentials によるサービスごとの機械 ID。許可した操作だけを付与し、利用者用の audience・権限と分離 |
+| Spring → Spring | `m2m` Realm の Client Credentials 専用 confidential client を接続用途別に分離。対象 API の単一 audience と完全一致 scope を付与し、利用者用の資格と分離 |
 
 各 Spring API はリクエストごとに[署名・発行元・audience・期限](https://docs.spring.io/spring-security/reference/servlet/oauth2/resource-server/jwt.html)と権限を検証する。内部通信でも対象注文の所有者や操作可能な状態を確認する。呼出元が本人確認・認可を経て導いた会員 ID のみを業務入力として扱い、受信側でも呼出元の権限を検証する。
+
+### M2M 共通認証契約（#284）
+
+[PO 合意](https://github.com/netakiryosuke/retail-commerce-platform/issues/284#issuecomment-8278101535) に基づく。接続用途ごとに confidential client を設け、Client Credentials（サービスアカウント）のみを許可する。ユーザー用 grant、ユーザー代理、token exchange は許可しない。公開入口から `m2m` Realm へのアクセスを許可しない。
+
+| 接続用途 | client | audience（単一） | 操作権限 |
+|---|---|---|---|
+| EC backend → 模擬PSP | `ec-psp` | `psp-api` | [既存 PSP scope](PSP_M2M_SECURITY_PROPOSAL.md#3-既存scope変更しない) |
+| 基幹 backend → 商品原価 | `core-product-cost` | `product-internal` | `core.cost.read`（UC31のみ） |
+
+- 各 API は信頼済み環境設定で issuer（`m2m` Realm）、RS256、JWKS を固定し、署名、iss、exp、nbf（存在時）、access token 種別、対象 API の単一 audience（余分な値を含まない）、署名済み `azp` と `sub` の登録組を毎要求検証する。未設定・欠落・不正型・検証不能・他 issuer/client/subject/audience、ユーザー token、ID token、Auth.js JWT は拒否。未検証 token の値から接続先や鍵 URL を選択しない。
+- 受信 API の固定 allowlist に登録した (issuer, client ID, service-account subject) の組とその用途・許可 scope を照合する。署名済み `scope` claim を空白区切りの完全一致で扱い、要求操作の scope 欠落、用途外 scope、role による代用、接頭辞・wildcard による権限昇格を拒否する。業務側は既存の Method Security と対象・状態の認可も維持する。
+- M2M access token の寿命は最大5分。機械主体のログイン session/MFA はなく、PSP・商品原価を含め、毎要求の introspection や現在権限の IdP 照会は行わない。停止・権限剥奪前に発行された token が通常時に有効であり得るのは最大 TTL まで。緊急時には受信 API の該当 allowlist 登録を失効させ、既発行 token も拒否する（全稼働インスタンスに反映して確認）。他用途や利用者の資格に影響を広げない。
+- issuer の実 URL、サービスアカウントの実 sub、secret と登録設定は環境で管理し、文書・ログに実値や秘密を置かない。実 Keycloak の発行結果で token 種別、claim 型・値、単一 audience、scope mapper、寿命、鍵 rotation を確認し、正例・誤 issuer/client/audience/subject/scope/種別/期限、撤回後 TTL と緊急 allowlist 失効の負例を検証してから有効化する。その他の接続用途の具体的 client ID 等は個別設計で確定する。
+
+スタッフの機微操作はこの M2M 失効方針の対象外。既存の現行権限・MFA 確認を Security Filter で完了してから ApplicationService/業務 TX へ進める。EC 管理 BFF は staff Realm の専用 client `admin` を使用し、`member-admin` は流用しない。商品 API の対象 audience と操作 role は [商品詳細設計](PRODUCT_API_ERD_USECASES.md) に従う。商品・在庫・EC 複数 API 用の token 取得・保管は #63 で確定し、混合 audience や汎用 proxy は使わない。
 
 顧客は Keycloak 登録・本人認証後、自分の仮登録または直接本登録を行う。会員 API は検証済みトークンから主体を取得し、入力された subject を信用しない。会員 DB の別テーブルで issuer と subject の組に一意制約を置き、内部 memberId（独自 UUID）に対応付ける。単一 Realm なら issuer は設定で固定できる。会員作成と紐付けは同一 DB トランザクションで行い、Application の Port を介して解決し、Member ドメインモデルに認証 ID を持ち込まない。
 

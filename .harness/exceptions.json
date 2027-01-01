@@ -2160,6 +2160,42 @@
       "approvedAt": "2027-01-01T08:57:04Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/281#issuecomment-8277443937",
       "reason": "#215 PO指摘によるMemberRestControllerへの改名。#257で承認済みの本人照会HTTP表現と現在認可済みIdPメールの最小presentation投影を維持し、#250で再評価する。#281承認済み実測指紋のみ。"
+    },
+    {
+      "module": "services/member",
+      "ruleId": "java.exception-cause",
+      "file": "src/main/java/com/netakiryosuke/member/configuration/CustomerIssuerProperties.java",
+      "target": "com.netakiryosuke.member.configuration.CustomerIssuerProperties#CustomerIssuerProperties(java.lang.String) @ THROW",
+      "fingerprint": "15854a939bcf152a7df63a8a81ea655b1a21170a73d81ef999ae9450093b5af7",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T10:09:10Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/287#issuecomment-8278621004",
+      "reason": "#215/#287 issuer設定値をURI解析例外のcause経由で漏らさない固定例外変換。 PO承認済み実測指紋のみ。"
+    },
+    {
+      "module": "services/member",
+      "ruleId": "java.exception-cause",
+      "file": "src/main/java/com/netakiryosuke/member/security/KeycloakCustomerIdentityProvider.java",
+      "target": "com.netakiryosuke.member.security.KeycloakCustomerIdentityProvider#verify(org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken) @ THROW",
+      "fingerprint": "6c0bd68431934d8c11369f4265a1ab2a708b30d315de0ca4307281c420863503",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T10:09:10Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/287#issuecomment-8278621004",
+      "reason": "#215/#287 IdP通信・応答例外のcause経由で生応答/認証機密値を漏らさない固定503例外変換。 PO承認済み実測指紋のみ。"
+    },
+    {
+      "module": "services/member",
+      "ruleId": "java.exception-cause",
+      "file": "src/main/java/com/netakiryosuke/member/security/KeycloakCustomerIdentityProvider.java",
+      "target": "com.netakiryosuke.member.security.KeycloakCustomerIdentityProvider#verify(org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken) @ THROW",
+      "fingerprint": "72a8fbc271fb7f7cdbb6d7789c675a0b47dfe3ba6a50f90f30f954259ccc679f",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T10:09:10Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/287#issuecomment-8278621004",
+      "reason": "#215/#287 IdP確認済み主体/メールの不整合時、入力のPIIをcause経由で漏らさない固定503例外変換。 PO承認済み実測指紋のみ。"
     }
   ]
 }

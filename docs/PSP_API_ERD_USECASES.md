@@ -223,7 +223,7 @@ Jakarta Bean Validation（@NotNull、@Min/@Max、@Pattern、@Valid等）と、Sp
 
 ## 5. 手段別API
 
-[API一覧](api/psp/README.md) を参照。Private mock-psp、EC backend M2Mのみ。正規認証audience/merchant、支払手段、authorize、void、capture、refund、read等の権限を分離。EC BFFや顧客ブラウザから直接接続なし。状態変更はIdempotency-Key、JSON、成功201/Location（作成）、GET200、論理無効化204。正常な決済拒否は取引記録として作成し業務状態で返す（HTTP認証・不正入力とは区別）。一時PENDINGも作成されたリソースとIDを返す。構文400、認証401、権限403、対象404（未観測/秘匿）、業務競合409、入力422、依存障害503。同じキーで初回の確定結果/同じLocation、GETで現在状態。
+[API一覧](api/psp/README.md) を参照。Private mock-psp、EC backend M2Mのみ。#284 の [M2M 共通認証契約](ARCHITECTURE.md#m2m-共通認証契約284) と [PSP 商店境界](PSP_M2M_SECURITY_PROPOSAL.md) に従い、`m2m` Realm の `ec-psp`、単一 audience `psp-api`、署名済み azp/sub の登録組、完全一致操作 scope を検証する。認証済み主体からサーバー側設定で単一merchantを固定し、リクエストから選択させない。最大5分の短命 access token と緊急 allowlist 失効を用い、毎要求の introspection は行わない。支払手段、authorize、void、capture、refund、read等の権限を分離。EC BFFや顧客ブラウザから直接接続なし。状態変更はIdempotency-Key、JSON、成功201/Location（作成）、GET200、論理無効化204。正常な決済拒否は取引記録として作成し業務状態で返す（HTTP認証・不正入力とは区別）。一時PENDINGも作成されたリソースとIDを返す。構文400、認証401、権限403、対象404（未観測/秘匿）、業務競合409、入力422、依存障害503。同じキーで初回の確定結果/同じLocation、GETで現在状態。
 
 | UC | Method | Resource |
 |---|---|---|

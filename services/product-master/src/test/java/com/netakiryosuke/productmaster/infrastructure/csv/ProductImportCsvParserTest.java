@@ -65,9 +65,17 @@ class ProductImportCsvParserTest {
     @DisplayName("引用内改行とCcは構文ではなく型付けエラーになり論理行番号だけを返す")
     void rejectsControlCellsWithoutPartialTypedRows() throws IOException, NoSuchAlgorithmException {
         // Given
-        String multiline = ROW.replace("商品", "\"secret\r\nname\npart\"").replace("2000", "-1");
+        String multiline = ROW.replace("商品", """
+                "secret\r
+                name
+                part"\
+                """).replace("2000", "-1");
         String tab = ROW.replace(",Blue,S,", ",Blue,\"secret\tvalue\",");
         String missing = ROW.replace("CREATE,0001,", "CREATE,,");
+        String rejectedText = """
+                name
+                part\
+                """;
         byte[] bytes = (HEADER + "\n" + multiline + "\n" + ROW + "\n" + tab + "\n" + missing)
                 .getBytes(StandardCharsets.UTF_8);
 
@@ -84,8 +92,8 @@ class ProductImportCsvParserTest {
                 new RowError(2, "product_name", Reason.INVALID_TEXT),
                 new RowError(4, "size", Reason.INVALID_TEXT),
                 new RowError(5, "product_code", Reason.REQUIRED));
-        Assertions.assertThat(result.typedRows().toString()).doesNotContain("secret", "name\npart");
-        Assertions.assertThat(result.toString()).doesNotContain("secret", "name\npart");
+        Assertions.assertThat(result.typedRows().toString()).doesNotContain("secret", rejectedText);
+        Assertions.assertThat(result.toString()).doesNotContain("secret", rejectedText);
     }
 
     @Test

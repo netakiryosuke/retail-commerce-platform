@@ -72,3 +72,7 @@ wait_for_health 503 '{"status":"DOWN"}'
 docker compose up -d --wait --wait-timeout 180 db
 wait_for_health 200 '{"status":"UP"}'
 check_database
+
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+  bash persistence-smoke.sh
+fi

@@ -14,7 +14,6 @@ final class PostgresTimestamp {
     }
 
     static void requirePrecision(Instant instant) {
-        // TIMESTAMPTZのマイクロ秒境界で保存値が丸められることを防ぐ。
         if (instant.getNano() % 1000 != 0) {
             throw new IllegalArgumentException("Timestamp must have microsecond precision");
         }

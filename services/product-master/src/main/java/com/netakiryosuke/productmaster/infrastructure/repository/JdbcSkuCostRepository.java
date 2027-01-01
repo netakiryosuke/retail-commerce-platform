@@ -44,7 +44,6 @@ public class JdbcSkuCostRepository implements SkuCostRepository {
         if (lockedIds.isEmpty()) {
             throw new IllegalArgumentException("SKU not found");
         }
-        // READ COMMITTEDの別文で、競合TXのコミット結果を取り込んでから比較する。
         return jdbcTemplate.query("""
                 SELECT id, sku_id, unit_cost_yen, effective_from, effective_to, version, updated_at
                 FROM product_master.sku_costs

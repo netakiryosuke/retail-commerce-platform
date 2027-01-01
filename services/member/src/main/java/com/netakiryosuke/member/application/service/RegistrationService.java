@@ -1,5 +1,6 @@
 package com.netakiryosuke.member.application.service;
 
+import com.github.f4b6a3.uuid.UuidCreator;
 import com.netakiryosuke.member.domain.entity.Member;
 import com.netakiryosuke.member.domain.entity.MemberIdentityLink;
 import com.netakiryosuke.member.domain.exception.MemberCodeConflictException;
@@ -47,17 +48,10 @@ public class RegistrationService {
         return new Consent(consent.termsVersion(), acceptedAt, consent.newsletter(), consent.directMail());
     }
 
-    private static UUID newMemberId(Instant registeredAt) {
-        // RFC 9562 §5.7。v4の乱数から上位側の12ビットとvariantを含む下位側を再利用する。
-        UUID random = UUID.randomUUID();
-        long mostSignificantBits = (registeredAt.toEpochMilli() << 16) | 0x7000L | (random.getMostSignificantBits() & 0xfffL);
-        return new UUID(mostSignificantBits, random.getLeastSignificantBits());
-    }
-
     private Member register(AuthenticatedIdentity identity, Instant registeredAt,
                             BiFunction<UUID, UUID, Member> factory) {
         Objects.requireNonNull(identity);
-        UUID memberId = newMemberId(registeredAt);
+        UUID memberId = UuidCreator.getTimeOrderedEpoch(registeredAt);
         for (int attempt = 1; ; attempt++) {
             Member savedMember;
             try {

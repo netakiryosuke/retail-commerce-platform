@@ -11,7 +11,8 @@ import com.netakiryosuke.member.security.AuthenticatedIdentity;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.UUID;
@@ -22,7 +23,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 class RegistrationServiceTest {
-    private final Clock clock = Clock.fixed(Instant.parse("2026-12-31T12:34:56.123456Z"), ZoneOffset.UTC);
+    private final Clock clock = Clock.fixed(Instant.parse("2026-12-31T12:34:56.123456789Z"), ZoneId.of("Asia/Tokyo"));
     private final MemberRepository memberRepository = Mockito.mock(MemberRepository.class);
     private final MemberIdentityLinkRepository memberIdentityLinkRepository =
             Mockito.mock(MemberIdentityLinkRepository.class);
@@ -37,7 +38,7 @@ class RegistrationServiceTest {
         Assertions.assertThat(result.id().variant()).isEqualTo(2);
         Assertions.assertThat(result.code().version()).isEqualTo(4);
         Consent accepted = result.registrationConsent();
-        Assertions.assertThat(accepted.acceptedAt()).isEqualTo(clock.instant());
+        Assertions.assertThat(accepted.acceptedAt()).isEqualTo(clock.instant().truncatedTo(ChronoUnit.MICROS));
         Assertions.assertThat(result.id().getMostSignificantBits() >>> 16).isEqualTo(accepted.acceptedAt().toEpochMilli());
         Assertions.assertThat(accepted.termsVersion()).isEqualTo(consent.termsVersion());
         Assertions.assertThat(accepted.newsletter()).isEqualTo(consent.newsletter());

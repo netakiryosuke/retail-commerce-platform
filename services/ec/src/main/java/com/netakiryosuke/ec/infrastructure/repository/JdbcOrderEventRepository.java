@@ -33,7 +33,6 @@ public class JdbcOrderEventRepository implements OrderEventRepository {
             appendLocked(event, payload);
             return true;
         } catch (DataAccessException exception) {
-            // DB由来の例外に生イベントやSQLの値が入るため、結果だけを安全なTX失敗境界へ渡す。
             return false;
         }
     }

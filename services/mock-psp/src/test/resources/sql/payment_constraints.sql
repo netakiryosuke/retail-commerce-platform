@@ -104,17 +104,20 @@ BEGIN
     EXCEPTION WHEN foreign_key_violation THEN NULL;
     END;
     BEGIN
-        UPDATE mock_psp.refunds SET amount = 0;
+        UPDATE mock_psp.refunds SET amount = 0
+        WHERE id = '0195f8ab-1234-7000-8000-000000000006';
         RAISE EXCEPTION 'Zero refund amount was accepted';
     EXCEPTION WHEN check_violation THEN NULL;
     END;
     BEGIN
-        UPDATE mock_psp.refunds SET amount = 9007199254740992;
+        UPDATE mock_psp.refunds SET amount = 9007199254740992
+        WHERE id = '0195f8ab-1234-7000-8000-000000000006';
         RAISE EXCEPTION 'Over-limit refund amount was accepted';
     EXCEPTION WHEN check_violation THEN NULL;
     END;
     BEGIN
-        UPDATE mock_psp.refunds SET currency = 'USD';
+        UPDATE mock_psp.refunds SET currency = 'USD'
+        WHERE id = '0195f8ab-1234-7000-8000-000000000006';
         RAISE EXCEPTION 'Non-JPY refund currency was accepted';
     EXCEPTION WHEN check_violation THEN NULL;
     END;

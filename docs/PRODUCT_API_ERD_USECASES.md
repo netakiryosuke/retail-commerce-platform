@@ -113,6 +113,12 @@ flowchart LR
 | 32 | 同上 | SkuCost register(SkuCost skuCost, IdempotencyKey idempotencyKey) | 税抜整数円、期間重複拒否 |
 | 33 | 同上 | SkuCost updateFuture(SkuCost skuCost, long expectedVersion, IdempotencyKey idempotencyKey) | 将来版のみ、採用済み版不変 |
 
+### SKUのDomain対応とHTTP表現（#250）
+
+SKUレスポンスは `Sku` の全業務属性を返し、単体・Product内の埋込みとも所属 `productId` を必須とする。既存の `standardPriceYen` / `standardPriceType` は Domain `StandardPrice(yen,type)` と同じ `standardPrice` オブジェクトに統一。商品登録時の初期SKUと子SKU追加にもこのVOを使用し、ID・親商品ID・状態・版・時刻はサーバー確定のため入力に含めない。子SKUのMerge Patchでは `standardPrice` の `yen/type` を省略時は保持し、明示的null・空オブジェクトは禁止。許可された子属性だけを現Domain候補に反映し、既存のBean Validation・所属・版・親ロック・冪等性を維持。`jan/color/size` の明示nullは従来どおり。Product自体のPATCHでSKUを一括置換しない。
+
+この契約は未実装のHTTP表現のみ。SKU原価の秘匿・用途別権限、実DBの価格2列、CSV標準列・論理レプリケーションは変更しない。EC管理BFF・在庫SKU所属照会等の後続利用側は承認後の新契約で実装する。
+
 Product登録のHTTP bodyにクライアント由来ID/版/監査時刻を含めない。Controllerは登録候補からDomain生成に必要な値へmappingし、サーバーがID/時刻を割当（Domain invariantを守る）。同様に他Aggregateでサーバー管理の項目はAPI inputに持たせない。PATCHはapplication/merge-patch+json、商品SKU配列全体を置き換えるPATCHは不可。SKUの追加・変更・廃止はProductの子URIに対する操作として同じ集約ロックで排他。PATCH/DELETEのIf-Matchは対象SKU自身の版、Product.versionも更新。POST追加はproduct親のロック・状態確認と冪等キーで排他。参照変更と有効状態の再確認は同じ短いTX。原価APIにはProduct DTOや顧客向け情報を混在させない。ProductのGETでSKUを埋込み取得する。在庫基盤のSKU登録（#118）に限り、専用M2M権限 inventory.product.read を子SKUのGETに付与して productId/skuIdの存在と所属を確認する。原価・その他マスタ検索/変更は許可せず、在庫で保持するのはSKU IDのみ。SKUの子GETは、POSTのLocation解決・単一SKU管理時のETag取得のために提供する（独立のSKU集約/別の上位コレクションは作らない）。
 
 ## 3. HTTP API定義

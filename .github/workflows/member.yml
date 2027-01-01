@@ -145,15 +145,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      - name: Reject cancelled workflow
+        if: ${{ cancelled() }}
+        run: exit 1
       - name: Require all Spring checks
         env:
           DISCOVER_RESULT: ${{ needs.discover.result }}
           VERIFY_RESULT: ${{ needs.verify.result }}
           TARGETS: ${{ needs.discover.outputs.targets }}
           HAS_TARGETS: ${{ needs.discover.outputs.has_targets }}
-          WORKFLOW_CANCELLED: ${{ cancelled() }}
         run: |
-          test "$WORKFLOW_CANCELLED" = false
           test "$DISCOVER_RESULT" = success
           count=$(jq -er 'if type == "array" and all(.[]; . == "member" or . == "product-master" or . == "inventory" or . == "ec" or . == "mock-psp" or . == "point" or . == "core") and length == (unique | length) then length else error("Invalid targets") end' <<< "$TARGETS")
           if (( count == 0 )); then

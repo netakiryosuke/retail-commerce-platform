@@ -8,7 +8,7 @@ import { test } from 'node:test';
 const source = readFileSync(new URL('./ci-targets.mjs', import.meta.url), 'utf8');
 const workflow = readFileSync(new URL('./workflows/member.yml', import.meta.url), 'utf8');
 const select = workflow.split('        run: |\n')[1].split('\n\n  verify:')[0].split('\n').map(l => l.slice(10)).join('\n');
-const gate = workflow.split('          WORKFLOW_CANCELLED:')[1].split('        run: |\n')[1].split('\n').map(l => l.slice(10)).join('\n');
+const gate = workflow.split('      - name: Require all Spring checks')[1].split('        run: |\n')[1].split('\n').map(l => l.slice(10)).join('\n');
 const known = ['member', 'product-master', 'inventory', 'ec', 'mock-psp', 'point', 'core'];
 
 function fixture(t, classifier = source) {
@@ -144,8 +144,8 @@ test('main pushでは文書のみの変更でも全7サービスを選ぶ', t =>
 });
 test('gateは明示的な空対象skipまたは非空対象の成功のみ許可する', () => {
   const valid = [
-    { DISCOVER_RESULT: 'success', VERIFY_RESULT: 'skipped', TARGETS: '[]', HAS_TARGETS: 'false', WORKFLOW_CANCELLED: 'false' },
-    { DISCOVER_RESULT: 'success', VERIFY_RESULT: 'success', TARGETS: '["member"]', HAS_TARGETS: 'true', WORKFLOW_CANCELLED: 'false' },
+    { DISCOVER_RESULT: 'success', VERIFY_RESULT: 'skipped', TARGETS: '[]', HAS_TARGETS: 'false' },
+    { DISCOVER_RESULT: 'success', VERIFY_RESULT: 'success', TARGETS: '["member"]', HAS_TARGETS: 'true' },
   ];
   function run(env) {
     return spawnSync('bash', ['-e', '-o', 'pipefail', '-c', gate], { encoding: 'utf8', env: { ...process.env, ...env } }).status;
@@ -154,11 +154,21 @@ test('gateは明示的な空対象skipまたは非空対象の成功のみ許可
   for (const override of [{ VERIFY_RESULT: 'failure' }, { VERIFY_RESULT: 'cancelled' },
     { VERIFY_RESULT: 'skipped' }, { DISCOVER_RESULT: 'failure' }, { DISCOVER_RESULT: 'cancelled' },
     { TARGETS: '["unknown"]' }, { TARGETS: '["member","member"]' }, { TARGETS: '{}' },
-    { TARGETS: '[]' }, { HAS_TARGETS: 'false' }, { WORKFLOW_CANCELLED: 'true' }]) {
+    { TARGETS: '[]' }, { HAS_TARGETS: 'false' }]) {
     assert.notEqual(run({ ...valid[1], ...override }), 0, JSON.stringify(override));
   }
   for (const override of [{ VERIFY_RESULT: 'success' }, { VERIFY_RESULT: 'failure' },
-    { HAS_TARGETS: 'true' }, { WORKFLOW_CANCELLED: 'true' }]) {
+    { HAS_TARGETS: 'true' }]) {
     assert.notEqual(run({ ...valid[0], ...override }), 0);
   }
+});
+
+
+test('workflow取消は通常gateの前に明示的に失敗する', () => {
+  const cancellation = workflow.split('      - name: Reject cancelled workflow\n')[1]
+    .split('      - name: Require all Spring checks')[0];
+  assert.match(cancellation, /if: \$\{\{ cancelled\(\) \}\}/);
+  const command = cancellation.match(/run: (.+)/)[1];
+  assert.notEqual(spawnSync('bash', ['-e', '-o', 'pipefail', '-c', command]).status, 0);
+  assert.doesNotMatch(workflow, /WORKFLOW_CANCELLED:/);
 });

@@ -15,6 +15,7 @@ import java.sql.Savepoint;
 import java.sql.Statement;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
@@ -28,9 +29,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 class RegistrationIT {
@@ -39,6 +44,7 @@ class RegistrationIT {
     private final MemberIdentityLinkRepository memberIdentityLinkRepository;
     private final JdbcClient jdbcClient;
     private final DataSource dataSource;
+    private final TransactionTemplate transaction;
     private Connection migrationConnection;
     private final AuthenticatedIdentity identity = new AuthenticatedIdentity("customer", UUID.randomUUID().toString());
     private final Consent consent = new Consent("v1", Instant.EPOCH, true, false);
@@ -46,12 +52,14 @@ class RegistrationIT {
 
     @Autowired
     RegistrationIT(RegistrationService registrationService, MemberRepository memberRepository,
-                   MemberIdentityLinkRepository memberIdentityLinkRepository, JdbcClient jdbcClient, DataSource dataSource) {
+                   MemberIdentityLinkRepository memberIdentityLinkRepository, JdbcClient jdbcClient, DataSource dataSource,
+                   PlatformTransactionManager transactionManager) {
         this.registrationService = registrationService;
         this.memberRepository = memberRepository;
         this.memberIdentityLinkRepository = memberIdentityLinkRepository;
         this.jdbcClient = jdbcClient;
         this.dataSource = dataSource;
+        this.transaction = new TransactionTemplate(transactionManager);
     }
 
     @Test
@@ -66,6 +74,53 @@ class RegistrationIT {
         // Then
         Assertions.assertThat(saved.registrationConsent()).isEqualTo(initial.registrationConsent());
         Assertions.assertThat(memberRepository.findById(saved.id())).contains(saved);
+    }
+
+    @Test
+    @DisplayName("更新用照会で既存会員と保存済み同意を復元し存在しない会員は空を返す")
+    void lockedRead() {
+        // Given
+        Member initial = registrationService.registerFull(identity, consent, profile);
+        UUID absent = UUID.randomUUID();
+        // When
+        Optional<Member> locked = transaction.execute(status -> memberRepository.findByIdForUpdate(initial.id()));
+        Optional<Member> missing = transaction.execute(status -> memberRepository.findByIdForUpdate(absent));
+        // Then
+        Assertions.assertThat(locked).contains(initial);
+        Assertions.assertThat(missing).isEmpty();
+    }
+
+    @Test
+    @DisplayName("更新用照会のロックは別トランザクションを阻止し終了時に解放する")
+    void lockContention() {
+        // Given
+        Member initial = registrationService.registerProvisional(identity, consent);
+        TransactionTemplate contender = new TransactionTemplate(transaction.getTransactionManager());
+        contender.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        // When
+        transaction.executeWithoutResult(status -> {
+            Assertions.assertThat(memberRepository.findByIdForUpdate(initial.id())).contains(initial);
+            long ownerPid = jdbcClient.sql("SELECT pg_backend_pid()").query(Long.class).single();
+            Assertions.assertThatThrownBy(() -> contender.executeWithoutResult(other -> {
+                long contenderPid = jdbcClient.sql("SELECT pg_backend_pid()").query(Long.class).single();
+                Assertions.assertThat(contenderPid).isNotEqualTo(ownerPid);
+                jdbcClient.sql("SELECT set_config('lock_timeout', '1s', true)").query(String.class).single();
+                memberRepository.findByIdForUpdate(initial.id());
+            })).isInstanceOf(DataAccessException.class).rootCause()
+                    .isInstanceOfSatisfying(SQLException.class,
+                            exception -> Assertions.assertThat(exception.getSQLState()).isEqualTo("55P03"));
+        });
+        // Then
+        transaction.executeWithoutResult(status -> {
+            jdbcClient.sql("SELECT set_config('lock_timeout', '1s', true)").query(String.class).single();
+            Assertions.assertThat(memberRepository.findByIdForUpdate(initial.id())).contains(initial);
+            status.setRollbackOnly();
+        });
+        contender.executeWithoutResult(status -> {
+            jdbcClient.sql("SELECT set_config('lock_timeout', '1s', true)").query(String.class).single();
+            Assertions.assertThat(memberRepository.findByIdForUpdate(initial.id())).contains(initial);
+        });
+        Assertions.assertThat(memberRepository.findById(initial.id())).contains(initial);
     }
 
     @Test

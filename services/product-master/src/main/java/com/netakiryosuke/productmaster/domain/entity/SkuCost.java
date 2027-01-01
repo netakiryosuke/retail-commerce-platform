@@ -7,7 +7,6 @@ import jakarta.validation.constraints.PositiveOrZero;
 import java.time.Instant;
 import java.util.UUID;
 
-// 商品集約・公開SKUには原価を保持しない。原価権限で扱う独立した版。
 public record SkuCost(
         @NotNull
         UUID id,

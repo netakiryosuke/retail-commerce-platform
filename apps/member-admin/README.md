@@ -39,3 +39,16 @@ Server Component が BFF として `server-only` の固定モックを読み、C
 - SSO終了URLは専用clientと登録済み戻り先だけとし、アプリの永続失効とCookie削除より前には誘導しない。Back-channel logoutの検証後は専用ストアに失効・再送記録を永続化してから成功応答する。
 
 実IdP設定・専用Auth.js/暗号化セッションストアの配線、期限・refresh・並行失効・復旧ゲート、SSO終了とBack-channel logout配信、保護APIへの現行性確認とMethod Security、実ブラウザ結合試験は後続の必須作業。JWTの署名済み権限だけで実会員データにアクセスさせない。現段階のunit testは署名fixtureでMFA/issuer/audience/client/roles・Cookie設定を検証する。
+
+## 会員管理BFF専用認証DB（#37）
+
+顧客・EC管理・会員・KeycloakのDB/ロール/鍵は再利用しない。#115の既存001〜004の契約を専用論理DB `member_admin_auth` に適用する。アプリロールは非所有の `member_admin_auth_app`、所有者は別ロール。現在はサーバー内部のストアとPostgreSQLアダプターまでであり、Auth.js・公開ログイン・BCL HTTP入口は未配線。
+
+使い捨てのPostgreSQL 17.12検証インスタンスをprivateディレクトリ（所有者のみアクセス可能）に新規作成し、所有者 `member_admin_auth_owner` の使い捨てパスワードで初期化する。検証済み#205のPG/Nodeバイナリを使い、postmasterは実行ユーザー所有のプロセスとして `postgres -D <private-pgdata> -h 127.0.0.1 -p <未使用ポート> -k ''` で起動する。既存DBや実運用資格情報は使用しない。
+
+所有者パスワードを `MEMBER_ADMIN_AUTH_TEST_ADMIN_PASSWORD` として安全に設定し、`python3 db/run-local-fixture.py --data-directory <private-pgdata> --pg-bin "$RETAIL_PG_BIN" --pg-lib "$RETAIL_PG_LIB" --node-bin "$(command -v node)"` を実行する。runnerは実行ユーザー、postmaster PID/開始時刻/実行ファイル/引数、private PGDATA、所有TCP listener、`pg_controldata` のシステムIDを照合し、アプリ用パスワードとマーカーをその都度生成する。明示的な `psql -X` 接続内でCREATE前と再接続後に同一クラスタを再証明する。fixtureテストはrunner経由のみ実行し、個別のURL/マーカーを手動で使い回さない。runnerは資格情報を出力せず、実行後も所有postmasterの停止とprivate fixtureの破棄は起動した側が行う。
+
+- `npm test` はDBへ接続しないunit test。
+- 実DBでは借用接続ごとのマーカー証明、誤マーカーでの書込み前拒否、独立poolのrefresh/失効競合、受付停止・DB障害観測、復旧後の旧参照/古い認証時刻の拒否、DB起動時刻不一致を確認する。
+
+復旧時は顧客BFFと同じく外部入口を遮断してから専用DB所有者が `db/operations/close.sql` / `recover.sql` を実行する。障害前世代を観測しなかったBFFは復旧後に再起動し、旧セッションを復元しない。受付再開には旧参照拒否・新認証の確認が必要。これは実運用の自動復旧や認証入口の公開を意味しない。

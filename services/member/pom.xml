@@ -97,7 +97,7 @@
       <plugin>
         <groupId>io.github.netakiryosuke</groupId>
         <artifactId>spring-api-harness-maven-plugin</artifactId>
-        <version>0.6.0</version>
+        <version>0.7.0</version>
         <configuration>
           <requireSpringBootManagement>true</requireSpringBootManagement>
           <sqlDialect>postgres</sqlDialect>

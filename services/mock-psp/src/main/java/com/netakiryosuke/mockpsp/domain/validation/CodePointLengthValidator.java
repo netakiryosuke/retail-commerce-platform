@@ -16,8 +16,6 @@ public final class CodePointLengthValidator implements ConstraintValidator<CodeP
         if (value == null) {
             return true;
         }
-        // @Size の UTF-16 単位では OpenAPI と PostgreSQL の制限と一致しない。
-        // PostgreSQL UTF-8 では NUL と孤立サロゲートを保存できない。
         int length = value.codePointCount(0, value.length());
         return length >= 1 && length <= maximum
                 && value.codePoints().noneMatch(codePoint -> codePoint == 0

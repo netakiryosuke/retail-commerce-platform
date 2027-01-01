@@ -1,7 +1,6 @@
 package com.netakiryosuke.point.infrastructure.repository;
 
 import com.netakiryosuke.point.domain.entity.PointAccount;
-import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.util.List;
 import java.util.Optional;
@@ -53,12 +52,24 @@ class JdbcPointAccountRepositoryTest {
     void rejectsLedgerMismatch() throws Exception {
         // Given
         ResultSet rows = emptyAccountRows();
-        Mockito.when(rows.getBigDecimal("balance_sum")).thenReturn(BigDecimal.ONE);
+        Mockito.when(rows.getLong("balance")).thenReturn(1L);
         stubAccountRows(rows);
         // When・Then
         Assertions.assertThatThrownBy(() -> repository.findById(memberId))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("Stored point totals differ from ledger");
+    }
+
+    @Test
+    @DisplayName("原資履歴を持たない予約行を正常な空口座として復元しない")
+    void rejectsReservationWithoutHistory() throws Exception {
+        // Given
+        ResultSet rows = emptyAccountRows();
+        Mockito.when(rows.getLong("reservation_count")).thenReturn(1L);
+        stubAccountRows(rows);
+        // When・Then
+        Assertions.assertThatThrownBy(() -> repository.findById(memberId))
+                .isInstanceOf(IllegalStateException.class);
     }
 
     @Test
@@ -92,10 +103,6 @@ class JdbcPointAccountRepositoryTest {
         Mockito.when(rows.next()).thenReturn(true, false);
         Mockito.when(rows.getObject("member_id", UUID.class)).thenReturn(memberId);
         Mockito.when(rows.getString("state")).thenReturn("ACTIVE");
-        Mockito.when(rows.getBigDecimal("balance_sum")).thenReturn(BigDecimal.ZERO);
-        Mockito.when(rows.getBigDecimal("reserved_sum")).thenReturn(BigDecimal.ZERO);
-        Mockito.when(rows.getBigDecimal("principal_sum")).thenReturn(BigDecimal.ZERO);
-        Mockito.when(rows.getBigDecimal("debt_sum")).thenReturn(BigDecimal.ZERO);
         return rows;
     }
 }

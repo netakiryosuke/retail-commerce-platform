@@ -10,6 +10,7 @@ import com.netakiryosuke.mockpsp.domain.valueobject.OperationState;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
+import java.util.Objects;
 
 public record Capture(
     @NotNull
@@ -49,6 +50,16 @@ public record Capture(
         }
         OperationState resolved = decision.effectiveStateAt(now);
         return resolved == state ? this : new Capture(id, authorizationId, amount, resolved, acceptedAt, decision);
+    }
+
+    public boolean canRefund(Money refundAmount, long succeededRefundAmount, long pendingRefundAmount) {
+        Objects.requireNonNull(refundAmount);
+        if (succeededRefundAmount < 0 || pendingRefundAmount < 0 || succeededRefundAmount > amount.amount()
+                || pendingRefundAmount > amount.amount() - succeededRefundAmount) {
+            throw new IllegalArgumentException("Invalid cumulative refund amounts");
+        }
+        return state == OperationState.SUCCEEDED
+                && refundAmount.amount() <= amount.amount() - succeededRefundAmount - pendingRefundAmount;
     }
 
     public Instant completedAt() {

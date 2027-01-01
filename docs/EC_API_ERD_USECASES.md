@@ -252,9 +252,9 @@ RecoveryOperationは承認済みUC62/63の業務モデル（現時点は未実�
 
 結果参照の許可値について、例として注文形成で正本注文ID、出荷/返品処理でEC内部の確定出荷/返品リソースIDが既存操作結果に固定されていると確認できる場合に限定する案。外部PSP取引ID・外部冪等キー・アップロードobject/storage key・通知識別子・任意外部文字列をそのまま返さない（UUID形式だけで許可しない）。EC内部の安全な結果リソースがないoperationはnullとする。この種別の選択・UUID限定/nullableはPO確認事項であり、物理 `result_ref VARCHAR(200)` を変更しない。
 
-操作の存在・関連IDを顧客/匿名・別スタッフ権限・別対象に漏らさない。既存の運用スタッフ専用scopeと対象検証をAPIで行い、拒否は既存403/404。client_scope/内部operation namespace、idem_key_hash/input_digest、external_idempotency_key、lease_id/lease_until、内部ロック・生token/秘密、PIIを返さない。操作に固定されたverified_case_referenceは既存のRecoveryReplayの監査用応答とUC64/65の契約を維持し、RecoveryOperationへの追加は本候補の対象外（別途運用上の必要性を確認）。これらの省略は秘匿・認可・内部処理のためであり、画面都合ではない。通常業務属性だけを認可後に返し、ApplicationService/Repositoryに画面別DTOを作らない。
+操作の存在・関連IDを顧客/匿名・別スタッフ権限・別対象に漏らさない。既存の運用スタッフ専用scopeと対象検証をAPIで行い、拒否は既存403/404。検索の対象/actor認可はページング・総件数の算出前に適用し、認可外の操作の存在を件数からも漏らさない。各非null対象IDと結果IDは当該操作の正本所属・対象権限に照合し、特に退会閉鎖依頼の参照と関連会員情報の権限を独立に確認する。開示できない対象を含む操作は既存の対象認可契約に従って非公開とし、対象IDの存在だけで別リソースへの照会権を付与しない。既存 `lastErrorCode` は許可済みの安全な分類コードのみ（該当なしはnull）とし、外部応答、例外メッセージ、生のエラー文字列、PII/秘密をそのまま転記しない。client_scope/内部operation namespace、idem_key_hash/input_digest、external_idempotency_key、lease_id/lease_until、内部ロック・生token/秘密、PIIを返さない。操作に固定されたverified_case_referenceは既存のRecoveryReplayの監査用応答とUC64/65の契約を維持し、RecoveryOperationへの追加は本候補の対象外（別途運用上の必要性を確認）。これらの省略は秘匿・認可・内部処理のためであり、画面都合ではない。通常業務属性だけを認可後に返し、ApplicationService/Repositoryに画面別DTOを作らない。
 
-検証候補：検索/照会の共通schema、対象IDの複数/該当なし、読み取りの版差、状態UNKNOWN時の未観測参照null、認められた確定参照と、外部/secret/内部保存キーや未承認kindの結果ref非公開、対象外スタッフ/顧客/匿名の拒否、内部digest/leaseのJSON非出力。状態遷移・再試行・既存スコープは不変。Markdown/OpenAPIを同期。
+検証候補：検索/照会の共通schema、対象IDの複数/該当なし、読み取りの版差、状態UNKNOWN時の未観測参照null、認められた確定参照と、外部/secret/内部保存キーや未承認kindの結果ref非公開、対象外スタッフ/顧客/匿名の拒否、ページ境界を跨ぐ対象認可と総件数の非露出、個々の対象/結果IDの正本所属・権限不一致（退会閉鎖依頼を含む）の拒否、安全分類外のエラー文字列・内部digest/leaseのJSON非出力。状態遷移・再試行・既存スコープは不変。Markdown/OpenAPIを同期。
 
 ## 3. API・トランザクション共通契約
 

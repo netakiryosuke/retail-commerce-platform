@@ -7,8 +7,14 @@ import com.netakiryosuke.core.domain.entity.SaleLine;
 import com.netakiryosuke.core.domain.valueobject.LedgerAmounts;
 import com.netakiryosuke.core.domain.valueobject.PostingTime;
 import com.netakiryosuke.core.domain.valueobject.SaleLineType;
+import com.netakiryosuke.core.domain.valueobject.SalesGroup;
+import com.netakiryosuke.core.domain.valueobject.SalesGrouping;
+import com.netakiryosuke.core.domain.valueobject.SalesSummary;
+import com.netakiryosuke.core.infrastructure.dao.SalesSummaryDao;
 import com.netakiryosuke.core.support.CorePersistenceFixture;
 import com.netakiryosuke.core.support.CoreReturnFixture;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -285,6 +291,55 @@ class JdbcReturnDocumentRepositoryIntegrationTest {
 
         // Then
         Assertions.assertThat(committed).containsExactly(document);
+    }
+
+    @Test
+    @DisplayName("月次通常売上はJST業務日で赤伝を別月計上し送料・税・カード・数量の区分を維持する")
+    void summarizesSalesAndReturnsByBusinessMonth() {
+        // Given
+        CorePersistenceFixture fixture = fixture();
+        JdbcSalesSummaryRepository summaries = new JdbcSalesSummaryRepository(new SalesSummaryDao(fixture.jdbcClient));
+        SaleDocument productSale = CoreReturnFixture.sale();
+        SaleLine product = productSale.lines().getFirst();
+        SaleLine shipping = new SaleLine(CoreReturnFixture.id(), UUID.randomUUID(), SaleLineType.SHIPPING,
+                null, 1, new LedgerAmounts(110, 0, 100, 10, 110), 0, 0, 1000, null);
+        Instant saleOccurredAt = Instant.parse("2031-12-31T14:59:59Z");
+        Instant returnOccurredAt = Instant.parse("2031-12-31T15:00:00Z");
+        Instant postedAt = Instant.parse("2032-02-01T00:00:00Z");
+        SaleDocument sale = SaleDocument.post(productSale.id(), productSale.orderId(), productSale.sourceShipmentId(),
+                productSale.eventId(), PostingTime.recorded(saleOccurredAt, postedAt),
+                product.amounts().plus(shipping.amounts()), List.of(product, shipping));
+        ReturnLine productReturn = ReturnLine.reverse(CoreReturnFixture.id(), product, 1, 0,
+                new LedgerAmounts(1100, 1, 999, 100, 1099), 1, 2);
+        ReturnLine shippingReturn = ReturnLine.reverse(CoreReturnFixture.id(), shipping, 1, 0, shipping.amounts(), 0, 0);
+        ReturnDocument returned = ReturnDocument.post(CoreReturnFixture.id(), sale.id(), sale.orderId(),
+                sale.sourceShipmentId(), UUID.randomUUID(), UUID.randomUUID(),
+                PostingTime.recorded(returnOccurredAt, postedAt),
+                productReturn.signedAmounts().plus(shippingReturn.signedAmounts()),
+                List.of(productReturn, shippingReturn), sale, List.of());
+        LocalDate firstDay = LocalDate.of(2031, 12, 31);
+        LocalDate secondDay = LocalDate.of(2032, 1, 1);
+        SalesSummary december = new SalesSummary(new SalesGroup(SalesGrouping.MONTH, "2031-12", "2031年12月"),
+                1999, 0, 100, 210, 2309, 1, 2, 0);
+        SalesSummary january = new SalesSummary(new SalesGroup(SalesGrouping.MONTH, "2032-01", "2032年1月"),
+                0, -999, -100, -110, -1209, -1, 0, -1);
+
+        // When・Then
+        fixture.transactionTemplate.executeWithoutResult(status -> {
+            try {
+                storeSale(fixture, sale);
+                storeReturn(fixture, sale, returned, 3);
+                Assertions.assertThat(summaries.summarizeByMonth(firstDay, secondDay))
+                        .containsExactly(december, january);
+                Assertions.assertThat(summaries.summarizeByMonth(firstDay, firstDay)).containsExactly(december);
+                Assertions.assertThat(summaries.summarizeByMonth(secondDay, secondDay)).containsExactly(january);
+                Assertions.assertThat(summaries.summarizeByMonth(firstDay.minusDays(1), firstDay.minusDays(1)))
+                        .isEmpty();
+            } finally {
+                status.setRollbackOnly();
+            }
+        });
+        Assertions.assertThat(summaries.summarizeByMonth(firstDay, secondDay)).isEmpty();
     }
 
     private static void await(CountDownLatch latch) {

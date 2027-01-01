@@ -1,9 +1,9 @@
 package com.netakiryosuke.productmaster.domain.entity;
 
-import com.netakiryosuke.productmaster.domain.validation.ControlCharacterTestValues;
 import com.netakiryosuke.productmaster.domain.valueobject.MasterStatus;
 import com.netakiryosuke.productmaster.domain.valueobject.StandardPrice;
 import com.netakiryosuke.productmaster.domain.valueobject.StandardPriceType;
+import com.netakiryosuke.productmaster.test.support.ControlCharacterTestValues;
 import jakarta.validation.ConstraintViolationException;
 import java.time.Instant;
 import java.util.List;

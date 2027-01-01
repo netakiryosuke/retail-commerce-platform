@@ -1,5 +1,6 @@
 package com.netakiryosuke.productmaster.domain.validation;
 
+import com.netakiryosuke.productmaster.test.support.ControlCharacterTestValues;
 import java.util.List;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;

@@ -1,4 +1,4 @@
-package com.netakiryosuke.productmaster.domain.validation;
+package com.netakiryosuke.productmaster.test.support;
 
 import java.util.List;
 import java.util.stream.IntStream;

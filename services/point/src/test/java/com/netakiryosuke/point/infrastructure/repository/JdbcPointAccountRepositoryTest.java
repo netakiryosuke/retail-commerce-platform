@@ -48,7 +48,7 @@ class JdbcPointAccountRepositoryTest {
     }
 
     @Test
-    @DisplayName("履歴と保存残高が不一致なら正常な口座として復元しない")
+    @DisplayName("保存残高が集約不変条件と不一致なら通常照会でも復元しない")
     void rejectsLedgerMismatch() throws Exception {
         // Given
         ResultSet rows = emptyAccountRows();
@@ -57,7 +57,7 @@ class JdbcPointAccountRepositoryTest {
         // When・Then
         Assertions.assertThatThrownBy(() -> repository.findById(memberId))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessage("Stored point totals differ from ledger");
+                .hasMessage("Stored point account is invalid");
     }
 
     @Test
@@ -67,8 +67,11 @@ class JdbcPointAccountRepositoryTest {
         ResultSet rows = emptyAccountRows();
         Mockito.when(rows.getLong("reservation_count")).thenReturn(1L);
         stubAccountRows(rows);
+        JdbcClient.MappedQuerySpec<UUID> query = Mockito.mock();
+        Mockito.when(statement.query(UUID.class)).thenReturn(query);
+        Mockito.when(query.list()).thenReturn(List.of(memberId));
         // When・Then
-        Assertions.assertThatThrownBy(() -> repository.findById(memberId))
+        Assertions.assertThatThrownBy(() -> repository.findByIdForUpdate(memberId))
                 .isInstanceOf(IllegalStateException.class);
     }
 

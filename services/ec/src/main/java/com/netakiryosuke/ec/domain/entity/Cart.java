@@ -66,6 +66,24 @@ public record Cart(
         return items.stream().filter(item -> item.skuId().equals(skuId)).findFirst();
     }
 
+    public List<CartItem> selectItemsForCheckout(List<UUID> targetSkuIds) {
+        if (ownerMemberId == null || state == CartState.EXPIRED) {
+            throw new IllegalStateException("Checkout requires an active owned cart");
+        }
+        if (targetSkuIds == null || targetSkuIds.isEmpty() || targetSkuIds.size() > 100) {
+            throw new IllegalArgumentException("Invalid checkout SKU count");
+        }
+        Set<UUID> selectedSkuIds = new HashSet<>();
+        List<CartItem> selectedItems = new ArrayList<>();
+        for (UUID skuId : targetSkuIds) {
+            if (skuId == null || !selectedSkuIds.add(skuId)) {
+                throw new IllegalArgumentException("Invalid or duplicate checkout SKU");
+            }
+            selectedItems.add(findItem(skuId).orElseThrow(() -> new IllegalArgumentException("Cart item not found")));
+        }
+        return List.copyOf(selectedItems);
+    }
+
     public Cart addItem(UUID skuId, long quantity, long expectedCartVersion) {
         requireEditable(expectedCartVersion);
         Optional<CartItem> existing = findItem(skuId);

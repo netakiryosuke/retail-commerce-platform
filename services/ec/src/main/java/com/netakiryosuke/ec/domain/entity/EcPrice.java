@@ -5,6 +5,7 @@ import com.netakiryosuke.ec.domain.valueobject.PriceType;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
@@ -42,6 +43,17 @@ public record EcPrice(
         if (effectiveTo != null && !effectiveTo.isAfter(effectiveFrom)) {
             throw new IllegalArgumentException("EC価格の適用期間が不正です");
         }
+    }
+
+    public BigDecimal unroundedReferenceTaxIncludedYen(int taxRateBps) {
+        if (taxRateBps < 0 || taxRateBps > 10000) {
+            throw new IllegalArgumentException("EC参考価格の税率が不正です");
+        }
+        BigDecimal storedAmount = BigDecimal.valueOf(amount);
+        if (priceType == PriceType.INCLUSIVE) {
+            return storedAmount;
+        }
+        return storedAmount.multiply(BigDecimal.ONE.add(BigDecimal.valueOf(taxRateBps, 4)));
     }
 
     public boolean isEffectiveAt(Instant effectiveAt) {

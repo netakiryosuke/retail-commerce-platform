@@ -72,7 +72,7 @@ class JdbcHeldPointAccountRepositoryIntegrationTest {
     }
 
     @Test
-    @DisplayName("原資履歴が欠落した予約を正常口座として復元しない")
+    @DisplayName("原資履歴が欠落した予約は通常照会で再生せず更新ロック時に拒否する")
     void rejectsMissingPrincipalHistory() {
         // Given
         UUID memberId = UUID.randomUUID();
@@ -81,16 +81,18 @@ class JdbcHeldPointAccountRepositoryIntegrationTest {
             PointAccount held = seedHeld(memberId);
             fixture.jdbcClient.sql("""
                     DELETE FROM point.point_reservation_principal_changes WHERE reservation_id = :id
-                    """).param("id", held.reservations().getFirst().id()).update();
+                    """)
+                    .param("id", held.reservations().getFirst().id()).update();
 
-            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findById(memberId))
+            Assertions.assertThat(fixture.accountRepository.findById(memberId)).contains(held);
+            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findByIdForUpdate(memberId))
                     .isInstanceOf(IllegalStateException.class);
             status.setRollbackOnly();
         });
     }
 
     @Test
-    @DisplayName("原資差分の結果と現在予約原資の不一致を拒否する")
+    @DisplayName("原資差分の結果と現在予約原資の不一致を更新ロック時に拒否する")
     void rejectsInvalidPrincipalHistory() {
         // Given
         UUID memberId = UUID.randomUUID();
@@ -101,9 +103,11 @@ class JdbcHeldPointAccountRepositoryIntegrationTest {
                     UPDATE point.point_reservation_principal_changes
                     SET principal_delta = 79, resulting_principal = 79
                     WHERE reservation_id = :id
-                    """).param("id", held.reservations().getFirst().id()).update();
+                    """)
+                    .param("id", held.reservations().getFirst().id()).update();
 
-            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findById(memberId))
+            Assertions.assertThat(fixture.accountRepository.findById(memberId)).contains(held);
+            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findByIdForUpdate(memberId))
                     .isInstanceOf(IllegalStateException.class);
             status.setRollbackOnly();
         });
@@ -124,25 +128,31 @@ class JdbcHeldPointAccountRepositoryIntegrationTest {
 
             fixture.jdbcClient.sql("""
                     UPDATE point.point_reservations SET order_id = :orderId WHERE id = :id
-                    """).param("orderId", UUID.randomUUID()).param("id", reservationId).update();
+                    """)
+                    .param("orderId", UUID.randomUUID())
+                    .param("id", reservationId).update();
             Assertions.assertThatThrownBy(() -> fixture.accountRepository.findById(memberId))
                     .isInstanceOf(IllegalStateException.class);
             fixture.jdbcClient.sql("""
                     UPDATE point.point_reservations SET order_id = NULL, state = 'RELEASED',
                         protected_principal = 0 WHERE id = :id
-                    """).param("id", reservationId).update();
+                    """)
+                    .param("id", reservationId).update();
             Assertions.assertThatThrownBy(() -> fixture.accountRepository.findById(memberId))
                     .isInstanceOf(IllegalStateException.class);
             fixture.jdbcClient.sql("""
                     UPDATE point.point_reservations SET state = 'HELD', protected_principal = 80 WHERE id = :id
-                    """).param("id", reservationId).update();
+                    """)
+                    .param("id", reservationId).update();
             fixture.jdbcClient.sql("""
                     UPDATE point.point_reservation_principal_changes SET reservation_id = :otherId
                     WHERE reservation_id = :id
-                    """).param("otherId", otherReservationId).param("id", reservationId).update();
-            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findById(memberId))
+                    """)
+                    .param("otherId", otherReservationId)
+                    .param("id", reservationId).update();
+            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findByIdForUpdate(memberId))
                     .isInstanceOf(IllegalStateException.class);
-            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findById(otherMemberId))
+            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findByIdForUpdate(otherMemberId))
                     .isInstanceOf(IllegalStateException.class);
             status.setRollbackOnly();
         });
@@ -170,12 +180,17 @@ class JdbcHeldPointAccountRepositoryIntegrationTest {
                      kind, business_key, order_id, order_sequence, input_hash, result_ref, completed_at)
                 VALUES (:operationKey, :memberId, :memberId, :beforeVersion, :afterVersion,
                         :kind, :businessKey, :orderId, :orderSequence, :inputHash, :resultRef, :completedAt)
-                """).param("operationKey", operationKey).param("memberId", after.memberId())
-                .param("beforeVersion", before.version()).param("afterVersion", after.version()).param("kind", kind)
+                """)
+                .param("operationKey", operationKey)
+                .param("memberId", after.memberId())
+                .param("beforeVersion", before.version())
+                .param("afterVersion", after.version())
+                .param("kind", kind)
                 .param("businessKey", event ? key() : null, Types.VARCHAR)
                 .param("orderId", event ? UUID.randomUUID() : null, Types.OTHER)
                 .param("orderSequence", event ? 2L : null, Types.BIGINT)
-                .param("inputHash", "a".repeat(64)).param("resultRef", after.memberId().toString())
+                .param("inputHash", "a".repeat(64))
+                .param("resultRef", after.memberId().toString())
                 .param("completedAt", mutation.ledger().getLast().occurredAt().atOffset(ZoneOffset.UTC)).update();
 
         for (PointValidityPeriod period : after.validityPeriods()) {
@@ -194,7 +209,9 @@ class JdbcHeldPointAccountRepositoryIntegrationTest {
                 fixture.jdbcClient.sql("""
                         UPDATE point.point_reservations SET protected_principal = :principal, version = :version
                         WHERE id = :id
-                        """).param("principal", reservation.protectedPrincipal()).param("version", reservation.version())
+                        """)
+                        .param("principal", reservation.protectedPrincipal())
+                        .param("version", reservation.version())
                         .param("id", reservation.id()).update();
             }
         }
@@ -211,11 +228,18 @@ class JdbcHeldPointAccountRepositoryIntegrationTest {
                      reserved_at, epoch, state, version)
                 VALUES (:id, :memberId, :key, :checkoutId, :attemptId, :amount, :principal,
                         :reservedAt, :epoch, :state, :version)
-                """).param("id", reservation.id()).param("memberId", reservation.memberId()).param("key", reservation.reservationKey())
-                .param("checkoutId", reservation.checkoutId()).param("attemptId", reservation.attemptId())
-                .param("amount", reservation.amount()).param("principal", reservation.protectedPrincipal())
-                .param("reservedAt", reservation.reservedAt().atOffset(ZoneOffset.UTC)).param("epoch", reservation.epoch())
-                .param("state", reservation.state().name()).param("version", reservation.version()).update();
+                """)
+                .param("id", reservation.id())
+                .param("memberId", reservation.memberId())
+                .param("key", reservation.reservationKey())
+                .param("checkoutId", reservation.checkoutId())
+                .param("attemptId", reservation.attemptId())
+                .param("amount", reservation.amount())
+                .param("principal", reservation.protectedPrincipal())
+                .param("reservedAt", reservation.reservedAt().atOffset(ZoneOffset.UTC))
+                .param("epoch", reservation.epoch())
+                .param("state", reservation.state().name())
+                .param("version", reservation.version()).update();
     }
 
     private void insertTransaction(UUID memberId, String operationKey, int sequence, PointLedgerDelta delta) {
@@ -228,19 +252,30 @@ class JdbcHeldPointAccountRepositoryIntegrationTest {
                 VALUES (:id, :memberId, :operationKey, :sequence, :kind, :balanceDelta, :reservedDelta,
                         :principalDelta, :debtDelta, :resultingBalance, :resultingReserved, :epoch,
                         :occurredAt, 'fixture', 'fixture')
-                """).param("id", id).param("memberId", memberId).param("operationKey", operationKey)
-                .param("sequence", sequence).param("kind", delta.kind().name()).param("balanceDelta", delta.balanceDelta())
-                .param("reservedDelta", delta.reservedDelta()).param("principalDelta", delta.availablePrincipalDelta())
-                .param("debtDelta", delta.realizedDebtDelta()).param("resultingBalance", delta.resultingBalance())
-                .param("resultingReserved", delta.resultingReserved()).param("epoch", delta.epoch(), Types.BIGINT)
+                """)
+                .param("id", id)
+                .param("memberId", memberId)
+                .param("operationKey", operationKey)
+                .param("sequence", sequence)
+                .param("kind", delta.kind().name())
+                .param("balanceDelta", delta.balanceDelta())
+                .param("reservedDelta", delta.reservedDelta())
+                .param("principalDelta", delta.availablePrincipalDelta())
+                .param("debtDelta", delta.realizedDebtDelta())
+                .param("resultingBalance", delta.resultingBalance())
+                .param("resultingReserved", delta.resultingReserved())
+                .param("epoch", delta.epoch(), Types.BIGINT)
                 .param("occurredAt", delta.occurredAt().atOffset(ZoneOffset.UTC)).update();
         for (PointLedgerDelta.PrincipalChange change : delta.principalChanges()) {
             fixture.jdbcClient.sql("""
                     INSERT INTO point.point_reservation_principal_changes
                         (transaction_id, reservation_id, principal_delta, resulting_principal)
                     VALUES (:transactionId, :reservationId, :delta, :resultingPrincipal)
-                    """).param("transactionId", id).param("reservationId", change.reservationId())
-                    .param("delta", change.principalDelta()).param("resultingPrincipal", change.resultingPrincipal()).update();
+                    """)
+                    .param("transactionId", id)
+                    .param("reservationId", change.reservationId())
+                    .param("delta", change.principalDelta())
+                    .param("resultingPrincipal", change.resultingPrincipal()).update();
         }
     }
 

@@ -8,7 +8,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.stereotype.Service;
 
+@Service
 public final class SkuCostDomainService {
     public List<SkuCost> resolveEffectiveCosts(List<UUID> targetSkuIds, Instant shipmentOccurredAt,
             List<SkuCost> effectiveCosts) {

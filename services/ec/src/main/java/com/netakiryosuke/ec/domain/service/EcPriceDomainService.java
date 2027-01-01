@@ -7,7 +7,9 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.stereotype.Service;
 
+@Service
 public final class EcPriceDomainService {
     /**
      * 同一EC商品・SKUに所属する価格版の集合を検証する。

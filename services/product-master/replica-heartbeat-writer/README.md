@@ -16,3 +16,5 @@
 python3 -m unittest discover -s services/product-master/src/test/resources/replica-heartbeat -p 'test_*.py' -v
 python3 services/product-master/src/test/resources/replica-heartbeat/verify.py /path/to/postgresql/17/bin
 ```
+
+`heartbeat_transaction.transaction` は、同一接続/transactionで接続先・role・deployment ID等を確認済みの専用RawCursor接続を返す関数を注入する前段adapter。固定SQLとstreamのみ、最大2行を取得してcoreで1行を判定、commit成功後のみ確定、異常・未commit時のrollback/close、固定エラーを合成mockで検証する。実接続関数、Psycopg依存、設定/秘密fileの読取り、TLS/接続先確認・timeout・監督プロセスの実装は含まない。この関数だけで接続先の正当性が保証されたとは扱わず、実接続およびwriterの起動は接続契約を満たす後続実装まで行わない。

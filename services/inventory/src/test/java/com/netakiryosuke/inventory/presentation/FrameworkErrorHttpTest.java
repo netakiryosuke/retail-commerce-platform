@@ -18,6 +18,10 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.annotation.Order;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import tools.jackson.databind.JsonNode;
@@ -109,6 +113,17 @@ class FrameworkErrorHttpTest {
 
     @TestConfiguration(proxyBeanMethods = false)
     static class ServletErrorFixture {
+        @Bean
+        @Order(1)
+        SecurityFilterChain frameworkErrorFixtureFilterChain(HttpSecurity http) throws Exception {
+            // フレームワーク層のエラー契約を隔離し、本番の認証境界は別のテストで検証する。
+            return http.securityMatcher("/unmapped/**", "/actuator/env", "/actuator/health",
+                            "/error", "/fixture-servlet-error")
+                    .csrf(AbstractHttpConfigurer::disable)
+                    .authorizeHttpRequests(requests -> requests.anyRequest().permitAll())
+                    .build();
+        }
+
         @Bean
         FilterRegistrationBean<Filter> servletErrorFilter() {
             FilterRegistrationBean<Filter> registration = new FilterRegistrationBean<>();

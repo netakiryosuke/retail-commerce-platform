@@ -1,11 +1,20 @@
 package com.netakiryosuke.inventory.domain.entity;
 
 import com.netakiryosuke.inventory.domain.InventoryLimits;
+import com.netakiryosuke.inventory.domain.valueobject.CheckoutId;
 import com.netakiryosuke.inventory.domain.valueobject.InventoryAdjustmentKind;
+import com.netakiryosuke.inventory.domain.valueobject.InventoryReservationLine;
+import com.netakiryosuke.inventory.domain.valueobject.InventoryReservationState;
+import com.netakiryosuke.inventory.domain.valueobject.OrderId;
+import com.netakiryosuke.inventory.domain.valueobject.ReleaseReason;
+import com.netakiryosuke.inventory.domain.valueobject.ReservationId;
 import com.netakiryosuke.inventory.domain.valueobject.SkuId;
 import jakarta.validation.ConstraintViolationException;
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.List;
 import java.util.UUID;
+import java.util.stream.IntStream;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -90,8 +99,10 @@ class InventoryTest {
         Assertions.assertThatThrownBy(() -> new SkuId(null)).isInstanceOf(ConstraintViolationException.class);
         Assertions.assertThatThrownBy(() -> new Inventory(SKU_ID, 1, 0, 0, null, NOW))
                 .isInstanceOf(ConstraintViolationException.class);
-        Assertions.assertThatThrownBy(() -> new Inventory(SKU_ID, 1, 0, 0, NOW, null))
-                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                new Inventory(SKU_ID, 1, 0, 0, NOW, null));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                new Inventory(SKU_ID, 1, null, 0, NOW, NOW));
     }
 
     @Test
@@ -163,5 +174,136 @@ class InventoryTest {
         Assertions.assertThat(adjusted.updatedAt()).isEqualTo(adjustedAt);
         Assertions.assertThat(adjusted.evaluatedAt()).isEqualTo(evaluatedAt);
         Assertions.assertThat(adjusted.available()).isEqualTo(9);
+    }
+
+    @Test
+    @DisplayName("未評価の保存残高では引当数・販売可能数・在庫調整を使用できない")
+    void rejectsUseOfUnevaluatedInventory() {
+        // Given
+        Inventory raw = new Inventory(SKU_ID, 10, 3, NOW);
+
+        // When・Then
+        Assertions.assertThat(raw.skuId()).isEqualTo(SKU_ID);
+        Assertions.assertThat(raw.onHand()).isEqualTo(10);
+        Assertions.assertThat(raw.updatedAt()).isEqualTo(NOW);
+        Assertions.assertThat(raw.version()).isEqualTo(3);
+        Assertions.assertThat(raw.evaluatedAt()).isNull();
+        Assertions.assertThatIllegalStateException().isThrownBy(raw::effectiveReserved);
+        Assertions.assertThatIllegalStateException().isThrownBy(raw::available);
+        Assertions.assertThatIllegalStateException().isThrownBy(raw::availability);
+        Assertions.assertThatIllegalStateException().isThrownBy(() ->
+                raw.adjust(1, InventoryAdjustmentKind.RECEIPT, NOW));
+        Assertions.assertThat(raw.evaluate(List.of(), NOW).effectiveReserved()).isZero();
+    }
+
+    @Test
+    @DisplayName("有効HELDと正式引当の対象SKUだけを同一時刻で集計し元の保存残高を変えない")
+    void evaluatesMatchingReservationLines() {
+        // Given
+        SkuId otherSkuId = new SkuId(UUID.randomUUID());
+        Instant expiry = NOW.plusSeconds(900);
+        Inventory raw = new Inventory(SKU_ID, 12, 4, NOW);
+        InventoryReservation held = reservation(InventoryReservationState.HELD,
+                List.of(new InventoryReservationLine(SKU_ID, 2), new InventoryReservationLine(otherSkuId, 100)),
+                expiry);
+        InventoryReservation committed = reservation(InventoryReservationState.COMMITTED,
+                List.of(new InventoryReservationLine(SKU_ID, 3)), expiry);
+        InventoryReservation extended = reservation(InventoryReservationState.HELD,
+                List.of(new InventoryReservationLine(SKU_ID, 1)), NOW.plusSeconds(1200));
+        InventoryReservation expired = reservation(InventoryReservationState.EXPIRED,
+                List.of(new InventoryReservationLine(SKU_ID, 10)), expiry);
+        InventoryReservation released = reservation(InventoryReservationState.RELEASED,
+                List.of(new InventoryReservationLine(SKU_ID, 10)), expiry);
+        InventoryReservation shipped = reservation(InventoryReservationState.SHIPPED,
+                List.of(new InventoryReservationLine(SKU_ID, 10)), expiry);
+        InventoryReservation unrelated = reservation(InventoryReservationState.COMMITTED,
+                List.of(new InventoryReservationLine(otherSkuId, 100)), expiry);
+        List<InventoryReservation> reservations = List.of(held, committed, extended, expired, released, shipped, unrelated);
+
+        // When
+        Inventory before = raw.evaluate(reservations, expiry.minusNanos(1000));
+        Inventory boundary = before.evaluate(reservations, expiry);
+
+        // Then
+        Assertions.assertThat(before.effectiveReserved()).isEqualTo(6);
+        Assertions.assertThat(before.available()).isEqualTo(6);
+        Assertions.assertThat(boundary.effectiveReserved()).isEqualTo(4);
+        Assertions.assertThat(boundary.available()).isEqualTo(8);
+        Assertions.assertThat(boundary.availability().available()).isEqualTo(8);
+        Assertions.assertThat(boundary.availability().evaluatedAt()).isEqualTo(expiry);
+        Assertions.assertThat(boundary.skuId()).isEqualTo(SKU_ID);
+        Assertions.assertThat(boundary.onHand()).isEqualTo(12);
+        Assertions.assertThat(boundary.version()).isEqualTo(4);
+        Assertions.assertThat(boundary.updatedAt()).isEqualTo(NOW);
+        Assertions.assertThat(boundary.evaluatedAt()).isEqualTo(expiry);
+        Assertions.assertThat(raw.evaluatedAt()).isNull();
+        Assertions.assertThatIllegalStateException().isThrownBy(raw::effectiveReserved);
+        Assertions.assertThat(held.state()).isEqualTo(InventoryReservationState.HELD);
+        Assertions.assertThat(held.evaluatedAt()).isNull();
+        Assertions.assertThatIllegalStateException().isThrownBy(() ->
+                boundary.adjust(-9, InventoryAdjustmentKind.CORRECTION, expiry));
+        Assertions.assertThat(boundary.adjust(-8, InventoryAdjustmentKind.CORRECTION, expiry).available()).isZero();
+    }
+
+    @Test
+    @DisplayName("引当重複・欠損・残高超過・評価時刻不整合をゼロや正常値に偽装しない")
+    void rejectsInconsistentReservationEvaluation() {
+        // Given
+        Inventory raw = new Inventory(SKU_ID, 5, 0, NOW);
+        InventoryReservation held = reservation(InventoryReservationState.HELD,
+                List.of(new InventoryReservationLine(SKU_ID, 4)), NOW.plusSeconds(900));
+        InventoryReservation committed = reservation(InventoryReservationState.COMMITTED,
+                List.of(new InventoryReservationLine(SKU_ID, 2)), NOW.plusSeconds(900));
+        Inventory evaluated = raw.evaluate(List.of(held), NOW.plusSeconds(1));
+
+        // When・Then
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> raw.evaluate(List.of(held, held), NOW));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> raw.evaluate(Arrays.asList(held, null), NOW));
+        Assertions.assertThatNullPointerException().isThrownBy(() -> raw.evaluate(null, NOW));
+        Assertions.assertThatNullPointerException().isThrownBy(() -> raw.evaluate(List.of(), null));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> raw.evaluate(List.of(held, committed), NOW));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> raw.evaluate(List.of(held), NOW.minusNanos(1000)));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> raw.evaluate(List.of(), NOW.plusNanos(1)));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> evaluated.evaluate(List.of(held), NOW));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                raw.evaluate(List.of(held.evaluate(NOW.plusSeconds(1))), NOW));
+    }
+
+    @Test
+    @DisplayName("多数の実引当を正確に集計し安全整数上限を超過する合計を拒否する")
+    void sumsManyReservationsAndBounds() {
+        // Given
+        long maximum = InventoryLimits.MAX_QUANTITY;
+        Inventory raw = new Inventory(SKU_ID, maximum, 0, NOW);
+        List<InventoryReservation> many = IntStream.range(0, 1000)
+                .mapToObj(index -> reservation(InventoryReservationState.HELD,
+                        List.of(new InventoryReservationLine(SKU_ID, 2)), NOW.plusSeconds(900))).toList();
+        InventoryReservation maximumHold = reservation(InventoryReservationState.COMMITTED,
+                List.of(new InventoryReservationLine(SKU_ID, maximum)), NOW.plusSeconds(900));
+        List<InventoryReservation> overflowing = IntStream.range(0, 1025)
+                .mapToObj(index -> reservation(InventoryReservationState.COMMITTED,
+                        List.of(new InventoryReservationLine(SKU_ID, maximum)), NOW.plusSeconds(900))).toList();
+
+        // When
+        Inventory evaluated = raw.evaluate(many, NOW);
+
+        // Then
+        Assertions.assertThat(evaluated.effectiveReserved()).isEqualTo(2000);
+        Assertions.assertThat(evaluated.available()).isEqualTo(maximum - 2000);
+        Assertions.assertThat(raw.evaluate(List.of(maximumHold), NOW).effectiveReserved()).isEqualTo(maximum);
+        Assertions.assertThatThrownBy(() -> raw.evaluate(List.of(maximumHold, many.getFirst()), NOW))
+                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> raw.evaluate(overflowing, NOW))
+                .isInstanceOf(ArithmeticException.class);
+    }
+
+    private InventoryReservation reservation(InventoryReservationState state, List<InventoryReservationLine> lines,
+            Instant expiresAt) {
+        OrderId orderId = state == InventoryReservationState.COMMITTED || state == InventoryReservationState.SHIPPED
+                ? new OrderId(UUID.randomUUID()) : null;
+        ReleaseReason releaseReason = state == InventoryReservationState.RELEASED
+                ? ReleaseReason.PRE_ORDER_COMPENSATION : null;
+        return new InventoryReservation(new ReservationId(UUID.randomUUID()), new CheckoutId(UUID.randomUUID()),
+                orderId, state, lines, NOW, expiresAt, 3, releaseReason);
     }
 }

@@ -6,4 +6,6 @@ import java.util.Optional;
 
 public interface InventoryAdjustmentRepository {
     Optional<InventoryAdjustment> findById(AdjustmentId adjustmentId);
+
+    InventoryAdjustment save(InventoryAdjustment adjustment);
 }

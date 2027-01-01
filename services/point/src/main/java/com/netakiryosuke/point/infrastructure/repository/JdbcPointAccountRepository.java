@@ -181,7 +181,21 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
                 });
     }
 
-    private Optional<PointAccount> findVerifiedById(UUID memberId) {
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<PointAccount> findByIdForUpdate(UUID memberId) {
+        List<UUID> locked = jdbcClient.sql("""
+                SELECT member_id
+                FROM point.point_accounts
+                WHERE member_id = :memberId
+                FOR UPDATE
+                """)
+                .param("memberId", memberId)
+                .query(UUID.class)
+                .list();
+        if (locked.isEmpty()) {
+            return Optional.empty();
+        }
         return jdbcClient.sql("""
                 SELECT point_accounts.member_id,
                        point_accounts.balance,
@@ -330,21 +344,6 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
                         throw new IllegalStateException("Stored point account is invalid", exception);
                     }
                 });
-    }
-
-    @Override
-    @Transactional(propagation = Propagation.MANDATORY)
-    public Optional<PointAccount> findByIdForUpdate(UUID memberId) {
-        List<UUID> locked = jdbcClient.sql("""
-                SELECT member_id
-                FROM point.point_accounts
-                WHERE member_id = :memberId
-                FOR UPDATE
-                """)
-                .param("memberId", memberId)
-                .query(UUID.class)
-                .list();
-        return locked.isEmpty() ? Optional.empty() : findVerifiedById(memberId);
     }
 
     private static PointAccount replay(UUID memberId, Map<UUID, HistoryEntry> entries,

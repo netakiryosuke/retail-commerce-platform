@@ -5,7 +5,6 @@ import com.netakiryosuke.ec.domain.entity.CartItem;
 import com.netakiryosuke.ec.domain.valueobject.CartState;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -107,14 +106,13 @@ class JdbcCartRepositoryTest {
         // Given
         Cart cart = Cart.owned(UUID.fromString("018f0000-0000-7000-8000-000000000001"), UUID.randomUUID());
         Cart changed = cart.addItem(skuId, 1, 0);
-        Instant updatedAt = Instant.EPOCH;
 
         // When・Then
         Assertions.assertThatThrownBy(() -> repository.findByIdForUpdate(cart.id()))
                 .isInstanceOf(IllegalStateException.class);
-        Assertions.assertThatThrownBy(() -> repository.save(cart, updatedAt))
+        Assertions.assertThatThrownBy(() -> repository.save(cart))
                 .isInstanceOf(IllegalStateException.class);
-        Assertions.assertThatThrownBy(() -> repository.save(cart, changed, updatedAt))
+        Assertions.assertThatThrownBy(() -> repository.save(changed))
                 .isInstanceOf(IllegalStateException.class);
         Mockito.verifyNoInteractions(jdbcClient);
     }

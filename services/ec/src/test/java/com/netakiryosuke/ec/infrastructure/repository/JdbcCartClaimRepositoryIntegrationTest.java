@@ -11,6 +11,7 @@ import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -49,13 +50,13 @@ class JdbcCartClaimRepositoryIntegrationTest {
                     .param("now", now)
                     .update();
             Assertions.assertThat(cartRepository.findByIdForUpdate(cartId)).contains(anonymous);
-            Assertions.assertThat(cartRepository.save(anonymous, claimed, now.toInstant())).isTrue();
+            Assertions.assertThat(cartRepository.save(claimed)).isEqualTo(claimed);
             repository.save(claim);
             Assertions.assertThat(cartRepository.findById(cartId)).contains(claimed);
             Assertions.assertThat(repository.findById(claimId)).contains(claim);
             Assertions.assertThat(repository.findByCartId(cartId)).contains(claim);
-            Assertions.assertThat(cartRepository.save(anonymous, anonymous.claim(UUID.randomUUID()),
-                    now.toInstant())).isFalse();
+            Assertions.assertThatThrownBy(() -> cartRepository.save(anonymous.claim(UUID.randomUUID())))
+                    .isInstanceOf(OptimisticLockingFailureException.class);
             Assertions.assertThat(jdbcClient.sql("""
                             SELECT COUNT(*)
                             FROM ec.carts
@@ -92,7 +93,7 @@ class JdbcCartClaimRepositoryIntegrationTest {
         try {
             Assertions.assertThatThrownBy(() -> transaction.executeWithoutResult(status -> {
                 Assertions.assertThat(cartRepository.findByIdForUpdate(cartId)).contains(anonymous);
-                Assertions.assertThat(cartRepository.save(anonymous, claimed, now.toInstant())).isTrue();
+                Assertions.assertThat(cartRepository.save(claimed)).isEqualTo(claimed);
                 repository.save(new CartClaim(claimId, cartId, UUID.randomUUID(), now.toInstant()));
             })).isInstanceOf(IllegalStateException.class).hasMessage("Confirmed cart ownership is required");
             Assertions.assertThat(cartRepository.findById(cartId)).contains(anonymous);

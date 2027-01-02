@@ -8,8 +8,11 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
@@ -41,22 +44,22 @@ class JdbcCartRepositoryIntegrationTest {
         // When・Then
         transaction.executeWithoutResult(status -> {
             status.setRollbackOnly();
-            repository.save(initial, NOW.toInstant());
+            repository.save(initial);
             Cart locked = repository.findByIdForUpdate(cartId).orElseThrow();
             Assertions.assertThat(locked).isEqualTo(initial);
 
             Cart added = locked.addItem(skuId, 2, locked.version());
-            Assertions.assertThat(repository.save(locked, added, NOW.toInstant())).isTrue();
+            Assertions.assertThat(repository.save(added)).isEqualTo(added);
             Cart incremented = added.addItem(skuId, 3, added.version());
-            Assertions.assertThat(repository.save(added, incremented, NOW.toInstant())).isTrue();
-            Assertions.assertThat(repository.save(locked, added, NOW.toInstant())).isFalse();
+            Assertions.assertThat(repository.save(incremented)).isEqualTo(incremented);
+            Assertions.assertThatThrownBy(() -> repository.save(added)).isInstanceOf(OptimisticLockingFailureException.class);
             Assertions.assertThat(repository.findById(cartId)).contains(incremented);
 
             Cart updated = incremented.updateItem(skuId, 7, incremented.version());
-            Assertions.assertThat(repository.save(incremented, updated, NOW.toInstant())).isTrue();
+            Assertions.assertThat(repository.save(updated)).isEqualTo(updated);
             Assertions.assertThat(repository.findById(cartId)).contains(updated);
             Cart removed = updated.removeItem(skuId, updated.version());
-            Assertions.assertThat(repository.save(updated, removed, NOW.toInstant())).isTrue();
+            Assertions.assertThat(repository.save(removed)).isEqualTo(removed);
             Assertions.assertThat(repository.findById(cartId)).contains(removed);
         });
         Assertions.assertThat(repository.findById(cartId)).isEmpty();
@@ -84,10 +87,10 @@ class JdbcCartRepositoryIntegrationTest {
                     .update();
             Assertions.assertThat(inserted).isEqualTo(1);
             Assertions.assertThat(repository.findByIdForUpdate(cartId)).contains(anonymous);
-            Assertions.assertThat(repository.save(wrongOwner, wrongOwner.addItem(skuId, 2, 0), NOW.toInstant()))
-                    .isFalse();
+            Assertions.assertThatThrownBy(() -> repository.save(wrongOwner.addItem(skuId, 2, 0)))
+                    .isInstanceOf(OptimisticLockingFailureException.class);
             Cart changed = anonymous.addItem(skuId, 3, 0);
-            Assertions.assertThat(repository.save(anonymous, changed, NOW.toInstant())).isTrue();
+            Assertions.assertThat(repository.save(changed)).isEqualTo(changed);
             Assertions.assertThat(repository.findById(cartId)).contains(changed);
         });
     }
@@ -101,23 +104,23 @@ class JdbcCartRepositoryIntegrationTest {
         Cart initial = Cart.owned(cartId, UUID.randomUUID());
         Cart changed = initial.addItem(skuId, 3, 0);
         Cart competitor = initial.addItem(skuId, 5, 0);
-        transaction.executeWithoutResult(status -> repository.save(initial, NOW.toInstant()));
+        transaction.executeWithoutResult(status -> repository.save(initial));
 
         // When・Then
-        try (var executor = Executors.newSingleThreadExecutor()) {
+        try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
             transaction.executeWithoutResult(status -> {
                 Assertions.assertThat(repository.findByIdForUpdate(cartId)).contains(initial);
-                Assertions.assertThat(repository.save(initial, changed, NOW.toInstant())).isTrue();
-                var competing = executor.submit(() -> transaction.executeWithoutResult(other -> {
+                Assertions.assertThat(repository.save(changed)).isEqualTo(changed);
+                Future<?> competing = executor.submit(() -> transaction.executeWithoutResult(other -> {
                     int configured = jdbcClient.sql("SET LOCAL lock_timeout = '500ms'").update();
                     Assertions.assertThat(configured).isZero();
-                    repository.save(initial, competitor, NOW.toInstant());
+                    repository.save(competitor);
                 }));
                 Assertions.assertThatThrownBy(() -> competing.get(5, TimeUnit.SECONDS))
                         .hasCauseInstanceOf(PessimisticLockingFailureException.class);
             });
-            boolean staleUpdate = transaction.execute(status -> repository.save(initial, competitor, NOW.toInstant()));
-            Assertions.assertThat(staleUpdate).isFalse();
+            Assertions.assertThatThrownBy(() -> transaction.execute(status -> repository.save(competitor)))
+                    .isInstanceOf(OptimisticLockingFailureException.class);
             Assertions.assertThat(repository.findById(cartId)).contains(changed);
         } finally {
             transaction.executeWithoutResult(status -> {

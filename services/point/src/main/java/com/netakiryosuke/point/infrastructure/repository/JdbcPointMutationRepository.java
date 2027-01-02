@@ -11,9 +11,7 @@ import com.netakiryosuke.point.domain.valueobject.PointOperationKind;
 import com.netakiryosuke.point.infrastructure.dao.PointMutationDao;
 import java.time.Instant;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Repository;
@@ -42,7 +40,7 @@ public class JdbcPointMutationRepository implements PointMutationRepository {
                 throw new IllegalStateException("Point account not found");
             }
             pointMutationDao.insertAccount(before);
-        } else if (!sameSnapshot(loaded.orElseThrow(), before)) {
+        } else if (!loaded.orElseThrow().hasSameSnapshotAs(before)) {
             throw new IllegalStateException("Point account snapshot conflict");
         }
 
@@ -56,23 +54,10 @@ public class JdbcPointMutationRepository implements PointMutationRepository {
             }
         }
         pointMutationDao.updateAccount(after, before.version());
-        if (!sameSnapshot(accountRepository.findByIdForUpdate(after.memberId()).orElseThrow(), after)) {
+        if (!accountRepository.findByIdForUpdate(after.memberId()).orElseThrow().hasSameSnapshotAs(after)) {
             throw new IllegalStateException("Point account persistence differs from mutation");
         }
         return pointMutationRecord;
-    }
-
-    private static boolean sameSnapshot(PointAccount first, PointAccount second) {
-        return first.memberId().equals(second.memberId())
-                && first.balance() == second.balance()
-                && first.reserved() == second.reserved()
-                && first.availablePrincipal() == second.availablePrincipal()
-                && first.realizedDebt() == second.realizedDebt()
-                && first.state() == second.state()
-                && first.version() == second.version()
-                && Objects.equals(first.currentEpoch(), second.currentEpoch())
-                && first.validityPeriods().equals(second.validityPeriods())
-                && new HashSet<>(first.reservations()).equals(new HashSet<>(second.reservations()));
     }
 
     private void persistReservations(PointAccount before, PointAccount after) {

@@ -1,5 +1,6 @@
 package com.netakiryosuke.inventory.configuration;
 
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.net.URI;
@@ -34,6 +35,9 @@ class InventorySecurityConfiguration {
                 .requestCache(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(requests -> requests
+                        .requestMatchers(request -> request.getDispatcherType() == DispatcherType.ERROR
+                                && (request.getContextPath() + "/error").equals(request.getRequestURI())).permitAll()
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).denyAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
                         .anyRequest().denyAll())
                 .exceptionHandling(errors -> errors

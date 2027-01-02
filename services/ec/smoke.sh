@@ -195,7 +195,7 @@ if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
     EC_CART_JDBC_TEST_USER=ec_app \
     EC_CART_JDBC_TEST_PASSWORD="$EC_PASSWORD" \
     EC_CART_JDBC_TEST_MARKER="$fixture_marker" \
-    ./mvnw -B -ntp -Dtest=JdbcCartRepositoryIntegrationTest,JdbcCartClaimRepositoryIntegrationTest,GuardedCartFixtureDataSourceTest test
+    ./mvnw -B -ntp -Dtest=JdbcCartRepositoryIntegrationTest,JdbcCartClaimRepositoryIntegrationTest,JdbcMemberTradeGateRepositoryIntegrationTest,GuardedCartFixtureDataSourceTest test
 fi
 verify_project_ownership
 "${compose[@]}" restart ec

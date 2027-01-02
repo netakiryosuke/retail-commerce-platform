@@ -162,6 +162,8 @@ flowchart LR
 | 42 | CheckoutApplicationService | Page<PaymentAttempt> searchAttempts(CheckoutId checkoutId, Pageable pageable) | 本人の試行結果。 |
 | 43 | CheckoutApplicationService | PaymentAttempt lookupAttempt(CheckoutId checkoutId, AttemptId paymentAttemptId) | 注文ID/確認中/結果、不明なら再請求不可。 |
 
+UC37〜40のCheckout応答は[承認済み固定見積](EC_CHECKOUT_API_REVIEW.md)に従う（[#482 PO承認](https://github.com/netakiryosuke/retail-commerce-platform/pull/482#pullrequestreview-6590439180)）。見積未確定時も選択明細checkoutId/lineId/skuId/quantityを返し、残りの見積属性・親quoteVersion/amountsはnull。OPEN/PROCESSING/FINALIZING/COMPLETEDは全見積値あり。SKU名称・共通分類・価格/税/可否4値と各版を同じ固定見積に保存し、欠損/鮮度異常/不一致では新規見積を成立させない。照会では現在マスタを再評価しない。付与/利用の最終可否はそれぞれ共通とECのAND（会員資格とは別）。見積税/税抜に送料を含め、付与見込は商品のみ。Request/署名・認可/所有・状態/版・冪等性は不変。
+
 ### 3. 注文・出荷・返品・証憑
 
 ```mermaid

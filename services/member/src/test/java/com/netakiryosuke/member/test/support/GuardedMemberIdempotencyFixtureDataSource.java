@@ -74,12 +74,13 @@ public final class GuardedMemberIdempotencyFixtureDataSource extends AbstractDat
                         AND inet_server_addr() = CAST(? AS inet) AND inet_server_port() = 5432
                         AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname = current_user AND
                             NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls))
-                        AND (SELECT COUNT(*) FROM public.flyway_schema_history) = 4
+                        AND (SELECT COUNT(*) FROM public.flyway_schema_history) = 5
                         AND (SELECT COUNT(*) FROM public.flyway_schema_history WHERE success AND installed_by = current_user
                             AND ((version = '1' AND script = 'V1__create_member_schema.sql')
                                 OR (version = '2' AND script = 'V2__register_members.sql')
                                 OR (version = '3' AND script = 'V3__constrain_member_fields.sql')
-                                OR (version = '4' AND script = 'V4__create_idempotency_records.sql'))) = 4
+                                OR (version = '4' AND script = 'V4__create_idempotency_records.sql')
+                                OR (version = '5' AND script = 'V5__create_marketing_consent_histories.sql'))) = 5
                         AND (SELECT COUNT(*) FROM public.member_idempotency_test_marker) = 1
                         AND EXISTS (SELECT 1 FROM public.member_idempotency_test_marker WHERE token = ?)
                     """)) {

@@ -1,7 +1,10 @@
 package com.netakiryosuke.member.infrastructure.security;
 
+import com.netakiryosuke.member.application.port.MemberIdempotencyDigester;
 import com.netakiryosuke.member.domain.entity.Member;
 import com.netakiryosuke.member.domain.valueobject.Consent;
+import com.netakiryosuke.member.domain.valueobject.IdempotencyRecordKey;
+import com.netakiryosuke.member.domain.valueobject.IdempotencyRecordKey.Operation;
 import com.netakiryosuke.member.domain.valueobject.Profile;
 import com.netakiryosuke.member.security.AuthenticatedIdentity;
 import java.time.Instant;
@@ -171,6 +174,105 @@ class HmacMemberRequestDigesterTest {
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("冪等照合入力が不正です");
         Assertions.assertThatThrownBy(() -> digester.register(invalid, CONSENT))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("冪等照合入力が不正です");
+    }
+
+    @Test
+    @DisplayName("主体および操作キーの固定ベクトルと用途分離を確認する")
+    void recordKeyMatchesGoldenVectors() {
+        // Given
+        MemberIdempotencyDigester digester = digester();
+        String rawIdempotencyKey = "AbCd0123456789😀!";
+
+        // When
+        IdempotencyRecordKey registered = digester.recordKey(ACTOR, Operation.REGISTER, rawIdempotencyKey);
+        IdempotencyRecordKey promoted = digester.recordKey(ACTOR, Operation.PROMOTE, rawIdempotencyKey);
+        IdempotencyRecordKey updated = digester.recordKey(ACTOR, Operation.UPDATE, rawIdempotencyKey);
+
+        // Then
+        Assertions.assertThat(registered.actorScopeHash())
+                .isEqualTo("705466efb4737ad94d4fbe9a132af188e1f4042e793c70602dba750d417e635d");
+        Assertions.assertThat(registered.keyHash())
+                .isEqualTo("793e94253966c2e7b310b2d775523787b5df077713789dbee42ae3afe9cebb78");
+        Assertions.assertThat(registered.operation()).isEqualTo(Operation.REGISTER);
+        Assertions.assertThat(promoted.actorScopeHash()).isEqualTo(registered.actorScopeHash());
+        Assertions.assertThat(updated.actorScopeHash()).isEqualTo(registered.actorScopeHash());
+        Assertions.assertThat(Arrays.asList(registered.keyHash(), promoted.keyHash(), updated.keyHash(),
+                registered.actorScopeHash(), digester.register(ACTOR, CONSENT))).doesNotHaveDuplicates();
+        Assertions.assertThat(registered.toString()).isEqualTo("IdempotencyRecordKey[redacted]");
+    }
+
+    @Test
+    @DisplayName("主体のissuerとsubject、操作キーの生値、秘密鍵の違いを区別する")
+    void separatesRecordKeyInputs() {
+        // Given
+        MemberIdempotencyDigester digester = digester();
+        String rawIdempotencyKey = "abcdefghijklmnop";
+        AuthenticatedIdentity actor = new AuthenticatedIdentity("ab", "c");
+
+        // When
+        IdempotencyRecordKey key = digester.recordKey(actor, Operation.UPDATE, rawIdempotencyKey);
+
+        // Then
+        Assertions.assertThat(digester.recordKey(actor, Operation.UPDATE, rawIdempotencyKey)).isEqualTo(key);
+        for (AuthenticatedIdentity other : Arrays.asList(new AuthenticatedIdentity("a", "bc"),
+                new AuthenticatedIdentity("ab", "d"), new AuthenticatedIdentity("AB", "c"))) {
+            IdempotencyRecordKey otherKey = digester.recordKey(other, Operation.UPDATE, rawIdempotencyKey);
+            Assertions.assertThat(otherKey.actorScopeHash()).isNotEqualTo(key.actorScopeHash());
+            Assertions.assertThat(otherKey.keyHash()).isNotEqualTo(key.keyHash());
+        }
+        for (String rawOtherKey : Arrays.asList(" abcdefghijklmnop", "abcdefghijklmnop ", "Abcdefghijklmnop")) {
+            IdempotencyRecordKey otherKey = digester.recordKey(actor, Operation.UPDATE, rawOtherKey);
+            Assertions.assertThat(otherKey.actorScopeHash()).isEqualTo(key.actorScopeHash());
+            Assertions.assertThat(otherKey.keyHash()).isNotEqualTo(key.keyHash());
+        }
+        IdempotencyRecordKey otherSecret = new HmacMemberRequestDigester(new byte[32])
+                .recordKey(actor, Operation.UPDATE, rawIdempotencyKey);
+        Assertions.assertThat(otherSecret.actorScopeHash()).isNotEqualTo(key.actorScopeHash());
+        Assertions.assertThat(otherSecret.keyHash()).isNotEqualTo(key.keyHash());
+    }
+
+    @Test
+    @DisplayName("対象会員や元版が変わっても同じ主体・操作・キーは同じ記録を指し要求照合値は異なる")
+    void recordKeyDoesNotIncludeTargetOrVersion() {
+        // Given
+        MemberIdempotencyDigester digester = digester();
+        Member.Provisional first = new Member.Provisional(ID, CODE, 7, CONSENT);
+        Member.Provisional second = new Member.Provisional(UUID.randomUUID(), CODE, 7, CONSENT);
+        String rawIdempotencyKey = "abcdefghijklmnop";
+
+        // When
+        IdempotencyRecordKey recordKey = digester.recordKey(ACTOR, Operation.UPDATE, rawIdempotencyKey);
+        String firstDigest = digester.update(ACTOR, first, 7);
+
+        // Then
+        Assertions.assertThat(digester.recordKey(ACTOR, Operation.UPDATE, rawIdempotencyKey)).isEqualTo(recordKey);
+        Assertions.assertThat(digester.update(ACTOR, second, 7)).isNotEqualTo(firstDigest);
+        Assertions.assertThat(digester.update(ACTOR, first, 8)).isNotEqualTo(firstDigest);
+    }
+
+    @Test
+    @DisplayName("長さやUTF-8表現が不正な操作キーを秘匿して拒否する")
+    void rejectsInvalidRecordKeyInputs() {
+        // Given
+        MemberIdempotencyDigester digester = digester();
+        String rawIdempotencyKey = "abcdefghijklmnop";
+
+        // When
+        IdempotencyRecordKey boundaryKey = digester.recordKey(ACTOR, Operation.PROMOTE, "😀".repeat(128));
+
+        // Then
+        Assertions.assertThat(boundaryKey.keyHash()).hasSize(64);
+        for (String invalid : Arrays.asList(null, "a".repeat(15), "a".repeat(129),
+                "😀".repeat(129), rawIdempotencyKey + "\0", rawIdempotencyKey + "\uD800",
+                rawIdempotencyKey + "\uDC00")) {
+            Assertions.assertThatThrownBy(() -> digester.recordKey(ACTOR, Operation.PROMOTE, invalid))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessage("冪等照合入力が不正です");
+        }
+        Assertions.assertThatThrownBy(() -> digester.recordKey(new AuthenticatedIdentity("issuer", "private\0"),
+                Operation.UPDATE, rawIdempotencyKey)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("冪等照合入力が不正です");
+        Assertions.assertThatThrownBy(() -> digester.recordKey(ACTOR, null, rawIdempotencyKey))
+                .isInstanceOf(NullPointerException.class).hasMessage("冪等操作が必要です");
     }
 
     private static HmacMemberRequestDigester digester() {

@@ -67,6 +67,8 @@ public class JdbcPointMutationRepository implements PointMutationRepository {
             PointReservation existing = previous.remove(reservation.id());
             if (existing == null) {
                 pointMutationDao.insertReservation(reservation);
+            } else if (existing.orderId() == null && reservation.orderId() != null) {
+                pointMutationDao.bindReservationOrder(reservation, existing.version());
             } else if (!existing.equals(reservation)) {
                 pointMutationDao.updateReservationPrincipal(reservation, existing.version());
             }
@@ -94,6 +96,7 @@ public class JdbcPointMutationRepository implements PointMutationRepository {
 
     private static void requireTimestampPrecision(PointMutationRecord record) {
         requireTimestampPrecision(record.completedAt());
+        requireTimestampPrecision(record.operationOccurredAt());
         record.mutation().ledger().forEach(delta -> requireTimestampPrecision(delta.occurredAt()));
         record.mutation().account().reservations().forEach(reservation -> requireTimestampPrecision(reservation.reservedAt()));
         for (PointValidityPeriod period : record.mutation().account().validityPeriods()) {

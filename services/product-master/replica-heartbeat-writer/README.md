@@ -18,3 +18,5 @@ python3 services/product-master/src/test/resources/replica-heartbeat/verify.py /
 ```
 
 `heartbeat_transaction.transaction` は、同一接続/transactionで接続先・role・deployment ID等を確認済みの専用RawCursor接続を返す関数を注入する前段adapter。固定SQLとstreamのみ、最大2行を取得してcoreで1行を判定、commit成功後のみ確定、異常・未commit時のrollback/close、固定エラーを合成mockで検証する。実接続関数、Psycopg依存、設定/秘密fileの読取り、TLS/接続先確認・timeout・監督プロセスの実装は含まない。この関数だけで接続先の正当性が保証されたとは扱わず、実接続およびwriterの起動は接続契約を満たす後続実装まで行わない。
+
+`heartbeat_password_file.read_password_file(Path)` は[#53のPO承認](https://github.com/netakiryosuke/retail-commerce-platform/issues/53#issuecomment-8308456453)に基づく接続factory用の独立した読取り部品。Linuxの絶対パス・非root実効UID所有の通常ファイル・mode 0400・単一linkのみを許可し、親を含めsymlinkを辿らず、open前後・読取り後のdescriptorと名前の同一性およびmetadataを照合する。空、不正UTF-8、改行/制御文字を拒否し、その他の値はstrip/変換せず返す。例外は固定内容のみ。上記unittestを非root UIDで実行し、合成一時ファイルで検証する。これは秘密供給元と実行環境を信頼する前提の読取り境界であり、配備時のread-only mount、専用UIDの分離、信頼済みディレクトリの管理、停止中の管理者による原子的rotation、接続時の秘密非出力は後続で検証する。接続・DDL・購読設定・監視/起動は行わない。

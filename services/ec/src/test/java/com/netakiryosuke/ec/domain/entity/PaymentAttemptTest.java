@@ -5,6 +5,7 @@ import com.netakiryosuke.ec.domain.valueobject.PaymentAttemptState;
 import com.netakiryosuke.ec.domain.valueobject.PointReservationDecision;
 import java.time.Instant;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import org.assertj.core.api.Assertions;
@@ -181,6 +182,30 @@ class PaymentAttemptTest {
                 new PaymentAttempt(attemptId, checkoutId, candidateId, PaymentAttemptState.ACCEPTED, quoteId,
                         7, 900, 100, methodId, authorizationId, reservationId, PointReservationDecision.NON_ACCEPTANCE_DECIDED,
                         keys(), null, null, 0, now));
+    }
+
+    @Test
+    @DisplayName("操作キーのnull・NUL・不正なサロゲート・129コードポイントを拒否し128を許容する")
+    void rejectsInvalidOperationKeys() {
+        // Given
+        Map<PaymentAttemptOperation, String> keys = new HashMap<>(keys());
+        // When・Then
+        keys.put(null, "unknown");
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> start(100, 0, methodId, keys));
+        keys.remove(null);
+        keys.put(PaymentAttemptOperation.AUTHORIZE, null);
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> start(100, 0, methodId, keys));
+        keys.put(PaymentAttemptOperation.AUTHORIZE, "abc" + (char) 0);
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> start(100, 0, methodId, keys));
+        keys.put(PaymentAttemptOperation.AUTHORIZE, "abc" + Character.MIN_SURROGATE);
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> start(100, 0, methodId, keys));
+        keys.put(PaymentAttemptOperation.AUTHORIZE, "abc" + Character.MAX_SURROGATE);
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> start(100, 0, methodId, keys));
+        keys.put(PaymentAttemptOperation.AUTHORIZE, "𠮷".repeat(129));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> start(100, 0, methodId, keys));
+        keys.put(PaymentAttemptOperation.AUTHORIZE, "𠮷".repeat(128));
+        Assertions.assertThat(start(100, 0, methodId, keys).externalOperationKeys())
+                .containsEntry(PaymentAttemptOperation.AUTHORIZE, "𠮷".repeat(128));
     }
 
     private PaymentAttempt start(long charge, long points, UUID paymentMethodId, Map<PaymentAttemptOperation, String> keys) {

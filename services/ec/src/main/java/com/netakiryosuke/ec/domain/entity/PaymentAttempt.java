@@ -1,6 +1,5 @@
 package com.netakiryosuke.ec.domain.entity;
 
-import com.netakiryosuke.ec.domain.validation.CodePointLength;
 import com.netakiryosuke.ec.domain.validation.DomainValidator;
 import com.netakiryosuke.ec.domain.valueobject.PaymentAttemptOperation;
 import com.netakiryosuke.ec.domain.valueobject.PaymentAttemptState;
@@ -41,7 +40,7 @@ public record PaymentAttempt(
         @NotNull
         PointReservationDecision pointReservationDecision,
         @NotNull
-        Map<@NotNull PaymentAttemptOperation, @NotBlank @CodePointLength(min = 1, max = 128) String> externalOperationKeys,
+        Map<@NotNull PaymentAttemptOperation, @NotBlank String> externalOperationKeys,
         UUID processLeaseId,
         Instant processLeaseUntil,
         @PositiveOrZero
@@ -287,6 +286,15 @@ public record PaymentAttempt(
     }
 
     private void validateOperationKeys() {
+        for (Map.Entry<PaymentAttemptOperation, String> entry : externalOperationKeys.entrySet()) {
+            String operationKey = entry.getValue();
+            if (entry.getKey() == null || operationKey == null || operationKey.isBlank()
+                    || operationKey.codePointCount(0, operationKey.length()) > 128
+                    || operationKey.codePoints().anyMatch(codePoint -> codePoint == 0
+                    || (codePoint >= Character.MIN_SURROGATE && codePoint <= Character.MAX_SURROGATE))) {
+                throw new IllegalArgumentException("Payment attempt operation key is invalid");
+            }
+        }
         if (!externalOperationKeys.containsKey(PaymentAttemptOperation.COMMIT_INVENTORY)
                 || !externalOperationKeys.containsKey(PaymentAttemptOperation.RELEASE_INVENTORY)
                 || chargeYen > 0 && (!externalOperationKeys.containsKey(PaymentAttemptOperation.AUTHORIZE)

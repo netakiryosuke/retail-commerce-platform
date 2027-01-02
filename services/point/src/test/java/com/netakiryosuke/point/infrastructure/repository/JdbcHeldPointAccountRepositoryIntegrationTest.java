@@ -270,9 +270,11 @@ class JdbcHeldPointAccountRepositoryIntegrationTest {
         fixture.jdbcClient.sql("""
                 INSERT INTO point.point_operations
                     (operation_key, member_id, account_member_id, account_version_before, account_version_after,
-                     kind, business_key, order_id, order_sequence, input_hash, result_ref, completed_at)
+                     kind, business_key, order_id, order_sequence, input_hash, result_ref, completed_at,
+                     operation_occurred_at, target_reservation_id)
                 VALUES (:operationKey, :memberId, :memberId, :beforeVersion, :afterVersion,
-                        :kind, :businessKey, :orderId, :orderSequence, :inputHash, :resultRef, :completedAt)
+                        :kind, :businessKey, :orderId, :orderSequence, :inputHash, :resultRef, :completedAt,
+                        :operationOccurredAt, :targetReservationId)
                 """)
                 .param("operationKey", operationKey)
                 .param("memberId", after.memberId())
@@ -284,7 +286,10 @@ class JdbcHeldPointAccountRepositoryIntegrationTest {
                 .param("orderSequence", event ? 2L : null, Types.BIGINT)
                 .param("inputHash", "a".repeat(64))
                 .param("resultRef", after.memberId().toString())
-                .param("completedAt", mutation.ledger().getLast().occurredAt().atOffset(ZoneOffset.UTC)).update();
+                .param("completedAt", mutation.ledger().getLast().occurredAt().atOffset(ZoneOffset.UTC))
+                .param("operationOccurredAt", mutation.ledger().getLast().occurredAt().atOffset(ZoneOffset.UTC))
+                .param("targetReservationId", event ? null : mutation.ledger().getLast().principalChanges().getFirst().reservationId(), Types.OTHER)
+                .update();
 
         for (PointValidityPeriod period : after.validityPeriods()) {
             PointValidityPeriod existing = before.validityPeriods().stream()

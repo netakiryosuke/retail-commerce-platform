@@ -98,6 +98,50 @@ cleanup() {
   "${compose[@]}" down -v
 }
 trap cleanup EXIT
+# 新規使い捨てDBで旧migrationと実V5を一つのrollback専用TX内に適用し、既存データを検証する。
+"${compose[@]}" up -d --wait --wait-timeout 180 db
+verify_project_ownership
+migration_dir=src/main/resources/db/migration
+v5_fixture() {
+  local damage_sql=${1:-}
+  {
+    cat <<'SQL'
+BEGIN;
+DO $migration_fixture_guard$
+BEGIN
+    IF (current_user = 'point_app' AND current_database() = 'point'
+        AND inet_server_addr() = CAST('127.0.0.1' AS inet) AND inet_server_port() = 5432
+        AND to_regnamespace('point') IS NULL AND to_regclass('public.flyway_schema_history') IS NULL
+        AND NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = current_user AND
+            (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls))) IS NOT TRUE THEN
+        RAISE EXCEPTION 'Disposable migration fixture identity not verified';
+    END IF;
+END;
+$migration_fixture_guard$;
+SQL
+    cat "$migration_dir"/V[1-4]__*.sql src/test/resources/db/point_v4_replay_seed.sql
+    printf '%s\n' "$damage_sql"
+    cat "$migration_dir/V5__add_point_operation_replay_evidence.sql" src/test/resources/db/point_v5_replay_assertions.sql
+    echo 'ROLLBACK;'
+  } | "${compose[@]}" exec -T db sh -c 'PGPASSWORD="$POINT_PASSWORD" psql -X -q -h 127.0.0.1 -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -U point_app -d point'
+}
+echo 'V4の保存済みデータをV5へ前方移行し、時刻・対象・既存全行を検証する'
+v5_fixture
+reject_v5_fixture() {
+  local damage_sql=$1 output
+  if output=$(v5_fixture "$damage_sql" 2>&1); then
+    echo '不正なV4履歴がV5へ移行されました。' >&2
+    exit 1
+  fi
+  if [[ "$output" != *'23514'* || "$output" != *'point_operations_replay_evidence_check'* ]]; then
+    echo '意図した移行制約以外で失敗しました。' >&2
+    exit 1
+  fi
+}
+reject_v5_fixture "UPDATE point.point_transactions SET sequence = 2 WHERE operation_key = 'reserve';"
+reject_v5_fixture "DELETE FROM point.point_reservation_principal_changes WHERE transaction_id = '00000000-0000-0000-0000-000000000009';"
+reject_v5_fixture "UPDATE point.point_operations SET completed_at = '2026-01-01 00:00:00+00' WHERE operation_key = 'earn';"
+reject_v5_fixture "UPDATE point.point_operations SET kind = 'OrderAccepted' WHERE operation_key = 'earn';"
 "${compose[@]}" up -d --wait --wait-timeout 180
 verify_project_ownership
 url="http://$("${compose[@]}" port point 8080)"
@@ -111,11 +155,12 @@ check_database() {
     WHERE ((version = '1' AND script = 'V1__create_service_schema.sql')
         OR (version = '2' AND script = 'V2__create_point_account_ledger.sql')
         OR (version = '3' AND script = 'V3__create_point_reservations.sql')
-        OR (version = '4' AND script = 'V4__create_earn_rules.sql'))
+        OR (version = '4' AND script = 'V4__create_earn_rules.sql')
+                 OR (version = '5' AND script = 'V5__add_point_operation_replay_evidence.sql'))
       AND success AND installed_by = current_user
       AND current_database() = 'point' AND current_schema() = 'point'
       AND NOT (SELECT rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls FROM pg_roles WHERE rolname = current_user)
-  " | grep -qx 4
+  " | grep -qx 5
 }
 check_database
 # CIのLinux runnerから隔離Composeネットワークへ接続し、DBをホストへ公開せずJDBCを試験する。
@@ -139,8 +184,9 @@ BEGIN
              WHERE ((version = '1' AND script = 'V1__create_service_schema.sql')
                  OR (version = '2' AND script = 'V2__create_point_account_ledger.sql')
                  OR (version = '3' AND script = 'V3__create_point_reservations.sql')
-                 OR (version = '4' AND script = 'V4__create_earn_rules.sql'))
-             AND success AND installed_by = current_user) = 4
+                 OR (version = '4' AND script = 'V4__create_earn_rules.sql')
+                 OR (version = '5' AND script = 'V5__add_point_operation_replay_evidence.sql'))
+             AND success AND installed_by = current_user) = 5
     ) IS NOT TRUE THEN
         RAISE EXCEPTION 'Disposable point fixture identity not verified';
     END IF;

@@ -32,10 +32,22 @@ WHERE point_operations.operation_key = ledger_summary.operation_key
     AND isfinite(point_operations.completed_at)
     AND ledger_summary.occurred_at <= point_operations.completed_at
     AND point_operations.account_version_after - point_operations.account_version_before = ledger_summary.ledger_count
-    AND (ledger_summary.ledger_count = 1 OR expiration.kind = 'EXPIRE')
-    AND ((point_operations.kind = 'OrderShipped' AND action.kind = 'EARN' AND action.balance_delta > 0)
-        OR (point_operations.kind = 'ReturnRefunded' AND action.kind = 'REVOKE' AND action.balance_delta < 0)
-        OR (point_operations.kind = 'reserve' AND action.kind = 'RESERVE' AND action.reserved_delta > 0));
+    AND (ledger_summary.ledger_count = 1 OR (expiration.kind = 'EXPIRE'
+        AND expiration.balance_delta <= 0 AND expiration.available_principal_delta = expiration.balance_delta
+        AND expiration.realized_debt_delta = 0 AND expiration.reserved_delta = 0
+        AND NOT EXISTS (SELECT 1 FROM point.point_reservation_principal_changes
+            WHERE transaction_id = expiration.id)))
+    AND ((point_operations.kind = 'OrderShipped' AND action.kind = 'EARN' AND action.balance_delta > 0
+        AND action.reserved_delta = 0 AND action.available_principal_delta >= 0 AND action.realized_debt_delta <= 0
+        AND NOT EXISTS (SELECT 1 FROM point.point_reservation_principal_changes WHERE transaction_id = action.id))
+        OR (point_operations.kind = 'ReturnRefunded' AND action.kind = 'REVOKE' AND action.balance_delta < 0
+        AND action.reserved_delta = 0 AND action.available_principal_delta <= 0 AND action.realized_debt_delta >= 0
+        AND NOT EXISTS (SELECT 1 FROM point.point_reservation_principal_changes AS changes
+            INNER JOIN point.point_reservations ON point_reservations.id = changes.reservation_id
+            WHERE changes.transaction_id = action.id AND (changes.principal_delta >= 0
+                OR point_reservations.member_id <> action.member_id)))
+        OR (point_operations.kind = 'reserve' AND action.kind = 'RESERVE' AND action.reserved_delta > 0 AND action.balance_delta = 0
+        AND action.available_principal_delta = -action.reserved_delta AND action.realized_debt_delta = 0));
 
 UPDATE point.point_operations
 SET target_reservation_id = point_reservations.id
@@ -63,6 +75,16 @@ BEGIN
         SELECT 1 FROM point.point_transactions
         INNER JOIN point.point_operations ON point_operations.operation_key = point_transactions.operation_key
         WHERE point_operations.account_version_after IS NULL
+    ) OR EXISTS (
+        SELECT 1 FROM (
+            SELECT account_version_before, LAG(account_version_after, 1, 0::BIGINT) OVER (
+                PARTITION BY account_member_id ORDER BY account_version_after) AS preceding_version
+            FROM point.point_operations WHERE account_version_after IS NOT NULL
+        ) AS version_chain WHERE account_version_before <> preceding_version
+    ) OR EXISTS (
+        SELECT 1 FROM point.point_accounts
+        WHERE version <> COALESCE((SELECT MAX(account_version_after) FROM point.point_operations
+            WHERE account_member_id = point_accounts.member_id), 0)
     ) THEN
         RAISE EXCEPTION 'Point operation replay evidence is missing or invalid';
     END IF;

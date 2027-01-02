@@ -55,7 +55,9 @@ public record PointAccountHistoryRow(
         OffsetDateTime operationOccurredAt,
         UUID targetReservationId,
         UUID operationOrderId,
-        Long orderSequence) {
+        Long orderSequence,
+        String releaseMode,
+        UUID targetOrderId) {
 
     @Override
     public String toString() {

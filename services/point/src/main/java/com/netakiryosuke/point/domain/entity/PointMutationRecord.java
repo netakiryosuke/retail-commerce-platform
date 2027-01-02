@@ -4,6 +4,7 @@ import com.netakiryosuke.point.domain.shared.PointAmounts;
 import com.netakiryosuke.point.domain.validation.CodePointLength;
 import com.netakiryosuke.point.domain.validation.DomainValidator;
 import com.netakiryosuke.point.domain.valueobject.PointOperationKind;
+import com.netakiryosuke.point.domain.valueobject.PointReleaseMode;
 import com.netakiryosuke.point.domain.valueobject.PointReservationState;
 import com.netakiryosuke.point.domain.valueobject.PointTransactionKind;
 import jakarta.validation.Valid;
@@ -52,7 +53,9 @@ public record PointMutationRecord(
         List<@NotNull UUID> transactionIds,
         @NotNull
         Instant operationOccurredAt,
-        UUID targetReservationId
+        UUID targetReservationId,
+        PointReleaseMode releaseMode,
+        UUID targetOrderId
 ) {
     public PointMutationRecord(PointMutation mutation, String operationKey, PointOperationKind kind, String businessKey,
             UUID orderId, Long orderSequence, String inputHash, String resultRef, String actorRef,
@@ -62,12 +65,20 @@ public record PointMutationRecord(
                 mutation == null || mutation.ledger().isEmpty() ? null : mutation.ledger().getLast().occurredAt(),
                 kind == PointOperationKind.RESERVE && mutation != null && !mutation.ledger().isEmpty()
                         && !mutation.ledger().getLast().principalChanges().isEmpty()
-                        ? mutation.ledger().getLast().principalChanges().getFirst().reservationId() : null);
+                        ? mutation.ledger().getLast().principalChanges().getFirst().reservationId() : null, null, null);
     }
 
     public PointMutationRecord(PointMutation mutation, String operationKey, PointOperationKind kind, String businessKey,
             UUID orderId, Long orderSequence, String inputHash, String resultRef, String actorRef,
             String reason, Instant completedAt, List<UUID> transactionIds, Instant operationOccurredAt, UUID targetReservationId) {
+        this(mutation, operationKey, kind, businessKey, orderId, orderSequence, inputHash, resultRef, actorRef, reason,
+                completedAt, transactionIds, operationOccurredAt, targetReservationId, null, null);
+    }
+
+    public PointMutationRecord(PointMutation mutation, String operationKey, PointOperationKind kind, String businessKey,
+            UUID orderId, Long orderSequence, String inputHash, String resultRef, String actorRef,
+            String reason, Instant completedAt, List<UUID> transactionIds, Instant operationOccurredAt,
+            UUID targetReservationId, PointReleaseMode releaseMode, UUID targetOrderId) {
         this.mutation = mutation;
         this.operationKey = operationKey;
         this.kind = kind;
@@ -82,22 +93,29 @@ public record PointMutationRecord(
         this.transactionIds = transactionIds == null ? null : Collections.unmodifiableList(new ArrayList<>(transactionIds));
         this.operationOccurredAt = operationOccurredAt;
         this.targetReservationId = targetReservationId;
+        this.releaseMode = releaseMode;
+        this.targetOrderId = targetOrderId;
         DomainValidator.validate(this);
         validateMovement();
     }
 
     private void validateMovement() {
-        boolean reservationOperation = kind == PointOperationKind.RESERVE;
+        boolean reservationOperation = kind == PointOperationKind.RESERVE || kind == PointOperationKind.RELEASE;
         if ((reservationOperation && (orderId != null || orderSequence != null))
                 || (!reservationOperation && (businessKey == null || orderId == null || orderSequence == null))
-                || mutation.before().reservations().stream().anyMatch(reservation -> reservation.state() != PointReservationState.HELD)
-                || mutation.account().reservations().stream().anyMatch(reservation -> reservation.state() != PointReservationState.HELD)
+                || mutation.before().reservations().stream().anyMatch(reservation -> reservation.state() == PointReservationState.CONSUMED)
+                || mutation.account().reservations().stream().anyMatch(reservation -> reservation.state() == PointReservationState.CONSUMED)
+                || (kind != PointOperationKind.RELEASE && (releaseMode != null || targetOrderId != null))
                 || mutation.ledger().size() != transactionIds.size()
                 || new HashSet<>(transactionIds).size() != transactionIds.size()
                 || transactionIds.stream().anyMatch(id -> id.version() != 7 || id.variant() != 2)
                 || operationOccurredAt.isAfter(completedAt)
                 || mutation.ledger().stream().anyMatch(delta -> !delta.occurredAt().equals(operationOccurredAt))) {
             throw new IllegalArgumentException("Unsupported account persistence movement");
+        }
+        if (kind == PointOperationKind.RELEASE || kind == PointOperationKind.ORDER_CANCELLED) {
+            verifyRelease();
+            return;
         }
         if (kind == PointOperationKind.ORDER_ACCEPTED) {
             verifyBinding();
@@ -107,13 +125,32 @@ public record PointMutationRecord(
             case ORDER_SHIPPED -> PointTransactionKind.EARN;
             case RETURN_REFUNDED -> PointTransactionKind.REVOKE;
             case RESERVE -> PointTransactionKind.RESERVE;
-            case ORDER_ACCEPTED -> throw new IllegalStateException("Binding already verified");
+            case ORDER_ACCEPTED, RELEASE, ORDER_CANCELLED -> throw new IllegalStateException("Movement already verified");
         };
         if (mutation.ledger().isEmpty() || mutation.ledger().getLast().kind() != expected
                 || mutation.ledger().stream().anyMatch(delta -> delta.kind() != expected && delta.kind() != PointTransactionKind.EXPIRE)
                 || (reservationOperation && !Objects.equals(targetReservationId,
                     mutation.ledger().getLast().principalChanges().getFirst().reservationId()))
                 || (!reservationOperation && targetReservationId != null)) {
+            throw new IllegalArgumentException("Unsupported account persistence movement");
+        }
+    }
+
+    private void verifyRelease() {
+        if (targetReservationId == null) {
+            throw new IllegalArgumentException("Release target not found");
+        }
+        PointMutation expected;
+        if (kind == PointOperationKind.ORDER_CANCELLED) {
+            expected = mutation.before().releaseOrder(targetReservationId, orderId, operationOccurredAt);
+        } else if (releaseMode == PointReleaseMode.CHECKOUT_COMPENSATION && targetOrderId == null) {
+            expected = mutation.before().releaseCompensation(targetReservationId, operationOccurredAt);
+        } else if (releaseMode == PointReleaseMode.ORDER_CANCELLED && targetOrderId != null) {
+            expected = mutation.before().releaseOrder(targetReservationId, targetOrderId, operationOccurredAt);
+        } else {
+            throw new IllegalArgumentException("Unsupported release mode");
+        }
+        if (!expected.equals(mutation)) {
             throw new IllegalArgumentException("Unsupported account persistence movement");
         }
     }

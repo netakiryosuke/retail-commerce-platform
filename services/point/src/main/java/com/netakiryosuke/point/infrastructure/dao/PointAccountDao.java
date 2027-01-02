@@ -63,12 +63,12 @@ public class PointAccountDao {
                            FROM point.point_operations
                            WHERE point_operations.account_member_id = :memberId
                                AND point_operations.account_version_after IS NOT NULL
-                               AND point_operations.kind NOT IN ('OrderShipped', 'ReturnRefunded', 'reserve', 'OrderAccepted')
+                               AND point_operations.kind NOT IN ('OrderShipped', 'ReturnRefunded', 'reserve', 'OrderAccepted', 'release', 'OrderCancelled')
                        ) OR EXISTS (
                            SELECT point_transactions.id
                            FROM point.point_transactions
                            WHERE point_transactions.member_id = :memberId
-                               AND point_transactions.kind NOT IN ('EARN', 'REVOKE', 'EXPIRE', 'RESERVE')
+                               AND point_transactions.kind NOT IN ('EARN', 'REVOKE', 'EXPIRE', 'RESERVE', 'RELEASE')
                        ) OR EXISTS (
                            SELECT point_reservations.id
                            FROM point.point_reservations
@@ -78,10 +78,25 @@ public class PointAccountDao {
                                    SELECT point_operations.operation_key
                                    FROM point.point_operations
                                    WHERE point_operations.account_member_id = :memberId
-                                       AND point_operations.kind = 'OrderAccepted'
                                        AND point_operations.account_version_after IS NOT NULL
                                        AND point_operations.target_reservation_id = point_reservations.id
-                                       AND point_operations.order_id = point_reservations.order_id
+                                       AND ((point_operations.kind IN ('OrderAccepted', 'OrderCancelled')
+                                               AND point_operations.order_id = point_reservations.order_id)
+                                           OR (point_operations.kind = 'release'
+                                               AND point_operations.target_order_id = point_reservations.order_id))
+                               )
+                       ) OR EXISTS (
+                           SELECT point_reservations.id
+                           FROM point.point_reservations
+                           WHERE point_reservations.member_id = :memberId
+                               AND point_reservations.state = 'RELEASED'
+                               AND NOT EXISTS (
+                                   SELECT point_operations.operation_key
+                                   FROM point.point_operations
+                                   WHERE point_operations.account_member_id = :memberId
+                                       AND point_operations.account_version_after IS NOT NULL
+                                       AND point_operations.target_reservation_id = point_reservations.id
+                                       AND point_operations.kind IN ('release', 'OrderCancelled')
                                )
                        ) AS unsupported_movement,
                        point_validity_periods.epoch AS period_epoch,
@@ -197,7 +212,9 @@ public class PointAccountDao {
                        point_operations.operation_occurred_at,
                        point_operations.target_reservation_id,
                        point_operations.order_id AS operation_order_id,
-                       point_operations.order_sequence
+                       point_operations.order_sequence,
+                       point_operations.release_mode,
+                       point_operations.target_order_id
                 FROM point.point_accounts
                 LEFT JOIN point.point_operations ON point_operations.account_member_id = point_accounts.member_id
                     AND (point_operations.account_version_after IS NOT NULL OR EXISTS (

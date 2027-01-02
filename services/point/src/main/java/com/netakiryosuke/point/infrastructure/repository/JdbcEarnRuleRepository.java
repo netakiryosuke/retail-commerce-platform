@@ -22,6 +22,11 @@ public class JdbcEarnRuleRepository implements EarnRuleRepository {
     }
 
     @Override
+    public Optional<EarnRule> findByVersionCode(String versionCode) {
+        return earnRuleDao.selectByVersionCode(versionCode);
+    }
+
+    @Override
     public Optional<EarnRule> findByEffectiveAt(Instant effectiveAt) {
         return earnRuleDao.selectByEffectiveAt(effectiveAt);
     }

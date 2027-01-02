@@ -42,6 +42,31 @@ public class EarnRuleDao {
                 .optional();
     }
 
+    public Optional<EarnRule> selectByVersionCode(String versionCode) {
+        Objects.requireNonNull(versionCode);
+        if (versionCode.codePoints().anyMatch(codePoint -> codePoint == 0
+                || (codePoint >= Character.MIN_SURROGATE && codePoint <= Character.MAX_SURROGATE))) {
+            throw new IllegalArgumentException("Invalid earn rule version code");
+        }
+        return jdbcClient.sql("""
+                SELECT
+                    id,
+                    version_code,
+                    revision,
+                    unit_yen,
+                    points,
+                    effective_from,
+                    effective_to,
+                    actor_ref,
+                    reason
+                FROM point.earn_rules
+                WHERE version_code = :versionCode
+                """)
+                .param("versionCode", versionCode)
+                .query(this::mapRule)
+                .optional();
+    }
+
     public Optional<EarnRule> selectByEffectiveAt(Instant effectiveAt) {
         OffsetDateTime databaseEffectiveAt = effectiveAt.truncatedTo(ChronoUnit.MICROS).atOffset(ZoneOffset.UTC);
         return jdbcClient.sql("""

@@ -5,7 +5,7 @@ import com.netakiryosuke.core.domain.valueobject.SalesGroup;
 import com.netakiryosuke.core.domain.valueobject.SalesGrouping;
 import com.netakiryosuke.core.domain.valueobject.SalesSummary;
 import com.netakiryosuke.core.infrastructure.dao.SalesSummaryDao;
-import com.netakiryosuke.core.infrastructure.dto.MonthlySalesSummaryRow;
+import com.netakiryosuke.core.infrastructure.dto.PeriodSalesSummaryRow;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -24,7 +24,7 @@ class JdbcSalesSummaryRepositoryTest {
     @DisplayName("集計済みの整数と月キーを通常売上Domainに復元する")
     void restoresMonthlySummary() {
         // Given
-        MonthlySalesSummaryRow row = new MonthlySalesSummaryRow(businessDateFrom,
+        PeriodSalesSummaryRow row = new PeriodSalesSummaryRow(businessDateFrom,
                 BigDecimal.valueOf(1000), BigDecimal.valueOf(-1000), BigDecimal.valueOf(300),
                 BigDecimal.valueOf(30), BigDecimal.valueOf(330), BigDecimal.ZERO,
                 BigDecimal.ONE, BigDecimal.ONE.negate());
@@ -40,13 +40,32 @@ class JdbcSalesSummaryRepositoryTest {
     }
 
     @Test
+    @DisplayName("集計済みの整数と日キーを通常売上Domainに復元する")
+    void restoresDailySummary() {
+        // Given
+        PeriodSalesSummaryRow row = new PeriodSalesSummaryRow(businessDateFrom,
+                BigDecimal.valueOf(1000), BigDecimal.valueOf(-1000), BigDecimal.valueOf(300),
+                BigDecimal.valueOf(30), BigDecimal.valueOf(330), BigDecimal.ZERO,
+                BigDecimal.ONE, BigDecimal.ONE.negate());
+        Mockito.when(salesSummaryDao.selectByDay(businessDateFrom, businessDateTo)).thenReturn(List.of(row));
+
+        // When
+        List<SalesSummary> summaries = repository.findDailySummariesByBusinessDateBetween(businessDateFrom, businessDateTo);
+
+        // Then
+        Assertions.assertThat(summaries).containsExactly(new SalesSummary(
+                new SalesGroup(SalesGrouping.DAY, "2027-01-01", "2027年1月1日"),
+                1000, -1000, 300, 30, 330, 0, 1, -1));
+    }
+
+    @Test
     @DisplayName("安全整数上限を超える集計値と端数のある値を成功扱いしない")
     void rejectsOutOfRangeAggregate() {
         // Given
-        MonthlySalesSummaryRow oversized = new MonthlySalesSummaryRow(businessDateFrom,
+        PeriodSalesSummaryRow oversized = new PeriodSalesSummaryRow(businessDateFrom,
                 BigDecimal.valueOf(SalesNumbers.MAX).add(BigDecimal.ONE), BigDecimal.ZERO,
                 BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ONE, BigDecimal.ZERO);
-        MonthlySalesSummaryRow fractional = new MonthlySalesSummaryRow(businessDateFrom,
+        PeriodSalesSummaryRow fractional = new PeriodSalesSummaryRow(businessDateFrom,
                 new BigDecimal("1.5"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
                 BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ONE, BigDecimal.ZERO);
         Mockito.when(salesSummaryDao.selectByMonth(businessDateFrom, businessDateTo))
@@ -57,5 +76,25 @@ class JdbcSalesSummaryRepositoryTest {
                 .isThrownBy(() -> repository.findMonthlySummariesByBusinessDateBetween(businessDateFrom, businessDateTo));
         Assertions.assertThatExceptionOfType(ArithmeticException.class)
                 .isThrownBy(() -> repository.findMonthlySummariesByBusinessDateBetween(businessDateFrom, businessDateTo));
+    }
+
+    @Test
+    @DisplayName("安全整数上限を超える日次集計値と端数のある値を成功扱いしない")
+    void rejectsOutOfRangeDailyAggregate() {
+        // Given
+        PeriodSalesSummaryRow oversized = new PeriodSalesSummaryRow(businessDateFrom,
+                BigDecimal.valueOf(SalesNumbers.MAX).add(BigDecimal.ONE), BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ONE, BigDecimal.ZERO);
+        PeriodSalesSummaryRow fractional = new PeriodSalesSummaryRow(businessDateFrom,
+                new BigDecimal("1.5"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ONE, BigDecimal.ZERO);
+        Mockito.when(salesSummaryDao.selectByDay(businessDateFrom, businessDateTo))
+                .thenReturn(List.of(oversized), List.of(fractional));
+
+        // When・Then
+        Assertions.assertThatExceptionOfType(ArithmeticException.class)
+                .isThrownBy(() -> repository.findDailySummariesByBusinessDateBetween(businessDateFrom, businessDateTo));
+        Assertions.assertThatExceptionOfType(ArithmeticException.class)
+                .isThrownBy(() -> repository.findDailySummariesByBusinessDateBetween(businessDateFrom, businessDateTo));
     }
 }

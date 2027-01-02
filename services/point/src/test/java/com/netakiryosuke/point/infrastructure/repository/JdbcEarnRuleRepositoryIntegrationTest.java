@@ -113,6 +113,31 @@ class JdbcEarnRuleRepositoryIntegrationTest {
         });
     }
 
+    @Test
+    @DisplayName("出荷時に別版が有効でも採用版コードを完全一致で復元する")
+    void restoresFixedVersionRatherThanCurrentlyEffectiveRule() {
+        // Given
+        String versionCode = " V𠮷" + "界".repeat(60) + " ";
+        EarnRule historical = new EarnRule(UUID.randomUUID(), versionCode, 3, 100, 1,
+                START, NEXT, "actor", "reason");
+        EarnRule later = new EarnRule(UUID.randomUUID(), "next", 0, 200, 3,
+                NEXT, null, "actor", "reason");
+
+        // When・Then
+        fixture.transactionTemplate.executeWithoutResult(status -> {
+            insert(historical);
+            insert(later);
+
+            Assertions.assertThat(earnRuleRepository.findByEffectiveAt(NEXT)).contains(later);
+            Assertions.assertThat(earnRuleRepository.findByVersionCode(versionCode)).contains(historical);
+            Assertions.assertThat(earnRuleRepository.findByVersionCode(versionCode.strip())).isEmpty();
+            Assertions.assertThat(earnRuleRepository.findByVersionCode(versionCode.replace("V", "v"))).isEmpty();
+            Assertions.assertThat(earnRuleRepository.findByVersionCode(versionCode + "界".repeat(136))).isEmpty();
+            Assertions.assertThat(earnRuleRepository.findByVersionCode("unknown")).isEmpty();
+            status.setRollbackOnly();
+        });
+    }
+
     private void insert(EarnRule earnRule) {
         fixture.jdbcClient.sql("""
                 INSERT INTO point.earn_rules (

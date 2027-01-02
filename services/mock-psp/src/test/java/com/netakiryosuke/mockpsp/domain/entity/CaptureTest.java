@@ -3,11 +3,14 @@ package com.netakiryosuke.mockpsp.domain.entity;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationId;
 import com.netakiryosuke.mockpsp.domain.valueobject.CaptureId;
 import com.netakiryosuke.mockpsp.domain.valueobject.FailureCode;
+import com.netakiryosuke.mockpsp.domain.valueobject.MerchantRefundReference;
 import com.netakiryosuke.mockpsp.domain.valueobject.Money;
 import com.netakiryosuke.mockpsp.domain.valueobject.OperationDecision;
 import com.netakiryosuke.mockpsp.domain.valueobject.OperationOutcome;
 import com.netakiryosuke.mockpsp.domain.valueobject.OperationState;
+import com.netakiryosuke.mockpsp.domain.valueobject.RefundId;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
@@ -85,6 +88,59 @@ class CaptureTest {
         // When・Then
         Assertions.assertThat(captured.canRefund(new Money(1, Money.Currency.JPY), maximum.amount() - 2, 1)).isTrue();
         Assertions.assertThat(captured.canRefund(new Money(2, Money.Currency.JPY), maximum.amount() - 2, 1)).isFalse();
+    }
+
+    @Test
+    @DisplayName("固定時刻の評価で未確定返金枠を保持し確定失敗時だけ解放する")
+    void evaluatesPendingRefundCapacity() {
+        // Given
+        Capture capture = new Capture(CAPTURE_ID, AUTHORIZATION_ID, AMOUNT,
+                OperationState.SUCCEEDED, NOW, succeededAt(NOW));
+        Refund succeeded = refund(300, OperationState.SUCCEEDED, succeededAt(NOW), "merchant");
+        Refund pendingFailure = refund(200, OperationState.PENDING,
+                new OperationDecision(OperationOutcome.FAILED, NOW.plusSeconds(1), FailureCode.OPERATION_FAILED),
+                "merchant");
+        Refund pendingSuccess = refund(100, OperationState.PENDING, succeededAt(NOW.plusSeconds(1)), "merchant");
+        List<Refund> history = List.of(succeeded, pendingFailure, pendingSuccess);
+        // When・Then
+        Assertions.assertThat(capture.canRefund(new Money(400, Money.Currency.JPY), "merchant", history, NOW)).isTrue();
+        Assertions.assertThat(capture.canRefund(new Money(401, Money.Currency.JPY), "merchant", history, NOW)).isFalse();
+        Assertions.assertThat(capture.canRefund(new Money(600, Money.Currency.JPY), "merchant", history, NOW.plusSeconds(1))).isTrue();
+        Assertions.assertThat(capture.canRefund(new Money(601, Money.Currency.JPY), "merchant", history, NOW.plusSeconds(1))).isFalse();
+    }
+
+    @Test
+    @DisplayName("返金履歴の商店不一致、重複、累計超過は返金枠として扱わない")
+    void rejectsInconsistentRefundHistory() {
+        // Given
+        Capture capture = new Capture(CAPTURE_ID, AUTHORIZATION_ID, AMOUNT,
+                OperationState.SUCCEEDED, NOW, succeededAt(NOW));
+        Refund succeeded = refund(600, OperationState.SUCCEEDED, succeededAt(NOW), "merchant");
+        Refund another = refund(600, OperationState.SUCCEEDED, succeededAt(NOW), "merchant");
+        Refund foreign = refund(1, OperationState.SUCCEEDED, succeededAt(NOW), "other");
+        // When・Then
+        for (List<Refund> history : List.of(List.of(succeeded, succeeded), List.of(succeeded, another), List.of(foreign))) {
+            Assertions.assertThatIllegalArgumentException().isThrownBy(
+                    () -> capture.canRefund(new Money(1, Money.Currency.JPY), "merchant", history, NOW));
+        }
+    }
+
+    @Test
+    @DisplayName("確定失敗の返金であっても元capture額を超える不正な履歴は拒否する")
+    void rejectsExcessiveFailedRefundHistory() {
+        // Given
+        Capture capture = new Capture(CAPTURE_ID, AUTHORIZATION_ID, AMOUNT,
+                OperationState.SUCCEEDED, NOW, succeededAt(NOW));
+        Refund excessive = refund(1001, OperationState.FAILED,
+                new OperationDecision(OperationOutcome.FAILED, NOW, FailureCode.OPERATION_FAILED), "merchant");
+        // When・Then
+        Assertions.assertThatIllegalArgumentException().isThrownBy(
+                () -> capture.canRefund(new Money(1, Money.Currency.JPY), "merchant", List.of(excessive), NOW));
+    }
+
+    private static Refund refund(long amount, OperationState state, OperationDecision decision, String merchantId) {
+        return new Refund(new RefundId(UUID.randomUUID()), CAPTURE_ID, merchantId,
+                new MerchantRefundReference(UUID.randomUUID()), new Money(amount, Money.Currency.JPY), state, decision);
     }
 
     private static OperationDecision succeededAt(Instant effectiveAt) {

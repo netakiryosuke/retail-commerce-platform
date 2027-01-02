@@ -16,6 +16,12 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -26,6 +32,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.DefaultTransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @EnabledIfEnvironmentVariable(named = "MOCK_PSP_JDBC_TEST_URL", matches = "jdbc:postgresql:.*")
 class JdbcRefundRepositoryIntegrationTest {
@@ -126,6 +133,24 @@ class JdbcRefundRepositoryIntegrationTest {
     }
 
     @Test
+    @DisplayName("元capture確定時刻より早い返金の不正な履歴は直接照会でも取得しない")
+    void excludesRefundBeforeCaptureEffectiveTime() {
+        // Given
+        CaptureId captureId = seedCapture(MERCHANT, OperationState.SUCCEEDED, true);
+        Refund invalid = seedRefund(captureId, MERCHANT, new MerchantRefundReference(UUID.randomUUID()), AMOUNT,
+                OperationState.SUCCEEDED, new OperationDecision(OperationOutcome.SUCCEEDED, NOW.minusNanos(1000), null));
+        Refund boundary = seedRefund(captureId, MERCHANT, new MerchantRefundReference(UUID.randomUUID()), AMOUNT,
+                OperationState.SUCCEEDED, new OperationDecision(OperationOutcome.SUCCEEDED, NOW, null));
+        // When・Then
+        Assertions.assertThat(refundRepository.findByMerchantIdAndId(MERCHANT, invalid.id())).isEmpty();
+        Assertions.assertThat(refundRepository.findByMerchantIdAndMerchantRefundReference(
+                MERCHANT, invalid.merchantRefundReference())).isEmpty();
+        Assertions.assertThat(refundRepository.findByMerchantIdAndId(MERCHANT, boundary.id())).contains(boundary);
+        Assertions.assertThat(refundRepository.findByMerchantIdAndMerchantRefundReference(
+                MERCHANT, boundary.merchantRefundReference())).contains(boundary);
+    }
+
+    @Test
     @DisplayName("元captureに正規受付証跡がないか受付時刻と与信・結果が矛盾する返金を取得しない")
     void excludesInvalidCaptureAcceptanceEvidence() {
         // Given
@@ -189,6 +214,129 @@ class JdbcRefundRepositoryIntegrationTest {
             Assertions.assertThat(refundRepository.findByMerchantIdAndId(MERCHANT, refund.id())).isEmpty();
             Assertions.assertThat(refundRepository.findByMerchantIdAndMerchantRefundReference(
                     MERCHANT, refund.merchantRefundReference())).isEmpty();
+        }
+    }
+
+    @Test
+    @DisplayName("元captureを商店境界内でロックし部分返金を追記して復元する")
+    void locksAndStoresRefunds() {
+        // Given
+        CaptureId captureId = seedCapture(MERCHANT, OperationState.SUCCEEDED, true);
+        CaptureId pending = seedCapture(MERCHANT, OperationState.PENDING, true);
+        CaptureId withoutEvidence = seedCapture(MERCHANT, OperationState.SUCCEEDED, false);
+        Refund refund = new Refund(new RefundId(UUID.randomUUID()), captureId, MERCHANT,
+                new MerchantRefundReference(UUID.randomUUID()), AMOUNT, OperationState.PENDING,
+                new OperationDecision(OperationOutcome.SUCCEEDED, NOW.plusSeconds(1), null));
+        // When・Then
+        Assertions.assertThatIllegalStateException().isThrownBy(
+                () -> refundRepository.findAllForUpdateByMerchantIdAndCaptureId(OTHER_MERCHANT, captureId));
+        Assertions.assertThatIllegalStateException().isThrownBy(
+                () -> refundRepository.findAllForUpdateByMerchantIdAndCaptureId(MERCHANT, pending));
+        Assertions.assertThatIllegalStateException().isThrownBy(
+                () -> refundRepository.findAllForUpdateByMerchantIdAndCaptureId(MERCHANT, withoutEvidence));
+        Assertions.assertThat(refundRepository.findAllForUpdateByMerchantIdAndCaptureId(MERCHANT, captureId)).isEmpty();
+        Assertions.assertThat(refundRepository.save(refund)).isEqualTo(refund);
+        Assertions.assertThat(refundRepository.findAllForUpdateByMerchantIdAndCaptureId(MERCHANT, captureId)).containsExactly(refund);
+        Assertions.assertThat(refundRepository.findByMerchantIdAndId(MERCHANT, refund.id())).contains(refund);
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> refundRepository.save(refund));
+        Assertions.assertThatIllegalStateException().isThrownBy(
+                () -> refundRepository.findAllForUpdateByMerchantIdAndCaptureId(OTHER_MERCHANT, captureId));
+    }
+
+    @Test
+    @DisplayName("履歴の不整合を無視して返金枠を過大評価しない")
+    void rejectsForeignHistoryForLockedCapture() {
+        // Given
+        CaptureId captureId = seedCapture(MERCHANT, OperationState.SUCCEEDED, true);
+        seedRefund(captureId, OTHER_MERCHANT, new MerchantRefundReference(UUID.randomUUID()), AMOUNT,
+                OperationState.PENDING, new OperationDecision(OperationOutcome.SUCCEEDED, NOW.plusSeconds(1), null));
+        // When・Then
+        Assertions.assertThatIllegalStateException().isThrownBy(
+                () -> refundRepository.findAllForUpdateByMerchantIdAndCaptureId(MERCHANT, captureId));
+    }
+
+    @Test
+    @DisplayName("同じcaptureの返金履歴取得は行ロックで待機し先行TXの確定後に新しい履歴を観測する")
+    void serializesRefundHistoryOnOriginalCapture() throws Exception {
+        // Given
+        String merchantId = "refund-lock-" + UUID.randomUUID();
+        CaptureId captureId = seedCapture(merchantId, OperationState.SUCCEEDED, true);
+        Refund first = new Refund(new RefundId(UUID.randomUUID()), captureId, merchantId,
+                new MerchantRefundReference(UUID.randomUUID()), new Money(700, Money.Currency.JPY),
+                OperationState.SUCCEEDED, new OperationDecision(OperationOutcome.SUCCEEDED, NOW, null));
+        transactionManager.commit(transaction);
+        transaction = null;
+        TransactionTemplate transactions = new TransactionTemplate(transactionManager);
+        transactions.setTimeout(20);
+        CountDownLatch saved = new CountDownLatch(1);
+        CountDownLatch finish = new CountDownLatch(1);
+        CountDownLatch waiting = new CountDownLatch(1);
+        AtomicInteger firstPid = new AtomicInteger();
+        AtomicInteger secondPid = new AtomicInteger();
+        // When・Then
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<?> firstWrite = executor.submit(() -> transactions.executeWithoutResult(status -> {
+                firstPid.set(jdbcClient.sql("SELECT pg_backend_pid()").query(Integer.class).single());
+                Assertions.assertThat(refundRepository.findAllForUpdateByMerchantIdAndCaptureId(merchantId, captureId))
+                        .isEmpty();
+                refundRepository.save(first);
+                saved.countDown();
+                await(finish);
+            }));
+            try {
+                await(saved);
+                Future<List<Refund>> secondRead = executor.submit(() -> transactions.execute(status -> {
+                    secondPid.set(jdbcClient.sql("SELECT pg_backend_pid()").query(Integer.class).single());
+                    waiting.countDown();
+                    return refundRepository.findAllForUpdateByMerchantIdAndCaptureId(merchantId, captureId);
+                }));
+                await(waiting);
+                Assertions.assertThat(secondPid.get()).isNotEqualTo(firstPid.get());
+                boolean blocked = false;
+                for (int i = 0; i < 100; i++) {
+                    blocked = jdbcClient.sql("SELECT :firstPid = ANY(pg_blocking_pids(:secondPid))")
+                            .param("firstPid", firstPid.get())
+                            .param("secondPid", secondPid.get())
+                            .query(Boolean.class).single();
+                    if (blocked) {
+                        break;
+                    }
+                    TimeUnit.MILLISECONDS.sleep(50);
+                }
+                Assertions.assertThat(blocked).isTrue();
+                finish.countDown();
+                firstWrite.get(15, TimeUnit.SECONDS);
+                Assertions.assertThat(secondRead.get(15, TimeUnit.SECONDS)).containsExactly(first);
+            } finally {
+                finish.countDown();
+            }
+        } finally {
+            transactions.executeWithoutResult(status -> {
+                jdbcClient.sql("DELETE FROM mock_psp.refunds WHERE capture_id = :captureId")
+                        .param("captureId", captureId.value()).update();
+                jdbcClient.sql("DELETE FROM mock_psp.psp_operations WHERE merchant_id = :merchantId")
+                        .param("merchantId", merchantId).update();
+                jdbcClient.sql("DELETE FROM mock_psp.captures WHERE id = :captureId")
+                        .param("captureId", captureId.value()).update();
+                jdbcClient.sql("DELETE FROM mock_psp.authorizations WHERE merchant_id = :merchantId")
+                        .param("merchantId", merchantId).update();
+                jdbcClient.sql("""
+                        DELETE FROM mock_psp.payment_methods
+                        WHERE customer_id IN (SELECT id FROM mock_psp.payment_customers WHERE merchant_id = :merchantId)
+                        """)
+                        .param("merchantId", merchantId).update();
+                jdbcClient.sql("DELETE FROM mock_psp.payment_customers WHERE merchant_id = :merchantId")
+                        .param("merchantId", merchantId).update();
+            });
+        }
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            Assertions.assertThat(latch.await(10, TimeUnit.SECONDS)).isTrue();
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Test interrupted", exception);
         }
     }
 

@@ -42,7 +42,13 @@ public class JdbcBrandRepository implements BrandRepository {
         }
         return jdbcClient.sql("""
                 WITH matching AS (
-                    SELECT id, code, name, status, version, updated_at
+                    SELECT
+                        id,
+                        code,
+                        name,
+                        status,
+                        version,
+                        updated_at
                     FROM product_master.brands
                     WHERE (CAST(:brandCode AS varchar) IS NULL OR code = CAST(:brandCode AS varchar))
                         AND (CAST(:brandName AS varchar) IS NULL
@@ -52,16 +58,28 @@ public class JdbcBrandRepository implements BrandRepository {
                     SELECT COUNT(*) AS total_elements
                     FROM matching
                 ), page_rows AS (
-                    SELECT id, code, name, status, version, updated_at
+                    SELECT
+                        id,
+                        code,
+                        name,
+                        status,
+                        version,
+                        updated_at
                     FROM matching
                     ORDER BY code
                     LIMIT :limit OFFSET :offset
                 )
-                SELECT totals.total_elements, page_rows.id, page_rows.code, page_rows.name,
-                    page_rows.status, page_rows.version, page_rows.updated_at
+                SELECT
+                    totals.total_elements,
+                    page_rows.id,
+                    page_rows.code,
+                    page_rows.name,
+                    page_rows.status,
+                    page_rows.version,
+                    page_rows.updated_at
                 FROM totals
                 LEFT JOIN page_rows ON TRUE
-                ORDER BY page_rows.code COLLATE "C"
+                ORDER BY page_rows.code
                 """)
                 .param("brandCode", brandCode)
                 .param("brandName", brandName)

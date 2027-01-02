@@ -9,8 +9,27 @@ import java.nio.file.Path;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import tools.jackson.databind.json.JsonMapper;
 
 class OrderEventSchemaDependencyTest {
+    private static final Logger LOGGER = LoggerFactory.getLogger(OrderEventSchemaDependencyTest.class);
+
+    @Test
+    @DisplayName("実行時Jackson 3のバージョンを検証しYAML実装が存在しないことを確認する")
+    void verifiesJsonOnlyClasspath() {
+        // Given
+        JsonMapper mapper = JsonMapper.builder().build();
+        // When
+        String jacksonVersion = mapper.version().toString();
+        // Then
+        Assertions.assertThat(jacksonVersion).startsWith("3.");
+        Assertions.assertThat(JsonMapper.class.getClassLoader()
+                .getResource("tools/jackson/dataformat/yaml/YAMLMapper.class")).isNull();
+        LOGGER.info("Resolved Jackson databind version: {}; YAML mapper absent", jacksonVersion);
+    }
+
     @Test
     @DisplayName("共有のDraft 2020-12契約で既存の出荷正例を検証できる")
     void validatesSharedSchema() throws Exception {

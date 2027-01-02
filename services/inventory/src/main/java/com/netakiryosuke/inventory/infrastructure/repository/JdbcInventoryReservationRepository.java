@@ -98,6 +98,7 @@ public class JdbcInventoryReservationRepository implements InventoryReservationR
         InventoryReservation expected = switch (state) {
             case HELD -> evaluated.extend();
             case COMMITTED -> evaluated.commit(reservation.orderId());
+            case RELEASED -> evaluated.release(reservation.releaseReason(), Optional.ofNullable(reservation.orderId()));
             default -> throw new IllegalArgumentException("Unsupported inventory reservation persistence change");
         };
         if (!Set.copyOf(expected.lines()).equals(Set.copyOf(reservation.lines()))

@@ -157,6 +157,33 @@ public record InventoryReservation(
                 lines, createdAt, expiresAt, evaluatedAt, Math.incrementExact(version), null);
     }
 
+    public InventoryReservation release(ReleaseReason reason, java.util.Optional<OrderId> targetOrderId) {
+        Objects.requireNonNull(reason);
+        Objects.requireNonNull(targetOrderId);
+        InventoryReservationState current = evaluatedState();
+        if (reason == ReleaseReason.ORDER_CANCELLED
+                && (orderId == null || !targetOrderId.equals(java.util.Optional.of(orderId)))) {
+            throw new IllegalStateException("Inventory reservation order does not match");
+        }
+        if (orderId != null && !targetOrderId.equals(java.util.Optional.of(orderId))) {
+            throw new IllegalStateException("Inventory reservation order does not match");
+        }
+        if (current == InventoryReservationState.RELEASED) {
+            if (releaseReason != reason) {
+                throw new IllegalStateException("Inventory reservation release reason differs");
+            }
+            return this;
+        }
+        if (current == InventoryReservationState.EXPIRED && reason == ReleaseReason.PRE_ORDER_COMPENSATION) {
+            return this;
+        }
+        if (current != InventoryReservationState.HELD && current != InventoryReservationState.COMMITTED) {
+            throw new IllegalStateException("Inventory reservation cannot be released");
+        }
+        return new InventoryReservation(id, checkoutId, orderId, InventoryReservationState.RELEASED,
+                lines, createdAt, expiresAt, evaluatedAt, Math.incrementExact(version), reason);
+    }
+
     public InventoryReservation ship(OrderId shippedOrderId) {
         Objects.requireNonNull(shippedOrderId);
         if (evaluatedState() != InventoryReservationState.COMMITTED) {

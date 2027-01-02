@@ -27,6 +27,30 @@ public class JdbcMockVerificationRepository implements MockVerificationRepositor
     }
 
     @Override
+    public Optional<MockVerification> findByMerchantIdAndId(String merchantId, VerificationId verificationId) {
+        return jdbcClient.sql("""
+                SELECT
+                    verification_row.id,
+                    verification_row.token_digest,
+                    verification_row.key_version,
+                    verification_row.method_id,
+                    verification_row.expires_at,
+                    verification_row.used_at
+                FROM mock_psp.mock_verifications AS verification_row
+                INNER JOIN mock_psp.payment_methods AS method_row
+                    ON method_row.id = verification_row.method_id
+                INNER JOIN mock_psp.payment_customers AS customer_row
+                    ON customer_row.id = method_row.customer_id
+                WHERE customer_row.merchant_id = :merchantId
+                    AND verification_row.id = :verificationId
+                """)
+                .param("merchantId", merchantId)
+                .param("verificationId", verificationId.value())
+                .query(JdbcMockVerificationRepository::mapVerification)
+                .optional();
+    }
+
+    @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public Optional<MockVerification> findForUpdateByIdAndPaymentMethodId(VerificationId verificationId, PaymentMethodId paymentMethodId) {
         return jdbcClient.sql("""

@@ -55,4 +55,36 @@ class JdbcProductCategoryRepositoryIntegrationTest {
                     .hasMessage("Category cannot be moved under its descendant");
         });
     }
+    @Test
+    @DisplayName("共通分類の一意コードで親子関係と廃止状態を変換せず取得する")
+    void findsCategoryByExactCode() {
+        // Given
+        ProductPersistenceFixture fixture = new ProductPersistenceFixture();
+        String prefix = "C-" + UUID.randomUUID();
+        ProductCategory root = new ProductCategory(UUID.randomUUID(), prefix + "-A",
+                "親", null, MasterStatus.ACTIVE, 0, ProductPersistenceFixture.NOW);
+        ProductCategory child = new ProductCategory(UUID.randomUUID(), prefix + "-a",
+                "子", root.id(), MasterStatus.ACTIVE, 0, ProductPersistenceFixture.NOW);
+        ProductCategory spaced = new ProductCategory(UUID.randomUUID(), prefix + "-A ",
+                "別の子", root.id(), MasterStatus.ACTIVE, 0, ProductPersistenceFixture.NOW);
+
+        // When・Then
+        fixture.transactionTemplate.executeWithoutResult(transaction -> {
+            try {
+                fixture.categoryRepository.save(root);
+                fixture.categoryRepository.save(child);
+                fixture.categoryRepository.save(spaced);
+                ProductCategory retired = child.retire(ProductPersistenceFixture.NOW.plusSeconds(1));
+                fixture.categoryRepository.save(retired);
+
+                Assertions.assertThat(fixture.categoryRepository.findByCode(root.code())).contains(root);
+                Assertions.assertThat(fixture.categoryRepository.findByCode(child.code())).contains(retired);
+                Assertions.assertThat(fixture.categoryRepository.findByCode(spaced.code())).contains(spaced);
+                Assertions.assertThat(fixture.categoryRepository.findByCode(prefix)).isEmpty();
+            } finally {
+                transaction.setRollbackOnly();
+            }
+        });
+    }
+
 }

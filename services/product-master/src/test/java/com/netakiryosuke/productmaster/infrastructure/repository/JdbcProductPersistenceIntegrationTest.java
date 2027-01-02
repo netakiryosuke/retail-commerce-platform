@@ -1,7 +1,9 @@
 package com.netakiryosuke.productmaster.infrastructure.repository;
 
+import com.netakiryosuke.productmaster.domain.entity.Brand;
 import com.netakiryosuke.productmaster.domain.entity.Product;
 import com.netakiryosuke.productmaster.domain.entity.Sku;
+import com.netakiryosuke.productmaster.domain.entity.TaxClassification;
 import com.netakiryosuke.productmaster.domain.valueobject.MasterStatus;
 import jakarta.validation.ConstraintViolationException;
 import java.time.Instant;
@@ -116,4 +118,67 @@ class JdbcProductPersistenceIntegrationTest {
             }
         });
     }
+    @Test
+    @DisplayName("実DBで税分類の一意業務コードを変換せず照会し廃止・欠損を区別する")
+    void findsTaxClassificationByExactCode() {
+        // Given
+        ProductPersistenceFixture fixture = new ProductPersistenceFixture();
+        String prefix = "T-" + UUID.randomUUID();
+        TaxClassification active = new TaxClassification(UUID.randomUUID(), prefix + "-A",
+                "税分類", MasterStatus.ACTIVE, 0, NOW);
+        TaxClassification another = new TaxClassification(UUID.randomUUID(), prefix + "-a",
+                "別の税分類", MasterStatus.ACTIVE, 0, NOW);
+        TaxClassification spaced = new TaxClassification(UUID.randomUUID(), prefix + "-A ",
+                "税分類末尾空白", MasterStatus.ACTIVE, 0, NOW);
+
+        // When・Then
+        fixture.transactionTemplate.executeWithoutResult(transaction -> {
+            try {
+                fixture.taxClassificationRepository.save(active);
+                fixture.taxClassificationRepository.save(another);
+                fixture.taxClassificationRepository.save(spaced);
+                TaxClassification retired = active.retire(NOW.plusSeconds(1));
+                fixture.taxClassificationRepository.save(retired);
+
+                Assertions.assertThat(fixture.taxClassificationRepository.findByCode(active.code())).contains(retired);
+                Assertions.assertThat(fixture.taxClassificationRepository.findByCode(another.code())).contains(another);
+                Assertions.assertThat(fixture.taxClassificationRepository.findByCode(spaced.code())).contains(spaced);
+                Assertions.assertThat(fixture.taxClassificationRepository.findByCode(prefix)).isEmpty();
+            } finally {
+                transaction.setRollbackOnly();
+            }
+        });
+    }
+    @Test
+    @DisplayName("実DBでブランドの一意業務コードを変換せず照会し廃止・欠損を区別する")
+    void findsBrandByExactCode() {
+        // Given
+        ProductPersistenceFixture fixture = new ProductPersistenceFixture();
+        String prefix = "B-" + UUID.randomUUID();
+        Brand active = new Brand(UUID.randomUUID(), prefix + "-A",
+                "ブランド", MasterStatus.ACTIVE, 0, NOW);
+        Brand another = new Brand(UUID.randomUUID(), prefix + "-a",
+                "別のブランド", MasterStatus.ACTIVE, 0, NOW);
+        Brand spaced = new Brand(UUID.randomUUID(), prefix + "-A ",
+                "ブランド末尾空白", MasterStatus.ACTIVE, 0, NOW);
+
+        // When・Then
+        fixture.transactionTemplate.executeWithoutResult(transaction -> {
+            try {
+                fixture.brandRepository.save(active);
+                fixture.brandRepository.save(another);
+                fixture.brandRepository.save(spaced);
+                Brand retired = active.retire(NOW.plusSeconds(1));
+                fixture.brandRepository.save(retired);
+
+                Assertions.assertThat(fixture.brandRepository.findByCode(active.code())).contains(retired);
+                Assertions.assertThat(fixture.brandRepository.findByCode(another.code())).contains(another);
+                Assertions.assertThat(fixture.brandRepository.findByCode(spaced.code())).contains(spaced);
+                Assertions.assertThat(fixture.brandRepository.findByCode(prefix)).isEmpty();
+            } finally {
+                transaction.setRollbackOnly();
+            }
+        });
+    }
+
 }

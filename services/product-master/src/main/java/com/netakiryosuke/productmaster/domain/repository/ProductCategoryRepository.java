@@ -8,6 +8,8 @@ import java.util.List;
 public interface ProductCategoryRepository {
     Optional<ProductCategory> findById(UUID productCategoryId);
 
+    Optional<ProductCategory> findByCode(String code);
+
     Optional<ProductCategory> findByIdForUpdate(UUID productCategoryId);
 
     List<ProductCategory> findAllByOrderByIdAscForUpdate();

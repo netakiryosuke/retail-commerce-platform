@@ -547,6 +547,43 @@ class JdbcAuthorizationRepositoryIntegrationTest {
     }
 
     @Test
+    @DisplayName("capture操作キーINSERT競合では子取引と与信更新も同じTXでロールバックする")
+    void rollsBackCaptureWhenOperationInsertFails() {
+        // Given
+        Fixture fixture = transactions.execute(transaction -> seed());
+        CaptureId captureId = new CaptureId(newUuidV7());
+        PspOperation captureOperation = operation(fixture, PspOperationType.CAPTURE, captureId.value(), NOW);
+        try {
+            Authorization original = transactions.execute(transaction -> {
+                Authorization authorization = insertAuthorized(fixture);
+                jdbcTemplate.update("""
+                        INSERT INTO mock_psp.psp_operations (merchant_id, operation, key_hash, input_hash, result_ref, created_at)
+                        VALUES (:merchantId, 'CAPTURE', :keyHash, :inputHash, :resultReference, :createdAt)
+                        """, Map.of("merchantId", fixture.merchantId(), "keyHash", captureOperation.keyHash().value(),
+                        "inputHash", captureOperation.inputHash().value(), "resultReference", UUID.randomUUID().toString(),
+                        "createdAt", OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC)));
+                return authorization;
+            });
+            // When
+            Throwable conflict = Assertions.catchThrowable(() -> transactions.executeWithoutResult(transaction -> {
+                Authorization locked = authorizationRepository.findForUpdateByMerchantIdAndId(fixture.merchantId(),
+                        fixture.authorizationId()).orElseThrow();
+                Authorization updated = locked.beginCapture(captureId, AMOUNT, succeededAt(NOW), NOW);
+                authorizationRepository.save(updated);
+                operationRepository.save(captureOperation);
+            }));
+            // Then
+            Assertions.assertThat(conflict).isInstanceOf(DataAccessException.class);
+            Assertions.assertThat(authorizationRepository.findByMerchantIdAndId(fixture.merchantId(),
+                    fixture.authorizationId())).contains(original);
+            Assertions.assertThat(authorizationRepository.findByMerchantIdAndCaptureId(fixture.merchantId(), captureId))
+                    .isEmpty();
+        } finally {
+            removeFixture(fixture);
+        }
+    }
+
+    @Test
     @DisplayName("操作記録は同一商店の対応する取引に限定し、存在しない参照や別種別を保存しない")
     void rejectsOperationWithoutMatchingResult() {
         // Given

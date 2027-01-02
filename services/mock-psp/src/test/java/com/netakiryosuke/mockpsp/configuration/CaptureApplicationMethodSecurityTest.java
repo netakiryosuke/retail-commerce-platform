@@ -38,7 +38,9 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentMatchers;
 import org.mockito.InOrder;
 import org.mockito.Mockito;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.dao.DuplicateKeyException;
@@ -200,8 +202,10 @@ class CaptureApplicationMethodSecurityTest {
     void unavailableDependencies() {
         // Given
         authenticate("psp.capture");
+        StaticListableBeanFactory emptyBeans = new StaticListableBeanFactory();
         AuthorizationApplicationService unavailable = new AuthorizationApplicationService(repository,
-                Clock.fixed(NOW, ZoneOffset.UTC), operations, Optional.empty(), Optional.empty());
+                Clock.fixed(NOW, ZoneOffset.UTC), operations, emptyBeans.getBeanProvider(PspOperationDigester.class),
+                emptyBeans.getBeanProvider(CaptureIdGenerator.class));
         // When
         Throwable failure = Assertions.catchThrowable(() -> unavailable.capture(AUTHORIZATION_ID, AMOUNT, KEY));
         // Then
@@ -277,10 +281,16 @@ class CaptureApplicationMethodSecurityTest {
         }
 
         @Bean
+        PspOperationDigester operationDigester() {
+            return digester();
+        }
+
+        @Bean
         AuthorizationApplicationService service(AuthorizationRepository repository,
-                PspOperationRepository operations, CaptureIdGenerator generator) {
+                PspOperationRepository operations, ObjectProvider<PspOperationDigester> digester,
+                ObjectProvider<CaptureIdGenerator> generator) {
             return new AuthorizationApplicationService(repository, Clock.fixed(NOW, ZoneOffset.UTC),
-                    operations, Optional.of(digester()), Optional.of(generator));
+                    operations, digester, generator);
         }
     }
 }

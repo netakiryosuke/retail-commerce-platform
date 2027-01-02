@@ -25,6 +25,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -39,12 +40,12 @@ public class AuthorizationApplicationService {
     private final AuthorizationRepository authorizationRepository;
     private final Clock clock;
     private final PspOperationRepository pspOperationRepository;
-    private final Optional<PspOperationDigester> operationDigester;
-    private final Optional<CaptureIdGenerator> captureIdGenerator;
+    private final ObjectProvider<PspOperationDigester> operationDigester;
+    private final ObjectProvider<CaptureIdGenerator> captureIdGenerator;
 
     public AuthorizationApplicationService(AuthorizationRepository authorizationRepository, Clock clock,
-            PspOperationRepository pspOperationRepository, Optional<PspOperationDigester> operationDigester,
-            Optional<CaptureIdGenerator> captureIdGenerator) {
+            PspOperationRepository pspOperationRepository, ObjectProvider<PspOperationDigester> operationDigester,
+            ObjectProvider<CaptureIdGenerator> captureIdGenerator) {
         this.authorizationRepository = authorizationRepository;
         this.clock = clock;
         this.pspOperationRepository = pspOperationRepository;
@@ -93,10 +94,11 @@ public class AuthorizationApplicationService {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Capture capture(AuthorizationId authorizationId, Money captureAmount, IdempotencyKey idempotencyKey) {
         String merchantId = currentMerchantId();
-        PspOperationDigester digester = operationDigester.orElseThrow(
-                () -> new IllegalStateException("PSP write operation unavailable"));
-        CaptureIdGenerator idGenerator = captureIdGenerator.orElseThrow(
-                () -> new IllegalStateException("PSP write operation unavailable"));
+        PspOperationDigester digester = operationDigester.getIfAvailable();
+        CaptureIdGenerator idGenerator = captureIdGenerator.getIfAvailable();
+        if (digester == null || idGenerator == null) {
+            throw new IllegalStateException("PSP write operation unavailable");
+        }
         Authorization authorization = authorizationRepository.findForUpdateByMerchantIdAndId(merchantId, authorizationId)
                 .orElseThrow(AuthorizationNotFoundException::new);
         if (!Objects.equals(merchantId, authorization.merchantId()) || !authorizationId.equals(authorization.id())) {

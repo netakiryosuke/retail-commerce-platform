@@ -144,12 +144,16 @@ SQL
   MEMBER_IDEMPOTENCY_TEST_URL="jdbc:postgresql://$db_address:5432/member" \
     MEMBER_IDEMPOTENCY_TEST_USER=member MEMBER_IDEMPOTENCY_TEST_PASSWORD="$MEMBER_PASSWORD" \
     MEMBER_IDEMPOTENCY_TEST_MARKER="$marker" \
-    ./mvnw -B -ntp -Dtest=JdbcIdempotencyRecordRepositoryIntegrationTest test
+    ./mvnw -B -ntp -Dtest=JdbcIdempotencyRecordRepositoryIntegrationTest,JdbcMemberIdentityLinkRepositoryIntegrationTest test
   python3 - <<'PY'
 from xml.etree import ElementTree
-report = "target/surefire-reports/TEST-com.netakiryosuke.member.infrastructure.repository.JdbcIdempotencyRecordRepositoryIntegrationTest.xml"
-suite = ElementTree.parse(report).getroot()
-assert suite.attrib["tests"] == "5" and len(suite.findall("testcase")) == 5
-assert all(suite.attrib.get(key, "0") == "0" for key in ("failures", "errors", "skipped"))
+for test_class, expected in [
+    ("JdbcIdempotencyRecordRepositoryIntegrationTest", 5),
+    ("JdbcMemberIdentityLinkRepositoryIntegrationTest", 1),
+]:
+    report = f"target/surefire-reports/TEST-com.netakiryosuke.member.infrastructure.repository.{test_class}.xml"
+    suite = ElementTree.parse(report).getroot()
+    assert int(suite.attrib["tests"]) == expected and len(suite.findall("testcase")) == expected
+    assert all(suite.attrib.get(key, "0") == "0" for key in ("failures", "errors", "skipped"))
 PY
 fi

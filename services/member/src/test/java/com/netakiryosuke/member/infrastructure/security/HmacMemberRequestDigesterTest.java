@@ -282,4 +282,17 @@ class HmacMemberRequestDigesterTest {
         }
         return new HmacMemberRequestDigester(secret);
     }
+
+    @Test
+    @DisplayName("退会済み会員から更新の冪等照合値を生成しない")
+    void rejectsWithdrawnUpdate() {
+        // Given
+        HmacMemberRequestDigester digester = digester();
+        Member.Withdrawn withdrawn = new Member.Provisional(ID, CODE, 7, CONSENT).withdraw(7, ACCEPTED_AT);
+
+        // When
+        // Then
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> digester.update(ACTOR, withdrawn, 7));
+    }
+
 }

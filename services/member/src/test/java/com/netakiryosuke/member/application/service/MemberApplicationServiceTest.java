@@ -303,6 +303,41 @@ class MemberApplicationServiceTest {
         Assertions.assertThat(unavailable).isInstanceOf(IdentityUnavailableException.class);
     }
 
+
+    @Test
+    @DisplayName("旧主体と対応が残る退会済み会員に本人照会とメール照会を許可しない")
+    void withdrawnOwnerRejected() {
+        // Given
+        Member.Withdrawn withdrawn = member.withdraw(0, Instant.EPOCH);
+        Mockito.when(identityProvider.current()).thenReturn(customer());
+        Mockito.when(identityRepository.findByIssuerAndSubject(ISSUER, SUBJECT))
+                .thenReturn(Optional.of(new MemberIdentityLink(ISSUER, SUBJECT, memberId)));
+        Mockito.when(memberRepository.findById(memberId)).thenReturn(Optional.of(withdrawn));
+
+        // When
+        // Then
+        Assertions.assertThatThrownBy(() -> service.lookup(memberId)).isInstanceOf(AccessDeniedException.class);
+        Assertions.assertThatThrownBy(() -> service.lookupVerifiedEmail(memberId)).isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    @DisplayName("退会済みの資格照会は旧主体への対応やIdPがなくても全資格を拒否する")
+    void eligibilityForWithdrawnMember() {
+        // Given
+        MemberWithdrawalStateRepository withdrawals = Mockito.mock(MemberWithdrawalStateRepository.class);
+        MemberIdentityCurrentness currentness = Mockito.mock(MemberIdentityCurrentness.class);
+        MemberApplicationService candidate = new MemberApplicationService(identityProvider, identityRepository,
+                memberRepository, provider(withdrawals), provider(currentness));
+        Mockito.when(memberRepository.findById(memberId)).thenReturn(Optional.of(member.withdraw(0, Instant.EPOCH)));
+
+        // When
+        MemberEligibility result = candidate.lookupEligibility(memberId);
+
+        // Then
+        Assertions.assertThat(result).isEqualTo(MemberEligibility.denied(memberId, 1));
+        Mockito.verifyNoInteractions(withdrawals, currentness, identityProvider, identityRepository);
+    }
+
     private static <T> ObjectProvider<T> provider(T value) {
         ObjectProvider<T> provider = Mockito.mock();
         Mockito.when(provider.getIfAvailable()).thenReturn(value);

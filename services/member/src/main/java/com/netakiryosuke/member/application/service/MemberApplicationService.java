@@ -18,6 +18,7 @@ import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -73,7 +74,7 @@ public class MemberApplicationService {
             throw new IdentityUnavailableException();
         }
         Member member = memberRepository.findById(memberId).orElseThrow(MemberNotFoundException::new);
-        if (withdrawalStateRepository.existsByMemberIdAndStatusIn(member.id(),
+        if (member instanceof Member.Withdrawn || withdrawalStateRepository.existsByMemberIdAndStatusIn(member.id(),
                 Set.of(WithdrawalRequestStatus.PREPARING, WithdrawalRequestStatus.ABORTING))) {
             return MemberEligibility.denied(member.id(), member.version());
         }
@@ -88,6 +89,10 @@ public class MemberApplicationService {
                 .filter(link -> Objects.equals(link.memberId(), memberId))
                 .orElseThrow(MemberNotFoundException::new)
                 .memberId();
-        return memberRepository.findById(ownMemberId).orElseThrow(IdentityUnavailableException::new);
+        Member member = memberRepository.findById(ownMemberId).orElseThrow(IdentityUnavailableException::new);
+        if (member instanceof Member.Withdrawn) {
+            throw new AccessDeniedException("退会済みの会員は利用できません");
+        }
+        return member;
     }
 }

@@ -88,6 +88,7 @@ public final class HmacMemberRequestDigester implements MemberIdempotencyDigeste
                 appendMarketing(mac, full.registrationConsent());
                 appendProfile(mac, full.profile(), false);
             }
+            case Member.Withdrawn withdrawn -> throw new IllegalArgumentException("退会済みの会員は変更できません");
         }
         return finish(mac);
     }

@@ -5,7 +5,9 @@ import com.netakiryosuke.member.domain.valueobject.Consent;
 import com.netakiryosuke.member.domain.valueobject.Profile;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
+import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -22,7 +24,22 @@ public sealed interface Member {
         return new Full(id(), code(), version() + 1, registrationConsent(), profile);
     }
 
+    /**
+     * 外部準備成功を確認した退会成立トランザクションでのみ使用する。
+     */
+    default Withdrawn withdraw(long expectedVersion, Instant withdrawnAt) {
+        if (version() != expectedVersion || this instanceof Withdrawn) {
+            throw new IllegalStateException("現在の会員状態と版では退会できません");
+        }
+        Consent consent = registrationConsent();
+        return new Withdrawn(id(), code(), Math.incrementExact(version()),
+                new Consent(consent.termsVersion(), consent.acceptedAt()), withdrawnAt);
+    }
+
     public default Member revise(Member replacement, long expectedVersion) {
+        if (this instanceof Withdrawn) {
+            throw new IllegalStateException("退会済みの会員は変更できません");
+        }
         if (replacement == null) {
             throw new IllegalArgumentException("変更候補が必要です");
         }
@@ -100,6 +117,41 @@ public sealed interface Member {
                 throw new IllegalArgumentException("生年月日は変更できません");
             }
             return new Full(id, code, version + 1, registrationConsent, replacement);
+        }
+    }
+
+    record Withdrawn(
+        @NotNull
+        UUID id,
+        @NotNull
+        UUID code,
+        @Positive
+        long version,
+        @NotNull
+        @Valid
+        Consent registrationConsent,
+        @NotNull
+        Instant withdrawnAt
+    ) implements Member {
+        public Withdrawn(UUID id, UUID code, long version, Consent registrationConsent, Instant withdrawnAt) {
+            this.id = id;
+            this.code = code;
+            this.version = version;
+            this.registrationConsent = registrationConsent;
+            this.withdrawnAt = withdrawnAt;
+            DomainValidator.validate(this);
+            validateIdentifiers(id, code);
+            if (registrationConsent.newsletter() || registrationConsent.directMail()) {
+                throw new IllegalArgumentException("退会済みの会員に販促同意は保持できません");
+            }
+            if (withdrawnAt.isBefore(registrationConsent.acceptedAt()) || withdrawnAt.getNano() % 1000 != 0) {
+                throw new IllegalArgumentException("退会時刻が不正です");
+            }
+        }
+
+        @Override
+        public String toString() {
+            return "Withdrawn[redacted]";
         }
     }
 

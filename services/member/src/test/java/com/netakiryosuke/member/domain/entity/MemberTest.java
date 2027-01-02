@@ -2,6 +2,7 @@ package com.netakiryosuke.member.domain.entity;
 
 import com.netakiryosuke.member.domain.valueobject.Consent;
 import com.netakiryosuke.member.domain.valueobject.Profile;
+import java.lang.reflect.RecordComponent;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
@@ -168,4 +169,76 @@ class MemberTest {
         Assertions.assertThatThrownBy(() -> current.revise(current, Long.MAX_VALUE))
                 .isInstanceOf(ArithmeticException.class);
     }
+
+    @Test
+    @DisplayName("本会員の退会はプロフィールを保持せず会員ID・内部コード・初回同意を残し販促を停止する")
+    void withdrawFullMember() {
+        // Given
+        Consent marketing = new Consent("v1", Instant.EPOCH, true, true);
+        Member.Full full = new Member.Full(provisional.id(), provisional.code(), 3, marketing, profile);
+        Instant withdrawnAt = Instant.EPOCH.plusSeconds(1);
+
+        // When
+        Member.Withdrawn withdrawn = full.withdraw(3, withdrawnAt);
+
+        // Then
+        Assertions.assertThat(withdrawn).isEqualTo(new Member.Withdrawn(full.id(), full.code(), 4,
+                registrationConsent, withdrawnAt));
+        Assertions.assertThat(withdrawn.registrationConsent().newsletter()).isFalse();
+        Assertions.assertThat(withdrawn.registrationConsent().directMail()).isFalse();
+        Assertions.assertThat(withdrawn.getClass().getRecordComponents())
+                .extracting(RecordComponent::getName)
+                .containsExactly("id", "code", "version", "registrationConsent", "withdrawnAt");
+        Assertions.assertThat(withdrawn.toString()).doesNotContain(full.id().toString(), full.code().toString(),
+                profile.name(), profile.kana(), profile.address(), profile.phone());
+        Assertions.assertThat(full.profile()).isEqualTo(profile);
+    }
+
+    @Test
+    @DisplayName("仮会員の退会と退会済みの再昇格・編集・再退会を区別する")
+    void withdrawProvisionalMember() {
+        // Given
+        Member.Withdrawn withdrawn = provisional.withdraw(0, Instant.EPOCH);
+
+        // When
+        // Then
+        Assertions.assertThat(withdrawn.version()).isEqualTo(1);
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> provisional.withdraw(1, Instant.EPOCH));
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> withdrawn.promote(1, profile));
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> withdrawn.revise(withdrawn, 1));
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> withdrawn.revise(provisional, 1));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Member.Provisional(provisional.id(), provisional.code(), 1, registrationConsent)
+                        .revise(withdrawn, 1));
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> withdrawn.withdraw(1, Instant.EPOCH));
+    }
+
+    @Test
+    @DisplayName("退会済みの直接構築も状態・日時・販促同意の不変条件を満たす必要がある")
+    void validateRestoredWithdrawnMember() {
+        // Given
+        UUID id = provisional.id();
+        UUID code = provisional.code();
+        Instant withdrawnAt = Instant.EPOCH.plusSeconds(1);
+        Consent granted = new Consent("v1", Instant.EPOCH, false, true);
+
+        // When
+        // Then
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                new Member.Withdrawn(id, code, 4, granted, withdrawnAt));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                new Member.Withdrawn(id, code, 0, registrationConsent, withdrawnAt));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                new Member.Withdrawn(id, id, 4, registrationConsent, withdrawnAt));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                new Member.Withdrawn(id, code, 4, null, withdrawnAt));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                new Member.Withdrawn(id, code, 4, registrationConsent, null));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                new Member.Withdrawn(id, code, 4, registrationConsent, Instant.EPOCH.minusSeconds(1)));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                new Member.Withdrawn(id, code, 4, registrationConsent, withdrawnAt.plusNanos(1)));
+        Assertions.assertThatThrownBy(() -> new Member.Provisional(id, code, Long.MAX_VALUE, registrationConsent)
+                .withdraw(Long.MAX_VALUE, withdrawnAt)).isInstanceOf(ArithmeticException.class);
+    }
+
 }

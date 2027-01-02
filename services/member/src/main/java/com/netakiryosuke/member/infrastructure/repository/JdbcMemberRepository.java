@@ -49,6 +49,7 @@ class JdbcMemberRepository implements MemberRepository {
                     case "PROVISIONAL" -> new Member.Provisional(row.id(), row.code(), row.version(), consent);
                     case "FULL" -> new Member.Full(row.id(), row.code(), row.version(), consent,
                             new Profile(row.name(), row.kana(), row.birthDate(), row.phone(), row.address(), row.gender()));
+                    case "WITHDRAWN" -> throw new IllegalStateException("退会復元は未配備です");
                     default -> throw new IllegalStateException("不明な会員状態です");
                 });
     }
@@ -56,6 +57,9 @@ class JdbcMemberRepository implements MemberRepository {
     @Override
     @Transactional(noRollbackFor = MemberCodeConflictException.class)
     public Member save(Member member) {
+        if (member instanceof Member.Withdrawn) {
+            throw new IllegalStateException("退会保存は未配備です");
+        }
         if (member.version() == 0) {
             memberDao.insert(member);
             consentDao.insert(member.id(), member.registrationConsent());
@@ -80,6 +84,7 @@ class JdbcMemberRepository implements MemberRepository {
                     current.version(), provisional.registrationConsent());
             case Member.Full full -> new Member.Full(full.id(), full.code(), current.version(),
                     full.registrationConsent(), full.profile());
+            case Member.Withdrawn withdrawn -> throw new IllegalStateException("退会保存は未配備です");
         };
         Member revised = current.revise(candidate, current.version());
         memberDao.update(revised);

@@ -84,4 +84,20 @@ class MemberEligibilityTest {
         Assertions.assertThat(missing).isInstanceOf(IllegalArgumentException.class);
         Assertions.assertThat(invalid).isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    @DisplayName("退会済み会員は主体が有効とされても全資格を拒否する")
+    void withdrawnAlwaysDenied() {
+        // Given
+        Member.Withdrawn withdrawn = provisional.withdraw(2, Instant.EPOCH);
+
+        // When
+        MemberEligibility eligibility = MemberEligibility.evaluate(withdrawn, false, true);
+
+        // Then
+        Assertions.assertThat(eligibility).isEqualTo(MemberEligibility.denied(memberId, 3));
+        Assertions.assertThat(MemberEligibility.evaluate(withdrawn, true, true)).isEqualTo(eligibility);
+        Assertions.assertThat(MemberEligibility.evaluate(withdrawn, false, false)).isEqualTo(eligibility);
+    }
+
 }

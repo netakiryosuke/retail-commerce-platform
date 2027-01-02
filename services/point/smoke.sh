@@ -147,6 +147,9 @@ reject_v5_fixture "UPDATE point.point_transactions SET resulting_balance = 71 WH
 reject_v5_fixture "UPDATE point.point_reservation_principal_changes SET resulting_principal = 69 WHERE transaction_id = '00000000-0000-0000-0000-000000000010';"
 reject_v5_fixture "UPDATE point.point_accounts SET balance = 71 WHERE member_id = '00000000-0000-0000-0000-000000000001';"
 reject_v5_fixture "UPDATE point.point_operations SET account_version_before = 1 WHERE operation_key = 'revoke';"
+reject_v5_fixture "UPDATE point.point_transactions SET epoch = NULL WHERE operation_key = 'revoke';"
+reject_v5_fixture "UPDATE point.point_transactions SET epoch = NULL WHERE operation_key = 'closed-epoch-revoke' AND kind = 'REVOKE';"
+reject_v5_fixture "UPDATE point.point_transactions SET epoch = 1 WHERE operation_key = 'new-epoch-revoke';"
 "${compose[@]}" up -d --wait --wait-timeout 180
 verify_project_ownership
 url="http://$("${compose[@]}" port point 8080)"

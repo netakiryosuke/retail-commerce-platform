@@ -37,6 +37,45 @@ VALUES
     ('00000000-0000-0000-0000-000000000010', '00000000-0000-0000-0000-000000000005', -10, 70);
 INSERT INTO point.earn_rules (id, version_code, revision, unit_yen, points, effective_from, actor_ref, reason)
 VALUES ('00000000-0000-0000-0000-000000000011', 'old-rule', 0, 100, 1, '2027-01-01 00:00:00+00', 'fixture', 'fixture');
+INSERT INTO point.point_accounts
+    (member_id, balance, available_principal, realized_debt, reserved, state, version, current_epoch)
+VALUES
+    ('00000000-0000-0000-0000-000000000020', -10, 0, 10, 0, 'ACTIVE', 1, NULL),
+    ('00000000-0000-0000-0000-000000000021', 3, 3, 0, 0, 'ACTIVE', 5, 2);
+INSERT INTO point.point_validity_periods (member_id, epoch, last_earned_on, valid_through, closed_at)
+VALUES
+    ('00000000-0000-0000-0000-000000000021', 1, DATE '2027-01-01', DATE '2028-01-01', '2028-01-02 00:00:00+00'),
+    ('00000000-0000-0000-0000-000000000021', 2, DATE '2028-01-02', DATE '2029-01-02', NULL);
+INSERT INTO point.point_operations
+    (operation_key, member_id, account_member_id, account_version_before, account_version_after,
+     kind, business_key, order_id, order_sequence, input_hash, result_ref, completed_at)
+VALUES
+    ('unearned-revoke', '00000000-0000-0000-0000-000000000020', '00000000-0000-0000-0000-000000000020',
+     0, 1, 'ReturnRefunded', 'unearned-refund', '00000000-0000-0000-0000-000000000022', 2, repeat('e', 64), 'unearned-revoke', '2027-01-01 00:00:05+00'),
+    ('old-epoch-earn', '00000000-0000-0000-0000-000000000021', '00000000-0000-0000-0000-000000000021',
+     0, 1, 'OrderShipped', 'old-epoch-shipment', '00000000-0000-0000-0000-000000000023', 1, repeat('f', 64), 'old-epoch-earn', '2027-01-01 00:00:05+00'),
+    ('closed-epoch-revoke', '00000000-0000-0000-0000-000000000021', '00000000-0000-0000-0000-000000000021',
+     1, 3, 'ReturnRefunded', 'closed-epoch-refund', '00000000-0000-0000-0000-000000000023', 2, repeat('a', 64), 'closed-epoch-revoke', '2028-01-02 00:00:05+00'),
+    ('new-epoch-earn', '00000000-0000-0000-0000-000000000021', '00000000-0000-0000-0000-000000000021',
+     3, 4, 'OrderShipped', 'new-epoch-shipment', '00000000-0000-0000-0000-000000000024', 1, repeat('b', 64), 'new-epoch-earn', '2028-01-02 00:01:05+00'),
+    ('new-epoch-revoke', '00000000-0000-0000-0000-000000000021', '00000000-0000-0000-0000-000000000021',
+     4, 5, 'ReturnRefunded', 'new-epoch-refund', '00000000-0000-0000-0000-000000000024', 2, repeat('c', 64), 'new-epoch-revoke', '2028-01-02 00:02:05+00');
+INSERT INTO point.point_transactions
+    (id, member_id, operation_key, sequence, kind, balance_delta, reserved_delta, available_principal_delta,
+     realized_debt_delta, resulting_balance, resulting_reserved, epoch, occurred_at, actor_ref, reason)
+VALUES
+    ('00000000-0000-0000-0000-000000000025', '00000000-0000-0000-0000-000000000020', 'unearned-revoke',
+     1, 'REVOKE', -10, 0, 0, 10, -10, 0, NULL, '2027-01-01 00:00:00+00', 'fixture', 'fixture'),
+    ('00000000-0000-0000-0000-000000000026', '00000000-0000-0000-0000-000000000021', 'old-epoch-earn',
+     1, 'EARN', 20, 0, 20, 0, 20, 0, 1, '2027-01-01 00:00:00+00', 'fixture', 'fixture'),
+    ('00000000-0000-0000-0000-000000000027', '00000000-0000-0000-0000-000000000021', 'closed-epoch-revoke',
+     1, 'EXPIRE', -20, 0, -20, 0, 0, 0, 1, '2028-01-02 00:00:00+00', 'fixture', 'fixture'),
+    ('00000000-0000-0000-0000-000000000028', '00000000-0000-0000-0000-000000000021', 'closed-epoch-revoke',
+     2, 'REVOKE', -5, 0, 0, 5, -5, 0, 1, '2028-01-02 00:00:00+00', 'fixture', 'fixture'),
+    ('00000000-0000-0000-0000-000000000029', '00000000-0000-0000-0000-000000000021', 'new-epoch-earn',
+     1, 'EARN', 10, 0, 5, -5, 5, 0, 2, '2028-01-02 00:01:00+00', 'fixture', 'fixture'),
+    ('00000000-0000-0000-0000-000000000030', '00000000-0000-0000-0000-000000000021', 'new-epoch-revoke',
+     1, 'REVOKE', -2, 0, -2, 0, 3, 0, 2, '2028-01-02 00:02:00+00', 'fixture', 'fixture');
 SET CONSTRAINTS ALL IMMEDIATE;
 CREATE TEMP TABLE point_v5_before ON COMMIT DROP AS
 SELECT 'accounts' AS source, to_jsonb(point_accounts) AS value FROM point.point_accounts

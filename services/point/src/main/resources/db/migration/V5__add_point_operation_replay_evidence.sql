@@ -92,7 +92,7 @@ BEGIN
     IF EXISTS (
         WITH ledger_evidence AS (
             SELECT point_transactions.id, point_transactions.member_id, point_transactions.kind,
-                   point_transactions.balance_delta, point_transactions.reserved_delta,
+                   point_transactions.balance_delta, point_transactions.reserved_delta, point_transactions.epoch,
                    point_transactions.available_principal_delta, point_transactions.realized_debt_delta,
                    point_transactions.resulting_balance, point_transactions.resulting_reserved,
                    COALESCE((SELECT SUM(principal_delta) FROM point.point_reservation_principal_changes
@@ -100,7 +100,9 @@ BEGIN
                    SUM(point_transactions.balance_delta) OVER causal_order AS balance,
                    SUM(point_transactions.reserved_delta) OVER causal_order AS reserved,
                    SUM(point_transactions.available_principal_delta) OVER causal_order AS available_principal,
-                   SUM(point_transactions.realized_debt_delta) OVER causal_order AS realized_debt
+                   SUM(point_transactions.realized_debt_delta) OVER causal_order AS realized_debt,
+                   MAX(point_transactions.epoch) FILTER (WHERE point_transactions.kind = 'EARN')
+                       OVER causal_order AS current_earned_epoch
             FROM point.point_transactions
             INNER JOIN point.point_operations ON point_operations.operation_key = point_transactions.operation_key
             WINDOW causal_order AS (PARTITION BY point_transactions.member_id
@@ -158,6 +160,8 @@ BEGIN
             OR available_principal NOT BETWEEN 0 AND 9007199254740991
             OR realized_debt NOT BETWEEN 0 AND 9007199254740991
             OR (available_principal > 0 AND realized_debt > 0)
+            OR epoch IS DISTINCT FROM current_earned_epoch
+            OR (kind <> 'REVOKE' AND epoch IS NULL)
             OR (kind = 'EXPIRE' AND available_principal <> 0)
             OR (kind = 'EARN' AND realized_debt_delta <> -LEAST(realized_debt - realized_debt_delta, balance_delta))
             OR (kind = 'REVOKE' AND available_principal_delta <>

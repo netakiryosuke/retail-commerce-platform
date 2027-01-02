@@ -50,8 +50,13 @@ class InboundEventTest {
                 processedAt.plusSeconds(1));
         List<String> differentRepresentations = List.of(
                 wire + " ",
-                wire.replace("\"schemaVersion\": 1,\n  \"eventId\": \"11111111-1111-4111-8111-111111111111\"",
-                        "\"eventId\": \"11111111-1111-4111-8111-111111111111\",\n  \"schemaVersion\": 1"),
+                wire.replace("""
+                        "schemaVersion": 1,
+                          "eventId": "11111111-1111-4111-8111-111111111111"\
+                        """, """
+                        "eventId": "11111111-1111-4111-8111-111111111111",
+                          "schemaVersion": 1\
+                        """),
                 wire.replace("相関-001", "\\u76f8\\u95a2-001"),
                 wire.replace("\"reservedPoints\": 80", "\"reservedPoints\": 81"));
         // When・Then

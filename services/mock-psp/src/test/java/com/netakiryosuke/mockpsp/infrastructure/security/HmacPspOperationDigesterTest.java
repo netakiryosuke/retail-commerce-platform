@@ -2,6 +2,7 @@ package com.netakiryosuke.mockpsp.infrastructure.security;
 
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationId;
 import com.netakiryosuke.mockpsp.domain.valueobject.IdempotencyKey;
+import com.netakiryosuke.mockpsp.domain.valueobject.Money;
 import com.netakiryosuke.mockpsp.domain.valueobject.OperationDigest;
 import com.netakiryosuke.mockpsp.domain.valueobject.PspOperationType;
 import java.util.Arrays;
@@ -137,6 +138,27 @@ class HmacPspOperationDigesterTest {
         // Then
         Assertions.assertThat(hash.value()).isEqualTo("883a93600f8fe6b014491e157ac196962c75fbbbeee531ce2a1ca8251673269d");
         Assertions.assertThat(digester.toString()).isEqualTo("HmacPspOperationDigester[redacted]");
+    }
+
+    @Test
+    @DisplayName("売上確定の符号化とHMACは承認済みv1ベクトルに一致する")
+    void matchesCaptureInputVector() {
+        // Given
+        HmacPspOperationDigester digester = new HmacPspOperationDigester(syntheticKey());
+        Money amount = new Money(1000, Money.Currency.JPY);
+        // When
+        byte[] encoded = HmacPspOperationDigester.encodeCaptureInput(MERCHANT_ID, AUTHORIZATION_ID, amount);
+        OperationDigest digest = digester.captureInputHash(MERCHANT_ID, AUTHORIZATION_ID, amount);
+        // Then
+        Assertions.assertThat(HexFormat.of().formatHex(encoded)).isEqualTo(
+                "000000107073702d6f7065726174696f6e2f763100000005494e50555400000010666978747572652d6d65726368616e740000000743415054555245018f000000007000800000000000000100000000000003e84a5059");
+        Assertions.assertThat(digest.value()).isEqualTo("6691aa3a65eb6bfb45898d110ffabac52e28587f72ea2d8b500aa4b557f89140");
+        Assertions.assertThat(digester.captureInputHash(MERCHANT_ID, AUTHORIZATION_ID, new Money(1001, Money.Currency.JPY)))
+                .isNotEqualTo(digest);
+        Assertions.assertThat(digester.captureInputHash("other-merchant", AUTHORIZATION_ID, amount)).isNotEqualTo(digest);
+        Assertions.assertThat(digester.captureInputHash(MERCHANT_ID,
+                new AuthorizationId(UUID.fromString("018f0000-0000-7000-8000-000000000002")), amount)).isNotEqualTo(digest);
+        Assertions.assertThat(digester.voidInputHash(MERCHANT_ID, AUTHORIZATION_ID)).isNotEqualTo(digest);
     }
 
     private static byte[] syntheticKey() {

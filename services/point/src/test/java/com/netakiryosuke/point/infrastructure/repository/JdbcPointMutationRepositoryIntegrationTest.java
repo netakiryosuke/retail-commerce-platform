@@ -11,6 +11,13 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -637,6 +644,139 @@ class JdbcPointMutationRepositoryIntegrationTest {
         Assertions.assertThat(fixture.jdbcClient.sql("""
                 SELECT COUNT(*) FROM point.point_reservations WHERE member_id = :memberId
                 """).param("memberId", secondMember).query(Long.class).single()).isZero();
+    }
+
+    @Test
+    @DisplayName("別TXで同じ版の予約が競合した場合は行ロック待ち後に一方だけ確定する")
+    void rejectsConcurrentReservationWithStaleVersion() throws Exception {
+        // Given
+        PointPersistenceFixture fixture = new PointPersistenceFixture();
+        UUID memberId = UUID.randomUUID();
+        PointMutationRecord earned = record(PointAccount.empty(memberId).earn(100, NOW),
+                PointOperationKind.ORDER_SHIPPED, NOW);
+        commit(fixture, earned);
+        PointAccount before = earned.mutation().account();
+        UUID firstId = newReservationId();
+        UUID secondId = newReservationId();
+        PointMutationRecord winner = reservationRecord(before.reserve(firstId, "reserve-" + firstId,
+                UUID.randomUUID(), UUID.randomUUID(), 70, true, NOW));
+        PointMutationRecord loser = reservationRecord(before.reserve(secondId, "reserve-" + secondId,
+                UUID.randomUUID(), UUID.randomUUID(), 70, true, NOW));
+        CountDownLatch permitCommit = new CountDownLatch(1);
+        CompletableFuture<Integer> winnerPid = new CompletableFuture<>();
+        CompletableFuture<Integer> loserPid = new CompletableFuture<>();
+
+        // When
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<?> winningWrite = executor.submit(() -> fixture.transactionTemplate.executeWithoutResult(status -> {
+                fixture.mutationRepository.save(winner);
+                winnerPid.complete(fixture.jdbcClient.sql("SELECT pg_backend_pid()").query(Integer.class).single());
+                awaitCommitPermission(permitCommit);
+            }));
+            try {
+                int blocker = winnerPid.get(5, TimeUnit.SECONDS);
+                Future<?> losingWrite = executor.submit(() -> fixture.transactionTemplate.executeWithoutResult(status -> {
+                    loserPid.complete(fixture.jdbcClient.sql("SELECT pg_backend_pid()").query(Integer.class).single());
+                    fixture.mutationRepository.save(loser);
+                }));
+                int blocked = loserPid.get(5, TimeUnit.SECONDS);
+                Assertions.assertThat(blocked).isNotEqualTo(blocker);
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                boolean observedLock = false;
+                while (System.nanoTime() < deadline && !losingWrite.isDone()) {
+                    observedLock = fixture.jdbcClient.sql("SELECT :blocker = ANY(pg_blocking_pids(:blocked))")
+                            .param("blocker", blocker).param("blocked", blocked).query(Boolean.class).single();
+                    if (observedLock) {
+                        break;
+                    }
+                    Thread.sleep(20);
+                }
+                Assertions.assertThat(observedLock).isTrue();
+                permitCommit.countDown();
+                winningWrite.get(5, TimeUnit.SECONDS);
+
+                // Then
+                Assertions.assertThatThrownBy(() -> losingWrite.get(5, TimeUnit.SECONDS))
+                        .isInstanceOf(ExecutionException.class)
+                        .hasCauseInstanceOf(IllegalStateException.class)
+                        .hasRootCauseMessage("Point account snapshot conflict");
+            } finally {
+                permitCommit.countDown();
+            }
+        }
+        Assertions.assertThat(fixture.accountRepository.findById(memberId)).contains(winner.mutation().account());
+        fixture.transactionTemplate.executeWithoutResult(status ->
+                Assertions.assertThat(fixture.accountRepository.findByIdForUpdate(memberId)).contains(winner.mutation().account()));
+        Assertions.assertThat(operationCount(fixture, memberId)).isEqualTo(2);
+        Assertions.assertThat(historyCount(fixture, memberId)).isEqualTo(2);
+        Assertions.assertThat(fixture.jdbcClient.sql("""
+                SELECT id FROM point.point_reservations
+                WHERE member_id = :memberId
+                """).param("memberId", memberId).query(UUID.class).list()).containsExactly(firstId);
+        Assertions.assertThat(fixture.jdbcClient.sql("""
+                SELECT reservation_id FROM point.point_reservation_principal_changes
+                JOIN point.point_transactions ON point_transactions.id = point_reservation_principal_changes.transaction_id
+                WHERE point_transactions.member_id = :memberId
+                """).param("memberId", memberId).query(UUID.class).list()).containsExactly(firstId);
+    }
+
+    @Test
+    @DisplayName("保証額を保持したまま原資ゼロへの取消と旧世代失効・新世代付与を永続化する")
+    void persistsExhaustedHeldPrincipalAcrossExpiry() {
+        // Given
+        PointPersistenceFixture fixture = new PointPersistenceFixture();
+        UUID memberId = UUID.randomUUID();
+        Instant expired = NOW.plusSeconds(367L * 86400);
+        PointMutationRecord earned = record(PointAccount.empty(memberId).earn(100, NOW),
+                PointOperationKind.ORDER_SHIPPED, NOW);
+        commit(fixture, earned);
+        UUID reservationId = newReservationId();
+        PointMutationRecord reserved = reservationRecord(earned.mutation().account().reserve(reservationId,
+                "reserve-" + reservationId, UUID.randomUUID(), UUID.randomUUID(), 80, true, NOW));
+        commit(fixture, reserved);
+        PointMutationRecord revoked = record(reserved.mutation().account().revoke(100, NOW),
+                PointOperationKind.RETURN_REFUNDED, NOW);
+        commit(fixture, revoked);
+
+        // When
+        PointAccount exhausted = fixture.accountRepository.findById(memberId).orElseThrow();
+        PointMutationRecord renewed = record(exhausted.earn(100, expired), PointOperationKind.ORDER_SHIPPED, expired);
+        commit(fixture, renewed);
+
+        // Then
+        Assertions.assertThat(exhausted.reservations().getFirst().protectedPrincipal()).isZero();
+        Assertions.assertThat(exhausted.balance()).isZero();
+        Assertions.assertThat(exhausted.availableAt(expired, true)).isZero();
+        PointAccount restored = fixture.accountRepository.findById(memberId).orElseThrow();
+        Assertions.assertThat(restored).isEqualTo(renewed.mutation().account());
+        Assertions.assertThat(restored.reservations().getFirst().protectedPrincipal()).isZero();
+        Assertions.assertThat(restored.reserved()).isEqualTo(80);
+        Assertions.assertThat(restored.currentEpoch()).isEqualTo(2L);
+        Assertions.assertThat(restored.validityPeriods().getFirst().closedAt()).isEqualTo(expired);
+        Assertions.assertThat(restored.availableAt(expired, true)).isEqualTo(20);
+        fixture.transactionTemplate.executeWithoutResult(status ->
+                Assertions.assertThat(fixture.accountRepository.findByIdForUpdate(memberId)).contains(restored));
+        Assertions.assertThat(fixture.jdbcClient.sql("""
+                SELECT resulting_principal FROM point.point_reservation_principal_changes
+                JOIN point.point_transactions ON point_transactions.id = point_reservation_principal_changes.transaction_id
+                WHERE reservation_id = :reservationId ORDER BY point_transactions.kind DESC
+                """).param("reservationId", reservationId).query(Long.class).list()).containsExactlyInAnyOrder(80L, 0L);
+        Assertions.assertThat(historyCount(fixture, memberId)).isEqualTo(5);
+    }
+
+    private static void awaitCommitPermission(CountDownLatch permitCommit) {
+        try {
+            if (!permitCommit.await(15, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("Reservation test commit permission timed out");
+            }
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Reservation test interrupted", exception);
+        }
+    }
+
+    private static UUID newReservationId() {
+        return new UUID(0x0195f8ab12347000L, UUID.randomUUID().getLeastSignificantBits());
     }
 
     private static PointMutationRecord reservationRecord(PointMutation mutation) {

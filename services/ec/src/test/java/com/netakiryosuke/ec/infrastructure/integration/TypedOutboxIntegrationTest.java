@@ -122,7 +122,7 @@ class TypedOutboxIntegrationTest {
         Assertions.assertThat(jdbcClient.sql("""
                 SELECT version FROM public.flyway_schema_history
                 ORDER BY installed_rank
-                """).query(String.class).list()).containsExactly("1", "2", "3", "900000");
+                """).query(String.class).list()).containsExactly("1", "2", "3", "4", "5", "6", "900000");
         Assertions.assertThat(jdbcClient.sql("""
                 SELECT NOT EXISTS (SELECT 1 FROM public.flyway_schema_history WHERE NOT success)
                 """).query(Boolean.class).single()).isTrue();
@@ -169,6 +169,12 @@ class TypedOutboxIntegrationTest {
         jdbcClient.sql("DELETE FROM ec.outbox_events WHERE order_id IN (:orderId, :otherOrderId)")
                 .param("orderId", ORDER_ID).param("otherOrderId", OTHER_ORDER_ID).update();
         jdbcClient.sql("DELETE FROM ec.ec_orders WHERE id IN (:orderId, :otherOrderId)")
+                .param("orderId", ORDER_ID).param("otherOrderId", OTHER_ORDER_ID).update();
+        jdbcClient.sql("DELETE FROM ec.payment_attempts WHERE order_candidate_id IN (:orderId, :otherOrderId)")
+                .param("orderId", ORDER_ID).param("otherOrderId", OTHER_ORDER_ID).update();
+        jdbcClient.sql("DELETE FROM ec.checkouts WHERE id IN (:orderId, :otherOrderId)")
+                .param("orderId", ORDER_ID).param("otherOrderId", OTHER_ORDER_ID).update();
+        jdbcClient.sql("DELETE FROM ec.carts WHERE id IN (:orderId, :otherOrderId)")
                 .param("orderId", ORDER_ID).param("otherOrderId", OTHER_ORDER_ID).update();
     }
 
@@ -535,8 +541,43 @@ class TypedOutboxIntegrationTest {
     }
 
     private void insertOrder(UUID orderId, UUID memberId) {
-        jdbcClient.sql("INSERT INTO ec.ec_orders (id, member_id) VALUES (:orderId, :memberId)")
-                .param("orderId", orderId).param("memberId", memberId).update();
+        jdbcClient.sql("""
+                INSERT INTO ec.carts (id, owner_member_id, version, created_at, updated_at, state)
+                VALUES (:orderId, :memberId, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'CLAIMED')
+                """)
+                .param("orderId", orderId)
+                .param("memberId", memberId)
+                .update();
+        jdbcClient.sql("""
+                INSERT INTO ec.checkouts (id, cart_id, member_id, cart_version, state, inventory_reservation_id,
+                    expires_at, requested_points, quote_id, quote_version, gross_yen, tax_yen, net_yen,
+                    discount_yen, shipping_yen, charge_yen, created_at, version)
+                VALUES (:orderId, :orderId, :memberId, 0, 'COMPLETED', :orderId, CURRENT_TIMESTAMP,
+                    0, :orderId, 0, 0, 0, 0, 0, 0, 0, CURRENT_TIMESTAMP, 0)
+                """)
+                .param("orderId", orderId)
+                .param("memberId", memberId)
+                .update();
+        jdbcClient.sql("""
+                INSERT INTO ec.payment_attempts (id, checkout_id, order_candidate_id, state, quote_id,
+                    quote_version, charge_yen, points, point_reservation_decision,
+                    external_operation_keys, version, created_at)
+                VALUES (:orderId, :orderId, :orderId, 'ACCEPTED', :orderId, 0, 0, 0,
+                    'NOT_REQUIRED', CAST('{}' AS JSONB), 0, CURRENT_TIMESTAMP)
+                """)
+                .param("orderId", orderId)
+                .update();
+        jdbcClient.sql("""
+                INSERT INTO ec.ec_orders (id, order_number, checkout_id, attempt_id, member_id, state,
+                    agreed_gross_yen, agreed_charge_yen, agreed_discount_yen, agreed_shipping_yen,
+                    point_total, earned_rule_version, inventory_reservation_id, accepted_at, version)
+                VALUES (:orderId, :orderNumber, :orderId, :orderId, :memberId, 'ACCEPTED',
+                    0, 0, 0, 0, 0, 'fixture', :orderId, CURRENT_TIMESTAMP, 0)
+                """)
+                .param("orderId", orderId)
+                .param("orderNumber", orderId.toString())
+                .param("memberId", memberId)
+                .update();
     }
 
     private long orderCount(UUID orderId) {

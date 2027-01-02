@@ -139,7 +139,9 @@
                 <file>src/main/resources/db/migration/V1__create_service_schema.sql</file>
                 <file>src/main/resources/db/migration/V2__create_cart_tables.sql</file>
                 <file>src/main/resources/db/migration/V3__create_member_trade_gates.sql</file>
+                <file>src/main/resources/db/migration/V4__create_checkout_order_tables.sql</file>
                 <file>src/main/resources/db/migration/V5__create_catalog_tables.sql</file>
+                <file>src/main/resources/db/migration/V6__create_operation_result_tables.sql</file>
               </files>
             </configuration>
           </execution>

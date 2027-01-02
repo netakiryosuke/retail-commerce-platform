@@ -33,12 +33,15 @@ BEGIN
             SELECT 1 FROM pg_tables WHERE schemaname = 'public' AND tablename = 'flyway_schema_history'
                 AND tableowner = current_user
         )
-        OR (SELECT COUNT(*) FROM public.flyway_schema_history) <> 3
+        OR (SELECT COUNT(*) FROM public.flyway_schema_history) <> 6
         OR (SELECT COUNT(*) FROM public.flyway_schema_history
             WHERE installed_by = current_user AND success
                 AND ((version = '1' AND script = 'V1__create_service_schema.sql')
                     OR (version = '2' AND script = 'V2__create_cart_tables.sql')
-                    OR (version = '3' AND script = 'V3__create_member_trade_gates.sql'))) <> 3 THEN
+                    OR (version = '3' AND script = 'V3__create_member_trade_gates.sql')
+                    OR (version = '4' AND script = 'V4__create_checkout_order_tables.sql')
+                    OR (version = '5' AND script = 'V5__create_catalog_tables.sql')
+                    OR (version = '6' AND script = 'V6__create_operation_result_tables.sql'))) <> 6 THEN
         RAISE EXCEPTION 'Disposable EC owner fixture verification failed';
     END IF;
 END;

@@ -7,11 +7,14 @@ SELECT current_database() = 'ec' AND current_user = 'ec_app'
     AND inet_server_addr() = CAST(:'fixture_address' AS inet) AND inet_server_port() = 5432
     AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname = current_user
         AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls))
-    AND (SELECT COUNT(*) FROM public.flyway_schema_history) = 3
+    AND (SELECT COUNT(*) FROM public.flyway_schema_history) = 6
     AND (SELECT COUNT(*) FROM public.flyway_schema_history WHERE success AND installed_by = current_user
         AND ((version = '1' AND script = 'V1__create_service_schema.sql')
             OR (version = '2' AND script = 'V2__create_cart_tables.sql')
-            OR (version = '3' AND script = 'V3__create_member_trade_gates.sql'))) = 3
+            OR (version = '3' AND script = 'V3__create_member_trade_gates.sql')
+            OR (version = '4' AND script = 'V4__create_checkout_order_tables.sql')
+            OR (version = '5' AND script = 'V5__create_catalog_tables.sql')
+            OR (version = '6' AND script = 'V6__create_operation_result_tables.sql'))) = 6
     AND (SELECT COUNT(*) FROM ec.cart_ci_fixture_guard) = 1
     AND EXISTS (SELECT 1 FROM ec.cart_ci_fixture_guard WHERE marker = :'fixture_marker')
     AND NOT EXISTS (SELECT 1 FROM ec.carts)

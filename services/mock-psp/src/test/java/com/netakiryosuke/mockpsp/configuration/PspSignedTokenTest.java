@@ -82,6 +82,7 @@ class PspSignedTokenTest {
         PspAuthentication nextAuthentication;
         Throwable invalidSignature;
         Throwable invalidScope;
+        Throwable invalidRawIssuer;
         Throwable revoked;
         // When
         try {
@@ -98,6 +99,8 @@ class PspSignedTokenTest {
                     () -> decoder.decode(signedToken(untrusted, "first", "psp.authorization.read")));
             invalidScope = Assertions.catchThrowable(
                     () -> decoder.decode(signedToken(first, "first", List.of("psp.authorization.read"))));
+            invalidRawIssuer = Assertions.catchThrowable(() -> decoder.decode(signedToken(first, "first",
+                    "psp.authorization.read", "HTTPS://example.invalid/realms/m2m")));
             keySet.set(jwks(next, "next"));
             nextAuthentication = policy.authenticate(decoder.decode(nextToken));
             PspSecurityProperties disabled = new PspSecurityProperties(false, ISSUER, jwkUri,
@@ -112,6 +115,7 @@ class PspSignedTokenTest {
         Assertions.assertThat(firstAuthentication.getPrincipal()).isEqualTo("fixture-merchant");
         Assertions.assertThat(invalidSignature).isInstanceOf(JwtException.class);
         Assertions.assertThat(invalidScope).isInstanceOf(JwtException.class);
+        Assertions.assertThat(invalidRawIssuer).isInstanceOf(JwtException.class);
         Assertions.assertThat(nextAuthentication.getPrincipal()).isEqualTo("fixture-merchant");
         Assertions.assertThat(fetches.get()).isGreaterThanOrEqualTo(2);
         Assertions.assertThat(revoked).isInstanceOf(JwtException.class);
@@ -168,7 +172,11 @@ class PspSignedTokenTest {
     }
 
     private static String signedToken(KeyPair keyPair, String keyId, Object scope) throws Exception {
-        JWTClaimsSet claims = new JWTClaimsSet.Builder().issuer(ISSUER).subject("fixture-sub")
+        return signedToken(keyPair, keyId, scope, ISSUER);
+    }
+
+    private static String signedToken(KeyPair keyPair, String keyId, Object scope, String issuer) throws Exception {
+        JWTClaimsSet claims = new JWTClaimsSet.Builder().issuer(issuer).subject("fixture-sub")
                 .audience("psp-api").claim("azp", "ec-psp").claim("typ", "Bearer")
                 .claim("scope", scope).issueTime(Date.from(NOW.minusSeconds(1)))
                 .expirationTime(Date.from(NOW.plusSeconds(299))).build();

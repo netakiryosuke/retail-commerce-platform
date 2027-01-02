@@ -2,13 +2,14 @@ package com.netakiryosuke.mockpsp.configuration;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 final class PspRawClaims {
     private PspRawClaims() {
     }
 
-    static boolean valid(Map<String, Object> claims) {
-        if (claims == null) {
+    static boolean valid(Map<String, Object> claims, String issuer) {
+        if (claims == null || !Objects.equals(claims.get("iss"), issuer)) {
             return false;
         }
         for (String name : List.of("iss", "azp", "sub", "typ", "scope")) {

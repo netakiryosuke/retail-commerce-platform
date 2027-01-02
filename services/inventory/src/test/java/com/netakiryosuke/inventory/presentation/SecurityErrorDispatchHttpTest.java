@@ -11,6 +11,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -125,7 +126,7 @@ class SecurityErrorDispatchHttpTest {
             registration.setFilter((request, response, chain) -> {
                 HttpServletRequest httpRequest = (HttpServletRequest) request;
                 String fault = httpRequest.getHeader(FAULT_HEADER);
-                if ("GET".equals(httpRequest.getMethod()) && fault != null
+                if (Objects.equals("GET", httpRequest.getMethod()) && fault != null
                         && List.of(SENSITIVE, SENSITIVE + "-other", SENSITIVE + "-health").contains(fault)) {
                     int status = switch (fault) {
                         case SENSITIVE -> 503;

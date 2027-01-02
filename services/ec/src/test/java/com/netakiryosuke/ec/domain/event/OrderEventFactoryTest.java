@@ -7,6 +7,7 @@ import com.netakiryosuke.ec.domain.service.ShipmentSettlementDomainService;
 import com.netakiryosuke.ec.domain.service.ShipmentTaxDomainService;
 import com.netakiryosuke.ec.domain.valueobject.OrderStatus;
 import com.netakiryosuke.ec.domain.valueobject.ShipmentEarnRule;
+import com.netakiryosuke.ec.domain.valueobject.ShipmentLineTax;
 import com.netakiryosuke.ec.domain.valueobject.ShipmentState;
 import com.netakiryosuke.ec.domain.valueobject.ShipmentTaxableLine;
 import com.netakiryosuke.ec.test.support.ShipmentFixtures;
@@ -131,7 +132,7 @@ class OrderEventFactoryTest {
         ShipmentLine original = shipment.lines().stream().filter(line -> !line.isShipping()).findFirst().orElseThrow();
         UUID legacyId = UUID.fromString("11111111-1111-4111-8111-111111111111");
         ShipmentLine legacy = new ShipmentLine(shipment.id(), original.sourceOrderLine(),
-                new com.netakiryosuke.ec.domain.valueobject.ShipmentLineTax(
+                new ShipmentLineTax(
                         new ShipmentTaxableLine(legacyId, original.chargeAmount(), 1000), original.taxAmount()),
                 original.earnedPoints());
         List<ShipmentLine> restoredLines = List.of(legacy,

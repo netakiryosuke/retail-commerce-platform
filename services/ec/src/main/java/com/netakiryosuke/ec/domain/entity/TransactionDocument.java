@@ -11,6 +11,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Objects;
 import java.util.UUID;
 
 public record TransactionDocument(
@@ -52,7 +53,7 @@ public record TransactionDocument(
         boolean ready = state == TransactionDocumentState.READY;
         if (source.kind() != TransactionDocumentKind.ORIGINAL_RECEIPT
                 || !source.orderId().equals(frozenPayload.orderId())
-                || documentNumber.isBlank() || !storageKey.equals(storageKeyFor(id)) || ready != (fingerprint != null)
+                || documentNumber.isBlank() || !Objects.equals(storageKey, storageKeyFor(id)) || ready != (fingerprint != null)
                 || ready != (generatedAt != null) || retentionUntil.isBefore(frozenPayload.transactionDate())
                 || (generatedAt != null && generatedAt.isBefore(frozenPayload.issuedAt()))) {
             throw new IllegalArgumentException("Receipt document state or source conflicts");

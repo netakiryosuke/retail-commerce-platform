@@ -1730,35 +1730,11 @@
       "reason": "#251/#258 現時点で未実装の層のみの一時限定例外。該当層の初回実装PRで必ず撤去する。#259承認済み実測指紋のみ。"
     },
     {
-      "module": "services/core",
-      "ruleId": "layered.four-layers",
-      "file": "pom.xml",
-      "target": "com.netakiryosuke.core.presentation",
-      "fingerprint": "056303fb8993fa112bc6f8c53716e989bfe4b394139025c1e15f31d7ee725594",
-      "disposition": "accepted",
-      "approvedBy": "netakiryosuke",
-      "approvedAt": "2026-12-31T22:50:33Z",
-      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/259#issuecomment-8267355183",
-      "reason": "#251/#258 現時点で未実装の層のみの一時限定例外。該当層の初回実装PRで必ず撤去する。#259承認済み実測指紋のみ。"
-    },
-    {
       "module": "services/ec",
       "ruleId": "layered.four-layers",
       "file": "pom.xml",
       "target": "com.netakiryosuke.ec.application",
       "fingerprint": "504135aa6d302e0ca155c451b4af06157ecaf682efc64318655e9b6aa8c678c4",
-      "disposition": "accepted",
-      "approvedBy": "netakiryosuke",
-      "approvedAt": "2026-12-31T22:50:33Z",
-      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/259#issuecomment-8267355183",
-      "reason": "#251/#258 現時点で未実装の層のみの一時限定例外。該当層の初回実装PRで必ず撤去する。#259承認済み実測指紋のみ。"
-    },
-    {
-      "module": "services/ec",
-      "ruleId": "layered.four-layers",
-      "file": "pom.xml",
-      "target": "com.netakiryosuke.ec.presentation",
-      "fingerprint": "1d4b2697c79c8e366957a087ac9b52f0eb2f7bcb5452db728f4c629300951a8e",
       "disposition": "accepted",
       "approvedBy": "netakiryosuke",
       "approvedAt": "2026-12-31T22:50:33Z",
@@ -2580,6 +2556,42 @@
       "approvedAt": "2027-01-01T19:19:33Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/406#issuecomment-8288916032",
       "reason": "#182/#405 PO承認済み11列Cc制約V6 migration SQLを既存Harness検査対象へ追加。#406承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.direct-dependency-change",
+      "file": "services/mock-psp/pom.xml",
+      "target": "org.springframework.data:spring-data-commons:jar: (追加前) → (managed)",
+      "fingerprint": "5e0022465ccd45fb582f3b255fbd0845109a2b914e197e7672af4179742265ae",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-02T08:41:35Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/436#issuecomment-8302959323",
+      "reason": "#74/#119 承認済みUC05のPage/Pageable型に必要なBoot管理Spring Data Commons依存1件。#436承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.check-scope-change",
+      "file": "services/ec/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/executions/migrations/configuration/files",
+      "fingerprint": "d68abb7688b813c130f585ae6c7ee838844716b61ad5b0b80cf63263c7ba7eaa",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-01T19:31:11Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/408#issuecomment-8289135881",
+      "reason": "#33/#407 承認済み会員取引ゲートの本番V3マイグレーションをHarness検査対象へ追加する。#408承認済み実測指紋のみ。"
+    },
+    {
+      "module": "services/product-master",
+      "ruleId": "java.exception-cause",
+      "file": "src/main/java/com/netakiryosuke/productmaster/security/StaffCostJwtDecoder.java",
+      "target": "com.netakiryosuke.productmaster.security.StaffCostJwtDecoder#decode(java.lang.String) @ THROW",
+      "fingerprint": "6e9f55d3888def485557e8cf1ebf3ab7295a1313180ff39245211d638a1ca72b",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-02T08:41:47Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/437#issuecomment-8302962581",
+      "reason": "#264/#435 Nimbus/JWKS/claim解析失敗のトークン・実URL・内部情報を含み得るcauseを固定BadJwtExceptionに変換し非露出とする。#437承認済み実測指紋のみ。"
     }
   ]
 }

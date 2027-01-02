@@ -7,6 +7,7 @@ import com.netakiryosuke.mockpsp.domain.valueobject.PaymentMethodId;
 import com.netakiryosuke.mockpsp.domain.valueobject.PaymentMethodState;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
@@ -31,6 +32,23 @@ class PaymentCustomerTest {
         Assertions.assertThat(paymentMethod.brand()).isEqualTo("MOCK VISA");
         Assertions.assertThat(paymentMethod.lastFour()).isEqualTo("0001");
         Assertions.assertThat(paymentCustomer.paymentMethods()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("支払手段の任意取得と既存必須取得は同じ所属判定を使う")
+    void findsPaymentMethodWithoutChangingRequiredLookup() {
+        // Given
+        PaymentCustomer registered = paymentCustomer()
+                .registerPaymentMethod(PAYMENT_METHOD_ID, MockInstrumentCode.MOCK_VISA, NOW);
+        PaymentMethodId missingId = new PaymentMethodId(UUID.randomUUID());
+        // When
+        Optional<PaymentMethod> observed = registered.findPaymentMethod(PAYMENT_METHOD_ID);
+        Optional<PaymentMethod> missing = registered.findPaymentMethod(missingId);
+        Throwable failure = Assertions.catchThrowable(() -> registered.lookupPaymentMethod(missingId));
+        // Then
+        Assertions.assertThat(observed).contains(registered.lookupPaymentMethod(PAYMENT_METHOD_ID));
+        Assertions.assertThat(missing).isEmpty();
+        Assertions.assertThat(failure).isExactlyInstanceOf(IllegalArgumentException.class).hasMessage("Payment method not found");
     }
 
     @Test

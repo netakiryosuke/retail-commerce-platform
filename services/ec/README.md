@@ -70,6 +70,6 @@ bash outbox-validation-local.sh "$trusted_main/infra/local/validation/maven-loca
 
 [EC物理設計](../../docs/EC_DATA_MODEL.md)の carts/cart_items/cart_claims を本番V2で追加する。適用済V1は不変。Cart/CartClaimの既存Domainを返す読取Repositoryのみを用意し、親と明細は単一SELECTから復元する。数量・版は安全整数範囲、状態・ハッシュと鍵版の物理型は承認済み範囲、PK/FK/UKを適用。明細数・明細版と親版はDomainで検証する。ハッシュの失効後保持・再送・再発行・鍵運用、所有者照合・排他・冪等・書込、公開AS/HTTP、#31/#54依存は後続の#72。DB制約で未承認の保持期限を固定しない。所有証明と作成/更新時刻は照会Domainに複製しない。
 
-既存のOutbox専用試験SQLは内容を変えずにtest resourceの `V900000__outbox_fixture.sql` として保持する。使い捨ての隔離DBでは通常の本番migration（現在はV1のschema、V2のcart）を適用した後、試験専用のV900000を適用する。V900000は通常の本番migration番号と衝突しないよう試験専用に予約し、本番migrationには登録しない。本番のV3以降は通常の連番で追加する。#76の実注文/Outboxテーブルを本番migrationで追加する際は、同じ変更でこの試験専用migrationとそのHarness登録を廃止し、既存Outbox試験を実テーブルへ移行する。それまではfixtureを正本とみなさない。
+既存のOutbox専用試験SQLは内容を変えずにtest resourceの `V900000__outbox_fixture.sql` として保持する。使い捨ての隔離DBでは通常の本番migration（現在はV1のschema、V2のcart、V3のmember trade gate）を適用した後、試験専用のV900000を適用する。V900000は通常の本番migration番号と衝突しないよう試験専用に予約し、本番migrationには登録しない。後続の本番migrationは通常の連番で追加する。#76の実注文/Outboxテーブルを本番migrationで追加する際は、同じ変更でこの試験専用migrationとそのHarness登録を廃止し、既存Outbox試験を実テーブルへ移行する。それまではfixtureを正本とみなさない。
 
 smoke.shは128bit乱数projectと実名/所有ラベルを照合し、破棄前にも確認する。専用Compose DBの所有container/volume/network、role/schema、Flyway履歴、実IPv4/port、空のカート表を同一psql接続で確認して試験専用markerを設定する。SQL試験は同一接続でmarkerを再確認しrollback、Linux GitHub ActionsのJDBC試験は各物理接続の同一性を確認してから利用する。DBのホスト公開は行わず、既存DB/volume・他サービスの資格情報を使わない。既存Outboxの専用fixture及びguardは別に維持する。

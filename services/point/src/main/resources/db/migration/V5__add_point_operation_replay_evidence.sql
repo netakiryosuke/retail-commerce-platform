@@ -153,6 +153,44 @@ BEGIN
             WHERE point_transactions.kind = 'EARN'
             ORDER BY point_transactions.member_id, point_transactions.epoch,
                 point_operations.account_version_after, point_transactions.sequence
+        ), operation_history AS (
+            SELECT point_operations.member_id, point_operations.account_version_after,
+                   point_operations.kind AS operation_kind,
+                   MIN(point_transactions.occurred_at) AS occurred_at,
+                   CAST(MIN(point_transactions.occurred_at) AT TIME ZONE 'Asia/Tokyo' AS DATE) AS business_day,
+                   MAX(point_transactions.epoch) FILTER (WHERE point_transactions.kind <> 'EXPIRE') AS action_epoch,
+                   MAX(point_transactions.epoch) FILTER (WHERE point_transactions.kind = 'EXPIRE') AS expired_epoch,
+                   COUNT(*) FILTER (WHERE point_transactions.kind = 'EXPIRE') AS expiration_count
+            FROM point.point_operations
+            INNER JOIN point.point_transactions ON point_transactions.operation_key = point_operations.operation_key
+            WHERE point_operations.account_version_after IS NOT NULL
+            GROUP BY point_operations.member_id, point_operations.account_version_after, point_operations.kind
+        ), preceding_operations AS (
+            SELECT operation_history.*,
+                   MAX(account_version_after) FILTER (WHERE operation_kind = 'OrderShipped') OVER prior_operations AS prior_earn_version,
+                   MAX(account_version_after) FILTER (WHERE expiration_count > 0) OVER prior_operations AS prior_expire_version
+            FROM operation_history
+            WINDOW prior_operations AS (PARTITION BY member_id ORDER BY account_version_after
+                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)
+        ), operation_clock AS (
+            SELECT preceding_operations.*,
+                   prior_earn.action_epoch AS prior_epoch,
+                   prior_earn.business_day AS prior_earned_on,
+                   prior_origin.occurred_at AS prior_opened_at,
+                   prior_expire.occurred_at AS prior_closed_at,
+                   prior_earn.action_epoch IS NOT NULL
+                       AND prior_expire.expired_epoch IS DISTINCT FROM prior_earn.action_epoch AS prior_open,
+                   CASE WHEN prior_earn.action_epoch IS NOT NULL
+                       AND prior_expire.expired_epoch IS DISTINCT FROM prior_earn.action_epoch
+                       THEN preceding_operations.business_day > CAST(prior_earn.business_day + INTERVAL '1 year' AS DATE)
+                       ELSE FALSE END AS expiration_due
+            FROM preceding_operations
+            LEFT JOIN operation_history AS prior_earn ON prior_earn.member_id = preceding_operations.member_id
+                AND prior_earn.account_version_after = preceding_operations.prior_earn_version
+            LEFT JOIN operation_history AS prior_expire ON prior_expire.member_id = preceding_operations.member_id
+                AND prior_expire.account_version_after = preceding_operations.prior_expire_version
+            LEFT JOIN period_origins AS prior_origin ON prior_origin.member_id = preceding_operations.member_id
+                AND prior_origin.epoch = prior_earn.action_epoch
         )
         SELECT 1 FROM ledger_evidence
         WHERE balance_delta <> available_principal_delta - CAST(realized_debt_delta AS NUMERIC) + principal_delta
@@ -167,6 +205,17 @@ BEGIN
             OR (kind = 'REVOKE' AND available_principal_delta <>
                 -LEAST(available_principal - available_principal_delta, -CAST(balance_delta AS NUMERIC)))
             OR (kind = 'RESERVE' AND reserved > balance)
+        UNION ALL
+        SELECT 1 FROM operation_clock
+        WHERE expiration_count <> CASE WHEN expiration_due THEN 1 ELSE 0 END
+            OR (expiration_due AND expired_epoch IS DISTINCT FROM prior_epoch)
+            OR (operation_kind = 'OrderShipped' AND (
+                action_epoch IS DISTINCT FROM CASE WHEN prior_open AND NOT expiration_due THEN prior_epoch
+                    ELSE COALESCE(prior_epoch, 0) + 1 END
+                OR (prior_open AND NOT expiration_due AND (
+                    business_day < prior_earned_on OR occurred_at < prior_opened_at))
+                OR (NOT prior_open AND prior_epoch IS NOT NULL AND occurred_at < prior_closed_at)))
+            OR (operation_kind = 'reserve' AND (NOT prior_open OR expiration_due OR occurred_at < prior_opened_at))
         UNION ALL
         SELECT 1 FROM principal_evidence
         WHERE reservation_member_id <> transaction_member_id

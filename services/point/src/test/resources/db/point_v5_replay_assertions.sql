@@ -13,7 +13,7 @@ BEGIN
     IF EXISTS ((SELECT * FROM point_v5_before EXCEPT ALL SELECT * FROM point_v5_after)
         UNION ALL (SELECT * FROM point_v5_after EXCEPT ALL SELECT * FROM point_v5_before))
         OR (SELECT COUNT(*) FROM point.point_operations WHERE account_version_after IS NOT NULL
-            AND operation_occurred_at = completed_at - INTERVAL '5 seconds') <> 8
+            AND operation_occurred_at = completed_at - INTERVAL '5 seconds') <> 12
         OR NOT EXISTS (SELECT 1 FROM point.point_operations WHERE operation_key = 'reserve'
             AND target_reservation_id = '00000000-0000-0000-0000-000000000005' AND target_order_id IS NULL
             AND release_mode IS NULL AND adjustment_kind IS NULL)
@@ -23,7 +23,9 @@ BEGIN
         OR NOT EXISTS (SELECT 1 FROM point.point_transactions WHERE operation_key = 'unearned-revoke' AND epoch IS NULL)
         OR NOT EXISTS (SELECT 1 FROM point.point_transactions WHERE operation_key = 'closed-epoch-revoke' AND kind = 'REVOKE' AND epoch = 1)
         OR NOT EXISTS (SELECT 1 FROM point.point_transactions WHERE operation_key = 'new-epoch-revoke' AND epoch = 2)
-        OR (SELECT COUNT(*) FROM point.point_transactions) <> 9
+        OR NOT EXISTS (SELECT 1 FROM point.point_validity_periods WHERE member_id = '00000000-0000-0000-0000-000000000040'
+            AND epoch = 1 AND last_earned_on = DATE '2029-02-28' AND valid_through = DATE '2030-02-28' AND closed_at IS NULL)
+        OR (SELECT COUNT(*) FROM point.point_transactions) <> 13
         OR (SELECT COUNT(*) FROM point.point_reservation_principal_changes) <> 2
         OR NOT EXISTS (SELECT 1 FROM point.point_accounts WHERE balance = 70 AND reserved = 80 AND version = 3)
         OR NOT EXISTS (SELECT 1 FROM point.point_reservations WHERE protected_principal = 70 AND version = 1)

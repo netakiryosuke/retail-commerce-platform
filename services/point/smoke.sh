@@ -150,6 +150,10 @@ reject_v5_fixture "UPDATE point.point_operations SET account_version_before = 1 
 reject_v5_fixture "UPDATE point.point_transactions SET epoch = NULL WHERE operation_key = 'revoke';"
 reject_v5_fixture "UPDATE point.point_transactions SET epoch = NULL WHERE operation_key = 'closed-epoch-revoke' AND kind = 'REVOKE';"
 reject_v5_fixture "UPDATE point.point_transactions SET epoch = 1 WHERE operation_key = 'new-epoch-revoke';"
+reject_v5_fixture "UPDATE point.point_transactions SET occurred_at = '2030-01-01 00:00:00+00' WHERE operation_key = 'new-epoch-revoke'; UPDATE point.point_operations SET completed_at = '2030-01-01 00:00:05+00' WHERE operation_key = 'new-epoch-revoke';"
+reject_v5_fixture "UPDATE point.point_transactions SET occurred_at = '2028-01-01 14:59:59.999999+00' WHERE operation_key = 'closed-epoch-revoke'; UPDATE point.point_operations SET completed_at = '2028-01-01 15:00:04.999999+00' WHERE operation_key = 'closed-epoch-revoke';"
+reject_v5_fixture "UPDATE point.point_transactions SET occurred_at = '2029-02-27 14:00:00+00' WHERE operation_key = 'leap-same-day-extension'; UPDATE point.point_operations SET completed_at = '2029-02-27 14:00:05+00' WHERE operation_key = 'leap-same-day-extension';"
+reject_v5_fixture "UPDATE point.point_transactions SET occurred_at = '2026-12-31 23:59:59.999999+00' WHERE operation_key = 'reserve'; UPDATE point.point_reservations SET reserved_at = '2026-12-31 23:59:59.999999+00' WHERE reservation_key = 'reservation-key'; UPDATE point.point_operations SET completed_at = '2027-01-01 00:00:04.999999+00' WHERE operation_key = 'reserve';"
 "${compose[@]}" up -d --wait --wait-timeout 180
 verify_project_ownership
 url="http://$("${compose[@]}" port point 8080)"

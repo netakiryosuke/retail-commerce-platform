@@ -44,7 +44,7 @@ VALUES
     ('00000000-0000-0000-0000-000000000021', 3, 3, 0, 0, 'ACTIVE', 5, 2);
 INSERT INTO point.point_validity_periods (member_id, epoch, last_earned_on, valid_through, closed_at)
 VALUES
-    ('00000000-0000-0000-0000-000000000021', 1, DATE '2027-01-01', DATE '2028-01-01', '2028-01-02 00:00:00+00'),
+    ('00000000-0000-0000-0000-000000000021', 1, DATE '2027-01-01', DATE '2028-01-01', '2028-01-01 15:00:00+00'),
     ('00000000-0000-0000-0000-000000000021', 2, DATE '2028-01-02', DATE '2029-01-02', NULL);
 INSERT INTO point.point_operations
     (operation_key, member_id, account_member_id, account_version_before, account_version_after,
@@ -55,11 +55,11 @@ VALUES
     ('old-epoch-earn', '00000000-0000-0000-0000-000000000021', '00000000-0000-0000-0000-000000000021',
      0, 1, 'OrderShipped', 'old-epoch-shipment', '00000000-0000-0000-0000-000000000023', 1, repeat('f', 64), 'old-epoch-earn', '2027-01-01 00:00:05+00'),
     ('closed-epoch-revoke', '00000000-0000-0000-0000-000000000021', '00000000-0000-0000-0000-000000000021',
-     1, 3, 'ReturnRefunded', 'closed-epoch-refund', '00000000-0000-0000-0000-000000000023', 2, repeat('a', 64), 'closed-epoch-revoke', '2028-01-02 00:00:05+00'),
+     1, 3, 'ReturnRefunded', 'closed-epoch-refund', '00000000-0000-0000-0000-000000000023', 2, repeat('a', 64), 'closed-epoch-revoke', '2028-01-01 15:00:05+00'),
     ('new-epoch-earn', '00000000-0000-0000-0000-000000000021', '00000000-0000-0000-0000-000000000021',
-     3, 4, 'OrderShipped', 'new-epoch-shipment', '00000000-0000-0000-0000-000000000024', 1, repeat('b', 64), 'new-epoch-earn', '2028-01-02 00:01:05+00'),
+     3, 4, 'OrderShipped', 'new-epoch-shipment', '00000000-0000-0000-0000-000000000024', 1, repeat('b', 64), 'new-epoch-earn', '2028-01-01 15:01:05+00'),
     ('new-epoch-revoke', '00000000-0000-0000-0000-000000000021', '00000000-0000-0000-0000-000000000021',
-     4, 5, 'ReturnRefunded', 'new-epoch-refund', '00000000-0000-0000-0000-000000000024', 2, repeat('c', 64), 'new-epoch-revoke', '2028-01-02 00:02:05+00');
+     4, 5, 'ReturnRefunded', 'new-epoch-refund', '00000000-0000-0000-0000-000000000024', 2, repeat('c', 64), 'new-epoch-revoke', '2029-01-02 15:00:04.999999+00');
 INSERT INTO point.point_transactions
     (id, member_id, operation_key, sequence, kind, balance_delta, reserved_delta, available_principal_delta,
      realized_debt_delta, resulting_balance, resulting_reserved, epoch, occurred_at, actor_ref, reason)
@@ -69,13 +69,42 @@ VALUES
     ('00000000-0000-0000-0000-000000000026', '00000000-0000-0000-0000-000000000021', 'old-epoch-earn',
      1, 'EARN', 20, 0, 20, 0, 20, 0, 1, '2027-01-01 00:00:00+00', 'fixture', 'fixture'),
     ('00000000-0000-0000-0000-000000000027', '00000000-0000-0000-0000-000000000021', 'closed-epoch-revoke',
-     1, 'EXPIRE', -20, 0, -20, 0, 0, 0, 1, '2028-01-02 00:00:00+00', 'fixture', 'fixture'),
+     1, 'EXPIRE', -20, 0, -20, 0, 0, 0, 1, '2028-01-01 15:00:00+00', 'fixture', 'fixture'),
     ('00000000-0000-0000-0000-000000000028', '00000000-0000-0000-0000-000000000021', 'closed-epoch-revoke',
-     2, 'REVOKE', -5, 0, 0, 5, -5, 0, 1, '2028-01-02 00:00:00+00', 'fixture', 'fixture'),
+     2, 'REVOKE', -5, 0, 0, 5, -5, 0, 1, '2028-01-01 15:00:00+00', 'fixture', 'fixture'),
     ('00000000-0000-0000-0000-000000000029', '00000000-0000-0000-0000-000000000021', 'new-epoch-earn',
-     1, 'EARN', 10, 0, 5, -5, 5, 0, 2, '2028-01-02 00:01:00+00', 'fixture', 'fixture'),
+     1, 'EARN', 10, 0, 5, -5, 5, 0, 2, '2028-01-01 15:01:00+00', 'fixture', 'fixture'),
     ('00000000-0000-0000-0000-000000000030', '00000000-0000-0000-0000-000000000021', 'new-epoch-revoke',
-     1, 'REVOKE', -2, 0, -2, 0, 3, 0, 2, '2028-01-02 00:02:00+00', 'fixture', 'fixture');
+     1, 'REVOKE', -2, 0, -2, 0, 3, 0, 2, '2029-01-02 14:59:59.999999+00', 'fixture', 'fixture');
+INSERT INTO point.point_accounts
+    (member_id, balance, available_principal, realized_debt, reserved, state, version, current_epoch)
+VALUES ('00000000-0000-0000-0000-000000000040', 26, 26, 0, 0, 'ACTIVE', 4, 1);
+INSERT INTO point.point_validity_periods (member_id, epoch, last_earned_on, valid_through)
+VALUES ('00000000-0000-0000-0000-000000000040', 1, DATE '2029-02-28', DATE '2030-02-28');
+INSERT INTO point.point_operations
+    (operation_key, member_id, account_member_id, account_version_before, account_version_after,
+     kind, business_key, order_id, order_sequence, input_hash, result_ref, completed_at)
+VALUES
+    ('leap-earn', '00000000-0000-0000-0000-000000000040', '00000000-0000-0000-0000-000000000040',
+     0, 1, 'OrderShipped', 'leap-shipment', '00000000-0000-0000-0000-000000000041', 1, repeat('d', 64), 'leap-earn', '2028-02-29 00:00:05+00'),
+    ('leap-extension', '00000000-0000-0000-0000-000000000040', '00000000-0000-0000-0000-000000000040',
+     1, 2, 'OrderShipped', 'leap-extension-shipment', '00000000-0000-0000-0000-000000000042', 1, repeat('e', 64), 'leap-extension', '2029-02-28 15:00:04.999999+00'),
+    ('leap-same-day-extension', '00000000-0000-0000-0000-000000000040', '00000000-0000-0000-0000-000000000040',
+     2, 3, 'OrderShipped', 'leap-same-day-shipment', '00000000-0000-0000-0000-000000000043', 1, repeat('f', 64), 'leap-same-day-extension', '2029-02-28 14:00:05+00'),
+    ('leap-extended-revoke', '00000000-0000-0000-0000-000000000040', '00000000-0000-0000-0000-000000000040',
+     3, 4, 'ReturnRefunded', 'leap-extended-refund', '00000000-0000-0000-0000-000000000043', 2, repeat('a', 64), 'leap-extended-revoke', '2029-03-01 00:00:05+00');
+INSERT INTO point.point_transactions
+    (id, member_id, operation_key, sequence, kind, balance_delta, reserved_delta, available_principal_delta,
+     realized_debt_delta, resulting_balance, resulting_reserved, epoch, occurred_at, actor_ref, reason)
+VALUES
+    ('00000000-0000-0000-0000-000000000044', '00000000-0000-0000-0000-000000000040', 'leap-earn',
+     1, 'EARN', 10, 0, 10, 0, 10, 0, 1, '2028-02-29 00:00:00+00', 'fixture', 'fixture'),
+    ('00000000-0000-0000-0000-000000000045', '00000000-0000-0000-0000-000000000040', 'leap-extension',
+     1, 'EARN', 10, 0, 10, 0, 20, 0, 1, '2029-02-28 14:59:59.999999+00', 'fixture', 'fixture'),
+    ('00000000-0000-0000-0000-000000000046', '00000000-0000-0000-0000-000000000040', 'leap-same-day-extension',
+     1, 'EARN', 10, 0, 10, 0, 30, 0, 1, '2029-02-28 14:00:00+00', 'fixture', 'fixture'),
+    ('00000000-0000-0000-0000-000000000047', '00000000-0000-0000-0000-000000000040', 'leap-extended-revoke',
+     1, 'REVOKE', -4, 0, -4, 0, 26, 0, 1, '2029-03-01 00:00:00+00', 'fixture', 'fixture');
 SET CONSTRAINTS ALL IMMEDIATE;
 CREATE TEMP TABLE point_v5_before ON COMMIT DROP AS
 SELECT 'accounts' AS source, to_jsonb(point_accounts) AS value FROM point.point_accounts

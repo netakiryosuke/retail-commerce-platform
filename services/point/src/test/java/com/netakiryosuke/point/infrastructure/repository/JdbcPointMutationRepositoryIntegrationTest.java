@@ -873,6 +873,126 @@ class JdbcPointMutationRepositoryIntegrationTest {
         });
     }
 
+    @Test
+    @DisplayName("同額同時刻の別予約から操作対象IDだけを注文固定し、誤対象の改変を拒否する")
+    void distinguishesBindingTargetAcrossEqualReservations() {
+        // Given
+        PointPersistenceFixture fixture = new PointPersistenceFixture();
+        UUID memberId = UUID.randomUUID();
+        PointMutationRecord earned = record(PointAccount.empty(memberId).earn(100, NOW), PointOperationKind.ORDER_SHIPPED, NOW);
+        commit(fixture, earned);
+        long randomSuffix = UUID.randomUUID().getLeastSignificantBits() & 0x0fff_ffff_ffff_ffffL;
+        UUID firstId = new UUID(0x0195f8ab12347000L, 0x9000000000000000L | randomSuffix);
+        UUID targetId = new UUID(0x0195f8ab12347000L, 0x8000000000000000L | randomSuffix);
+        PointMutationRecord first = reservationRecord(earned.mutation().account().reserve(firstId,
+                "reserve-" + firstId, UUID.randomUUID(), UUID.randomUUID(), 40, true, NOW));
+        commit(fixture, first);
+        PointMutationRecord second = reservationRecord(first.mutation().account().reserve(targetId,
+                "reserve-" + targetId, UUID.randomUUID(), UUID.randomUUID(), 40, true, NOW));
+        commit(fixture, second);
+        PointAccount held = second.mutation().account();
+        PointReservation target = held.reservations().getLast();
+        PointMutationRecord binding = bindingRecord(held, target, UUID.randomUUID(), NOW.plusSeconds(1));
+
+        // When
+        commit(fixture, binding);
+
+        // Then
+        PointAccount bound = binding.mutation().account();
+        PointAccount direct = fixture.accountRepository.findById(memberId).orElseThrow();
+        Assertions.assertThat(direct.hasSameSnapshotAs(bound)).isTrue();
+        Assertions.assertThat(direct.reservations()).filteredOn(reservation -> reservation.id().equals(targetId))
+                .singleElement().satisfies(reservation -> {
+                    Assertions.assertThat(reservation.orderId()).isEqualTo(binding.orderId());
+                    Assertions.assertThat(reservation.version()).isEqualTo(1L);
+                });
+        Assertions.assertThat(direct.reservations()).filteredOn(reservation -> reservation.id().equals(firstId))
+                .singleElement().satisfies(reservation -> {
+                    Assertions.assertThat(reservation.orderId()).isNull();
+                    Assertions.assertThat(reservation.version()).isZero();
+                });
+        fixture.transactionTemplate.executeWithoutResult(status -> {
+            PointAccount replayed = fixture.accountRepository.findByIdForUpdate(memberId).orElseThrow();
+            Assertions.assertThat(replayed.hasSameSnapshotAs(bound)).isTrue();
+            Assertions.assertThat(replayed.hasSameSnapshotAs(direct)).isTrue();
+        });
+        Assertions.assertThat(operationCount(fixture, memberId)).isEqualTo(4);
+        Assertions.assertThat(historyCount(fixture, memberId)).isEqualTo(3);
+        fixture.transactionTemplate.executeWithoutResult(status -> {
+            fixture.jdbcClient.sql("""
+                    UPDATE point.point_operations SET target_reservation_id = :wrongTarget
+                    WHERE operation_key = :operationKey
+                    """)
+                    .param("wrongTarget", firstId)
+                    .param("operationKey", binding.operationKey())
+                    .update();
+            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findByIdForUpdate(memberId))
+                    .isInstanceOf(IllegalStateException.class);
+            status.setRollbackOnly();
+        });
+    }
+
+    @Test
+    @DisplayName("同一予約の別注文への並行固定は口座ロック待ち後に一方だけ確定する")
+    void rejectsConcurrentBindingToDifferentOrders() throws Exception {
+        // Given
+        PointPersistenceFixture fixture = new PointPersistenceFixture();
+        UUID memberId = UUID.randomUUID();
+        PointAccount held = seedBindingAccount(fixture, memberId);
+        PointMutationRecord winner = bindingRecord(held, UUID.randomUUID(), NOW.plusSeconds(1));
+        PointMutationRecord loser = bindingRecord(held, UUID.randomUUID(), NOW.plusSeconds(1));
+        CountDownLatch permitCommit = new CountDownLatch(1);
+        CompletableFuture<Integer> winnerPid = new CompletableFuture<>();
+        CompletableFuture<Integer> loserPid = new CompletableFuture<>();
+
+        // When・Then
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<?> winningWrite = executor.submit(() -> fixture.transactionTemplate.executeWithoutResult(status -> {
+                fixture.mutationRepository.save(winner);
+                winnerPid.complete(fixture.jdbcClient.sql("SELECT pg_backend_pid()").query(Integer.class).single());
+                awaitCommitPermission(permitCommit);
+            }));
+            try {
+                int blocker = winnerPid.get(5, TimeUnit.SECONDS);
+                Future<?> losingWrite = executor.submit(() -> fixture.transactionTemplate.executeWithoutResult(status -> {
+                    loserPid.complete(fixture.jdbcClient.sql("SELECT pg_backend_pid()").query(Integer.class).single());
+                    fixture.mutationRepository.save(loser);
+                }));
+                int blocked = loserPid.get(5, TimeUnit.SECONDS);
+                Assertions.assertThat(blocked).isNotEqualTo(blocker);
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                boolean observedLock = false;
+                while (System.nanoTime() < deadline && !losingWrite.isDone()) {
+                    observedLock = fixture.jdbcClient.sql("SELECT :blocker = ANY(pg_blocking_pids(:blocked))")
+                            .param("blocker", blocker).param("blocked", blocked).query(Boolean.class).single();
+                    if (observedLock) {
+                        break;
+                    }
+                    Thread.sleep(20);
+                }
+                Assertions.assertThat(observedLock).isTrue();
+                permitCommit.countDown();
+                winningWrite.get(5, TimeUnit.SECONDS);
+                Assertions.assertThatThrownBy(() -> losingWrite.get(5, TimeUnit.SECONDS))
+                        .isInstanceOf(ExecutionException.class)
+                        .hasCauseInstanceOf(IllegalStateException.class)
+                        .hasRootCauseMessage("Point account snapshot conflict");
+            } finally {
+                permitCommit.countDown();
+            }
+        }
+        PointAccount bound = winner.mutation().account();
+        Assertions.assertThat(fixture.accountRepository.findById(memberId)).contains(bound);
+        fixture.transactionTemplate.executeWithoutResult(status ->
+                Assertions.assertThat(fixture.accountRepository.findByIdForUpdate(memberId)).contains(bound));
+        Assertions.assertThat(operationCount(fixture, memberId)).isEqualTo(3);
+        Assertions.assertThat(historyCount(fixture, memberId)).isEqualTo(2);
+        Assertions.assertThat(fixture.jdbcClient.sql("""
+                SELECT order_id FROM point.point_operations
+                WHERE member_id = :memberId AND kind = 'OrderAccepted'
+                """).param("memberId", memberId).query(UUID.class).list()).containsExactly(winner.orderId());
+    }
+
     private static PointAccount seedBindingAccount(PointPersistenceFixture fixture, UUID memberId) {
         PointMutationRecord earned = record(PointAccount.empty(memberId).earn(100, NOW), PointOperationKind.ORDER_SHIPPED, NOW);
         commit(fixture, earned);
@@ -883,7 +1003,11 @@ class JdbcPointMutationRepositoryIntegrationTest {
     }
 
     private static PointMutationRecord bindingRecord(PointAccount held, UUID orderId, Instant occurredAt) {
-        PointReservation reservation = held.reservations().getFirst();
+        return bindingRecord(held, held.reservations().getFirst(), orderId, occurredAt);
+    }
+
+    private static PointMutationRecord bindingRecord(PointAccount held, PointReservation reservation, UUID orderId,
+            Instant occurredAt) {
         PointMutation mutation = held.bindOrder(reservation.id(), orderId, held.memberId(), reservation.checkoutId(),
                 reservation.amount(), occurredAt);
         List<UUID> transactionIds = mutation.ledger().stream().map(entry -> newReservationId()).toList();

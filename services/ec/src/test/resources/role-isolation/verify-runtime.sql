@@ -24,6 +24,7 @@ BEGIN
         OR has_table_privilege(current_user, 'ec.carts', 'DELETE,TRUNCATE,REFERENCES,TRIGGER')
         OR has_table_privilege(current_user, 'ec.cart_items', 'TRUNCATE,REFERENCES,TRIGGER')
         OR has_table_privilege(current_user, 'ec.cart_claims', 'UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+        OR has_table_privilege(current_user, 'ec.member_trade_gates', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
         OR NOT has_schema_privilege(current_user, 'ec', 'USAGE') THEN
         RAISE EXCEPTION 'Disposable EC runtime fixture verification failed';
     END IF;

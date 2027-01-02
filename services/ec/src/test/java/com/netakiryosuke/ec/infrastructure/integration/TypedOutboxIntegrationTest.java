@@ -122,7 +122,7 @@ class TypedOutboxIntegrationTest {
         Assertions.assertThat(jdbcClient.sql("""
                 SELECT version FROM public.flyway_schema_history
                 ORDER BY installed_rank
-                """).query(String.class).list()).containsExactly("1", "2", "900000");
+                """).query(String.class).list()).containsExactly("1", "2", "3", "900000");
         Assertions.assertThat(jdbcClient.sql("""
                 SELECT NOT EXISTS (SELECT 1 FROM public.flyway_schema_history WHERE NOT success)
                 """).query(Boolean.class).single()).isTrue();

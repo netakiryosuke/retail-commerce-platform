@@ -340,9 +340,19 @@ class RegistrationIT {
     @DisplayName("販促同意履歴は会員・チャネル・版で区別され不正な履歴をDBが拒否する")
     void marketingConsentHistoryConstraints() throws Exception {
         // Given
-        String memberId = "00000000-0000-0000-0000-000000000001";
-        String anotherId = "00000000-0000-0000-0000-000000000003";
         String schema = "member_v5_test_" + UUID.randomUUID().toString().replace("-", "");
+        prepareMarketingHistoryMigration(schema);
+
+        // When
+        try (Statement statement = migrationConnection.createStatement()) {
+            executeMigrationInSchema(statement, "V5__create_marketing_consent_histories.sql", schema);
+        }
+
+        // Then
+        assertMarketingHistoryMigration();
+    }
+
+    private void prepareMarketingHistoryMigration(String schema) throws Exception {
         migrationConnection = dataSource.getConnection();
         migrationConnection.setAutoCommit(false);
         try (Statement statement = migrationConnection.createStatement()) {
@@ -373,11 +383,13 @@ class RegistrationIT {
                          '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001',
                          1, 'SUCCEEDED', TO_TIMESTAMP(2))
                     """);
+        }
+    }
 
-            // When
-            executeMigrationInSchema(statement, "V5__create_marketing_consent_histories.sql", schema);
-
-            // Then
+    private void assertMarketingHistoryMigration() throws SQLException {
+        String memberId = "00000000-0000-0000-0000-000000000001";
+        String anotherId = "00000000-0000-0000-0000-000000000003";
+        try (Statement statement = migrationConnection.createStatement()) {
             try (ResultSet preserved = statement.executeQuery("""
                     SELECT m.version, c.terms_version, c.accepted_at = TO_TIMESTAMP(1),
                            c.newsletter, c.direct_mail, i.subject, r.result_version

@@ -5,10 +5,12 @@ import com.netakiryosuke.ec.domain.repository.CartClaimRepository;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Repository
 public class JdbcCartClaimRepository implements CartClaimRepository {
@@ -33,6 +35,46 @@ public class JdbcCartClaimRepository implements CartClaimRepository {
                 .param("cartClaimId", cartClaimId)
                 .query(JdbcCartClaimRepository::mapClaim)
                 .optional();
+    }
+
+    @Override
+    public Optional<CartClaim> findByCartId(UUID cartId) {
+        return jdbcClient.sql("""
+                        SELECT
+                            claim_id,
+                            cart_id,
+                            member_id,
+                            claimed_at
+                        FROM ec.cart_claims
+                        WHERE cart_id = :cartId
+                        """)
+                .param("cartId", cartId)
+                .query(JdbcCartClaimRepository::mapClaim)
+                .optional();
+    }
+
+    @Override
+    public CartClaim save(CartClaim cartClaim) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                || TransactionSynchronizationManager.isCurrentTransactionReadOnly()) {
+            throw new IllegalStateException("Cart claim insert requires a write transaction");
+        }
+        int inserted = jdbcClient.sql("""
+                        INSERT INTO ec.cart_claims (claim_id, cart_id, member_id, claimed_at)
+                        SELECT :claimId, id, owner_member_id, :claimedAt
+                        FROM ec.carts
+                        WHERE id = :cartId AND owner_member_id = :memberId AND state = 'CLAIMED'
+                          AND capability_hash IS NULL AND capability_key_version IS NULL
+                        """)
+                .param("claimId", cartClaim.id())
+                .param("claimedAt", OffsetDateTime.ofInstant(cartClaim.claimedAt(), ZoneOffset.UTC))
+                .param("cartId", cartClaim.cartId())
+                .param("memberId", cartClaim.memberId())
+                .update();
+        if (inserted != 1) {
+            throw new IllegalStateException("Confirmed cart ownership is required");
+        }
+        return cartClaim;
     }
 
     private static CartClaim mapClaim(ResultSet row, int rowNumber) throws SQLException {

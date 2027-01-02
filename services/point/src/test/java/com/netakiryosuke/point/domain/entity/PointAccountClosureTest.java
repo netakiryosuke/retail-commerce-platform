@@ -52,14 +52,23 @@ class PointAccountClosureTest {
     @Test
     @DisplayName("生成と直接復元のどちらでも必須属性を検証する")
     void validatesRequiredAttributes() {
-        // Given・When・Then
-        Assertions.assertThatThrownBy(() -> PointAccountClosure.prepare(null, MEMBER_ID, NOW))
-                .isInstanceOf(ConstraintViolationException.class);
-        Assertions.assertThatThrownBy(() -> new PointAccountClosure(REQUEST_ID, null, PointAccountClosureState.COMMITTED, NOW))
-                .isInstanceOf(ConstraintViolationException.class);
-        Assertions.assertThatThrownBy(() -> new PointAccountClosure(REQUEST_ID, MEMBER_ID, null, NOW))
-                .isInstanceOf(ConstraintViolationException.class);
-        Assertions.assertThatThrownBy(() -> PointAccountClosure.prepare(REQUEST_ID, MEMBER_ID, null))
-                .isInstanceOf(ConstraintViolationException.class);
+        // Given
+        UUID missingId = null;
+        PointAccountClosureState missingState = null;
+        Instant missingTime = null;
+
+        // When
+        Throwable missingRequest = Assertions.catchThrowable(() -> PointAccountClosure.prepare(missingId, MEMBER_ID, NOW));
+        Throwable missingMember = Assertions.catchThrowable(() ->
+                new PointAccountClosure(REQUEST_ID, missingId, PointAccountClosureState.COMMITTED, NOW));
+        Throwable missingStatus = Assertions.catchThrowable(() ->
+                new PointAccountClosure(REQUEST_ID, MEMBER_ID, missingState, NOW));
+        Throwable missingUpdatedAt = Assertions.catchThrowable(() -> PointAccountClosure.prepare(REQUEST_ID, MEMBER_ID, missingTime));
+
+        // Then
+        Assertions.assertThat(missingRequest).isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThat(missingMember).isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThat(missingStatus).isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThat(missingUpdatedAt).isInstanceOf(ConstraintViolationException.class);
     }
 }

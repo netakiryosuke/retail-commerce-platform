@@ -17,7 +17,7 @@ VALUES
      'OrderAccepted', 'zero-order', '00000000-0000-0000-0000-000000000004', 1, repeat('d', 64), 'zero-order', '2027-01-01 00:03:05+00');
 INSERT INTO point.point_reservations
     (id, member_id, reservation_key, checkout_id, attempt_id, order_id, amount, protected_principal, reserved_at, epoch, state, version)
-VALUES ('00000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000001',
+VALUES ('00000000-0000-7000-8000-000000000005', '00000000-0000-0000-0000-000000000001',
     'reservation-key', '00000000-0000-0000-0000-000000000006', '00000000-0000-0000-0000-000000000007',
     NULL, 80, 70, '2027-01-01 00:01:00+00', 1, 'HELD', 1);
 INSERT INTO point.point_transactions
@@ -33,8 +33,8 @@ VALUES
 INSERT INTO point.point_reservation_principal_changes
     (transaction_id, reservation_id, principal_delta, resulting_principal)
 VALUES
-    ('00000000-0000-0000-0000-000000000009', '00000000-0000-0000-0000-000000000005', 80, 80),
-    ('00000000-0000-0000-0000-000000000010', '00000000-0000-0000-0000-000000000005', -10, 70);
+    ('00000000-0000-0000-0000-000000000009', '00000000-0000-7000-8000-000000000005', 80, 80),
+    ('00000000-0000-0000-0000-000000000010', '00000000-0000-7000-8000-000000000005', -10, 70);
 INSERT INTO point.earn_rules (id, version_code, revision, unit_yen, points, effective_from, actor_ref, reason)
 VALUES ('00000000-0000-0000-0000-000000000011', 'old-rule', 0, 100, 1, '2027-01-01 00:00:00+00', 'fixture', 'fixture');
 INSERT INTO point.point_accounts

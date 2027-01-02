@@ -15,7 +15,7 @@ BEGIN
         OR (SELECT COUNT(*) FROM point.point_operations WHERE account_version_after IS NOT NULL
             AND operation_occurred_at = completed_at - INTERVAL '5 seconds') <> 23
         OR NOT EXISTS (SELECT 1 FROM point.point_operations WHERE operation_key = 'reserve'
-            AND target_reservation_id = '00000000-0000-0000-0000-000000000005' AND target_order_id IS NULL
+            AND target_reservation_id = '00000000-0000-7000-8000-000000000005' AND target_order_id IS NULL
             AND release_mode IS NULL AND adjustment_kind IS NULL)
         OR NOT EXISTS (SELECT 1 FROM point.point_operations WHERE operation_key = 'zero-order'
             AND account_member_id IS NULL AND account_version_after IS NULL AND operation_occurred_at IS NULL
@@ -52,7 +52,7 @@ BEGIN
     EXCEPTION WHEN check_violation THEN NULL;
     END;
     BEGIN
-        UPDATE point.point_operations SET target_reservation_id = '00000000-0000-0000-0000-000000000005'
+        UPDATE point.point_operations SET target_reservation_id = '00000000-0000-7000-8000-000000000005'
         WHERE operation_key = 'revoke';
         RAISE EXCEPTION 'Unexpected target allowed';
     EXCEPTION WHEN check_violation THEN NULL;
@@ -79,11 +79,11 @@ BEGIN
     VALUES ('00000000-0000-0000-0000-000000000003', 1, DATE '2027-01-01', DATE '2028-01-01');
     INSERT INTO point.point_reservations
         (id, member_id, reservation_key, checkout_id, attempt_id, amount, protected_principal, reserved_at, epoch, state, version)
-    VALUES ('00000000-0000-0000-0000-000000000099', '00000000-0000-0000-0000-000000000003',
+    VALUES ('00000000-0000-7000-8000-000000000099', '00000000-0000-0000-0000-000000000003',
         'other-reservation', '00000000-0000-0000-0000-000000000098', '00000000-0000-0000-0000-000000000097',
         1, 0, '2027-01-01 00:01:00+00', 1, 'RELEASED', 1);
     BEGIN
-        UPDATE point.point_operations SET target_reservation_id = '00000000-0000-0000-0000-000000000099'
+        UPDATE point.point_operations SET target_reservation_id = '00000000-0000-7000-8000-000000000099'
         WHERE operation_key = 'reserve';
         SET CONSTRAINTS point.point_operations_target_reservation_fk IMMEDIATE;
         RAISE EXCEPTION 'Missing target reservation foreign key';

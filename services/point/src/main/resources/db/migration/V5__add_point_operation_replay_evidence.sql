@@ -61,6 +61,8 @@ WHERE point_operations.operation_key = point_transactions.operation_key
     AND point_operations.operation_occurred_at = point_transactions.occurred_at
     AND point_transactions.kind = 'RESERVE'
     AND point_transactions.member_id = point_reservations.member_id
+    AND SUBSTRING(CAST(point_reservations.id AS VARCHAR(36)) FROM 15 FOR 1) = '7'
+    AND SUBSTRING(CAST(point_reservations.id AS VARCHAR(36)) FROM 20 FOR 1) IN ('8', '9', 'a', 'b')
     AND point_transactions.epoch = point_reservations.epoch
     AND point_transactions.reserved_delta = point_reservations.amount
     AND point_reservations.reserved_at = point_transactions.occurred_at

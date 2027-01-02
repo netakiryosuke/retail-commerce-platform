@@ -16,8 +16,18 @@ public class PointReservationDao {
 
     public Optional<ReservationRow> selectById(UUID reservationId) {
         return jdbcClient.sql("""
-                SELECT id, member_id, reservation_key, checkout_id, attempt_id, order_id,
-                    amount, protected_principal, reserved_at, epoch, state, version
+                SELECT id,
+                       member_id,
+                       reservation_key,
+                       checkout_id,
+                       attempt_id,
+                       order_id,
+                       amount,
+                       protected_principal,
+                       reserved_at,
+                       epoch,
+                       state,
+                       version
                 FROM point.point_reservations
                 WHERE id = :reservationId
                 """)
@@ -27,8 +37,18 @@ public class PointReservationDao {
 
     public Optional<ReservationRow> selectByCheckoutIdAndAttemptId(UUID checkoutId, UUID attemptId) {
         return jdbcClient.sql("""
-                SELECT id, member_id, reservation_key, checkout_id, attempt_id, order_id,
-                    amount, protected_principal, reserved_at, epoch, state, version
+                SELECT id,
+                       member_id,
+                       reservation_key,
+                       checkout_id,
+                       attempt_id,
+                       order_id,
+                       amount,
+                       protected_principal,
+                       reserved_at,
+                       epoch,
+                       state,
+                       version
                 FROM point.point_reservations
                 WHERE checkout_id = :checkoutId AND attempt_id = :attemptId
                 """)

@@ -16,8 +16,14 @@ public class PointReservationOperationDao {
 
     public Optional<OperationRow> selectById(String operationKey) {
         return jdbcClient.sql("""
-                SELECT operation_key, member_id, kind, input_hash, result_ref, completed_at,
-                    target_reservation_id, account_version_after
+                SELECT operation_key,
+                       member_id,
+                       kind,
+                       input_hash,
+                       result_ref,
+                       completed_at,
+                       target_reservation_id,
+                       account_version_after
                 FROM point.point_operations
                 WHERE operation_key = :operationKey
                 """)

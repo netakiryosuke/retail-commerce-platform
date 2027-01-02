@@ -44,6 +44,18 @@ class JdbcPointReservationLookupIntegrationTest {
         write(fixture, new PointMutationRecord(reserve, key, PointOperationKind.RESERVE, null, null,
                 null, "b".repeat(64), reservationId.toString(), "actor", "reserve", NOW, List.of(newId())));
         PointReservation original = reserve.account().reservations().getFirst();
+        UUID otherMember = UUID.randomUUID();
+        UUID otherCheckout = UUID.randomUUID();
+        UUID otherAttempt = UUID.randomUUID();
+        UUID otherReservationId = newId();
+        String otherKey = "reserve:" + UUID.randomUUID();
+        PointMutation otherEarn = PointAccount.empty(otherMember).earn(100, NOW);
+        write(fixture, new PointMutationRecord(otherEarn, UUID.randomUUID().toString(), PointOperationKind.ORDER_SHIPPED,
+                UUID.randomUUID().toString(), UUID.randomUUID(), 1L, "a".repeat(64), "earned", "actor",
+                "earn", NOW, List.of(newId())));
+        PointMutation otherReserve = otherEarn.account().reserve(otherReservationId, otherKey, otherCheckout, otherAttempt, 20, true, NOW);
+        write(fixture, new PointMutationRecord(otherReserve, otherKey, PointOperationKind.RESERVE, null, null,
+                null, "d".repeat(64), otherReservationId.toString(), "actor", "reserve", NOW, List.of(newId())));
 
         // When
         PointReservationOperation operation = operations.findById(key).orElseThrow();
@@ -57,12 +69,18 @@ class JdbcPointReservationLookupIntegrationTest {
         Assertions.assertThat(operation.memberId()).isEqualTo(member);
         Assertions.assertThat(operation.inputHash()).isEqualTo("b".repeat(64));
         Assertions.assertThat(operation.targetReservationId()).isEqualTo(original.id());
+        Assertions.assertThat(operation.accountVersionAfter()).isEqualTo(reserve.account().version());
+        Assertions.assertThat(operations.findById(otherKey).orElseThrow().memberId()).isEqualTo(otherMember);
         Assertions.assertThat(operations.findById(key)).contains(operation);
         Assertions.assertThat(operations.findById(releaseKey).orElseThrow().kind()).isEqualTo(PointOperationKind.RELEASE);
         Assertions.assertThat(reservations.findById(reservationId)).contains(release.account().reservations().getFirst());
         Assertions.assertThat(reservations.findByCheckoutIdAndAttemptId(checkout, attempt))
                 .isEqualTo(reservations.findById(reservationId));
         Assertions.assertThat(reservations.findByCheckoutIdAndAttemptId(checkout, UUID.randomUUID())).isEmpty();
+        Assertions.assertThat(reservations.findByCheckoutIdAndAttemptId(checkout, otherAttempt)).isEmpty();
+        Assertions.assertThat(reservations.findByCheckoutIdAndAttemptId(otherCheckout, attempt)).isEmpty();
+        Assertions.assertThat(reservations.findByCheckoutIdAndAttemptId(otherCheckout, otherAttempt))
+                .contains(otherReserve.account().reservations().getFirst());
         Assertions.assertThat(reservations.findById(UUID.randomUUID())).isEmpty();
         Assertions.assertThat(operations.findById(UUID.randomUUID().toString())).isEmpty();
     }

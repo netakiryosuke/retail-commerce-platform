@@ -1,5 +1,7 @@
 package com.netakiryosuke.mockpsp.infrastructure.security;
 
+import com.netakiryosuke.mockpsp.domain.valueobject.IdempotencyKey;
+import com.netakiryosuke.mockpsp.domain.valueobject.PspOperationType;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.Locale;
@@ -7,7 +9,7 @@ import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-class PspOperationKeyTest {
+class HmacPspOperationDigesterContinuityTest {
     private static final String ASSIGNMENT_ID = "fixture-assignment";
     private static final String KEY_VERSION = "fixture-version";
     private static final String EVIDENCE = "c739423887b731be8c05ffc4e026cbd4f353b7108a27407d6bc133e7e7f589c1";
@@ -17,12 +19,12 @@ class PspOperationKeyTest {
     @DisplayName("鍵・割当・版が一致すると固定証跡の照合に成功する")
     void verifiesFixedVector() {
         // Given
-        PspOperationKey operationKey = new PspOperationKey(syntheticKey());
+        HmacPspOperationDigester digester = new HmacPspOperationDigester(syntheticKey());
         // When
-        String evidence = operationKey.continuityEvidence(ASSIGNMENT_ID, KEY_VERSION);
+        String evidence = digester.continuityEvidence(ASSIGNMENT_ID, KEY_VERSION);
         // Then
         Assertions.assertThat(evidence).isEqualTo(EVIDENCE);
-        Assertions.assertThatCode(() -> operationKey.requireContinuity(ASSIGNMENT_ID, KEY_VERSION,
+        Assertions.assertThatCode(() -> digester.requireContinuity(ASSIGNMENT_ID, KEY_VERSION,
                 ASSIGNMENT_ID, KEY_VERSION, EVIDENCE)).doesNotThrowAnyException();
     }
 
@@ -32,18 +34,18 @@ class PspOperationKeyTest {
         // Given
         byte[] otherSecret = syntheticKey();
         otherSecret[0] = 1;
-        PspOperationKey operationKey = new PspOperationKey(syntheticKey());
-        PspOperationKey otherKey = new PspOperationKey(otherSecret);
+        HmacPspOperationDigester digester = new HmacPspOperationDigester(syntheticKey());
+        HmacPspOperationDigester otherKey = new HmacPspOperationDigester(otherSecret);
         // When・Then
         Assertions.assertThatThrownBy(() -> otherKey.requireContinuity(ASSIGNMENT_ID, KEY_VERSION,
                 ASSIGNMENT_ID, KEY_VERSION, EVIDENCE)).isInstanceOf(IllegalStateException.class).hasMessage(FAILURE);
-        Assertions.assertThatThrownBy(() -> operationKey.requireContinuity(ASSIGNMENT_ID, KEY_VERSION,
+        Assertions.assertThatThrownBy(() -> digester.requireContinuity(ASSIGNMENT_ID, KEY_VERSION,
                 "other-assignment", KEY_VERSION, EVIDENCE)).isInstanceOf(IllegalStateException.class).hasMessage(FAILURE);
-        Assertions.assertThatThrownBy(() -> operationKey.requireContinuity(ASSIGNMENT_ID, KEY_VERSION,
+        Assertions.assertThatThrownBy(() -> digester.requireContinuity(ASSIGNMENT_ID, KEY_VERSION,
                 ASSIGNMENT_ID, "other-version", EVIDENCE)).isInstanceOf(IllegalStateException.class).hasMessage(FAILURE);
-        Assertions.assertThatThrownBy(() -> operationKey.requireContinuity("other-assignment", KEY_VERSION,
+        Assertions.assertThatThrownBy(() -> digester.requireContinuity("other-assignment", KEY_VERSION,
                 "other-assignment", KEY_VERSION, EVIDENCE)).isInstanceOf(IllegalStateException.class).hasMessage(FAILURE);
-        Assertions.assertThatThrownBy(() -> operationKey.requireContinuity(ASSIGNMENT_ID, "other-version",
+        Assertions.assertThatThrownBy(() -> digester.requireContinuity(ASSIGNMENT_ID, "other-version",
                 ASSIGNMENT_ID, "other-version", EVIDENCE)).isInstanceOf(IllegalStateException.class).hasMessage(FAILURE);
     }
 
@@ -51,27 +53,27 @@ class PspOperationKeyTest {
     @DisplayName("証跡欠損・不正形式・空の割当・版では継続性を確認しない")
     void rejectsMissingOrMalformedEvidence() {
         // Given
-        PspOperationKey operationKey = new PspOperationKey(syntheticKey());
+        HmacPspOperationDigester digester = new HmacPspOperationDigester(syntheticKey());
         String[] invalidEvidence = {null, "", EVIDENCE.toUpperCase(Locale.ROOT), "x".repeat(64),
                 EVIDENCE.substring(1), "0".repeat(64)};
         String invalidAssignment = "invalid" + Character.toString(0);
         String invalidVersion = Character.toString(Character.MIN_SURROGATE);
         // When・Then
         for (String evidence : invalidEvidence) {
-            Assertions.assertThatThrownBy(() -> operationKey.requireContinuity(ASSIGNMENT_ID, KEY_VERSION,
+            Assertions.assertThatThrownBy(() -> digester.requireContinuity(ASSIGNMENT_ID, KEY_VERSION,
                     ASSIGNMENT_ID, KEY_VERSION, evidence)).isInstanceOf(IllegalStateException.class).hasMessage(FAILURE);
         }
-        Assertions.assertThatThrownBy(() -> operationKey.requireContinuity(ASSIGNMENT_ID, KEY_VERSION,
+        Assertions.assertThatThrownBy(() -> digester.requireContinuity(ASSIGNMENT_ID, KEY_VERSION,
                 null, KEY_VERSION, EVIDENCE)).isInstanceOf(IllegalStateException.class).hasMessage(FAILURE);
-        Assertions.assertThatThrownBy(() -> operationKey.requireContinuity(null, KEY_VERSION,
+        Assertions.assertThatThrownBy(() -> digester.requireContinuity(null, KEY_VERSION,
                 null, KEY_VERSION, EVIDENCE)).isInstanceOf(IllegalStateException.class).hasMessage(FAILURE);
-        Assertions.assertThatThrownBy(() -> operationKey.requireContinuity(ASSIGNMENT_ID, " ",
+        Assertions.assertThatThrownBy(() -> digester.requireContinuity(ASSIGNMENT_ID, " ",
                 ASSIGNMENT_ID, " ", EVIDENCE)).isInstanceOf(IllegalStateException.class).hasMessage(FAILURE)
                 .hasNoCause();
-        Assertions.assertThatThrownBy(() -> operationKey.requireContinuity(invalidAssignment, KEY_VERSION,
+        Assertions.assertThatThrownBy(() -> digester.requireContinuity(invalidAssignment, KEY_VERSION,
                 invalidAssignment, KEY_VERSION, EVIDENCE)).isInstanceOf(IllegalStateException.class)
                 .hasMessage(FAILURE).hasNoCause();
-        Assertions.assertThatThrownBy(() -> operationKey.requireContinuity(ASSIGNMENT_ID, invalidVersion,
+        Assertions.assertThatThrownBy(() -> digester.requireContinuity(ASSIGNMENT_ID, invalidVersion,
                 ASSIGNMENT_ID, invalidVersion, EVIDENCE)).isInstanceOf(IllegalStateException.class)
                 .hasMessage(FAILURE).hasNoCause();
     }
@@ -80,19 +82,19 @@ class PspOperationKeyTest {
     @DisplayName("用途分離・長さ付き符号化で別の入力や既存操作を混同しない")
     void separatesEvidenceFromOperationAndOtherIdentifiers() {
         // Given
-        PspOperationKey operationKey = new PspOperationKey(syntheticKey());
+        HmacPspOperationDigester digester = new HmacPspOperationDigester(syntheticKey());
         // When・Then
-        Assertions.assertThat(operationKey.continuityEvidence("ab", "c"))
-                .isNotEqualTo(operationKey.continuityEvidence("a", "bc"));
-        Assertions.assertThat(operationKey.continuityEvidence("é", KEY_VERSION))
-                .isNotEqualTo(operationKey.continuityEvidence("e\u0301", KEY_VERSION));
-        Assertions.assertThat(operationKey.continuityEvidence("🛍", KEY_VERSION)).hasSize(64);
+        Assertions.assertThat(digester.continuityEvidence("ab", "c"))
+                .isNotEqualTo(digester.continuityEvidence("a", "bc"));
+        Assertions.assertThat(digester.continuityEvidence("é", KEY_VERSION))
+                .isNotEqualTo(digester.continuityEvidence("e\u0301", KEY_VERSION));
+        Assertions.assertThat(digester.continuityEvidence("🛍", KEY_VERSION)).hasSize(64);
         Assertions.assertThat(EVIDENCE)
                 .isNotEqualTo("883a93600f8fe6b014491e157ac196962c75fbbbeee531ce2a1ca8251673269d")
                 .isNotEqualTo("4b2bd359b4dab8d1e35309afbe7d347b18074c972fd2fb4e54e55e8104db5c3a");
-        Assertions.assertThatThrownBy(() -> operationKey.continuityEvidence("invalid" + Character.toString(0), KEY_VERSION))
+        Assertions.assertThatThrownBy(() -> digester.continuityEvidence("invalid" + Character.toString(0), KEY_VERSION))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("Invalid PSP operation key continuity identifier");
-        Assertions.assertThatThrownBy(() -> operationKey.continuityEvidence(ASSIGNMENT_ID, Character.toString(Character.MIN_SURROGATE)))
+        Assertions.assertThatThrownBy(() -> digester.continuityEvidence(ASSIGNMENT_ID, Character.toString(Character.MIN_SURROGATE)))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("Invalid PSP operation key continuity identifier");
     }
 
@@ -101,17 +103,20 @@ class PspOperationKeyTest {
     void rejectsInvalidLengthAndProtectsKey() {
         // Given
         byte[] secret = syntheticKey();
-        PspOperationKey operationKey = new PspOperationKey(secret);
+        HmacPspOperationDigester digester = new HmacPspOperationDigester(secret);
         // When
         Arrays.fill(secret, (byte) 0);
         // Then
-        Assertions.assertThat(operationKey.continuityEvidence(ASSIGNMENT_ID, KEY_VERSION)).isEqualTo(EVIDENCE);
-        Assertions.assertThat(operationKey.toString()).isEqualTo("PspOperationKey[redacted]");
-        Assertions.assertThatThrownBy(() -> new PspOperationKey(null))
+        Assertions.assertThat(digester.continuityEvidence(ASSIGNMENT_ID, KEY_VERSION)).isEqualTo(EVIDENCE);
+        Assertions.assertThat(digester.keyHash("fixture-merchant", PspOperationType.VOID,
+                new IdempotencyKey("fixture-key-123456")).value())
+                .isEqualTo("883a93600f8fe6b014491e157ac196962c75fbbbeee531ce2a1ca8251673269d");
+        Assertions.assertThat(digester.toString()).isEqualTo("HmacPspOperationDigester[redacted]");
+        Assertions.assertThatThrownBy(() -> new HmacPspOperationDigester(null))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("Invalid PSP operation digest key");
-        Assertions.assertThatThrownBy(() -> new PspOperationKey(new byte[31]))
+        Assertions.assertThatThrownBy(() -> new HmacPspOperationDigester(new byte[31]))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("Invalid PSP operation digest key");
-        Assertions.assertThatThrownBy(() -> new PspOperationKey(new byte[33]))
+        Assertions.assertThatThrownBy(() -> new HmacPspOperationDigester(new byte[33]))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("Invalid PSP operation digest key");
     }
 

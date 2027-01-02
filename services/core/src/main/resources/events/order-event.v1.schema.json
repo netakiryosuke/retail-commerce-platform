@@ -1,0 +1,690 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Retail EC order event v1",
+  "description": "Wire contract, positive JPY integers. Order ID is in the envelope (not duplicated in payload). Cross-field sums, original allocations, non-overlapping returns, ordering and business uniqueness are validated by services. No customer PII or cost.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "eventId": {
+      "type": "string",
+      "format": "uuid",
+      "minLength": 36,
+      "maxLength": 36,
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "eventType": {
+      "enum": [
+        "OrderAccepted",
+        "OrderCancelled",
+        "OrderShipped",
+        "ReturnRefunded"
+      ]
+    },
+    "source": {
+      "const": "ec"
+    },
+    "orderId": {
+      "type": "string",
+      "format": "uuid",
+      "minLength": 36,
+      "maxLength": 36,
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "memberId": {
+      "type": "string",
+      "format": "uuid",
+      "minLength": 36,
+      "maxLength": 36,
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "orderSequence": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    },
+    "businessKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "correlationId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "payload": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "eventId",
+    "eventType",
+    "source",
+    "orderId",
+    "memberId",
+    "orderSequence",
+    "occurredAt",
+    "businessKey",
+    "correlationId",
+    "payload"
+  ],
+  "oneOf": [
+    {
+      "properties": {
+        "eventType": {
+          "const": "OrderAccepted"
+        },
+        "payload": {
+          "$ref": "#/$defs/accepted"
+        }
+      }
+    },
+    {
+      "properties": {
+        "eventType": {
+          "const": "OrderCancelled"
+        },
+        "payload": {
+          "$ref": "#/$defs/cancelled"
+        }
+      }
+    },
+    {
+      "properties": {
+        "eventType": {
+          "const": "OrderShipped"
+        },
+        "payload": {
+          "$ref": "#/$defs/shipped"
+        }
+      }
+    },
+    {
+      "properties": {
+        "eventType": {
+          "const": "ReturnRefunded"
+        },
+        "payload": {
+          "$ref": "#/$defs/refunded"
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "accepted": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "checkoutId": {
+          "type": "string",
+          "format": "uuid",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "pointReservationId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reservedPoints": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "checkoutId",
+        "pointReservationId",
+        "reservedPoints"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "reservedPoints": {
+                "const": 0
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "pointReservationId": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "pointReservationId": {
+                "type": "string",
+                "format": "uuid",
+                "minLength": 36,
+                "maxLength": 36,
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "cancelled": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cancellationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "pointReservationId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reservedPoints": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "cancellationId",
+        "pointReservationId",
+        "reservedPoints"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "reservedPoints": {
+                "const": 0
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "pointReservationId": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "pointReservationId": {
+                "type": "string",
+                "format": "uuid",
+                "minLength": 36,
+                "maxLength": 36,
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "shipped": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "shipmentId": {
+          "type": "string",
+          "format": "uuid",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "currency": {
+          "const": "JPY"
+        },
+        "pointReservationId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "grossAmount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "pointDiscountAmount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "chargeAmount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "taxAmount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "netSalesAmount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "earnedPoints": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "earnRuleVersion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "lines": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/shipmentLine"
+          }
+        }
+      },
+      "required": [
+        "shipmentId",
+        "currency",
+        "pointReservationId",
+        "grossAmount",
+        "pointDiscountAmount",
+        "chargeAmount",
+        "taxAmount",
+        "netSalesAmount",
+        "earnedPoints",
+        "earnRuleVersion",
+        "lines"
+      ]
+    },
+    "refunded": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "returnId": {
+          "type": "string",
+          "format": "uuid",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "originalShipmentId": {
+          "type": "string",
+          "format": "uuid",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "currency": {
+          "const": "JPY"
+        },
+        "grossAmount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "pointDiscountAmount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "chargeAmount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "taxAmount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "netSalesAmount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "usedPointsReturned": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "earnedPointsRevoked": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "lines": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/returnLine"
+          }
+        }
+      },
+      "required": [
+        "returnId",
+        "originalShipmentId",
+        "currency",
+        "grossAmount",
+        "pointDiscountAmount",
+        "chargeAmount",
+        "taxAmount",
+        "netSalesAmount",
+        "usedPointsReturned",
+        "earnedPointsRevoked",
+        "lines"
+      ]
+    },
+    "shipmentLine": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "lineId": {
+          "type": "string",
+          "format": "uuid",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "lineType": {
+          "enum": [
+            "PRODUCT",
+            "SHIPPING"
+          ]
+        },
+        "quantity": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "grossAmount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "pointDiscountAmount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "chargeAmount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "taxAmount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "netSalesAmount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "taxRateBasisPoints": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        "skuId": {
+          "type": "string",
+          "format": "uuid",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "skuName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "commonCategoryId": {
+          "type": "string",
+          "format": "uuid",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "categoryName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "usedPoints": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "earnedPoints": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "lineId",
+        "lineType",
+        "quantity",
+        "grossAmount",
+        "pointDiscountAmount",
+        "chargeAmount",
+        "taxAmount",
+        "netSalesAmount",
+        "taxRateBasisPoints",
+        "usedPoints",
+        "earnedPoints"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "lineType": {
+                "const": "PRODUCT"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "skuId",
+              "skuName",
+              "commonCategoryId",
+              "categoryName"
+            ]
+          },
+          "else": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "skuId"
+                  ]
+                },
+                {
+                  "required": [
+                    "skuName"
+                  ]
+                },
+                {
+                  "required": [
+                    "commonCategoryId"
+                  ]
+                },
+                {
+                  "required": [
+                    "categoryName"
+                  ]
+                }
+              ]
+            },
+            "properties": {
+              "quantity": {
+                "const": 1
+              },
+              "usedPoints": {
+                "const": 0
+              },
+              "earnedPoints": {
+                "const": 0
+              },
+              "pointDiscountAmount": {
+                "const": 0
+              }
+            }
+          }
+        }
+      ]
+    },
+    "returnLine": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "originalLineId": {
+          "type": "string",
+          "format": "uuid",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "lineType": {
+          "enum": [
+            "PRODUCT",
+            "SHIPPING"
+          ]
+        },
+        "quantity": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "grossAmount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "pointDiscountAmount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "chargeAmount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "taxAmount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "netSalesAmount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "taxRateBasisPoints": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        "resellableQuantity": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "usedPointsReturned": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "earnedPointsRevoked": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "originalLineId",
+        "lineType",
+        "quantity",
+        "grossAmount",
+        "pointDiscountAmount",
+        "chargeAmount",
+        "taxAmount",
+        "netSalesAmount",
+        "taxRateBasisPoints",
+        "resellableQuantity",
+        "usedPointsReturned",
+        "earnedPointsRevoked"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "lineType": {
+                "const": "SHIPPING"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "quantity": {
+                "const": 1
+              },
+              "resellableQuantity": {
+                "const": 0
+              },
+              "usedPointsReturned": {
+                "const": 0
+              },
+              "earnedPointsRevoked": {
+                "const": 0
+              },
+              "pointDiscountAmount": {
+                "const": 0
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

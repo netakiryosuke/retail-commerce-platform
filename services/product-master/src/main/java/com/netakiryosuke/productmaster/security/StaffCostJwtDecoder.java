@@ -20,7 +20,6 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.web.client.RestTemplate;
 
-/** 署名と原価操作候補claimのみを検証する。現行権限・MFAの確認および認証主体の生成は行わない。 */
 public final class StaffCostJwtDecoder implements JwtDecoder {
     private final NimbusJwtDecoder delegate;
     private final URI issuer;

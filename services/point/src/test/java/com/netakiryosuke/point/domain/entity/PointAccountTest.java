@@ -301,6 +301,57 @@ class PointAccountTest {
         Assertions.assertThat(actualNext.returnPoints(1, 1, actualClosure).account().balance()).isEqualTo(85);
     }
 
+    @Test
+    @DisplayName("予約順の違いは同じ口座スナップショットとして扱う")
+    void matchesSnapshotRegardlessOfReservationOrder() {
+        // Given
+        PointAccount account = reserved(100, 50).reserve(SECOND_ID, "second", UUID.randomUUID(), UUID.randomUUID(),
+                30, true, NOW).account();
+        PointAccount reordered = new PointAccount(account.memberId(), account.balance(), account.availablePrincipal(),
+                account.realizedDebt(), account.reserved(), account.state(), account.version(), account.currentEpoch(),
+                account.validityPeriods(), account.reservations().reversed());
+
+        // When・Then
+        Assertions.assertThat(account).isNotEqualTo(reordered);
+        Assertions.assertThat(account.hasSameSnapshotAs(reordered)).isTrue();
+        Assertions.assertThat(reordered.hasSameSnapshotAs(account)).isTrue();
+    }
+
+    @Test
+    @DisplayName("同じ金額でも注文紐付け、更新版、会員が異なる口座は別のスナップショットとなる")
+    void distinguishesSnapshotBusinessState() {
+        // Given
+        PointAccount account = reserved(100, 80);
+        PointAccount firstBound = bind(account, FIRST_ID, ORDER_ID, NOW);
+        PointAccount secondBound = bind(account, FIRST_ID, OTHER_ORDER_ID, NOW);
+        PointAccount differentVersion = new PointAccount(account.memberId(), account.balance(), account.availablePrincipal(),
+                account.realizedDebt(), account.reserved(), account.state(), account.version() + 1, account.currentEpoch(),
+                account.validityPeriods(), account.reservations());
+        PointAccount empty = PointAccount.empty(MEMBER_ID);
+
+        // When・Then
+        Assertions.assertThat(firstBound.hasSameSnapshotAs(secondBound)).isFalse();
+        Assertions.assertThat(account.hasSameSnapshotAs(differentVersion)).isFalse();
+        Assertions.assertThat(empty.hasSameSnapshotAs(PointAccount.empty(OTHER_ORDER_ID))).isFalse();
+        Assertions.assertThat(empty.hasSameSnapshotAs(PointAccount.empty(MEMBER_ID))).isTrue();
+    }
+
+    @Test
+    @DisplayName("期限世代の状態と並びの違いは別の口座スナップショットとなる")
+    void distinguishesSnapshotValidityPeriods() {
+        // Given
+        PointAccount account = PointAccount.empty(MEMBER_ID).earn(100, NOW).account().earn(10, EXPIRED).account();
+        PointAccount reordered = new PointAccount(account.memberId(), account.balance(), account.availablePrincipal(),
+                account.realizedDebt(), account.reserved(), account.state(), account.version(), account.currentEpoch(),
+                account.validityPeriods().reversed(), account.reservations());
+        PointAccount differentValidity = PointAccount.empty(MEMBER_ID).earn(100, NOW).account()
+                .earn(10, EXPIRED.plusSeconds(86400)).account();
+
+        // When・Then
+        Assertions.assertThat(account.hasSameSnapshotAs(reordered)).isFalse();
+        Assertions.assertThat(account.hasSameSnapshotAs(differentValidity)).isFalse();
+    }
+
     private static PointAccount bind(PointAccount account, UUID reservationId, UUID orderId, Instant now) {
         PointReservation reservation = account.reservations().stream().filter(candidate -> candidate.id().equals(reservationId))
                 .findFirst().orElseThrow();

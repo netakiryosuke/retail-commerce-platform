@@ -9,9 +9,9 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 @RestControllerAdvice
-class GlobalExceptionHandler {
+public class GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
-    ResponseEntity<ProblemDetail> handle(Exception exception) {
+    public ResponseEntity<ProblemDetail> handle(Exception exception) {
         if (exception instanceof ErrorResponse framework) {
             return FrameworkProblemDetails.response(framework.getStatusCode(), framework.getHeaders());
         }

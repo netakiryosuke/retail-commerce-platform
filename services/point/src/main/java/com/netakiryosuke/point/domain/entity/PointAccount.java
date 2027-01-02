@@ -19,6 +19,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
@@ -69,6 +70,23 @@ public record PointAccount(
 
     public static PointAccount empty(UUID memberId) {
         return new PointAccount(memberId, 0, 0, 0, 0, PointAccountState.ACTIVE, 0, null, List.of(), List.of());
+    }
+
+    /**
+     * 期限世代の並びは維持し、予約の並びには依存せず口座の業務状態と更新版を比較する。
+     * 予約ID等の一意性は集約の生成・復元時に保証されている。
+     */
+    public boolean hasSameSnapshotAs(PointAccount other) {
+        return memberId.equals(other.memberId())
+                && balance == other.balance()
+                && reserved == other.reserved()
+                && availablePrincipal == other.availablePrincipal()
+                && realizedDebt == other.realizedDebt()
+                && state == other.state()
+                && version == other.version()
+                && Objects.equals(currentEpoch, other.currentEpoch())
+                && validityPeriods.equals(other.validityPeriods())
+                && new HashSet<>(reservations).equals(new HashSet<>(other.reservations()));
     }
 
     /**

@@ -48,7 +48,9 @@ public class PointAccountDao {
                         ON point_operations.operation_key = point_transactions.operation_key
                         AND point_operations.account_member_id = point_transactions.member_id
                     WHERE point_transactions.member_id = :memberId
-                        AND point_transactions.kind = 'EARN'
+                        AND (point_transactions.kind = 'EARN' OR (
+                            point_transactions.kind = 'ADJUST' AND point_operations.kind = 'adjust'
+                            AND point_operations.adjustment_kind = 'NEW_EARN'))
                 )
                 SELECT point_accounts.member_id,
                        point_accounts.balance,
@@ -63,12 +65,38 @@ public class PointAccountDao {
                            FROM point.point_operations
                            WHERE point_operations.account_member_id = :memberId
                                AND point_operations.account_version_after IS NOT NULL
-                               AND point_operations.kind NOT IN ('OrderShipped', 'ReturnRefunded', 'reserve', 'OrderAccepted', 'release', 'OrderCancelled')
+                               AND point_operations.kind NOT IN ('OrderShipped', 'ReturnRefunded', 'reserve', 'OrderAccepted', 'release', 'OrderCancelled', 'adjust')
                        ) OR EXISTS (
                            SELECT point_transactions.id
                            FROM point.point_transactions
                            WHERE point_transactions.member_id = :memberId
-                               AND point_transactions.kind NOT IN ('EARN', 'REVOKE', 'EXPIRE', 'RESERVE', 'RELEASE')
+                               AND point_transactions.kind NOT IN ('EARN', 'REVOKE', 'EXPIRE', 'RESERVE', 'RELEASE', 'ADJUST')
+                       ) OR EXISTS (
+                           SELECT point_transactions.id
+                           FROM point.point_transactions
+                           INNER JOIN point.point_operations ON point_operations.operation_key = point_transactions.operation_key
+                           WHERE point_transactions.member_id = :memberId AND (
+                               (point_transactions.kind = 'ADJUST' AND (
+                                   point_operations.kind <> 'adjust'
+                                   OR point_operations.adjustment_kind IS NULL
+                                   OR point_transactions.balance_delta = 0
+                                   OR (point_operations.adjustment_kind = 'NEW_EARN' AND point_transactions.balance_delta < 0)
+                                   OR point_operations.operation_occurred_at IS DISTINCT FROM point_transactions.occurred_at
+                                   OR point_operations.result_ref <> CAST(point_transactions.id AS VARCHAR(36))))
+                               OR (point_operations.kind = 'adjust' AND point_transactions.kind NOT IN ('ADJUST', 'EXPIRE'))
+                               OR (point_operations.kind <> 'OrderShipped' AND point_transactions.kind = 'EARN'))
+                       ) OR EXISTS (
+                           SELECT point_operations.operation_key
+                           FROM point.point_operations
+                           WHERE point_operations.account_member_id = :memberId
+                               AND point_operations.account_version_after IS NOT NULL
+                               AND point_operations.kind = 'adjust'
+                               AND NOT EXISTS (
+                                   SELECT point_transactions.id FROM point.point_transactions
+                                   WHERE point_transactions.operation_key = point_operations.operation_key
+                                       AND point_transactions.member_id = :memberId
+                                       AND point_transactions.kind = 'ADJUST'
+                               )
                        ) OR EXISTS (
                            SELECT point_reservations.id
                            FROM point.point_reservations
@@ -214,7 +242,11 @@ public class PointAccountDao {
                        point_operations.order_id AS operation_order_id,
                        point_operations.order_sequence,
                        point_operations.release_mode,
-                       point_operations.target_order_id
+                       point_operations.target_order_id,
+                       point_operations.adjustment_kind,
+                       point_operations.result_ref,
+                       point_transactions.actor_ref,
+                       point_transactions.reason
                 FROM point.point_accounts
                 LEFT JOIN point.point_operations ON point_operations.account_member_id = point_accounts.member_id
                     AND (point_operations.account_version_after IS NOT NULL OR EXISTS (

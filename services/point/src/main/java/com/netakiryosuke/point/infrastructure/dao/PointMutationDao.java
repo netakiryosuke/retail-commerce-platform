@@ -50,10 +50,10 @@ public class PointMutationDao {
                 INSERT INTO point.point_operations
                     (operation_key, member_id, account_member_id, account_version_before, account_version_after,
                      kind, business_key, order_id, order_sequence, input_hash, result_ref, completed_at,
-                     operation_occurred_at, target_reservation_id, release_mode, target_order_id)
+                     operation_occurred_at, target_reservation_id, release_mode, target_order_id, adjustment_kind)
                 VALUES (:operationKey, :memberId, :accountMemberId, :accountVersionBefore, :accountVersionAfter,
                         :kind, :businessKey, :orderId, :orderSequence, :inputHash, :resultRef, :completedAt,
-                        :operationOccurredAt, :targetReservationId, :releaseMode, :targetOrderId)
+                        :operationOccurredAt, :targetReservationId, :releaseMode, :targetOrderId, :adjustmentKind)
                 """)
                 .param("operationKey", record.operationKey())
                 .param("memberId", record.mutation().account().memberId())
@@ -71,6 +71,7 @@ public class PointMutationDao {
                 .param("targetReservationId", record.targetReservationId(), Types.OTHER)
                 .param("releaseMode", record.releaseMode() == null ? null : record.releaseMode().name(), Types.VARCHAR)
                 .param("targetOrderId", record.targetOrderId(), Types.OTHER)
+                .param("adjustmentKind", record.mutation().adjustmentKind() == null ? null : record.mutation().adjustmentKind().name(), Types.VARCHAR)
                 .update();
         requireOneRow(insertedRows);
     }

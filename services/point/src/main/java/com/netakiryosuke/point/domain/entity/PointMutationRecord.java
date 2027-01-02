@@ -101,8 +101,10 @@ public record PointMutationRecord(
 
     private void validateMovement() {
         boolean reservationOperation = kind == PointOperationKind.RESERVE || kind == PointOperationKind.RELEASE;
-        if ((reservationOperation && (orderId != null || orderSequence != null))
-                || (!reservationOperation && (businessKey == null || orderId == null || orderSequence == null))
+        boolean synchronousOperation = reservationOperation || kind == PointOperationKind.ADJUST;
+        if ((synchronousOperation && (orderId != null || orderSequence != null))
+                || (!synchronousOperation && (businessKey == null || orderId == null || orderSequence == null))
+                || (kind == PointOperationKind.ADJUST) != (mutation.adjustmentKind() != null)
                 || mutation.before().reservations().stream().anyMatch(reservation -> reservation.state() == PointReservationState.CONSUMED)
                 || mutation.account().reservations().stream().anyMatch(reservation -> reservation.state() == PointReservationState.CONSUMED)
                 || (kind != PointOperationKind.RELEASE && (releaseMode != null || targetOrderId != null))
@@ -125,6 +127,7 @@ public record PointMutationRecord(
             case ORDER_SHIPPED -> PointTransactionKind.EARN;
             case RETURN_REFUNDED -> PointTransactionKind.REVOKE;
             case RESERVE -> PointTransactionKind.RESERVE;
+            case ADJUST -> PointTransactionKind.ADJUST;
             case ORDER_ACCEPTED, RELEASE, ORDER_CANCELLED -> throw new IllegalStateException("Movement already verified");
         };
         if (mutation.ledger().isEmpty() || mutation.ledger().getLast().kind() != expected
@@ -133,6 +136,12 @@ public record PointMutationRecord(
                     mutation.ledger().getLast().principalChanges().getFirst().reservationId()))
                 || (!reservationOperation && targetReservationId != null)) {
             throw new IllegalArgumentException("Unsupported account persistence movement");
+        }
+        if (kind == PointOperationKind.ADJUST
+                && (!Objects.equals(resultRef, transactionIds.getLast().toString())
+                    || !mutation.before().adjust(mutation.ledger().getLast().balanceDelta(), mutation.adjustmentKind(),
+                        operationOccurredAt).equals(mutation))) {
+            throw new IllegalArgumentException("Unsupported adjustment persistence movement");
         }
     }
 

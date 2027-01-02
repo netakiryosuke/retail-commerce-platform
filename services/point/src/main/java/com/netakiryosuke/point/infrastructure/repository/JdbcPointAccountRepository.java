@@ -6,6 +6,7 @@ import com.netakiryosuke.point.domain.entity.PointMutation;
 import com.netakiryosuke.point.domain.entity.PointReservation;
 import com.netakiryosuke.point.domain.entity.PointValidityPeriod;
 import com.netakiryosuke.point.domain.repository.PointAccountRepository;
+import com.netakiryosuke.point.domain.valueobject.AdjustmentKind;
 import com.netakiryosuke.point.domain.valueobject.PointAccountState;
 import com.netakiryosuke.point.domain.valueobject.PointReservationState;
 import com.netakiryosuke.point.domain.valueobject.PointTransactionKind;
@@ -57,7 +58,8 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
                     Instant firstEarnCompletedAt = row.firstEarnCompletedAt() == null ? null : row.firstEarnCompletedAt().toInstant();
                     if (openedAt == null || !openedAt.equals(firstEarnedAt)
                             || row.firstEarnedPoints() == null || row.firstEarnedPoints().longValue() <= 0
-                            || !Objects.equals(row.firstEarnOperationKind(), "OrderShipped")
+                            || !(Objects.equals(row.firstEarnOperationKind(), "OrderShipped")
+                                || Objects.equals(row.firstEarnOperationKind(), "adjust"))
                             || row.firstEarnVersion() == null || row.firstEarnVersion().longValue() > accountRow.version()
                             || firstEarnCompletedAt == null || openedAt.isAfter(firstEarnCompletedAt)) {
                         throw new IllegalStateException("Stored validity period differs from its history");
@@ -129,7 +131,7 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
                         row.operationKind(), row.accountVersionBefore(), row.accountVersionAfter(),
                         row.completedAt() == null ? null : row.completedAt().toInstant(),
                         row.operationOccurredAt() == null ? null : row.operationOccurredAt().toInstant(),
-                        row.targetReservationId(), row.operationOrderId(), row.orderSequence(), row.releaseMode(), row.targetOrderId(), new LinkedHashMap<>()));
+                        row.targetReservationId(), row.operationOrderId(), row.orderSequence(), row.releaseMode(), row.targetOrderId(), row.adjustmentKind(), row.resultRef(), new LinkedHashMap<>()));
                 if (transactionId != null) {
                     HistoryEntry entry = operation.entries().get(transactionId);
                     if (entry == null) {
@@ -152,6 +154,7 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
                                 List.of());
                         entry = new HistoryEntry(
                                 row.sequence(),
+                                transactionId, row.actorRef(), row.reason(),
                                 delta,
                                 new ArrayList<>());
                         operation.entries().put(transactionId, entry);
@@ -229,7 +232,8 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
             if (operation.versionBefore() == null || operation.versionAfter() == null
                     || operation.versionBefore().longValue() != current.version() || operation.completedAt() == null
                     || operation.occurredAt() == null || operation.occurredAt().isAfter(operation.completedAt())
-                    || entries.size() > 3) {
+                    || entries.size() > 3
+                    || Objects.equals(operation.kind(), "adjust") != (operation.adjustmentKind() != null)) {
                 throw new IllegalStateException(UNSUPPORTED_HISTORY);
             }
             PointMutation mutation;
@@ -246,6 +250,7 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
                     case "OrderShipped" -> PointTransactionKind.EARN;
                     case "ReturnRefunded" -> PointTransactionKind.REVOKE;
                     case "reserve" -> PointTransactionKind.RESERVE;
+                    case "adjust" -> PointTransactionKind.ADJUST;
                     default -> throw new IllegalStateException(UNSUPPORTED_HISTORY);
                 };
                 if (last.delta().kind() != expectedKind
@@ -256,6 +261,7 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
                     case "OrderShipped" -> current.earn(last.delta().balanceDelta(), operation.occurredAt());
                     case "ReturnRefunded" -> current.revoke(Math.negateExact(last.delta().balanceDelta()), operation.occurredAt());
                     case "reserve" -> replayReservation(current, last, operation, reservations);
+                    case "adjust" -> replayAdjustment(current, last, operation, entries);
                     default -> throw new IllegalStateException(UNSUPPORTED_HISTORY);
                 };
             }
@@ -273,6 +279,18 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
             current = mutation.account();
         }
         return current;
+    }
+
+    private static PointMutation replayAdjustment(PointAccount current, HistoryEntry last, HistoryOperation operation,
+            List<HistoryEntry> entries) {
+        if (operation.orderId() != null || operation.orderSequence() != null
+                || operation.releaseMode() != null || operation.targetOrderId() != null
+                || !Objects.equals(operation.resultRef(), last.id().toString())
+                || entries.stream().anyMatch(entry -> entry.id().version() != 7 || entry.id().variant() != 2
+                    || !Objects.equals(entry.actorRef(), last.actorRef()) || !Objects.equals(entry.reason(), last.reason()))) {
+            throw new IllegalStateException(UNSUPPORTED_HISTORY);
+        }
+        return current.adjust(last.delta().balanceDelta(), AdjustmentKind.valueOf(operation.adjustmentKind()), operation.occurredAt());
     }
 
     private static PointMutation replayRelease(PointAccount current, HistoryOperation operation) {
@@ -330,9 +348,9 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
 
     private record HistoryOperation(String kind, Long versionBefore, Long versionAfter, Instant completedAt,
             Instant occurredAt, UUID targetReservationId, UUID orderId, Long orderSequence,
-            String releaseMode, UUID targetOrderId, Map<UUID, HistoryEntry> entries) {
+            String releaseMode, UUID targetOrderId, String adjustmentKind, String resultRef, Map<UUID, HistoryEntry> entries) {
     }
 
-    private record HistoryEntry(int sequence, PointLedgerDelta delta, List<PointLedgerDelta.PrincipalChange> changes) {
+    private record HistoryEntry(int sequence, UUID id, String actorRef, String reason, PointLedgerDelta delta, List<PointLedgerDelta.PrincipalChange> changes) {
     }
 }

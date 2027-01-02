@@ -1,5 +1,6 @@
 package com.netakiryosuke.point.domain.entity;
 
+import com.netakiryosuke.point.domain.valueobject.AdjustmentKind;
 import com.netakiryosuke.point.domain.valueobject.PointOperationKind;
 import com.netakiryosuke.point.domain.valueobject.PointReleaseMode;
 import jakarta.validation.ConstraintViolationException;
@@ -130,6 +131,24 @@ class PointMutationRecordTest {
                 .isInstanceOf(IllegalArgumentException.class);
         Assertions.assertThatThrownBy(() -> releaseRecord(release, PointReleaseMode.ORDER_CANCELLED, null))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("調整の結果参照は実ADJUST行を指し、由来を自動付与に変換しない")
+    void validatesAdjustmentEvidence() {
+        // Given
+        PointAccount initial = PointAccount.empty(UUID.randomUUID());
+        PointMutation adjustment = initial.adjust(100, AdjustmentKind.NEW_EARN, NOW);
+
+        // When・Then
+        Assertions.assertThat(new PointMutationRecord(adjustment, "fixture-adjust", PointOperationKind.ADJUST,
+                null, null, null, "a".repeat(64), TRANSACTION_ID.toString(),
+                "actor", "reason", NOW, List.of(TRANSACTION_ID)).mutation().adjustmentKind())
+                .isEqualTo(AdjustmentKind.NEW_EARN);
+        Assertions.assertThatThrownBy(() -> new PointMutationRecord(adjustment, "fixture-adjust", PointOperationKind.ADJUST,
+                null, null, null, "a".repeat(64), UUID.randomUUID().toString(),
+                "actor", "reason", NOW, List.of(TRANSACTION_ID))).isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> record(adjustment, List.of(TRANSACTION_ID))).isInstanceOf(IllegalArgumentException.class);
     }
 
     private static PointMutationRecord releaseRecord(PointMutation mutation, PointReleaseMode mode, UUID orderId) {

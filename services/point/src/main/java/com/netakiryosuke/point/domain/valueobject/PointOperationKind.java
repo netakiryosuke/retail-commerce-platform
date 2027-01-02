@@ -6,7 +6,8 @@ public enum PointOperationKind {
     RESERVE("reserve"),
     ORDER_ACCEPTED("OrderAccepted"),
     RELEASE("release"),
-    ORDER_CANCELLED("OrderCancelled");
+    ORDER_CANCELLED("OrderCancelled"),
+    ADJUST("adjust");
 
     private final String eventName;
 

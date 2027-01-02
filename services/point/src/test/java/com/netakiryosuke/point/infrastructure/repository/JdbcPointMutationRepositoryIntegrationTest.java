@@ -4,6 +4,7 @@ import com.netakiryosuke.point.domain.entity.PointAccount;
 import com.netakiryosuke.point.domain.entity.PointMutation;
 import com.netakiryosuke.point.domain.entity.PointMutationRecord;
 import com.netakiryosuke.point.domain.entity.PointReservation;
+import com.netakiryosuke.point.domain.valueobject.AdjustmentKind;
 import com.netakiryosuke.point.domain.valueobject.PointOperationKind;
 import com.netakiryosuke.point.domain.valueobject.PointReleaseMode;
 import com.netakiryosuke.point.domain.valueobject.PointReservationState;
@@ -13,6 +14,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -1232,6 +1234,78 @@ class JdbcPointMutationRepositoryIntegrationTest {
 
     private static void commit(PointPersistenceFixture fixture, PointMutationRecord record) {
         fixture.transactionTemplate.executeWithoutResult(status -> fixture.mutationRepository.save(record));
+    }
+
+    @Test
+    @DisplayName("手動付与の初回・期限延長・訂正・新世代を原操作と監査履歴から復元する")
+    void persistsAdjustmentProvenance() {
+        // Given
+        PointPersistenceFixture fixture = new PointPersistenceFixture();
+        UUID memberId = UUID.randomUUID();
+        PointMutationRecord first = adjustment(PointAccount.empty(memberId).adjust(100, AdjustmentKind.NEW_EARN, NOW));
+        commit(fixture, first);
+        Instant dayTwo = NOW.plusSeconds(86400);
+        PointMutationRecord extend = adjustment(first.mutation().account().adjust(30, AdjustmentKind.NEW_EARN, dayTwo));
+        commit(fixture, extend);
+        PointMutationRecord correction = adjustment(extend.mutation().account().adjust(-150, AdjustmentKind.CORRECTION, dayTwo));
+        commit(fixture, correction);
+        PointMutationRecord offset = adjustment(correction.mutation().account().adjust(15, AdjustmentKind.CORRECTION, dayTwo));
+        commit(fixture, offset);
+        Instant expired = NOW.plusSeconds(369L * 86400);
+        PointMutationRecord newPeriod = adjustment(offset.mutation().account().adjust(20, AdjustmentKind.NEW_EARN, expired));
+
+        // When
+        commit(fixture, newPeriod);
+
+        // Then
+        Assertions.assertThat(fixture.accountRepository.findById(memberId)).contains(newPeriod.mutation().account());
+        Assertions.assertThat(fixture.transactionTemplate.<Optional<PointAccount>>execute(status ->
+                fixture.accountRepository.findByIdForUpdate(memberId))).contains(newPeriod.mutation().account());
+        Assertions.assertThat(fixture.jdbcClient.sql("SELECT adjustment_kind FROM point.point_operations WHERE operation_key = :key")
+                .param("key", correction.operationKey()).query(String.class).single()).isEqualTo("CORRECTION");
+        Assertions.assertThat(fixture.jdbcClient.sql("SELECT result_ref FROM point.point_operations WHERE operation_key = :key")
+                .param("key", newPeriod.operationKey()).query(String.class).single()).isEqualTo(newPeriod.transactionIds().getLast().toString());
+        Assertions.assertThat(operationCount(fixture, memberId)).isEqualTo(5);
+        Assertions.assertThat(historyCount(fixture, memberId)).isEqualTo(6);
+        PointMutationRecord repeated = adjustment(newPeriod.mutation().account().adjust(10, AdjustmentKind.NEW_EARN, expired));
+        PointMutationRecord duplicate = new PointMutationRecord(repeated.mutation(), first.operationKey(), repeated.kind(),
+                null, null, null, repeated.inputHash(), repeated.resultRef(), repeated.actorRef(), repeated.reason(),
+                repeated.completedAt(), repeated.transactionIds());
+        Assertions.assertThatThrownBy(() -> commit(fixture, duplicate)).isInstanceOf(DataAccessException.class);
+        Assertions.assertThat(fixture.accountRepository.findById(memberId)).contains(newPeriod.mutation().account());
+        Assertions.assertThat(operationCount(fixture, memberId)).isEqualTo(5);
+    }
+
+    @Test
+    @DisplayName("調整のロールバックと由来改ざんを拒否する")
+    void rejectsAdjustmentCorruptionAndRollsBack() {
+        // Given
+        PointPersistenceFixture fixture = new PointPersistenceFixture();
+        UUID memberId = UUID.randomUUID();
+        PointMutationRecord first = adjustment(PointAccount.empty(memberId).adjust(100, AdjustmentKind.NEW_EARN, NOW));
+
+        // When・Then
+        Assertions.assertThatThrownBy(() -> fixture.transactionTemplate.executeWithoutResult(status -> {
+            fixture.mutationRepository.save(first);
+            throw new IllegalStateException("Synthetic rollback");
+        })).isInstanceOf(IllegalStateException.class);
+        Assertions.assertThat(fixture.accountRepository.findById(memberId)).isEmpty();
+        Assertions.assertThat(operationCount(fixture, memberId)).isZero();
+        Assertions.assertThat(historyCount(fixture, memberId)).isZero();
+        commit(fixture, first);
+        fixture.jdbcClient.sql("UPDATE point.point_operations SET adjustment_kind = 'CORRECTION' WHERE operation_key = :key")
+                .param("key", first.operationKey()).update();
+        Assertions.assertThatThrownBy(() -> fixture.accountRepository.findById(memberId)).isInstanceOf(IllegalStateException.class);
+        Assertions.assertThatThrownBy(() -> fixture.transactionTemplate.execute(status ->
+                fixture.accountRepository.findByIdForUpdate(memberId))).isInstanceOf(IllegalStateException.class);
+    }
+
+    private static PointMutationRecord adjustment(PointMutation mutation) {
+        List<UUID> ids = mutation.ledger().stream().map(entry -> new UUID(0x0195f8ab12347000L,
+                UUID.randomUUID().getLeastSignificantBits())).toList();
+        return new PointMutationRecord(mutation, "fixture-" + UUID.randomUUID(), PointOperationKind.ADJUST,
+                null, null, null, "a".repeat(64), ids.getLast().toString(),
+                "fixture", "adjustment", mutation.ledger().getLast().occurredAt(), ids);
     }
 
     private static PointMutationRecord record(PointMutation mutation, PointOperationKind kind, Instant completedAt) {

@@ -268,6 +268,11 @@ for name, expected in reports.items():
     suite = ElementTree.parse(report).getroot()
     assert int(suite.attrib["tests"]) == expected and len(suite.findall("testcase")) == expected
     assert all(suite.attrib.get(key, "0") == "0" for key in ("failures", "errors", "skipped"))
+report = "target/surefire-reports/TEST-com.netakiryosuke.point.infrastructure.repository.JdbcPointMutationRepositoryIntegrationTest.xml"
+suite = ElementTree.parse(report).getroot()
+for name in ("persistsAdjustmentProvenance", "rejectsAdjustmentCorruptionAndRollsBack"):
+    matches = [case for case in suite.findall("testcase") if case.attrib["name"] == name]
+    assert len(matches) == 1 and not any(matches[0].find(key) is not None for key in ("failure", "error", "skipped"))
 PYTEST
 fi
 test "$(docker inspect -f '{{with index .HostConfig.PortBindings "8080/tcp"}}{{(index . 0).HostIp}}{{end}}' "$("${compose[@]}" ps -q point)")" = 127.0.0.1

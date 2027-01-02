@@ -7,6 +7,7 @@ import com.netakiryosuke.point.domain.entity.PointReservation;
 import com.netakiryosuke.point.domain.entity.PointValidityPeriod;
 import com.netakiryosuke.point.domain.repository.PointAccountRepository;
 import com.netakiryosuke.point.domain.repository.PointMutationRepository;
+import com.netakiryosuke.point.domain.valueobject.AdjustmentKind;
 import com.netakiryosuke.point.domain.valueobject.PointOperationKind;
 import com.netakiryosuke.point.domain.valueobject.PointReservationState;
 import com.netakiryosuke.point.infrastructure.dao.PointMutationDao;
@@ -37,7 +38,9 @@ public class JdbcPointMutationRepository implements PointMutationRepository {
         PointAccount after = pointMutationRecord.mutation().account();
         Optional<PointAccount> loaded = accountRepository.findByIdForUpdate(before.memberId());
         if (loaded.isEmpty()) {
-            if (!before.equals(PointAccount.empty(before.memberId())) || pointMutationRecord.kind() != PointOperationKind.ORDER_SHIPPED) {
+            if (!before.equals(PointAccount.empty(before.memberId())) || (pointMutationRecord.kind() != PointOperationKind.ORDER_SHIPPED
+                    && !(pointMutationRecord.kind() == PointOperationKind.ADJUST
+                        && pointMutationRecord.mutation().adjustmentKind() == AdjustmentKind.NEW_EARN))) {
                 throw new IllegalStateException("Point account not found");
             }
             pointMutationDao.insertAccount(before);

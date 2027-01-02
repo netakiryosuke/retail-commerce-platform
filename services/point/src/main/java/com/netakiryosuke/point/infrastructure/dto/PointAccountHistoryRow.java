@@ -57,7 +57,11 @@ public record PointAccountHistoryRow(
         UUID operationOrderId,
         Long orderSequence,
         String releaseMode,
-        UUID targetOrderId) {
+        UUID targetOrderId,
+        String adjustmentKind,
+        String resultRef,
+        String actorRef,
+        String reason) {
 
     @Override
     public String toString() {

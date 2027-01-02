@@ -145,6 +145,7 @@
                 <file>src/main/resources/db/migration/V2__register_members.sql</file>
                 <file>src/main/resources/db/migration/V3__constrain_member_fields.sql</file>
                 <file>src/main/resources/db/migration/V4__create_idempotency_records.sql</file>
+                <file>src/main/resources/db/migration/V5__create_marketing_consent_histories.sql</file>
               </files>
             </configuration>
           </execution>

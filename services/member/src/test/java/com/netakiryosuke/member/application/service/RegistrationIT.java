@@ -336,6 +336,118 @@ class RegistrationIT {
         }
     }
 
+    @Test
+    @DisplayName("販促同意履歴は会員・チャネル・版で区別され不正な履歴をDBが拒否する")
+    void marketingConsentHistoryConstraints() throws Exception {
+        // Given
+        String memberId = "00000000-0000-0000-0000-000000000001";
+        String anotherId = "00000000-0000-0000-0000-000000000003";
+        String schema = "member_v5_test_" + UUID.randomUUID().toString().replace("-", "");
+        migrationConnection = dataSource.getConnection();
+        migrationConnection.setAutoCommit(false);
+        try (Statement statement = migrationConnection.createStatement()) {
+            statement.execute("CREATE SCHEMA " + schema);
+            statement.execute("SET LOCAL search_path TO " + schema);
+            executeMigration(statement, "V1__create_member_schema.sql");
+            executeMigration(statement, "V2__register_members.sql");
+            executeMigration(statement, "V3__constrain_member_fields.sql");
+            executeMigrationInSchema(statement, "V4__create_idempotency_records.sql", schema);
+            statement.execute("""
+                    INSERT INTO members (id, code, version, status) VALUES
+                        ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002', 1, 'PROVISIONAL'),
+                        ('00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000004', 1, 'PROVISIONAL')
+                    """);
+            statement.execute("""
+                    INSERT INTO registration_consents (member_id, terms_version, accepted_at, newsletter, direct_mail)
+                    VALUES ('00000000-0000-0000-0000-000000000001', 'v1', TO_TIMESTAMP(1), true, false)
+                    """);
+            statement.execute("""
+                    INSERT INTO identity_links (issuer, subject, member_id)
+                    VALUES ('fixture', 'subject', '00000000-0000-0000-0000-000000000001')
+                    """);
+            statement.execute("""
+                    INSERT INTO idempotency_records
+                        (actor_scope_hash, operation, key_hash, request_digest, hash_key_version,
+                         member_id, result_ref, result_version, status, expires_at)
+                    VALUES (repeat('a',64), 'REGISTER', repeat('b',64), repeat('c',64), 'v1',
+                         '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001',
+                         1, 'SUCCEEDED', TO_TIMESTAMP(2))
+                    """);
+
+            // When
+            executeMigrationInSchema(statement, "V5__create_marketing_consent_histories.sql", schema);
+
+            // Then
+            try (ResultSet preserved = statement.executeQuery("""
+                    SELECT m.version, c.terms_version, c.accepted_at = TO_TIMESTAMP(1),
+                           c.newsletter, c.direct_mail, i.subject, r.result_version
+                    FROM members m JOIN registration_consents c ON c.member_id = m.id
+                    JOIN identity_links i ON i.member_id = m.id
+                    JOIN idempotency_records r ON r.member_id = m.id
+                    """)) {
+                Assertions.assertThat(preserved.next()).isTrue();
+                Assertions.assertThat(preserved.getLong(1)).isEqualTo(1);
+                Assertions.assertThat(preserved.getString(2)).isEqualTo("v1");
+                Assertions.assertThat(preserved.getBoolean(3)).isTrue();
+                Assertions.assertThat(preserved.getBoolean(4)).isTrue();
+                Assertions.assertThat(preserved.getBoolean(5)).isFalse();
+                Assertions.assertThat(preserved.getString(6)).isEqualTo("subject");
+                Assertions.assertThat(preserved.getLong(7)).isEqualTo(1);
+                Assertions.assertThat(preserved.next()).isFalse();
+            }
+            try (ResultSet empty = statement.executeQuery("SELECT COUNT(*) FROM marketing_consent_histories")) {
+                Assertions.assertThat(empty.next()).isTrue();
+                Assertions.assertThat(empty.getLong(1)).isZero();
+            }
+            String firstId = UUID.randomUUID().toString();
+            statement.execute(history(firstId, memberId, "NEWSLETTER", "true", "TO_TIMESTAMP(1)", 1));
+            statement.execute(history(UUID.randomUUID().toString(), memberId, "DIRECT_MAIL", "false", "TO_TIMESTAMP(1)", 1));
+            statement.execute(history(UUID.randomUUID().toString(), memberId, "NEWSLETTER", "false", "TO_TIMESTAMP(2)", 2));
+            statement.execute(history(UUID.randomUUID().toString(), anotherId, "NEWSLETTER", "true", "TO_TIMESTAMP(1)", 1));
+            rejectHistory(statement, history(firstId, anotherId, "DIRECT_MAIL", "true", "TO_TIMESTAMP(1)", 1), "23505");
+            rejectHistory(statement, history(UUID.randomUUID().toString(), memberId, "NEWSLETTER", "false", "TO_TIMESTAMP(2)", 1), "23505");
+            rejectHistory(statement, history(UUID.randomUUID().toString(), UUID.randomUUID().toString(), "NEWSLETTER", "true", "TO_TIMESTAMP(1)", 1), "23503");
+            rejectHistory(statement, history(UUID.randomUUID().toString(), memberId, "UNKNOWN", "true", "TO_TIMESTAMP(1)", 1), "23514");
+            rejectHistory(statement, history(UUID.randomUUID().toString(), memberId, "newsletter", "true", "TO_TIMESTAMP(1)", 1), "23514");
+            rejectHistory(statement, history(UUID.randomUUID().toString(), memberId, "DIRECT_MAIL", "true", "TO_TIMESTAMP(1)", -1), "23514");
+            rejectHistory(statement, history(UUID.randomUUID().toString(), memberId, "DIRECT_MAIL", "NULL", "TO_TIMESTAMP(1)", 2), "23502");
+            rejectHistory(statement, history(UUID.randomUUID().toString(), memberId, "DIRECT_MAIL", "true", "NULL", 2), "23502");
+            try (ResultSet rows = statement.executeQuery("SELECT COUNT(*) FROM marketing_consent_histories")) {
+                Assertions.assertThat(rows.next()).isTrue();
+                Assertions.assertThat(rows.getLong(1)).isEqualTo(4);
+            }
+            try (ResultSet index = statement.executeQuery("""
+                    SELECT indexdef FROM pg_indexes WHERE schemaname = current_schema()
+                        AND tablename = 'marketing_consent_histories'
+                        AND indexname = 'marketing_consent_histories_member_changed_at_idx'
+                    """)) {
+                Assertions.assertThat(index.next()).isTrue();
+                Assertions.assertThat(index.getString(1)).endsWith("(member_id, changed_at)");
+                Assertions.assertThat(index.next()).isFalse();
+            }
+        }
+    }
+
+    private String history(String id, String memberId, String channel, String granted, String changedAt, long version) {
+        return "INSERT INTO marketing_consent_histories (id, member_id, channel, granted, changed_at, member_version) "
+                + "VALUES ('%s', '%s', '%s', %s, %s, %d)".formatted(id, memberId, channel, granted, changedAt, version);
+    }
+
+    private void rejectHistory(Statement statement, String sql, String sqlState) throws SQLException {
+        Savepoint before = migrationConnection.setSavepoint();
+        Assertions.assertThatThrownBy(() -> statement.execute(sql))
+                .isInstanceOfSatisfying(SQLException.class,
+                        failure -> Assertions.assertThat(failure.getSQLState()).isEqualTo(sqlState));
+        migrationConnection.rollback(before);
+    }
+
+    private void executeMigrationInSchema(Statement statement, String fileName, String schema) throws Exception {
+        // V4/V5のpublic修飾だけを専用スキーマに置換し、既存public表へのDDLとデータ変更を避ける。
+        String migration = new ClassPathResource("db/migration/" + fileName)
+                .getContentAsString(StandardCharsets.UTF_8);
+        statement.execute(migration.replace("public.", schema + "."));
+    }
+
     @AfterEach
     void rollbackMigration() throws SQLException {
         if (migrationConnection != null) {

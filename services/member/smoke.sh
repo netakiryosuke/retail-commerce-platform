@@ -86,16 +86,17 @@ test "$(curl -fsS "$url/actuator/health")" = '{"status":"UP"}'
 test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/actuator/env")" = 404
 docker compose exec -T db psql -U postgres -d member -Atc "
   SELECT COUNT(*) FROM flyway_schema_history
-  WHERE version IN ('1', '2', '3', '4') AND success AND installed_by = 'member'
+  WHERE version IN ('1', '2', '3', '4', '5') AND success AND installed_by = 'member'
     AND to_regnamespace('member') IS NULL
     AND to_regclass('public.members') IS NOT NULL
     AND to_regclass('public.registration_consents') IS NOT NULL
     AND to_regclass('public.identity_links') IS NOT NULL
     AND to_regclass('public.idempotency_records') IS NOT NULL
+    AND to_regclass('public.marketing_consent_histories') IS NOT NULL
     AND to_regclass('public.registration_consent') IS NULL
     AND to_regclass('public.identity_link') IS NULL
     AND NOT (SELECT rolsuper FROM pg_roles WHERE rolname = 'member')
-" | grep -qx 4
+" | grep -qx 5
 
 docker compose restart member
 docker compose up -d --wait --wait-timeout 180
@@ -127,12 +128,13 @@ SELECT 1 / CASE WHEN current_database() = 'member' AND current_user = 'member'
     AND inet_server_addr() = '127.0.0.1'::inet AND inet_server_port() = 5432
     AND NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = current_user
         AND (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls))
-    AND (SELECT COUNT(*) FROM public.flyway_schema_history) = 4
+    AND (SELECT COUNT(*) FROM public.flyway_schema_history) = 5
     AND (SELECT COUNT(*) FROM public.flyway_schema_history WHERE success AND installed_by = current_user
         AND ((version = '1' AND script = 'V1__create_member_schema.sql')
           OR (version = '2' AND script = 'V2__register_members.sql')
           OR (version = '3' AND script = 'V3__constrain_member_fields.sql')
-          OR (version = '4' AND script = 'V4__create_idempotency_records.sql'))) = 4
+          OR (version = '4' AND script = 'V4__create_idempotency_records.sql')
+          OR (version = '5' AND script = 'V5__create_marketing_consent_histories.sql'))) = 5
     THEN 1 ELSE 0 END;
 CREATE TABLE public.member_idempotency_test_marker (
     token VARCHAR(64) PRIMARY KEY CHECK (token ~ '^[0-9a-f]{64}$')

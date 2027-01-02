@@ -2370,12 +2370,12 @@
       "ruleId": "java.exception-cause",
       "file": "src/main/java/com/netakiryosuke/mockpsp/infrastructure/security/HmacPspOperationDigester.java",
       "target": "com.netakiryosuke.mockpsp.infrastructure.security.HmacPspOperationDigester#digest(byte[]) @ THROW",
-      "fingerprint": "d99c22b1d0341845b032a695e779081d91c8d0c18abeea2208a6ab5b594f8884",
+      "fingerprint": "952bb5f002018e3a4e0d82a10968046f30551b969b2f7e476ae656ba2b8db0d3",
       "disposition": "accepted",
       "approvedBy": "netakiryosuke",
-      "approvedAt": "2027-01-01T13:35:53Z",
-      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/334#issuecomment-8282172995",
-      "reason": "#74/#331 JCA provider由来の例外causeに秘密鍵・入力を含み得るため固定の安全な例外に変換し非露出とする。#334承認済み実測指紋のみ。"
+      "approvedAt": "2027-01-02T14:54:09Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/485#issuecomment-8309529145",
+      "reason": "#74/#331 JCA provider由来の例外causeに秘密鍵・入力を含み得るため固定の安全な例外に変換し非露出とする。#334の既承認対象を#485承認済み実測指紋に置換。"
     },
     {
       "module": ".",

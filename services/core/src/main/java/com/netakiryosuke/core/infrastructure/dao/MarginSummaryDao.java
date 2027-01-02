@@ -1,6 +1,6 @@
 package com.netakiryosuke.core.infrastructure.dao;
 
-import com.netakiryosuke.core.infrastructure.dto.MonthlyMarginSummaryRow;
+import com.netakiryosuke.core.infrastructure.dto.PeriodMarginSummaryRow;
 import java.time.LocalDate;
 import java.util.List;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -14,7 +14,15 @@ public class MarginSummaryDao {
         this.jdbcClient = jdbcClient;
     }
 
-    public List<MonthlyMarginSummaryRow> selectByMonth(LocalDate businessDateFrom, LocalDate businessDateTo) {
+    public List<PeriodMarginSummaryRow> selectByDay(LocalDate businessDateFrom, LocalDate businessDateTo) {
+        return selectByPeriod("day", businessDateFrom, businessDateTo);
+    }
+
+    public List<PeriodMarginSummaryRow> selectByMonth(LocalDate businessDateFrom, LocalDate businessDateTo) {
+        return selectByPeriod("month", businessDateFrom, businessDateTo);
+    }
+
+    private List<PeriodMarginSummaryRow> selectByPeriod(String period, LocalDate businessDateFrom, LocalDate businessDateTo) {
         return jdbcClient.sql("""
                 WITH posting_lines AS (
                     SELECT
@@ -42,17 +50,18 @@ public class MarginSummaryDao {
                         AND sale_lines.line_type = 'PRODUCT'
                 )
                 SELECT
-                    CAST(date_trunc('month', CAST(business_date AS timestamp)) AS date) AS month_start,
+                    CAST(date_trunc(:period, CAST(business_date AS timestamp)) AS date) AS period_start,
                     SUM(net_amount) AS net_product_sales,
                     SUM(cost_amount) AS expected_cost_amount,
                     SUM(return_loss) AS return_loss
                 FROM posting_lines
-                GROUP BY month_start
-                ORDER BY month_start
+                GROUP BY period_start
+                ORDER BY period_start
                 """)
+                .param("period", period)
                 .param("businessDateFrom", businessDateFrom)
                 .param("businessDateTo", businessDateTo)
-                .query(MonthlyMarginSummaryRow.class)
+                .query(PeriodMarginSummaryRow.class)
                 .list();
     }
 }

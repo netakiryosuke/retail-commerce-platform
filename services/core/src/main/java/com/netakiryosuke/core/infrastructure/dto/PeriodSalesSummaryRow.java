@@ -3,8 +3,8 @@ package com.netakiryosuke.core.infrastructure.dto;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
-public record MonthlySalesSummaryRow(
-        LocalDate monthStart,
+public record PeriodSalesSummaryRow(
+        LocalDate periodStart,
         BigDecimal saleNetAmount,
         BigDecimal returnNetAmount,
         BigDecimal shippingNetAmount,

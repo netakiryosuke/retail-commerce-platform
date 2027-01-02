@@ -165,13 +165,14 @@ class RegistrationIT {
         Member revised = initial.revise(candidate, 0);
         CyclicBarrier start = new CyclicBarrier(2);
         // When
+        List<Boolean> results;
         try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
             Future<Boolean> first = executor.submit(() -> attemptRevision(start, revised));
             Future<Boolean> second = executor.submit(() -> attemptRevision(start, revised));
-            // Then
-            Assertions.assertThat(List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS)))
-                    .containsExactlyInAnyOrder(true, false);
+            results = List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS));
         }
+        // Then
+        Assertions.assertThat(results).containsExactlyInAnyOrder(true, false);
         Assertions.assertThat(memberRepository.findById(initial.id())).contains(revised);
         Assertions.assertThat(marketingHistory(initial.id())).containsExactly("DIRECT_MAIL:true:1", "NEWSLETTER:false:1");
     }

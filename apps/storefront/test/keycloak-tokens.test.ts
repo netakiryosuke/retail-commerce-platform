@@ -44,6 +44,18 @@ test("顧客Realmの確認済みメール、認証主体と対象APIの署名済
   await assert.rejects(verifier.verifyLogin(missing));
 });
 
+test("ログイン時は署名済みaccess tokenの会員API単一audienceだけを受け入れる", async () => {
+  for (const aud of ["member-api", ["member-api"]]) {
+    const login = await account(idFields, { ...accessFields, aud });
+    assert.equal((await verifier.verifyLogin(login)).tokens.accessToken, login.access_token);
+  }
+  for (const aud of [["member-api", "account"], ["member-api", "member-internal"],
+    ["account", "member-api"], ["member-api", "member-api"]]) {
+    await assert.rejects(verifier.verifyLogin(await account(idFields, { ...accessFields, aud })),
+      /Invalid customer access token audience/);
+  }
+});
+
 test("固定された顧客RealmとBFF origin以外の設定を拒否する", () => {
   assert.equal(customerIssuer(issuer), issuer);
   assert.equal(customerIssuer("http://127.0.0.1:8080/realms/customer"), "http://127.0.0.1:8080/realms/customer");

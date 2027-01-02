@@ -52,6 +52,21 @@ test("refresh応答のissuer・audience・client・主体・scope拡大・旧ref
     Response.json({ token_type: "Bearer", access_token: await signed(fields), refresh_token: "old-refresh" })).refresh(claim));
 });
 
+test("更新時は署名済みaccess tokenの会員API単一audienceだけを受け入れる", async () => {
+  for (const aud of ["member-api", ["member-api"]]) {
+    const access_token = await signed({ ...fields, aud });
+    const refreshed = await verifier.verifyRefresh({ access_token, refresh_token: "new-refresh" }, claim);
+    assert.equal(refreshed.tokens.accessToken, access_token);
+  }
+  for (const aud of [["member-api", "account"], ["member-api", "member-internal"],
+    ["account", "member-api"], ["member-api", "member-api"]]) {
+    const access_token = await signed({ ...fields, aud });
+    const legacyClaim = { ...claim, tokens: { ...claim.tokens, accessToken: await signed({ ...fields, aud }) } };
+    await assert.rejects(verifier.verifyRefresh({ access_token, refresh_token: "new-refresh" }, legacyClaim),
+      /Invalid customer access token audience/);
+  }
+});
+
 test("通信失敗や拒否時に旧refreshを自動再送しない", async () => {
   let calls = 0;
   const provider = new KeycloakRefresh(issuer, "test-secret", verifier, async () => {

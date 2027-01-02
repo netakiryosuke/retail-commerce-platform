@@ -9,7 +9,9 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.assertj.core.api.Assertions;
@@ -50,18 +52,23 @@ class EcSecurityConfigurationTest {
                 request("/error?message=" + SENSITIVE).GET().build(),
                 request(HEALTH).POST(HttpRequest.BodyPublishers.noBody()).build());
         // When
+        HttpResponse<String> health;
+        List<HttpResponse<String>> rejectedResponses = new ArrayList<>();
         try (HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build()) {
-            HttpResponse<String> health = client.send(request(HEALTH).setHeader("Accept", "*/*").GET().build(), HttpResponse.BodyHandlers.ofString());
-            // Then
-            Assertions.assertThat(health.statusCode()).isEqualTo(200);
-            Assertions.assertThat(health.body()).isEqualTo("{\"status\":\"UP\"}");
+            health = client.send(request(HEALTH).setHeader("Accept", "*/*").GET().build(),
+                    HttpResponse.BodyHandlers.ofString());
             for (HttpRequest rejectedRequest : denied) {
-                HttpResponse<String> rejected = client.send(rejectedRequest, HttpResponse.BodyHandlers.ofString());
-                assertProblem(rejected, 401, "Unauthorized", "UNAUTHORIZED", "Authentication is required.");
-                Assertions.assertThat(rejected.headers().firstValue("WWW-Authenticate")).contains("Bearer");
-                Assertions.assertThat(rejected.headers().firstValue("Set-Cookie")).isEmpty();
-                Assertions.assertThat(rejected.headers().firstValue("Location")).isEmpty();
+                rejectedResponses.add(client.send(rejectedRequest, HttpResponse.BodyHandlers.ofString()));
             }
+        }
+        // Then
+        Assertions.assertThat(health.statusCode()).isEqualTo(200);
+        Assertions.assertThat(health.body()).isEqualTo("{\"status\":\"UP\"}");
+        for (HttpResponse<String> rejected : rejectedResponses) {
+            assertProblem(rejected, 401, "Unauthorized", "UNAUTHORIZED", "Authentication is required.");
+            Assertions.assertThat(rejected.headers().firstValue("WWW-Authenticate")).contains("Bearer");
+            Assertions.assertThat(rejected.headers().firstValue("Set-Cookie")).isEmpty();
+            Assertions.assertThat(rejected.headers().firstValue("Location")).isEmpty();
         }
     }
 
@@ -71,12 +78,13 @@ class EcSecurityConfigurationTest {
         // Given
         HttpRequest fault = request(HEALTH).header("X-Fixture-Fault", SENSITIVE).GET().build();
         // When
+        HttpResponse<String> failed;
         try (HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build()) {
-            HttpResponse<String> failed = client.send(fault, HttpResponse.BodyHandlers.ofString());
-            // Then
-            assertProblem(failed, 503, "Service Unavailable", "SERVICE_UNAVAILABLE", "A required service is temporarily unavailable.");
-            Assertions.assertThat(failed.headers().firstValue("WWW-Authenticate")).isEmpty();
+            failed = client.send(fault, HttpResponse.BodyHandlers.ofString());
         }
+        // Then
+        assertProblem(failed, 503, "Service Unavailable", "SERVICE_UNAVAILABLE", "A required service is temporarily unavailable.");
+        Assertions.assertThat(failed.headers().firstValue("WWW-Authenticate")).isEmpty();
     }
 
     @TestConfiguration(proxyBeanMethods = false)
@@ -85,7 +93,7 @@ class EcSecurityConfigurationTest {
         FilterRegistrationBean<Filter> healthFaultFilter() {
             FilterRegistrationBean<Filter> registration = new FilterRegistrationBean<>();
             registration.setFilter((request, response, chain) -> {
-                if (SENSITIVE.equals(((HttpServletRequest) request).getHeader("X-Fixture-Fault"))) {
+                if (Objects.equals(SENSITIVE, ((HttpServletRequest) request).getHeader("X-Fixture-Fault"))) {
                     ((HttpServletResponse) response).sendError(503, SENSITIVE);
                     return;
                 }

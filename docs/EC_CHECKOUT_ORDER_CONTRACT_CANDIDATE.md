@@ -12,7 +12,7 @@
 | PATCH /checkouts/{checkoutId} | 39/40 | 200/202 | customer.checkout | Checkout |
 | GET /orders | 44 | 200 | order.read | OrderPage（content: Order） |
 | GET /orders/{orderId} | 45 | 200 | order.read | Order |
-| PATCH /orders/{orderId} | 46/47/48 | 200/202 | order.transition＋既存状態別権限 | Order |
+| PATCH /orders/{orderId} | 46/47/68 | 200/202 | order.transition＋既存状態別権限 | Order |
 
 Path/verb/status/Location/ETag/If-Match/Idempotency-Key/依頼body/エラー/状態遷移・既存認可は変更しない。PaymentAttempt/Shipment/Returnなど別resourceの契約は変更しない。UCの既存メソッド・戻り型 Checkout, Order, Page<Order> を維持（ControllerのHTTP表現で期限/認可/派生参照を表現）。RepositoryのDomain復元責務維持、表示都合のLookup/DTOをアプリ層・Repositoryに置かない。
 
@@ -46,7 +46,7 @@ Path/verb/status/Location/ETag/If-Match/Idempotency-Key/依頼body/エラー/状
 | order_lines | 既存19列維持 | 同一元CheckoutのlineIdと照合、名称/分類/価格版/税率/AND可否/pt/額を転記。4可否根拠は元Checkoutに保持し、Orderは確定AND2値。 |
 | order_shipments / shipment_lines | 変更なし | 現在のCONFIRMED Shipmentの正本値だけ使用。 |
 
-既存UC37 start / 38 lookup / 39 updateで固定見積の有無・snapshot整合を復元、UC41 payで選択版・明細を固定、Order成立TXで参照と値を保証。UC44/45/46/47/48のOrder戻り値はOrder Domain、既存ApplicationServiceが当該注文の固定見積/確定出荷内訳の復元を責任範囲内で行う案。完全な集約/VO型は未実装のため本案で実装済みと扱わない。既存署名に変更なし、DBの新規DDL/POM/台帳/実環境変更なし。
+既存UC37 start / 38 lookup / 39 updateで固定見積の有無・snapshot整合を復元、UC41 payで選択版・明細を固定、Order成立TXで参照と値を保証。UC44/45/46/47/68のOrder戻り値はOrder Domain、既存ApplicationServiceが当該注文の固定見積/確定出荷内訳の復元を責任範囲内で行う案。完全な集約/VO型は未実装のため本案で実装済みと扱わない。既存署名に変更なし、DBの新規DDL/POM/台帳/実環境変更なし。
 
 ## 3. 別の業務判断・未決（勝手に確定しない）
 
@@ -57,7 +57,7 @@ Path/verb/status/Location/ETag/If-Match/Idempotency-Key/依頼body/エラー/状
 ## 4. POレビュー単位（先に未決判断を確認してから正本反映）
 
 - A: #60/#73 Checkout見積、名称、版、4可否・AND、null条件。関連ERD/UC37-41と3 Checkout操作の例/定義/OASを同時更新。Order変更なし。
-- B: #76/#82 Order固定情報＋元見積/出荷確定の参照。Aの確定最終版に依存。UC44-48/3 Order操作のOASと例、固定版保持方針。専用Shipment/Return契約変更なし。
+- B: #76/#82 Order固定情報＋元見積/出荷確定の参照。Aの確定最終版に依存。UC44/45/46/47/68/3 Order操作のOASと例、固定版保持方針。専用Shipment/Return契約変更なし。
 - どちらも承認後に正本+API個別Markdown+ERD/UC差分を反映する設計PRに分割。本候補JSONは機械読取可能な置換定義・例のみ。旧OAS例を勝手に書き換えず、確定税・保持判断も再オープンしない。#250から既存Issueへ割当て、未承認実装をゲートする。
 
 ## 5. 検証例

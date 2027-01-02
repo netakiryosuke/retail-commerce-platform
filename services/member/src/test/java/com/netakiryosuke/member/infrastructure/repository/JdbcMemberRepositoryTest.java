@@ -5,7 +5,9 @@ import com.netakiryosuke.member.domain.valueobject.Consent;
 import com.netakiryosuke.member.domain.valueobject.Profile;
 import com.netakiryosuke.member.infrastructure.dao.ConsentDao;
 import com.netakiryosuke.member.infrastructure.dao.MemberDao;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.time.LocalDate;
 import java.util.Optional;
 import java.util.UUID;
@@ -17,7 +19,7 @@ import org.mockito.Mockito;
 class JdbcMemberRepositoryTest {
     private final MemberDao memberDao = Mockito.mock(MemberDao.class);
     private final ConsentDao consentDao = Mockito.mock(ConsentDao.class);
-    private final JdbcMemberRepository memberRepository = new JdbcMemberRepository(memberDao, consentDao);
+    private final JdbcMemberRepository memberRepository = new JdbcMemberRepository(memberDao, consentDao, Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
     private final UUID id = UUID.randomUUID();
     private final UUID code = UUID.randomUUID();
     private final Consent consent = new Consent("v1", Instant.EPOCH);
@@ -115,6 +117,17 @@ class JdbcMemberRepositoryTest {
         // Then
         Assertions.assertThatIllegalArgumentException().isThrownBy(() -> memberRepository.findById(id))
                 .withMessage("ドメインの入力制約に違反しています");
+    }
+
+    @Test
+    @DisplayName("トランザクション外からのプロフィール更新は拒否する")
+    void updateWithoutTransaction() {
+        // Given
+        Member revised = new Member.Provisional(id, code, 1, consent);
+        // When
+        // Then
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> memberRepository.update(revised));
+        Mockito.verifyNoInteractions(memberDao, consentDao);
     }
 
 }

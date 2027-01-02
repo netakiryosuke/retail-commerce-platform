@@ -1,23 +1,32 @@
 package com.netakiryosuke.member.infrastructure.repository;
 
+import com.github.f4b6a3.uuid.UuidCreator;
 import com.netakiryosuke.member.domain.entity.Member;
 import com.netakiryosuke.member.domain.repository.MemberRepository;
+import com.netakiryosuke.member.domain.valueobject.Consent;
 import com.netakiryosuke.member.domain.valueobject.Profile;
 import com.netakiryosuke.member.infrastructure.dao.ConsentDao;
 import com.netakiryosuke.member.infrastructure.dao.MemberDao;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Repository
 class JdbcMemberRepository implements MemberRepository {
     private final MemberDao memberDao;
     private final ConsentDao consentDao;
+    private final Clock clock;
 
-    JdbcMemberRepository(MemberDao memberDao, ConsentDao consentDao) {
+    JdbcMemberRepository(MemberDao memberDao, ConsentDao consentDao, Clock clock) {
         this.memberDao = memberDao;
         this.consentDao = consentDao;
+        this.clock = clock;
     }
 
     @Override
@@ -56,4 +65,42 @@ class JdbcMemberRepository implements MemberRepository {
         }
         return findById(member.id()).orElseThrow();
     }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Member update(Member member) {
+        Member current = findByIdForUpdate(member.id()).orElseThrow();
+        if (member.version() <= 0 || current.version() != member.version() - 1) {
+            throw new IllegalStateException("会員情報を再取得してください");
+        }
+        Member candidate = switch (member) {
+            case Member.Provisional provisional -> new Member.Provisional(provisional.id(), provisional.code(),
+                    current.version(), provisional.registrationConsent());
+            case Member.Full full -> new Member.Full(full.id(), full.code(), current.version(),
+                    full.registrationConsent(), full.profile());
+        };
+        Member revised = current.revise(candidate, current.version());
+        memberDao.update(revised);
+        updateMarketingConsent(current, revised);
+        return findById(revised.id()).orElseThrow();
+    }
+
+    private void updateMarketingConsent(Member current, Member revised) {
+        Consent before = current.registrationConsent();
+        Consent after = revised.registrationConsent();
+        if (before.equals(after)) {
+            return;
+        }
+        Instant changedAt = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        consentDao.updateMarketing(revised.id(), after);
+        if (before.newsletter() != after.newsletter()) {
+            consentDao.insertMarketingHistory(UuidCreator.getTimeOrderedEpoch(changedAt), revised.id(),
+                    "NEWSLETTER", after.newsletter(), changedAt, revised.version());
+        }
+        if (before.directMail() != after.directMail()) {
+            consentDao.insertMarketingHistory(UuidCreator.getTimeOrderedEpoch(changedAt), revised.id(),
+                    "DIRECT_MAIL", after.directMail(), changedAt, revised.version());
+        }
+    }
+
 }

@@ -15,6 +15,7 @@ import java.sql.Savepoint;
 import java.sql.Statement;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
@@ -74,6 +75,88 @@ class RegistrationIT {
         // Then
         Assertions.assertThat(saved.registrationConsent()).isEqualTo(initial.registrationConsent());
         Assertions.assertThat(memberRepository.findById(saved.id())).contains(saved);
+    }
+
+
+    @Test
+    @DisplayName("本会員のプロフィールと販促同意を同一トランザクションで更新して履歴を保存する")
+    void reviseFullMember() {
+        // Given
+        Member initial = registrationService.registerFull(identity, consent, profile);
+        Consent replacementConsent = new Consent("v1", initial.registrationConsent().acceptedAt(), false, true);
+        Profile replacementProfile = new Profile("変更後", profile.kana(), profile.birthDate(), profile.phone(),
+                "新住所", "回答");
+        Member candidate = new Member.Full(initial.id(), initial.code(), initial.version(), replacementConsent,
+                replacementProfile);
+        // When
+        Member updated = transaction.execute(status -> memberRepository.update(initial.revise(candidate, 0)));
+        // Then
+        Assertions.assertThat(updated).isEqualTo(new Member.Full(initial.id(), initial.code(), 1,
+                replacementConsent, replacementProfile));
+        Assertions.assertThat(memberRepository.findById(initial.id())).contains(updated);
+        Assertions.assertThat(marketingHistory(initial.id())).containsExactly("DIRECT_MAIL:true:1", "NEWSLETTER:false:1");
+        Assertions.assertThat(jdbcClient.sql("SELECT COUNT(*) FROM marketing_consent_histories WHERE member_id = :id AND changed_at IS NOT NULL")
+                .param("id", initial.id()).query(Long.class).single()).isEqualTo(2L);
+    }
+
+    @Test
+    @DisplayName("仮会員は同意だけを更新でき変更のないチャネルには履歴を追加しない")
+    void reviseProvisionalMember() {
+        // Given
+        Member initial = registrationService.registerProvisional(identity, consent);
+        Consent replacementConsent = new Consent("v1", initial.registrationConsent().acceptedAt(), false, false);
+        Member candidate = new Member.Provisional(initial.id(), initial.code(), initial.version(), replacementConsent);
+        // When
+        Member updated = transaction.execute(status -> memberRepository.update(initial.revise(candidate, 0)));
+        Member updatedAgain = transaction.execute(status -> memberRepository.update(updated.revise(updated, 1)));
+        // Then
+        Assertions.assertThat(updatedAgain).isEqualTo(new Member.Provisional(initial.id(), initial.code(), 2,
+                replacementConsent));
+        Assertions.assertThat(marketingHistory(initial.id())).containsExactly("NEWSLETTER:false:1");
+    }
+
+    @Test
+    @DisplayName("更新トランザクションがロールバックされれば会員・同意・履歴を残さない")
+    void rollbackRevision() {
+        // Given
+        Member initial = registrationService.registerProvisional(identity, consent);
+        Consent replacement = new Consent("v1", initial.registrationConsent().acceptedAt(), false, true);
+        Member candidate = new Member.Provisional(initial.id(), initial.code(), 0, replacement);
+        // When
+        transaction.executeWithoutResult(status -> {
+            memberRepository.update(initial.revise(candidate, 0));
+            status.setRollbackOnly();
+        });
+        // Then
+        Assertions.assertThat(memberRepository.findById(initial.id())).contains(initial);
+        Assertions.assertThat(marketingHistory(initial.id())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("更新済みの版や改変された生年月日では上書きできない")
+    void rejectInvalidRevision() {
+        // Given
+        Member initial = registrationService.registerFull(identity, consent, profile);
+        Member revision = initial.revise(initial, 0);
+        Member updated = transaction.execute(status -> memberRepository.update(revision));
+        Profile altered = new Profile(profile.name(), profile.kana(), profile.birthDate().plusDays(1),
+                profile.phone(), profile.address(), profile.gender());
+        Member.Full forged = new Member.Full(initial.id(), initial.code(), 2, initial.registrationConsent(), altered);
+        // When
+        // Then
+        Assertions.assertThatIllegalStateException().isThrownBy(() ->
+                transaction.execute(status -> memberRepository.update(revision)));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                transaction.execute(status -> memberRepository.update(forged)));
+        Assertions.assertThat(memberRepository.findById(initial.id())).contains(updated);
+        Assertions.assertThat(marketingHistory(initial.id())).isEmpty();
+    }
+
+    private List<String> marketingHistory(UUID memberId) {
+        return jdbcClient.sql("""
+                SELECT channel || ':' || granted || ':' || member_version FROM marketing_consent_histories
+                WHERE member_id = :id ORDER BY member_version, channel
+                """).param("id", memberId).query(String.class).list();
     }
 
     @Test

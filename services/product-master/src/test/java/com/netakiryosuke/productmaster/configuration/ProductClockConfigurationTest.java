@@ -14,12 +14,12 @@ class ProductClockConfigurationTest {
     @DisplayName("本番Clockは日本標準時で採番アダプターをコンポーネント登録できる")
     void clockAndGeneratorBeans() {
         // Given
-        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+        AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
+        // When・Then
+        try (context) {
             context.register(ProductClockConfiguration.class);
             context.scan("com.netakiryosuke.productmaster.infrastructure.identity");
-            // When
             context.refresh();
-            // Then
             Assertions.assertThat(context.getBeansOfType(Clock.class)).hasSize(1);
             Assertions.assertThat(context.getBean(Clock.class).getZone()).isEqualTo(ZoneId.of("Asia/Tokyo"));
             Assertions.assertThat(context.getBeansOfType(ProductIdGenerator.class)).hasSize(1);

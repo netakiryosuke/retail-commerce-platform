@@ -165,10 +165,14 @@ class JdbcInventoryReservationRepositoryIntegrationTest {
     @Test
     @DisplayName("複数SKU排他後に予約一括保存・延長・正式引当を版と不変明細を維持して実施する")
     void savesAndUpdatesReservationWithLockedSkuRows() {
-        InventoryReservationLine first = new InventoryReservationLine(new SkuId(UUID.randomUUID()), 2);
-        InventoryReservationLine second = new InventoryReservationLine(new SkuId(UUID.randomUUID()), 3);
+        // Given
+        InventoryReservationLine first = new InventoryReservationLine(
+                new SkuId(UUID.fromString("018f0000-0000-7000-8000-000000000001")), 2);
+        InventoryReservationLine second = new InventoryReservationLine(
+                new SkuId(UUID.fromString("018f0000-0000-7000-8000-000000000002")), 3);
         JdbcInventoryRepository inventoryRepository = new JdbcInventoryRepository(new InventoryDao(jdbcClient), dataSource);
 
+        // When・Then
         transaction.executeWithoutResult(status -> {
             status.setRollbackOnly();
             insertBalance(first);
@@ -176,13 +180,19 @@ class JdbcInventoryReservationRepositoryIntegrationTest {
             Assertions.assertThat(inventoryRepository.findByIdsForUpdate(List.of(second.skuId(), first.skuId())))
                     .hasSize(2);
             InventoryReservation held = new InventoryReservation(reservationId, checkoutId, null,
-                    InventoryReservationState.HELD, List.of(first, second), CREATED_AT, EXPIRES_AT, CREATED_AT, 0, null);
-            Assertions.assertThat(repository.save(held)).isEqualTo(held);
+                    InventoryReservationState.HELD, List.of(second, first), CREATED_AT, EXPIRES_AT, CREATED_AT, 0, null);
+            InventoryReservation saved = repository.save(held);
+            Assertions.assertThat(saved.lines()).containsExactly(second, first);
             InventoryReservation initial = repository.findByIdForUpdate(reservationId).orElseThrow();
-            Assertions.assertThat(initial.lines()).containsExactlyInAnyOrder(first, second);
+            Assertions.assertThat(initial.lines()).containsExactly(first, second);
             Assertions.assertThat(initial.evaluatedAt()).isNull();
-            InventoryReservation extended = initial.evaluate(EXPIRES_AT.minusSeconds(60)).extend();
-            repository.save(extended);
+            InventoryReservation extended = saved.evaluate(EXPIRES_AT.minusSeconds(60)).extend();
+            InventoryReservation withAlteredLine = new InventoryReservation(
+                    extended.id(), extended.checkoutId(), extended.orderId(), extended.state(),
+                    List.of(second, new InventoryReservationLine(first.skuId(), 1)),
+                    extended.createdAt(), extended.expiresAt(), extended.evaluatedAt(), extended.version(), null);
+            Assertions.assertThatIllegalArgumentException().isThrownBy(() -> repository.save(withAlteredLine));
+            Assertions.assertThat(repository.save(extended).lines()).containsExactly(second, first);
             Assertions.assertThat(repository.findByIdForUpdate(reservationId).orElseThrow().expiresAt())
                     .isEqualTo(EXPIRES_AT.plusSeconds(240));
             InventoryReservation committed = extended.commit(orderId);
@@ -202,6 +212,8 @@ class JdbcInventoryReservationRepositoryIntegrationTest {
     @Test
     @DisplayName("トランザクションなしの予約排他取得は拒否する")
     void rejectsUnscopedWriteLock() {
+        // Given
+        // When・Then
         Assertions.assertThatIllegalStateException().isThrownBy(() -> repository.findByIdForUpdate(reservationId));
     }
 

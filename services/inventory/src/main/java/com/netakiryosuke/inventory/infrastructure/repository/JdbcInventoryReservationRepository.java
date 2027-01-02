@@ -15,11 +15,12 @@ import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import javax.sql.DataSource;
-import org.springframework.stereotype.Repository;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -61,25 +62,14 @@ public class JdbcInventoryReservationRepository implements InventoryReservationR
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public Optional<InventoryReservation> findByIdForUpdate(ReservationId reservationId) {
-        if (!TransactionSynchronizationManager.isActualTransactionActive()
-                || TransactionSynchronizationManager.isCurrentTransactionReadOnly()
-                || !TransactionSynchronizationManager.hasResource(dataSource)) {
-            throw new IllegalStateException("Inventory reservation requires an inventory write transaction");
-        }
-        if (dao.lockById(reservationId.value()).isEmpty()) {
-            return Optional.empty();
-        }
-        return findById(reservationId);
+        requireWriteTransaction();
+        return lockAndReload(reservationId);
     }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public InventoryReservation save(InventoryReservation reservation) {
-        if (!TransactionSynchronizationManager.isActualTransactionActive()
-                || TransactionSynchronizationManager.isCurrentTransactionReadOnly()
-                || !TransactionSynchronizationManager.hasResource(dataSource)) {
-            throw new IllegalStateException("Inventory reservation requires an inventory write transaction");
-        }
+        requireWriteTransaction();
         InventoryReservationState state = reservation.evaluatedState();
         InventoryReservationRow row = new InventoryReservationRow(
                 reservation.id().value(), reservation.checkoutId().value(),
@@ -99,7 +89,7 @@ public class JdbcInventoryReservationRepository implements InventoryReservationR
             }
             return reservation;
         }
-        InventoryReservation previous = findByIdForUpdate(reservation.id())
+        InventoryReservation previous = lockAndReload(reservation.id())
                 .orElseThrow(() -> new OptimisticLockingFailureException("Inventory reservation is absent"));
         if (previous.version() != reservation.version() - 1) {
             throw new OptimisticLockingFailureException("Inventory reservation version conflict");
@@ -110,11 +100,30 @@ public class JdbcInventoryReservationRepository implements InventoryReservationR
             case COMMITTED -> evaluated.commit(reservation.orderId());
             default -> throw new IllegalArgumentException("Unsupported inventory reservation persistence change");
         };
-        if (!expected.equals(reservation)) {
+        if (!Set.copyOf(expected.lines()).equals(Set.copyOf(reservation.lines()))
+                || !expected.equals(new InventoryReservation(
+                        reservation.id(), reservation.checkoutId(), reservation.orderId(), reservation.state(),
+                        expected.lines(), reservation.createdAt(), reservation.expiresAt(), reservation.evaluatedAt(),
+                        reservation.version(), reservation.releaseReason()))) {
             throw new IllegalArgumentException("Invalid inventory reservation persistence change");
         }
         requireOneRow(dao.update(row, previous.version()));
         return reservation;
+    }
+
+    private Optional<InventoryReservation> lockAndReload(ReservationId reservationId) {
+        if (dao.lockById(reservationId.value()).isEmpty()) {
+            return Optional.empty();
+        }
+        return restore(dao.selectById(reservationId.value()));
+    }
+
+    private void requireWriteTransaction() {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                || TransactionSynchronizationManager.isCurrentTransactionReadOnly()
+                || !TransactionSynchronizationManager.hasResource(dataSource)) {
+            throw new IllegalStateException("Inventory reservation requires an inventory write transaction");
+        }
     }
 
     private static void requireOneRow(int rows) {

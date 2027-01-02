@@ -129,6 +129,14 @@ test("専用非所有アプリロールで並列更新は一件だけ許しBCL�
 test("異常を観測したプロセスと停止中のゲートは受付を拒否し新世代で旧参照を再開しない", async () => {
   const login = identity();
   const old = await create(login);
+  const hash = referenceHash(old);
+  const readCiphertext = () => maintenance(async admin => {
+    const result = await admin.query("SELECT key_id, encrypted_tokens, generation, revoked_at FROM auth_sessions WHERE reference_hash = $1", [hash]);
+    assert.equal(result.rowCount, 1);
+    return result.rows[0];
+  });
+  const originalCiphertext = await readCiphertext();
+  assert.equal(originalCiphertext.revoked_at, null);
   const pending = await create();
   const claim = await store.acquireRefresh(pending, 20, 30);
   assert.ok(claim);
@@ -139,6 +147,13 @@ test("異常を観測したプロセスと停止中のゲートは受付を拒�
   await assert.rejects(peer.revokeIdentity({ issuer, jti: "unrecorded", sid: login.sid,
     issuedAt: login.issuedAt, expiresAt: login.issuedAt + 120 }));
   await maintenance(async admin => { await admin.query(recoverSql); });
+  const recoveredCiphertext = await readCiphertext();
+  assert.equal(recoveredCiphertext.key_id === originalCiphertext.key_id &&
+    recoveredCiphertext.encrypted_tokens === originalCiphertext.encrypted_tokens, true);
+  assert.equal(recoveredCiphertext.generation, originalCiphertext.generation + 1);
+  assert.notEqual(recoveredCiphertext.revoked_at, null);
+  assert.throws(() => vault.decrypt(hash, recoveredCiphertext.generation,
+    { keyId: recoveredCiphertext.key_id, ciphertext: recoveredCiphertext.encrypted_tokens }), /Invalid encrypted session/);
   assert.equal(await store.readAccess(old, 60), null);
   assert.equal(await peer.completeRefresh(claim, nextTokens, new Date(Date.now() + 60_000)), false);
   await assert.rejects(create(login), /Fresh authentication required/);
@@ -186,12 +201,42 @@ test("005移行は旧データ・ゲート・権限を保持し不正hashを拒�
       await admin.query("GRANT SELECT, INSERT ON auth_logout_events TO member_admin_auth_app");
       await admin.query("GRANT SELECT ON auth_session_gate TO member_admin_auth_app");
       await admin.query("UPDATE auth_session_gate SET epoch = 7, authenticated_after = 123 WHERE singleton");
+      const oldKey = randomBytes(32);
+      const oldKeyVault = new StaffTokenVault("old", new Map([["old", oldKey]]));
+      const rotatedVault = new StaffTokenVault("current", new Map([["old", oldKey], ["current", randomBytes(32)]]));
+      const activeHash = referenceHash(randomBytes(32).toString("base64url"));
+      const revokedHash = referenceHash(randomBytes(32).toString("base64url"));
+      const activePayload = oldKeyVault.encrypt(activeHash, 3, tokens);
+      const revokedPayload = oldKeyVault.encrypt(revokedHash, 3, tokens);
       await admin.query(`INSERT INTO auth_sessions (reference_hash, issuer, subject, identity_session,
         key_id, encrypted_tokens, generation, access_expires_at, absolute_expires_at, idle_expires_at,
-        refresh_claim, refresh_deadline, session_epoch)
-        VALUES ($1, 'fixture-issuer', 'fixture-subject', 'fixture-sid', 'v1', 'synthetic-ciphertext',
+        refresh_claim, refresh_deadline, session_epoch, revoked_at)
+        VALUES ($1, 'fixture-issuer', 'fixture-subject', 'fixture-sid', $2, $3,
           3, now(), now() + interval '2 minutes', now() + interval '1 minute',
-          '00000000-0000-4000-8000-000000000001', now(), 7)`, ["a".repeat(64)]);
+          '00000000-0000-4000-8000-000000000001', now(), 7, NULL),
+        ($4, 'fixture-issuer', 'fixture-revoked', 'fixture-revoked-sid', $5, $6,
+          4, now(), now() + interval '2 minutes', now() + interval '1 minute',
+          NULL, NULL, 7, now())`, [activeHash, activePayload.keyId, activePayload.ciphertext,
+        revokedHash, revokedPayload.keyId, revokedPayload.ciphertext]);
+      async function verifyCiphertexts() {
+        const result = await admin.query("SELECT reference_hash, key_id, encrypted_tokens, generation, revoked_at FROM auth_sessions");
+        const active = result.rows.find(row => row.reference_hash === activeHash);
+        const revoked = result.rows.find(row => row.reference_hash === revokedHash);
+        assert.ok(active && revoked);
+        assert.equal(active.key_id === activePayload.keyId && active.encrypted_tokens === activePayload.ciphertext, true);
+        assert.equal(revoked.key_id === revokedPayload.keyId && revoked.encrypted_tokens === revokedPayload.ciphertext, true);
+        assert.equal(active.generation, 3);
+        assert.equal(active.revoked_at, null);
+        assert.deepEqual(rotatedVault.decrypt(activeHash, active.generation,
+          { keyId: active.key_id, ciphertext: active.encrypted_tokens }), tokens);
+        assert.equal(revoked.generation, 4);
+        assert.notEqual(revoked.revoked_at, null);
+        assert.throws(() => rotatedVault.decrypt(revokedHash, revoked.generation,
+          { keyId: revoked.key_id, ciphertext: revoked.encrypted_tokens }), /Invalid encrypted session/);
+        const lookup = await admin.query("SELECT 1 FROM auth_sessions WHERE reference_hash = $1 AND revoked_at IS NULL", [revokedHash]);
+        assert.equal(lookup.rowCount, 0);
+      }
+      await verifyCiphertexts();
       await admin.query(`INSERT INTO auth_logout_events (issuer, jti_hash, event_hash, subject, issued_at, expires_at)
         VALUES ('fixture-issuer', $1, $2, 'fixture-subject', 123, now())`, ["b".repeat(64), "c".repeat(64)]);
       async function rows(gate: "auth_session_gate" | "auth_session_gates") {
@@ -212,7 +257,8 @@ test("005移行は旧データ・ゲート・権限を保持し不正hashを拒�
       for (const [table, column] of [["auth_sessions", "reference_hash"], ["auth_logout_events", "jti_hash"], ["auth_logout_events", "event_hash"]]) {
         for (const value of ["A".repeat(64), "g".repeat(64), "a".repeat(63) + " "]) {
           await admin.query("SAVEPOINT invalid_old_row");
-          await admin.query(`UPDATE ${table} SET ${column} = $1`, [value]);
+          await admin.query(`UPDATE ${table} SET ${column} = $1${table === "auth_sessions" ? " WHERE reference_hash = $2" : ""}`,
+            table === "auth_sessions" ? [value, activeHash] : [value]);
           const malformed = await rows("auth_session_gate");
           await mustFail(() => admin.query(body));
           assert.deepEqual(await rows("auth_session_gate"), malformed);
@@ -223,6 +269,7 @@ test("005移行は旧データ・ゲート・権限を保持し不正hashを拒�
       assert.deepEqual(await rows("auth_session_gate"), before);
       await admin.query(body);
       assert.deepEqual(await rows("auth_session_gates"), before);
+      await verifyCiphertexts();
       const types = await admin.query(`SELECT table_name, column_name, data_type, character_maximum_length
         FROM information_schema.columns WHERE table_schema = $1 AND column_name IN ('reference_hash', 'jti_hash', 'event_hash')
         ORDER BY table_name, column_name`, [schema]);
@@ -233,7 +280,8 @@ test("005移行は旧データ・ゲート・権限を保持し不正hashを拒�
       assert.deepEqual(gatePrivileges.rows, [{ readable: true, writable: false }]);
       for (const [table, column] of [["auth_sessions", "reference_hash"], ["auth_logout_events", "jti_hash"], ["auth_logout_events", "event_hash"]]) {
         for (const value of ["a".repeat(63), "a".repeat(65), "A".repeat(64), "g".repeat(64), "a".repeat(63) + " "]) {
-          await mustFail(() => admin.query(`UPDATE ${table} SET ${column} = $1`, [value]));
+          await mustFail(() => admin.query(`UPDATE ${table} SET ${column} = $1${table === "auth_sessions" ? " WHERE reference_hash = $2" : ""}`,
+            table === "auth_sessions" ? [value, activeHash] : [value]));
         }
       }
       assert.deepEqual(await rows("auth_session_gates"), before);

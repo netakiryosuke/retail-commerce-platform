@@ -48,14 +48,16 @@ class EcSecurityConfigurationTest {
         // Given
         List<HttpRequest> denied = List.of(request("/checkouts").GET().build(),
                 request("/orders").header("Authorization", "Bearer " + SENSITIVE).GET().build(),
-                request("/actuator/env").GET().build(),
                 request("/error?message=" + SENSITIVE).GET().build(),
                 request(HEALTH).POST(HttpRequest.BodyPublishers.noBody()).build());
         // When
         HttpResponse<String> health;
+        HttpResponse<String> hiddenActuator;
         List<HttpResponse<String>> rejectedResponses = new ArrayList<>();
         try (HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build()) {
             health = client.send(request(HEALTH).setHeader("Accept", "*/*").GET().build(),
+                    HttpResponse.BodyHandlers.ofString());
+            hiddenActuator = client.send(request("/actuator/env?secret=" + SENSITIVE).GET().build(),
                     HttpResponse.BodyHandlers.ofString());
             for (HttpRequest rejectedRequest : denied) {
                 rejectedResponses.add(client.send(rejectedRequest, HttpResponse.BodyHandlers.ofString()));
@@ -64,6 +66,9 @@ class EcSecurityConfigurationTest {
         // Then
         Assertions.assertThat(health.statusCode()).isEqualTo(200);
         Assertions.assertThat(health.body()).isEqualTo("{\"status\":\"UP\"}");
+        assertProblem(hiddenActuator, 404, "Not Found", "NOT_FOUND", "The requested resource was not found.");
+        Assertions.assertThat(hiddenActuator.headers().firstValue("WWW-Authenticate")).isEmpty();
+        Assertions.assertThat(hiddenActuator.body()).doesNotContain("/actuator/env");
         for (HttpResponse<String> rejected : rejectedResponses) {
             assertProblem(rejected, 401, "Unauthorized", "UNAUTHORIZED", "Authentication is required.");
             Assertions.assertThat(rejected.headers().firstValue("WWW-Authenticate")).contains("Bearer");

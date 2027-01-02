@@ -2,6 +2,7 @@ package com.netakiryosuke.ec.configuration;
 
 import com.netakiryosuke.ec.presentation.FrameworkProblemDetails;
 import jakarta.servlet.DispatcherType;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.Objects;
@@ -41,14 +42,17 @@ class EcSecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
                         .anyRequest().denyAll())
                 .exceptionHandling(errors -> errors
-                        .authenticationEntryPoint((request, response, exception) -> reject(response, HttpStatus.UNAUTHORIZED))
-                        .accessDeniedHandler((request, response, exception) -> reject(response, HttpStatus.FORBIDDEN)))
+                        .authenticationEntryPoint((request, response, exception) -> reject(request, response, HttpStatus.UNAUTHORIZED))
+                        .accessDeniedHandler((request, response, exception) -> reject(request, response, HttpStatus.FORBIDDEN)))
                 .build();
     }
 
-    private static void reject(HttpServletResponse response, HttpStatus status) throws IOException {
-        ResponseEntity<ProblemDetail> problem = FrameworkProblemDetails.response(status, HttpHeaders.EMPTY);
-        response.setStatus(status.value());
+    private static void reject(HttpServletRequest request, HttpServletResponse response, HttpStatus status)
+            throws IOException {
+        HttpStatus responseStatus = Objects.equals(request.getContextPath() + "/actuator/env", request.getRequestURI())
+                ? HttpStatus.NOT_FOUND : status;
+        ResponseEntity<ProblemDetail> problem = FrameworkProblemDetails.response(responseStatus, HttpHeaders.EMPTY);
+        response.setStatus(responseStatus.value());
         ServletServerHttpResponse servletResponse = new ServletServerHttpResponse(response);
         servletResponse.getHeaders().putAll(problem.getHeaders());
         new JacksonJsonHttpMessageConverter().write(problem.getBody(), MediaType.APPLICATION_PROBLEM_JSON, servletResponse);

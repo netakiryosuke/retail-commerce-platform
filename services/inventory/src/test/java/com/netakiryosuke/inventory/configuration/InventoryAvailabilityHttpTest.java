@@ -6,6 +6,7 @@ import com.netakiryosuke.inventory.domain.repository.InventoryReservationReposit
 import com.netakiryosuke.inventory.domain.valueobject.SkuId;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.IntStream;
@@ -144,17 +145,17 @@ class InventoryAvailabilityHttpTest {
                 PATH + "?skuId=1-1-1-1-1", PATH + "?skuId=" + FIRST + "," + SECOND,
                 PATH + "?skuId=" + FIRST + "&skuId=" + FIRST,
                 PATH + "?skuId=" + FIRST + "&unsupported=fixture-sensitive");
+        List<MvcTestResult> results = new ArrayList<>();
         // When
         for (String uri : malformed) {
-            MvcTestResult result = mvc.get().uri(uri).header(HttpHeaders.AUTHORIZATION, AUTHORIZATION).exchange();
-            // Then
+            results.add(mvc.get().uri(uri).header(HttpHeaders.AUTHORIZATION, AUTHORIZATION).exchange());
+        }
+        results.add(mvc.get().uri(PATH).param("skuId", tooMany)
+                .header(HttpHeaders.AUTHORIZATION, AUTHORIZATION).exchange());
+        // Then
+        for (MvcTestResult result : results) {
             assertProblem(result, 400, "BAD_REQUEST");
         }
-        // When
-        MvcTestResult excess = mvc.get().uri(PATH).param("skuId", tooMany)
-                .header(HttpHeaders.AUTHORIZATION, AUTHORIZATION).exchange();
-        // Then
-        assertProblem(excess, 400, "BAD_REQUEST");
         Mockito.verifyNoInteractions(inventoryRepository, inventoryReservationRepository, transactionManager);
     }
 
@@ -171,15 +172,30 @@ class InventoryAvailabilityHttpTest {
         MvcTestResult wrongMethod = mvc.post().uri(PATH).param("skuId", FIRST)
                 .header(HttpHeaders.AUTHORIZATION, AUTHORIZATION).exchange();
         MvcTestResult otherResource = mvc.get().uri("/inventories").header(HttpHeaders.AUTHORIZATION, AUTHORIZATION).exchange();
+        MvcTestResult head = mvc.head().uri(PATH).param("skuId", FIRST)
+                .header(HttpHeaders.AUTHORIZATION, AUTHORIZATION).exchange();
         // Then
         assertProblem(anonymous, 401, "UNAUTHORIZED");
         Assertions.assertThat(anonymous).hasHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
         assertProblem(wrongMethod, 403, "FORBIDDEN");
         assertProblem(otherResource, 403, "FORBIDDEN");
+        Assertions.assertThat(head).hasStatus(403);
         for (String tokenValue : List.of("invalid", "wrong-client", "wrong-subject", "wrong-scope")) {
             assertProblem(mvc.get().uri(PATH).param("skuId", FIRST)
                     .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenValue).exchange(), 401, "UNAUTHORIZED");
         }
+        Mockito.verifyNoInteractions(inventoryRepository, inventoryReservationRepository, transactionManager);
+    }
+
+    @Test
+    @DisplayName("JSON以外のAcceptには安全な406を返してDBに到達させない")
+    void rejectsUnsupportedResponseFormat() throws Exception {
+        // Given
+        // When
+        MvcTestResult result = mvc.get().uri(PATH).param("skuId", FIRST)
+                .header(HttpHeaders.AUTHORIZATION, AUTHORIZATION).header(HttpHeaders.ACCEPT, "text/plain").exchange();
+        // Then
+        assertProblem(result, 406, "NOT_ACCEPTABLE");
         Mockito.verifyNoInteractions(inventoryRepository, inventoryReservationRepository, transactionManager);
     }
 
@@ -192,8 +208,12 @@ class InventoryAvailabilityHttpTest {
         // When
         MvcTestResult result = mvc.get().uri(PATH).param("skuId", FIRST)
                 .header(HttpHeaders.AUTHORIZATION, AUTHORIZATION).exchange();
+        MvcTestResult repeated = mvc.get().uri(PATH).param("skuId", FIRST)
+                .header(HttpHeaders.AUTHORIZATION, AUTHORIZATION).exchange();
         // Then
-        assertProblem(result, 503, "SERVICE_UNAVAILABLE");
+        String instance = assertProblem(result, 503, "SERVICE_UNAVAILABLE");
+        String repeatedInstance = assertProblem(repeated, 503, "SERVICE_UNAVAILABLE");
+        Assertions.assertThat(instance).isNotEqualTo(repeatedInstance);
         Mockito.verifyNoInteractions(inventoryReservationRepository);
     }
 
@@ -205,7 +225,7 @@ class InventoryAvailabilityHttpTest {
                 .claim("azp", client).claim("typ", "Bearer").claim("scope", scope).build();
     }
 
-    private void assertProblem(MvcTestResult result, int status, String code) throws Exception {
+    private String assertProblem(MvcTestResult result, int status, String code) throws Exception {
         Assertions.assertThat(result).hasStatus(status).hasHeader(HttpHeaders.CACHE_CONTROL, "no-store");
         Assertions.assertThat(result.getResponse().getContentType()).startsWith("application/problem+json");
         String body = result.getResponse().getContentAsString();
@@ -215,9 +235,18 @@ class InventoryAvailabilityHttpTest {
         Assertions.assertThat(json.path("title").asText()).isNotBlank();
         Assertions.assertThat(json.path("status").asInt()).isEqualTo(status);
         Assertions.assertThat(json.path("detail").asText()).isNotBlank();
-        Assertions.assertThat(json.path("instance").asText()).startsWith("urn:uuid:");
+        String instance = json.path("instance").asText();
+        Assertions.assertThat(instance).startsWith("urn:uuid:");
         Assertions.assertThat(json.path("code").asText()).isEqualTo(code);
-        Assertions.assertThat(json.path("correlationId").asText()).isNotBlank();
+        String correlation = json.path("correlationId").asText();
+        for (String value : List.of(instance.substring("urn:uuid:".length()), correlation)) {
+            UUID uuid = UUID.fromString(value);
+            Assertions.assertThat(uuid.toString()).isEqualTo(value);
+            Assertions.assertThat(uuid.version()).isEqualTo(4);
+            Assertions.assertThat(uuid.variant()).isEqualTo(2);
+        }
+        Assertions.assertThat(instance).isNotEqualTo("urn:uuid:" + correlation);
         Assertions.assertThat(body).doesNotContain("fixture-sensitive", "fixture-token", FIRST, SECOND);
+        return instance;
     }
 }

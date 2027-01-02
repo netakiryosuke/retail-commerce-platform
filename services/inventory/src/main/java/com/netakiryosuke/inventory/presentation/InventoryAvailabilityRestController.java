@@ -29,7 +29,7 @@ public class InventoryAvailabilityRestController {
     }
 
     @GetMapping(value = "/inventory-availabilities", produces = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<List<InventoryAvailability>> search(@RequestParam MultiValueMap<String, String> parameters) {
+    public ResponseEntity<List<InventoryAvailability>> get(@RequestParam MultiValueMap<String, String> parameters) {
         List<String> values = parameters.get("skuId");
         if (parameters.size() != 1 || values == null || values.isEmpty() || values.size() > 100) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);

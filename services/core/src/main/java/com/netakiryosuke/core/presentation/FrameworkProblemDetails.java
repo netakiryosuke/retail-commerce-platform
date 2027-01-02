@@ -20,7 +20,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 
-final class FrameworkProblemDetails {
+public final class FrameworkProblemDetails {
     private static final Set<HttpMethod> STANDARD_METHODS = Set.of(HttpMethod.values());
     private static final Set<MediaType> SUPPORTED_MEDIA_TYPES = Set.of(MediaType.APPLICATION_JSON,
             MediaType.parseMediaType("application/merge-patch+json"));
@@ -29,7 +29,7 @@ final class FrameworkProblemDetails {
 
     private FrameworkProblemDetails() {}
 
-    static ResponseEntity<ProblemDetail> response(HttpStatusCode requestedStatus, HttpHeaders frameworkHeaders) {
+    public static ResponseEntity<ProblemDetail> response(HttpStatusCode requestedStatus, HttpHeaders frameworkHeaders) {
         HttpStatusCode status = requestedStatus.isError() ? requestedStatus : HttpStatus.INTERNAL_SERVER_ERROR;
         HttpStatus standard = HttpStatus.resolve(status.value());
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail(status));

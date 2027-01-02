@@ -34,9 +34,14 @@ import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 
 class InventoryApplicationServiceTest {
+    private AnnotationConfigApplicationContext applicationContext;
+
     @AfterEach
     void clearAuthentication() {
         SecurityContextHolder.clearContext();
+        if (applicationContext != null) {
+            applicationContext.close();
+        }
     }
 
     @Test
@@ -59,26 +64,24 @@ class InventoryApplicationServiceTest {
         Mockito.when(transactionManager.getTransaction(Mockito.any())).thenReturn(transactionStatus);
         SecurityContextHolder.getContext().setAuthentication(new InventoryM2mAuthentication());
 
-        try (AnnotationConfigApplicationContext context = context(inventoryRepository, reservationRepository, clock,
-                transactionManager)) {
-            InventoryApplicationService service = context.getBean(InventoryApplicationService.class);
-            // When
-            List<InventoryAvailability> result = service.searchAvailabilities(skuIds);
-            // Then
-            Assertions.assertThat(result).containsExactly(new InventoryAvailability(first, 8, evaluatedAt),
-                    InventoryAvailability.unregistered(second, evaluatedAt));
-            ArgumentCaptor<TransactionDefinition> transaction = ArgumentCaptor.forClass(TransactionDefinition.class);
-            InOrder order = Mockito.inOrder(transactionManager, inventoryRepository, reservationRepository, clock);
-            order.verify(transactionManager).getTransaction(transaction.capture());
-            order.verify(inventoryRepository).findByIds(skuIds);
-            order.verify(reservationRepository).findBySkuIds(skuIds);
-            order.verify(clock).instant();
-            order.verify(transactionManager).commit(transactionStatus);
-            order.verifyNoMoreInteractions();
-            Assertions.assertThat(transaction.getValue().isReadOnly()).isTrue();
-            Assertions.assertThat(transaction.getValue().getIsolationLevel())
-                    .isEqualTo(TransactionDefinition.ISOLATION_REPEATABLE_READ);
-        }
+        applicationContext = context(inventoryRepository, reservationRepository, clock, transactionManager);
+        InventoryApplicationService service = applicationContext.getBean(InventoryApplicationService.class);
+        // When
+        List<InventoryAvailability> result = service.searchAvailabilities(skuIds);
+        // Then
+        Assertions.assertThat(result).containsExactly(new InventoryAvailability(first, 8, evaluatedAt),
+                InventoryAvailability.unregistered(second, evaluatedAt));
+        ArgumentCaptor<TransactionDefinition> transaction = ArgumentCaptor.forClass(TransactionDefinition.class);
+        InOrder order = Mockito.inOrder(transactionManager, inventoryRepository, reservationRepository, clock);
+        order.verify(transactionManager).getTransaction(transaction.capture());
+        order.verify(inventoryRepository).findByIds(skuIds);
+        order.verify(reservationRepository).findBySkuIds(skuIds);
+        order.verify(clock).instant();
+        order.verify(transactionManager).commit(transactionStatus);
+        order.verifyNoMoreInteractions();
+        Assertions.assertThat(transaction.getValue().isReadOnly()).isTrue();
+        Assertions.assertThat(transaction.getValue().getIsolationLevel())
+                .isEqualTo(TransactionDefinition.ISOLATION_REPEATABLE_READ);
     }
 
     @Test
@@ -96,20 +99,18 @@ class InventoryApplicationServiceTest {
         InventoryM2mAuthentication invalidated = new InventoryM2mAuthentication();
         invalidated.setAuthenticated(false);
 
-        try (AnnotationConfigApplicationContext context = context(inventoryRepository, reservationRepository, clock,
-                transactionManager)) {
-            InventoryApplicationService service = context.getBean(InventoryApplicationService.class);
-            // When・Then
-            Assertions.assertThatExceptionOfType(AuthenticationCredentialsNotFoundException.class)
-                    .isThrownBy(() -> service.searchAvailabilities(skuIds));
-            SecurityContextHolder.getContext().setAuthentication(generic);
-            Assertions.assertThatExceptionOfType(AccessDeniedException.class)
-                    .isThrownBy(() -> service.searchAvailabilities(skuIds));
-            SecurityContextHolder.getContext().setAuthentication(invalidated);
-            Assertions.assertThatExceptionOfType(AccessDeniedException.class)
-                    .isThrownBy(() -> service.searchAvailabilities(skuIds));
-            Mockito.verifyNoInteractions(transactionManager, inventoryRepository, reservationRepository, clock);
-        }
+        applicationContext = context(inventoryRepository, reservationRepository, clock, transactionManager);
+        InventoryApplicationService service = applicationContext.getBean(InventoryApplicationService.class);
+        // When・Then
+        Assertions.assertThatExceptionOfType(AuthenticationCredentialsNotFoundException.class)
+                .isThrownBy(() -> service.searchAvailabilities(skuIds));
+        SecurityContextHolder.getContext().setAuthentication(generic);
+        Assertions.assertThatExceptionOfType(AccessDeniedException.class)
+                .isThrownBy(() -> service.searchAvailabilities(skuIds));
+        SecurityContextHolder.getContext().setAuthentication(invalidated);
+        Assertions.assertThatExceptionOfType(AccessDeniedException.class)
+                .isThrownBy(() -> service.searchAvailabilities(skuIds));
+        Mockito.verifyNoInteractions(transactionManager, inventoryRepository, reservationRepository, clock);
     }
 
     @Test
@@ -124,15 +125,13 @@ class InventoryApplicationServiceTest {
         Mockito.when(transactionManager.getTransaction(Mockito.any())).thenReturn(transactionStatus);
         SkuId skuId = new SkuId(UUID.randomUUID());
         SecurityContextHolder.getContext().setAuthentication(new InventoryM2mAuthentication());
-        try (AnnotationConfigApplicationContext context = context(inventoryRepository, reservationRepository, clock,
-                transactionManager)) {
-            InventoryApplicationService service = context.getBean(InventoryApplicationService.class);
-            // When・Then
-            Assertions.assertThatIllegalArgumentException()
-                    .isThrownBy(() -> service.searchAvailabilities(List.of(skuId, skuId)));
-            Mockito.verifyNoInteractions(inventoryRepository, reservationRepository, clock);
-            Mockito.verify(transactionManager).rollback(transactionStatus);
-        }
+        applicationContext = context(inventoryRepository, reservationRepository, clock, transactionManager);
+        InventoryApplicationService service = applicationContext.getBean(InventoryApplicationService.class);
+        // When・Then
+        Assertions.assertThatIllegalArgumentException()
+                .isThrownBy(() -> service.searchAvailabilities(List.of(skuId, skuId)));
+        Mockito.verifyNoInteractions(inventoryRepository, reservationRepository, clock);
+        Mockito.verify(transactionManager).rollback(transactionStatus);
     }
 
     private AnnotationConfigApplicationContext context(InventoryRepository inventoryRepository,

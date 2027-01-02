@@ -8,6 +8,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.assertj.core.api.Assertions;
@@ -18,6 +19,10 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.annotation.Order;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import tools.jackson.databind.JsonNode;
@@ -37,7 +42,7 @@ class FrameworkErrorHttpTest {
     private int port;
 
     @Test
-    @DisplayName("未定義URLは既存404のままProblem Detailsを返し、URL・相関入力を含めない")
+    @DisplayName("認可後の未定義URLは404 Problem Detailsを返し、URL・相関入力を含めない")
     void unknownPathReturnsSafeProblem() throws Exception {
         // Given
         String path = "/unmapped/" + SENSITIVE + "?secret=" + SENSITIVE;
@@ -55,7 +60,7 @@ class FrameworkErrorHttpTest {
     }
 
     @Test
-    @DisplayName("非公開Actuator機能の404を維持し、管理情報を出さない")
+    @DisplayName("MVCへ到達した非公開Actuator機能は404となり、管理情報を出さない")
     void hiddenActuatorRemainsNotFound() throws Exception {
         // Given
         String path = "/actuator/env?secret=" + SENSITIVE;
@@ -67,7 +72,7 @@ class FrameworkErrorHttpTest {
     }
 
     @Test
-    @DisplayName("既存healthの非対応HTTP methodは405とAllowを維持する")
+    @DisplayName("MVCへ到達したhealthの非対応HTTP methodは405とAllowを維持する")
     void unsupportedHealthMethodPreservesAllow() throws Exception {
         // Given
         HttpRequest request = HttpRequest.newBuilder(uri("/actuator/health"))
@@ -84,7 +89,7 @@ class FrameworkErrorHttpTest {
     }
 
     @Test
-    @DisplayName("既存Servlet error pathは未指定statusでも安全な500を返し入力を反射しない")
+    @DisplayName("Servlet error controllerは未指定statusでも安全な500を返し入力を反射しない")
     void existingErrorPathReturnsSafeFallback() throws Exception {
         // Given
         String path = "/error?message=" + SENSITIVE + "&trace=true";
@@ -109,6 +114,17 @@ class FrameworkErrorHttpTest {
 
     @TestConfiguration(proxyBeanMethods = false)
     static class ServletErrorFixture {
+        @Bean
+        @Order(0)
+        SecurityFilterChain frameworkOnlySecurityFilterChain(HttpSecurity http) throws Exception {
+            return http.securityMatcher(request -> request.getDispatcherType() == DispatcherType.REQUEST
+                            && List.of("/unmapped/" + SENSITIVE, "/actuator/env", "/actuator/health",
+                                    "/error", "/fixture-servlet-error").contains(request.getServletPath()))
+                    .csrf(AbstractHttpConfigurer::disable)
+                    .authorizeHttpRequests(requests -> requests.anyRequest().permitAll())
+                    .build();
+        }
+
         @Bean
         FilterRegistrationBean<Filter> servletErrorFilter() {
             FilterRegistrationBean<Filter> registration = new FilterRegistrationBean<>();

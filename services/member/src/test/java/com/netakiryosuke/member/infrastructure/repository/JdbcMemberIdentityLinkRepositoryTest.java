@@ -42,6 +42,28 @@ class JdbcMemberIdentityLinkRepositoryTest {
     }
 
     @Test
+    @DisplayName("会員IDから唯一の認証対応を復元する")
+    void findByMemberId() {
+        // Given
+        Mockito.when(memberIdentityLinkDao.selectByMemberId(link.memberId())).thenReturn(Optional.of(link));
+        // When
+        Optional<MemberIdentityLink> result = memberIdentityLinkRepository.findByMemberId(link.memberId());
+        // Then
+        Assertions.assertThat(result).contains(link);
+    }
+
+    @Test
+    @DisplayName("会員IDに認証対応がなければ推測せず空で返す")
+    void absentByMemberId() {
+        // Given
+        Mockito.when(memberIdentityLinkDao.selectByMemberId(link.memberId())).thenReturn(Optional.empty());
+        // When
+        Optional<MemberIdentityLink> result = memberIdentityLinkRepository.findByMemberId(link.memberId());
+        // Then
+        Assertions.assertThat(result).isEmpty();
+    }
+
+    @Test
     @DisplayName("紐付け集約をDAOに記録する")
     void save() {
         // Given

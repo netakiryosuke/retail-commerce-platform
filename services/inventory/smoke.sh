@@ -121,11 +121,12 @@ check_database() {
     WHERE ((version = '1' AND script = 'V1__create_service_schema.sql')
         OR (version = '2' AND script = 'V2__create_inventory_balance_tables.sql')
         OR (version = '3' AND script = 'V3__create_inventory_reservation_tables.sql')
-        OR (version = '4' AND script = 'V4__create_inventory_shipment_tables.sql'))
+        OR (version = '4' AND script = 'V4__create_inventory_shipment_tables.sql')
+        OR (version = '5' AND script = 'V5__create_inventory_reservation_operation_tables.sql'))
       AND success AND installed_by = current_user
       AND current_database() = 'inventory' AND current_schema() = 'inventory'
       AND NOT (SELECT rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls FROM pg_roles WHERE rolname = current_user)
-  " | grep -qx 4
+  " | grep -qx 5
 }
 check_database
 verify_project_ownership
@@ -165,19 +166,22 @@ SELECT current_database() = 'inventory' AND current_user = 'inventory_app'
     AND inet_server_addr() = CAST(:'fixture_address' AS inet) AND inet_server_port() = 5432
     AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname = current_user
         AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls))
-    AND (SELECT COUNT(*) FROM public.flyway_schema_history) = 4
+    AND (SELECT COUNT(*) FROM public.flyway_schema_history) = 5
     AND (SELECT COUNT(*) FROM public.flyway_schema_history WHERE success AND installed_by = current_user
         AND ((version = '1' AND script = 'V1__create_service_schema.sql')
             OR (version = '2' AND script = 'V2__create_inventory_balance_tables.sql')
             OR (version = '3' AND script = 'V3__create_inventory_reservation_tables.sql')
-            OR (version = '4' AND script = 'V4__create_inventory_shipment_tables.sql'))) = 4
+            OR (version = '4' AND script = 'V4__create_inventory_shipment_tables.sql')
+            OR (version = '5' AND script = 'V5__create_inventory_reservation_operation_tables.sql'))) = 5
     AND to_regclass('inventory.inventory_ci_fixture_guard') IS NULL
     AND NOT EXISTS (SELECT 1 FROM inventory.inventory_balances)
     AND NOT EXISTS (SELECT 1 FROM inventory.inventory_adjustments)
     AND NOT EXISTS (SELECT 1 FROM inventory.inventory_reservations)
     AND NOT EXISTS (SELECT 1 FROM inventory.inventory_reservation_lines)
     AND NOT EXISTS (SELECT 1 FROM inventory.inventory_shipments)
-    AND NOT EXISTS (SELECT 1 FROM inventory.inventory_shipment_lines) AS fixture_verified
+    AND NOT EXISTS (SELECT 1 FROM inventory.inventory_shipment_lines)
+    AND NOT EXISTS (SELECT 1 FROM inventory.inventory_reservation_extensions)
+    AND NOT EXISTS (SELECT 1 FROM inventory.inventory_operations) AS fixture_verified
 \gset
 \if :fixture_verified
 CREATE TABLE inventory.inventory_ci_fixture_guard (
@@ -195,6 +199,8 @@ echo '在庫予約と明細の実DB制約を検証する'
 fixture_psql < src/test/resources/sql/inventory_reservation_constraints.sql
 echo '在庫出荷と明細の実DB制約を検証する'
 fixture_psql < src/test/resources/sql/inventory_shipment_constraints.sql
+echo '在庫予約延長と永続操作記録の実DB制約を検証する'
+fixture_psql < src/test/resources/sql/inventory_reservation_operation_constraints.sql
 
 # Linux CI runnerから限定のCompose IPv4へ接続する。DBのホスト公開は行わない。
 if [[ "${GITHUB_ACTIONS:-}" == true ]]; then

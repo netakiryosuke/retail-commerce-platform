@@ -61,7 +61,7 @@ class JdbcPointTransactionRepositoryIntegrationTest {
             Assertions.assertThat(repository.findById(UUID.randomUUID())).isEmpty();
             UUID otherMemberId = UUID.randomUUID();
             fixture.mutationRepository.save(record(PointAccount.empty(otherMemberId).earn(200, expired), expired,
-                    List.of(UUID.randomUUID())));
+                    List.of(UUID.fromString("0195f8ab-1234-7000-8000-000000000034"))));
             Page<PointTransaction> all = repository.findByMemberIdAndOccurredAtAndKind(memberId,
                     null, null, null, PageRequest.of(0, 2));
             Assertions.assertThat(all.getContent()).extracting(PointTransaction::id).containsExactly(last, first);

@@ -55,7 +55,7 @@ class JdbcPointTransactionRepositoryTest {
         UUID memberId = UUID.randomUUID();
         Instant from = Instant.parse("2027-01-01T00:00:00.000000001Z");
         Instant to = Instant.parse("2027-01-01T00:00:01.000000001Z");
-        var row = new PointTransactionDao.PointTransactionRow(id, memberId, "EARN",
+        PointTransactionDao.PointTransactionRow row = new PointTransactionDao.PointTransactionRow(id, memberId, "EARN",
                 100, 0, 100, 0, 100, 0, 1L, OffsetDateTime.parse("2027-01-01T00:00:00.5Z"),
                 id, 1, "actor", "earn");
         Mockito.when(pointTransactionDao.selectByMemberIdAndOccurredAtAndKind(memberId,

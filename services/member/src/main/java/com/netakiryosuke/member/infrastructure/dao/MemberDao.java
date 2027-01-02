@@ -64,6 +64,7 @@ public class MemberDao {
                     .param("name", full.profile().name()).param("kana", full.profile().kana())
                     .param("birthDate", full.profile().birthDate()).param("phone", full.profile().phone())
                     .param("address", full.profile().address()).param("gender", full.profile().gender());
+            case Member.Withdrawn withdrawn -> throw new IllegalStateException("退会保存は未配備です");
         };
         int rows = insert.param("id", member.id()).param("code", member.code()).update();
         if (rows == 0) {
@@ -107,6 +108,7 @@ public class MemberDao {
                     .param("address", full.profile().address())
                     .param("gender", full.profile().gender())
                     .param("birthDate", full.profile().birthDate());
+            case Member.Withdrawn withdrawn -> throw new IllegalStateException("退会保存は未配備です");
         };
         int rows = statement
                 .param("id", member.id())

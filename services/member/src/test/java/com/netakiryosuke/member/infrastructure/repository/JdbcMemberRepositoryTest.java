@@ -128,4 +128,31 @@ class JdbcMemberRepositoryTest {
         Mockito.verifyNoInteractions(memberDao, consentDao);
     }
 
+
+    @Test
+    @DisplayName("退会永続化未配備では新しい退会Domainの保存をDAO呼び出し前に拒否する")
+    void rejectWithdrawnSave() {
+        // Given
+        Member.Withdrawn withdrawn = new Member.Provisional(id, code, 1, consent).withdraw(1, Instant.EPOCH);
+
+        // When
+        // Then
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> memberRepository.save(withdrawn));
+        Mockito.verifyNoInteractions(memberDao, consentDao);
+    }
+
+    @Test
+    @DisplayName("退会日時を保持できない旧DB行を他の状態へ読み替えず復元を拒否する")
+    void rejectWithdrawnRestorationBeforeMigration() {
+        // Given
+        Mockito.when(memberDao.selectById(id)).thenReturn(Optional.of(
+                new MemberDao.MemberRow(id, code, 1, "WITHDRAWN", null, null, null, null, null, null)));
+        Mockito.when(consentDao.selectByMemberId(id)).thenReturn(Optional.of(consent));
+
+        // When
+        // Then
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> memberRepository.findById(id));
+        Mockito.verify(memberDao).selectById(id);
+    }
+
 }

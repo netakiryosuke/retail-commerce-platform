@@ -131,4 +131,18 @@ class MemberDaoTest {
         Mockito.verify(statement).param("code", provisional.code());
         Mockito.verify(jdbcClient).sql(Mockito.contains("status = 'PROVISIONAL' AND version = :expected"));
     }
+
+    @Test
+    @DisplayName("旧スキーマ対応DAOで退会済み会員のSQLを組み立てない")
+    void rejectWithdrawnWrites() {
+        // Given
+        Member.Withdrawn withdrawn = provisional.withdraw(0, Instant.EPOCH);
+
+        // When
+        // Then
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> memberDao.insert(withdrawn));
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> memberDao.update(withdrawn));
+        Mockito.verifyNoInteractions(jdbcClient);
+    }
+
 }

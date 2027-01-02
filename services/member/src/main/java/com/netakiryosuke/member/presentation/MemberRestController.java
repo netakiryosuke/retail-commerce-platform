@@ -10,6 +10,7 @@ import java.util.regex.Pattern;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -39,6 +40,7 @@ public class MemberRestController {
                     "PROVISIONAL", provisional.version(), false, null, provisional.registrationConsent(), verifiedEmail);
             case Member.Full full -> new MemberResponse(full.id(), full.code(), "FULL", full.version(),
                     false, full.profile(), full.registrationConsent(), verifiedEmail);
+            case Member.Withdrawn withdrawn -> throw new AccessDeniedException("退会済みの会員は利用できません");
         };
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .eTag("\"" + member.version() + "\"")

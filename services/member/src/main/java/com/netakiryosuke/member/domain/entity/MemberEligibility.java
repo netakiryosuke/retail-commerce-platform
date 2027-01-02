@@ -35,6 +35,7 @@ public record MemberEligibility(
             case Member.Provisional provisional ->
                     new MemberEligibility(provisional.id(), true, true, false, provisional.version());
             case Member.Full full -> new MemberEligibility(full.id(), true, true, true, full.version());
+            case Member.Withdrawn withdrawn -> denied(withdrawn.id(), withdrawn.version());
         };
     }
 

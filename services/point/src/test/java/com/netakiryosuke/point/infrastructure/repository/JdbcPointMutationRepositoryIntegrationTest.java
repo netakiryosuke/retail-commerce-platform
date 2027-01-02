@@ -203,7 +203,7 @@ class JdbcPointMutationRepositoryIntegrationTest {
         });
         fixture.transactionTemplate.executeWithoutResult(status -> {
             fixture.jdbcClient.sql("""
-                    UPDATE point.point_operations SET kind = 'OrderAccepted'
+                    UPDATE point.point_operations SET kind = 'ReturnRefunded'
                     WHERE operation_key = :operationKey
                     """)
                     .param("operationKey", record.operationKey())
@@ -238,7 +238,7 @@ class JdbcPointMutationRepositoryIntegrationTest {
         });
         fixture.transactionTemplate.executeWithoutResult(status -> {
             fixture.jdbcClient.sql("""
-                    UPDATE point.point_operations SET completed_at = :completedAt
+                    UPDATE point.point_operations SET completed_at = :completedAt, operation_occurred_at = :completedAt
                     WHERE operation_key = :operationKey
                     """)
                     .param("completedAt", NOW.minusSeconds(1).atOffset(ZoneOffset.UTC))
@@ -497,7 +497,7 @@ class JdbcPointMutationRepositoryIntegrationTest {
         });
         fixture.transactionTemplate.executeWithoutResult(status -> {
             fixture.jdbcClient.sql("""
-                    UPDATE point.point_operations SET completed_at = :expired
+                    UPDATE point.point_operations SET completed_at = :expired, operation_occurred_at = :expired
                     WHERE operation_key = :operationKey
                     """).param("expired", expired.atOffset(ZoneOffset.UTC))
                     .param("operationKey", second.operationKey()).update();

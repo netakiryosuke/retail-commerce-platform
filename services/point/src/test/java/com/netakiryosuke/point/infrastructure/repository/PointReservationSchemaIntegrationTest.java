@@ -33,7 +33,7 @@ class PointReservationSchemaIntegrationTest {
                     orderId, 100, 70, 1, "HELD", 0);
             insertReservation(UUID.randomUUID(), memberId, key(), UUID.randomUUID(), UUID.randomUUID(),
                     orderId, 100, 0, 1, "RELEASED", 1);
-            insertTransaction(transactionId, memberId);
+            insertTransaction(transactionId, memberId, reservationId);
             insertPrincipalChange(transactionId, reservationId, 70, 70);
             Assertions.assertThat(fixture.jdbcClient.sql("""
                     SELECT protected_principal FROM point.point_reservations WHERE id = :id
@@ -135,7 +135,7 @@ class PointReservationSchemaIntegrationTest {
         rejectReservation(memberId, () -> {
             insertReservation(reservationId, memberId, key(), UUID.randomUUID(), UUID.randomUUID(),
                     null, 100, 70, 1, "HELD", 0);
-            insertTransaction(transactionId, memberId);
+            insertTransaction(transactionId, memberId, reservationId);
             invalidInsert.run();
         });
     }
@@ -171,15 +171,16 @@ class PointReservationSchemaIntegrationTest {
                 .param("epoch", epoch).param("state", state).param("version", version).update();
     }
 
-    private void insertTransaction(UUID transactionId, UUID memberId) {
+    private void insertTransaction(UUID transactionId, UUID memberId, UUID reservationId) {
         String operationKey = key();
         fixture.jdbcClient.sql("""
                 INSERT INTO point.point_operations
                     (operation_key, member_id, account_member_id, account_version_before, account_version_after,
-                     kind, input_hash, result_ref, completed_at)
-                VALUES (:operationKey, :memberId, :memberId, 0, 1, 'reserve', :inputHash, :resultRef, :completedAt)
+                     kind, input_hash, result_ref, completed_at, operation_occurred_at, target_reservation_id)
+                VALUES (:operationKey, :memberId, :memberId, 0, 1, 'reserve', :inputHash, :resultRef, :completedAt, :completedAt, :reservationId)
                 """).param("operationKey", operationKey).param("memberId", memberId).param("inputHash", "a".repeat(64))
-                .param("resultRef", transactionId.toString()).param("completedAt", NOW).update();
+                .param("resultRef", transactionId.toString()).param("completedAt", NOW)
+                .param("reservationId", reservationId).update();
         fixture.jdbcClient.sql("""
                 INSERT INTO point.point_transactions
                     (id, member_id, operation_key, sequence, kind, balance_delta, reserved_delta,

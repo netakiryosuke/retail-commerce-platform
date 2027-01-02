@@ -2592,6 +2592,18 @@
       "approvedAt": "2027-01-02T08:41:47Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/437#issuecomment-8302962581",
       "reason": "#264/#435 Nimbus/JWKS/claim解析失敗のトークン・実URL・内部情報を含み得るcauseを固定BadJwtExceptionに変換し非露出とする。#437承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.check-scope-change",
+      "file": "services/point/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/executions/migrations/configuration/files",
+      "fingerprint": "8d264d6a653107678ebb5eb5f5e5fcb0dc797107c3bd181d212571de40824713",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-02T10:54:29Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/466#issuecomment-8305192788",
+      "reason": "#86/#460/#465 承認済み前方V5 migration SQLを既存Harness検査対象へ1行追加。#466承認済み実測指紋のみ。"
     }
   ]
 }

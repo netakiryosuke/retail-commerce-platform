@@ -4,6 +4,7 @@ import com.netakiryosuke.productmaster.domain.entity.Brand;
 import com.netakiryosuke.productmaster.domain.repository.BrandRepository;
 import com.netakiryosuke.productmaster.domain.valueobject.MasterStatus;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.assertj.core.api.Assertions;
@@ -13,11 +14,33 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mockito;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 
 class BrandApplicationServiceTest {
     private final UUID brandId = UUID.fromString("0195f8ab-1234-7000-8000-000000000001");
     private final BrandRepository brandRepository = Mockito.mock(BrandRepository.class);
     private final BrandApplicationService service = new BrandApplicationService(brandRepository);
+
+    @Test
+    @DisplayName("ブランド条件とページをそのままRepositoryに渡しDomainのページを返す")
+    void searchesBrands() {
+        // Given
+        Brand brand = new Brand(brandId, "BR01", "ブランド名", MasterStatus.RETIRED, 3, Instant.EPOCH);
+        PageRequest pageable = PageRequest.of(1, 2);
+        Page<Brand> expected = new PageImpl<>(List.of(brand), pageable, 3);
+        Mockito.when(brandRepository.findByCodeAndNameContainingAndStatus(null, "ブランド", MasterStatus.RETIRED, pageable))
+                .thenReturn(expected);
+
+        // When
+        Page<Brand> result = service.search(null, "ブランド", MasterStatus.RETIRED, pageable);
+
+        // Then
+        Assertions.assertThat(result).isSameAs(expected);
+        Mockito.verify(brandRepository).findByCodeAndNameContainingAndStatus(null, "ブランド", MasterStatus.RETIRED, pageable);
+        Mockito.verifyNoMoreInteractions(brandRepository);
+    }
 
     @ParameterizedTest
     @EnumSource(MasterStatus.class)

@@ -4,6 +4,7 @@ import com.netakiryosuke.point.domain.shared.PointAmounts;
 import com.netakiryosuke.point.domain.validation.CodePointLength;
 import com.netakiryosuke.point.domain.validation.DomainValidator;
 import com.netakiryosuke.point.domain.valueobject.PointOperationKind;
+import com.netakiryosuke.point.domain.valueobject.PointReservationState;
 import com.netakiryosuke.point.domain.valueobject.PointTransactionKind;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -26,14 +27,12 @@ public record PointMutationRecord(
         String operationKey,
         @NotNull
         PointOperationKind kind,
-        @NotNull
         @CodePointLength(max = 200)
         String businessKey,
-        @NotNull
         UUID orderId,
         @Positive
         @Max(PointAmounts.MAX)
-        long orderSequence,
+        Long orderSequence,
         @NotNull
         @Pattern(regexp = "[0-9a-f]{64}")
         String inputHash,
@@ -52,7 +51,7 @@ public record PointMutationRecord(
         List<@NotNull UUID> transactionIds
 ) {
     public PointMutationRecord(PointMutation mutation, String operationKey, PointOperationKind kind, String businessKey,
-            UUID orderId, long orderSequence, String inputHash, String resultRef, String actorRef,
+            UUID orderId, Long orderSequence, String inputHash, String resultRef, String actorRef,
             String reason, Instant completedAt, List<UUID> transactionIds) {
         this.mutation = mutation;
         this.operationKey = operationKey;
@@ -67,18 +66,27 @@ public record PointMutationRecord(
         this.completedAt = completedAt;
         this.transactionIds = transactionIds == null ? null : Collections.unmodifiableList(new ArrayList<>(transactionIds));
         DomainValidator.validate(this);
-        validateAccountOnlyMovement();
+        validateMovement();
     }
 
-    private void validateAccountOnlyMovement() {
-        PointTransactionKind expected = kind == PointOperationKind.ORDER_SHIPPED ? PointTransactionKind.EARN : PointTransactionKind.REVOKE;
-        if (!mutation.before().reservations().isEmpty() || !mutation.account().reservations().isEmpty()
+    private void validateMovement() {
+        PointTransactionKind expected = switch (kind) {
+            case ORDER_SHIPPED -> PointTransactionKind.EARN;
+            case RETURN_REFUNDED -> PointTransactionKind.REVOKE;
+            case RESERVE -> PointTransactionKind.RESERVE;
+        };
+        boolean reservationOperation = kind == PointOperationKind.RESERVE;
+        if ((reservationOperation && (orderId != null || orderSequence != null))
+                || (!reservationOperation && (businessKey == null || orderId == null || orderSequence == null))
+                || mutation.before().reservations().stream().anyMatch(reservation ->
+                    reservation.state() != PointReservationState.HELD || reservation.orderId() != null)
+                || mutation.account().reservations().stream().anyMatch(reservation ->
+                    reservation.state() != PointReservationState.HELD || reservation.orderId() != null)
                 || mutation.ledger().isEmpty() || mutation.ledger().size() != transactionIds.size()
                 || new HashSet<>(transactionIds).size() != transactionIds.size()
                 || transactionIds.stream().anyMatch(id -> id.version() != 7 || id.variant() != 2)
-                || mutation.ledger().stream().noneMatch(delta -> delta.kind() == expected)
+                || mutation.ledger().getLast().kind() != expected
                 || mutation.ledger().stream().anyMatch(delta -> (delta.kind() != expected && delta.kind() != PointTransactionKind.EXPIRE)
-                    || !delta.principalChanges().isEmpty() || delta.reservedDelta() != 0 || delta.resultingReserved() != 0
                     || delta.occurredAt().isAfter(completedAt))) {
             throw new IllegalArgumentException("Unsupported account persistence movement");
         }

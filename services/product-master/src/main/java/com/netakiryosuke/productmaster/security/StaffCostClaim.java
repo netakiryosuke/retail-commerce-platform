@@ -27,7 +27,11 @@ enum StaffCostClaim {
                 && Objects.equals(claims.get("azp"), "admin")
                 && claims.get("sub") instanceof String subject && !subject.isBlank()
                 && List.of("product-api").equals(claims.get("aud"))
-                && claims.get("resource_access") instanceof Map<?, ?> resources
+                && matchesRole(claims);
+    }
+
+    boolean matchesRole(Map<String, Object> claims) {
+        return claims.get("resource_access") instanceof Map<?, ?> resources
                 && resources.get("product-api") instanceof Map<?, ?> product
                 && product.get("roles") instanceof List<?> roles
                 && roles.stream().allMatch(value -> value instanceof String name && !name.isBlank())

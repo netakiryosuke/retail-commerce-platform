@@ -65,7 +65,7 @@ export class PostgresSessionDatabase implements SessionDatabase {
       await connection.query("SELECT pg_advisory_xact_lock_shared(48130, 1)", []);
       const [gate] = await connection.query<GateRow>(
         `SELECT accepting, epoch::text, server_started_at = pg_postmaster_start_time() AS same_server
-          FROM auth_session_gate WHERE singleton`, []);
+          FROM auth_session_gates WHERE singleton`, []);
       this.#checkGate(gate);
       const result = await work(connection);
       await connection.query("COMMIT", []);

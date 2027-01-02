@@ -85,11 +85,11 @@ export class StaffPostgresSessionDatabase implements StaffSessionDatabase {
           AND NOT has_schema_privilege(current_user, 'public', 'CREATE')
           AND (SELECT count(*) = 3 AND bool_and(c.relkind = 'r' AND pg_get_userbyid(c.relowner) = 'member_admin_auth_owner' AND NOT pg_has_role(c.relowner, 'MEMBER')
               AND has_table_privilege(current_user, c.oid, 'SELECT')
-              AND has_table_privilege(current_user, c.oid, 'INSERT') = (c.relname <> 'auth_session_gate')
+              AND has_table_privilege(current_user, c.oid, 'INSERT') = (c.relname <> 'auth_session_gates')
               AND has_table_privilege(current_user, c.oid, 'UPDATE') = (c.relname = 'auth_sessions')
               AND NOT has_table_privilege(current_user, c.oid, 'DELETE,TRUNCATE,REFERENCES,TRIGGER'))
             FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-            WHERE n.nspname = 'public' AND c.relname IN ('auth_sessions', 'auth_logout_events', 'auth_session_gate'))
+            WHERE n.nspname = 'public' AND c.relname IN ('auth_sessions', 'auth_logout_events', 'auth_session_gates'))
           AS allowed FROM pg_roles r WHERE r.rolname = current_user`, [DATABASE, USER]);
       if (identity?.allowed !== true) throw this.#gate.failed();
       if (this.#fixture !== undefined) {
@@ -102,7 +102,7 @@ export class StaffPostgresSessionDatabase implements StaffSessionDatabase {
       await connection.query("SELECT pg_advisory_xact_lock_shared(48130, 1)", []);
       const [gate] = await connection.query<GateRow>(
         `SELECT accepting, epoch::text, server_started_at = pg_postmaster_start_time() AS same_server
-          FROM public.auth_session_gate WHERE singleton`, []);
+          FROM public.auth_session_gates WHERE singleton`, []);
       this.#gate.observe(gate);
       const result = await work(connection);
       await connection.query("COMMIT", []);

@@ -10,5 +10,5 @@ BEGIN
 END;
 $staff_database_guard$;
 SELECT pg_advisory_xact_lock(48130, 1);
-UPDATE auth_session_gate SET accepting = FALSE WHERE singleton;
+UPDATE auth_session_gates SET accepting = FALSE WHERE singleton;
 COMMIT;

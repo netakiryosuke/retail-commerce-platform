@@ -76,9 +76,10 @@ GRANT USAGE ON SCHEMA public TO member_admin_auth_app;
 \ir migrations/002_auth_logout_events.sql
 \ir migrations/003_auth_session_gate.sql
 \ir migrations/004_authentication_boundary.sql
+\ir migrations/005_session_hash_constraints.sql
 GRANT SELECT, INSERT, UPDATE ON auth_sessions TO member_admin_auth_app;
 GRANT SELECT, INSERT ON auth_logout_events TO member_admin_auth_app;
-GRANT SELECT ON auth_session_gate TO member_admin_auth_app;
+GRANT SELECT ON auth_session_gates TO member_admin_auth_app;
 -- 既存 DB では旧セッションを失効させるため、close.sql と recover.sql を使う。
 BEGIN;
 CREATE TABLE staff_test_fixture_guard (marker TEXT PRIMARY KEY);
@@ -99,7 +100,7 @@ REVOKE ALL ON FUNCTION public.staff_test_fixture_matches(TEXT,TEXT,INTEGER,BIGIN
 GRANT EXECUTE ON FUNCTION public.staff_test_fixture_matches(TEXT,TEXT,INTEGER,BIGINT,TEXT) TO member_admin_auth_app;
 SELECT (SELECT count(*) = 4 AND bool_and(pg_get_userbyid(c.relowner) = 'member_admin_auth_owner')
   FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-  WHERE n.nspname = 'public' AND c.relname IN ('auth_sessions', 'auth_logout_events', 'auth_session_gate', 'staff_test_fixture_guard'))
+  WHERE n.nspname = 'public' AND c.relname IN ('auth_sessions', 'auth_logout_events', 'auth_session_gates', 'staff_test_fixture_guard'))
   AND NOT has_database_privilege('member_admin_auth_app', current_database(), 'CREATE,TEMP')
   AND NOT has_schema_privilege('member_admin_auth_app', 'public', 'CREATE')
   AND NOT has_table_privilege('member_admin_auth_app', 'public.staff_test_fixture_guard', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
@@ -109,13 +110,13 @@ SELECT (SELECT count(*) = 4 AND bool_and(pg_get_userbyid(c.relowner) = 'member_a
   AND has_table_privilege('member_admin_auth_app', 'public.auth_logout_events', 'SELECT')
   AND has_table_privilege('member_admin_auth_app', 'public.auth_logout_events', 'INSERT')
   AND NOT has_table_privilege('member_admin_auth_app', 'public.auth_logout_events', 'UPDATE,DELETE,TRUNCATE')
-  AND has_table_privilege('member_admin_auth_app', 'public.auth_session_gate', 'SELECT')
-  AND NOT has_table_privilege('member_admin_auth_app', 'public.auth_session_gate', 'INSERT,UPDATE,DELETE,TRUNCATE')
+  AND has_table_privilege('member_admin_auth_app', 'public.auth_session_gates', 'SELECT')
+  AND NOT has_table_privilege('member_admin_auth_app', 'public.auth_session_gates', 'INSERT,UPDATE,DELETE,TRUNCATE')
   AS fixture_acl \gset
 \if :fixture_acl
 \else
   \echo 'Staff fixture ownership or ACL mismatch'
   \quit 1
 \endif
-UPDATE auth_session_gate SET accepting = TRUE WHERE singleton;
+UPDATE auth_session_gates SET accepting = TRUE WHERE singleton;
 COMMIT;

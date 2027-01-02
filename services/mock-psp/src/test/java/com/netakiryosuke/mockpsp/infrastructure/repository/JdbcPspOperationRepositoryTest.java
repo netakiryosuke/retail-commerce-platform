@@ -61,7 +61,8 @@ class JdbcPspOperationRepositoryTest {
         Mockito.when(statement.update()).thenReturn(0);
         // When・Then
         Assertions.assertThatThrownBy(() -> repository.save(operation)).isInstanceOf(IllegalStateException.class);
-        Mockito.verify(jdbcClient).sql(Mockito.contains("authorization_row.merchant_id = :merchantId"));
+        Mockito.verify(jdbcClient).sql(Mockito.argThat(sql -> sql.contains("authorization_row.merchant_id = :merchantId")
+                && sql.contains("ON CONFLICT DO NOTHING")));
         Mockito.verify(statement).param("merchantId", operation.merchantId());
         Mockito.verify(statement).param("operation", operation.operation().name());
         Mockito.verify(statement).param("resultReference", operation.resultId().toString());

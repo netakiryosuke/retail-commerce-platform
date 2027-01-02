@@ -1,11 +1,14 @@
 package com.netakiryosuke.mockpsp.configuration;
 
 import com.netakiryosuke.mockpsp.application.exception.CaptureNotFoundException;
+import com.netakiryosuke.mockpsp.application.port.CaptureIdGenerator;
+import com.netakiryosuke.mockpsp.application.port.PspOperationDigester;
 import com.netakiryosuke.mockpsp.application.service.AuthorizationApplicationService;
 import com.netakiryosuke.mockpsp.domain.entity.Authorization;
 import com.netakiryosuke.mockpsp.domain.entity.AuthorizationVoid;
 import com.netakiryosuke.mockpsp.domain.entity.Capture;
 import com.netakiryosuke.mockpsp.domain.repository.AuthorizationRepository;
+import com.netakiryosuke.mockpsp.domain.repository.PspOperationRepository;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationDecision;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationId;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationState;
@@ -31,6 +34,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Mockito;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -533,8 +537,10 @@ class AuthorizationMethodSecurityTest {
         }
 
         @Bean
-        AuthorizationApplicationService service(AuthorizationRepository repository) {
-            return new AuthorizationApplicationService(repository, Clock.fixed(NOW, ZoneOffset.UTC));
+        AuthorizationApplicationService service(AuthorizationRepository repository,
+                ObjectProvider<PspOperationDigester> digester, ObjectProvider<CaptureIdGenerator> generator) {
+            return new AuthorizationApplicationService(repository, Clock.fixed(NOW, ZoneOffset.UTC),
+                    Mockito.mock(PspOperationRepository.class), digester, generator);
         }
     }
 }

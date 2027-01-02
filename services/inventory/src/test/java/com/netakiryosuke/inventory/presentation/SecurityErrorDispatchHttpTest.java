@@ -71,8 +71,8 @@ class SecurityErrorDispatchHttpTest {
         Assertions.assertThat(healthy.statusCode()).isEqualTo(200);
         assertProblem(denied, 401, "Unauthorized", "UNAUTHORIZED", "Authentication is required.");
         Assertions.assertThat(denied.headers().firstValue("WWW-Authenticate")).contains("Bearer");
-        Assertions.assertThat(probe.faultCalls.get()).hasValue(1);
-        Assertions.assertThat(probe.errorDispatchCalls.get()).hasValue(1);
+        Assertions.assertThat(probe.faultCalls.get()).isEqualTo(1);
+        Assertions.assertThat(probe.errorDispatchCalls.get()).isEqualTo(1);
         Assertions.assertThat(probe.originatingStatus.get()).isEqualTo(503);
         Assertions.assertThat(failed.statusCode())
                 .as("本番認可後に発生した元の503をERROR dispatchでも維持する").isEqualTo(503);

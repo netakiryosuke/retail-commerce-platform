@@ -192,11 +192,59 @@ public record PointAccount(
 
     public PointMutation expire(Instant now) {
         PointValidityPeriod period = currentPeriod();
-        if (period == null || period.closedAt() != null || !period.isExpiredAt(now)) {
+        if (state == PointAccountState.CLOSED || period == null || period.closedAt() != null || !period.isExpiredAt(now)) {
             return new PointMutation(this, this, List.of());
         }
         PointAccount after = updated(0, realizedDebt, replacePeriod(period.close(now)), reservations, currentEpoch);
         return change(after, PointTransactionKind.EXPIRE, period.epoch(), now);
+    }
+
+    public PointMutation prepareClosure(Instant now) {
+        requireActive();
+        if (reserved != 0) {
+            throw new IllegalStateException("Point account has held reservations");
+        }
+        PointMutation expiration = expireClosure(now);
+        PointAccount before = expiration.account();
+        PointAccount after = before.withClosureState(PointAccountState.PREPARED, before.availablePrincipal, before.realizedDebt);
+        return append(expiration, new PointMutation(before, after, List.of()));
+    }
+
+    public PointMutation abortClosure(Instant now) {
+        requirePrepared();
+        PointMutation expiration = expireClosure(now);
+        PointAccount before = expiration.account();
+        PointAccount after = before.withClosureState(PointAccountState.ACTIVE, before.availablePrincipal, before.realizedDebt);
+        return append(expiration, new PointMutation(before, after, List.of()));
+    }
+
+    public PointMutation commitClosure(Instant now) {
+        requirePrepared();
+        PointMutation expiration = expireClosure(now);
+        PointAccount before = expiration.account();
+        PointAccount after = before.withClosureState(PointAccountState.CLOSED, 0, 0);
+        return append(expiration, before.change(after, PointTransactionKind.WITHDRAW_SETTLE, before.currentEpoch, now));
+    }
+
+    private PointMutation expireClosure(Instant now) {
+        PointValidityPeriod period = currentPeriod();
+        if (now == null || (period != null && (now.isBefore(period.openedAt())
+                || PointValidityPeriod.businessDate(now).isBefore(period.lastEarnedOn())
+                || (period.closedAt() != null && now.isBefore(period.closedAt()))))) {
+            throw new IllegalArgumentException("Invalid point account closure time");
+        }
+        return expire(now);
+    }
+
+    private void requirePrepared() {
+        if (state != PointAccountState.PREPARED) {
+            throw new IllegalStateException("Point account closure is not prepared");
+        }
+    }
+
+    private PointAccount withClosureState(PointAccountState nextState, long principal, long debt) {
+        return new PointAccount(memberId, calculateBalance(principal, debt, reservations), principal, debt,
+                reserved, nextState, Math.incrementExact(version), currentEpoch, validityPeriods, reservations);
     }
 
     public PointMutation earn(long points, Instant now) {

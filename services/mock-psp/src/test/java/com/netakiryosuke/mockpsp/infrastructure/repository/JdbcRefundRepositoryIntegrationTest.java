@@ -192,6 +192,41 @@ class JdbcRefundRepositoryIntegrationTest {
         }
     }
 
+    @Test
+    @DisplayName("元captureを商店境界内でロックし部分返金を追記して復元する")
+    void locksAndStoresRefunds() {
+        // Given
+        CaptureId captureId = seedCapture(MERCHANT, OperationState.SUCCEEDED, true);
+        CaptureId pending = seedCapture(MERCHANT, OperationState.PENDING, true);
+        CaptureId withoutEvidence = seedCapture(MERCHANT, OperationState.SUCCEEDED, false);
+        Refund refund = new Refund(new RefundId(UUID.randomUUID()), captureId, MERCHANT,
+                new MerchantRefundReference(UUID.randomUUID()), AMOUNT, OperationState.PENDING,
+                new OperationDecision(OperationOutcome.SUCCEEDED, NOW.plusSeconds(1), null));
+        // When・Then
+        Assertions.assertThat(refundRepository.lockCaptureForRefund(OTHER_MERCHANT, captureId)).isFalse();
+        Assertions.assertThat(refundRepository.lockCaptureForRefund(MERCHANT, pending)).isFalse();
+        Assertions.assertThat(refundRepository.lockCaptureForRefund(MERCHANT, withoutEvidence)).isFalse();
+        Assertions.assertThat(refundRepository.lockCaptureForRefund(MERCHANT, captureId)).isTrue();
+        Assertions.assertThat(refundRepository.save(refund)).isEqualTo(refund);
+        Assertions.assertThat(refundRepository.findAllByMerchantIdAndCaptureId(MERCHANT, captureId)).containsExactly(refund);
+        Assertions.assertThat(refundRepository.findByMerchantIdAndId(MERCHANT, refund.id())).contains(refund);
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> refundRepository.save(refund));
+        Assertions.assertThatIllegalStateException().isThrownBy(
+                () -> refundRepository.findAllByMerchantIdAndCaptureId(OTHER_MERCHANT, captureId));
+    }
+
+    @Test
+    @DisplayName("履歴の不整合を無視して返金枠を過大評価しない")
+    void rejectsForeignHistoryForLockedCapture() {
+        // Given
+        CaptureId captureId = seedCapture(MERCHANT, OperationState.SUCCEEDED, true);
+        seedRefund(captureId, OTHER_MERCHANT, new MerchantRefundReference(UUID.randomUUID()), AMOUNT,
+                OperationState.PENDING, new OperationDecision(OperationOutcome.SUCCEEDED, NOW.plusSeconds(1), null));
+        // When・Then
+        Assertions.assertThatIllegalStateException().isThrownBy(
+                () -> refundRepository.findAllByMerchantIdAndCaptureId(MERCHANT, captureId));
+    }
+
     private CaptureId seedCapture(String merchantId, OperationState state, boolean includeCaptureOperation) {
         UUID customerId = UUID.randomUUID();
         UUID methodId = UUID.randomUUID();

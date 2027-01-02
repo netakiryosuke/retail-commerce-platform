@@ -111,6 +111,25 @@ class EcPriceDomainServiceTest {
                 ecPriceDomainService.validatePeriods(ecProductId, skuId, Arrays.asList(original, null)));
     }
 
+    @Test
+    @DisplayName("有効版の開始境界を選び、空白期間と価格未登録時に失敗する")
+    void resolvesOnlyEffectiveVersion() {
+        // Given
+        EcPrice first = price(FROM, BOUNDARY);
+        EcPrice another = price(LATER, null);
+        List<EcPrice> prices = List.of(another, first);
+
+        // When・Then
+        Assertions.assertThat(ecPriceDomainService.resolveEffectivePrice(ecProductId, skuId, FROM, prices))
+                .isEqualTo(first);
+        Assertions.assertThat(ecPriceDomainService.resolveEffectivePrice(ecProductId, skuId, LATER, prices))
+                .isEqualTo(another);
+        Assertions.assertThatIllegalStateException().isThrownBy(() ->
+                ecPriceDomainService.resolveEffectivePrice(ecProductId, skuId, BOUNDARY, prices));
+        Assertions.assertThatIllegalStateException().isThrownBy(() ->
+                ecPriceDomainService.resolveEffectivePrice(ecProductId, skuId, FROM, List.of()));
+    }
+
     private EcPrice price(Instant effectiveFrom, Instant effectiveTo) {
         return new EcPrice(UUID.randomUUID(), ecProductId, skuId, 100, PriceType.INCLUSIVE,
                 effectiveFrom, effectiveTo, 0);

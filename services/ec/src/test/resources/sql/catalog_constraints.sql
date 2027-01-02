@@ -1,0 +1,89 @@
+BEGIN;
+
+INSERT INTO ec.ec_products (id, master_product_id, title, description, status, version)
+VALUES ('018f0000-0000-7000-8000-000000000011', '018f0000-0000-7000-8000-000000000012', '商品', '説明', 'DRAFT', 0),
+       ('018f0000-0000-7000-8000-000000000021', '018f0000-0000-7000-8000-000000000022', '別商品', '説明', 'DRAFT', 0);
+
+INSERT INTO ec.ec_skus (ec_product_id, sku_id, sell_enabled, point_earn_allowed, point_redeem_allowed, state, version)
+VALUES ('018f0000-0000-7000-8000-000000000011', '018f0000-0000-7000-8000-000000000013', true, true, true, 'ACTIVE', 0),
+       ('018f0000-0000-7000-8000-000000000021', '018f0000-0000-7000-8000-000000000023', true, true, true, 'ACTIVE', 0);
+
+UPDATE ec.ec_products SET status = 'PUBLISHED', representative_sku_id = '018f0000-0000-7000-8000-000000000013'
+WHERE id = '018f0000-0000-7000-8000-000000000011';
+
+INSERT INTO ec.ec_prices (price_id, ec_product_id, sku_id, amount, price_type, effective_from, effective_to, version)
+VALUES ('018f0000-0000-7000-8000-000000000014', '018f0000-0000-7000-8000-000000000011',
+        '018f0000-0000-7000-8000-000000000013', 100, 'INCLUSIVE', '2027-01-01 00:00:00+00', '2027-04-01 00:00:00+09', 0),
+       ('018f0000-0000-7000-8000-000000000015', '018f0000-0000-7000-8000-000000000011',
+        '018f0000-0000-7000-8000-000000000013', 0, 'EXCLUSIVE', '2027-03-31 15:00:00+00', NULL, 0),
+       ('018f0000-0000-7000-8000-000000000024', '018f0000-0000-7000-8000-000000000021',
+        '018f0000-0000-7000-8000-000000000023', 9007199254740991, 'EXCLUSIVE', '2027-03-31 15:00:00+00', NULL, 0);
+
+INSERT INTO ec.ec_categories (id, code, name, display_order, state, version)
+VALUES ('018f0000-0000-7000-8000-000000000031', 'SALE', 'セール', 0, 'ACTIVE', 0);
+INSERT INTO ec.ec_category_links VALUES ('018f0000-0000-7000-8000-000000000011', '018f0000-0000-7000-8000-000000000031');
+
+INSERT INTO ec.catalog_images (id, object_key, mime_type, size_bytes, sha256, state, created_at)
+VALUES ('018f0000-0000-7000-8000-000000000041', 'catalog/a', 'image/png', 100, repeat('a', 64), 'READY', '2027-01-01 00:00:00+00'),
+       ('018f0000-0000-7000-8000-000000000042', 'catalog/b', 'image/png', 100, repeat('b', 64), 'READY', '2027-01-01 00:00:00+00'),
+       ('018f0000-0000-7000-8000-000000000043', 'catalog/c', 'image/png', 100, repeat('c', 64), 'READY', '2027-01-01 00:00:00+00');
+
+INSERT INTO ec.ec_image_links VALUES
+    ('018f0000-0000-7000-8000-000000000011', '018f0000-0000-7000-8000-000000000041', 0, NULL),
+    ('018f0000-0000-7000-8000-000000000011', '018f0000-0000-7000-8000-000000000042', 0, '018f0000-0000-7000-8000-000000000013');
+
+DO $fixture$
+BEGIN
+    BEGIN
+        UPDATE ec.ec_products SET representative_sku_id = '018f0000-0000-7000-8000-000000000023'
+        WHERE id = '018f0000-0000-7000-8000-000000000011';
+        RAISE EXCEPTION '別商品SKU参照が許容された';
+    EXCEPTION WHEN foreign_key_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE ec.ec_products SET representative_sku_id = NULL WHERE id = '018f0000-0000-7000-8000-000000000011';
+        RAISE EXCEPTION '公開代表SKUなしが許容された';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    BEGIN
+        INSERT INTO ec.ec_skus VALUES ('018f0000-0000-7000-8000-000000000021', '018f0000-0000-7000-8000-000000000013',
+            true, true, true, 'ACTIVE', 0);
+        RAISE EXCEPTION 'SKU重複掲載が許容された';
+    EXCEPTION WHEN unique_violation THEN NULL;
+    END;
+    BEGIN
+        INSERT INTO ec.ec_prices VALUES ('018f0000-0000-7000-8000-000000000016',
+            '018f0000-0000-7000-8000-000000000011', '018f0000-0000-7000-8000-000000000013', 300,
+            'INCLUSIVE', '2027-04-02 00:00:00+09', NULL, 0);
+        RAISE EXCEPTION '価格重複が許容された';
+    EXCEPTION WHEN exclusion_violation THEN NULL;
+    END;
+    BEGIN
+        INSERT INTO ec.ec_prices VALUES ('018f0000-0000-7000-8000-000000000016',
+            '018f0000-0000-7000-8000-000000000011', '018f0000-0000-7000-8000-000000000023', 300,
+            'INCLUSIVE', '2026-12-01 00:00:00+09', '2026-12-02 00:00:00+09', 0);
+        RAISE EXCEPTION '別商品価格が許容された';
+    EXCEPTION WHEN foreign_key_violation THEN NULL;
+    END;
+    BEGIN
+        INSERT INTO ec.ec_image_links VALUES ('018f0000-0000-7000-8000-000000000011',
+            '018f0000-0000-7000-8000-000000000043', 0, NULL);
+        RAISE EXCEPTION '商品画像の位置重複が許容された';
+    EXCEPTION WHEN unique_violation THEN NULL;
+    END;
+    BEGIN
+        INSERT INTO ec.ec_image_links VALUES ('018f0000-0000-7000-8000-000000000011',
+            '018f0000-0000-7000-8000-000000000043', 0, '018f0000-0000-7000-8000-000000000013');
+        RAISE EXCEPTION 'SKU画像の位置重複が許容された';
+    EXCEPTION WHEN unique_violation THEN NULL;
+    END;
+    BEGIN
+        INSERT INTO ec.ec_image_links VALUES ('018f0000-0000-7000-8000-000000000011',
+            '018f0000-0000-7000-8000-000000000043', 1, '018f0000-0000-7000-8000-000000000023');
+        RAISE EXCEPTION '別商品のSKU画像が許容された';
+    EXCEPTION WHEN foreign_key_violation THEN NULL;
+    END;
+END
+$fixture$;
+
+ROLLBACK;

@@ -1,6 +1,7 @@
 package com.netakiryosuke.ec.domain.service;
 
 import com.netakiryosuke.ec.domain.entity.EcPrice;
+import java.time.Instant;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -36,5 +37,17 @@ public final class EcPriceDomainService {
                 throw new IllegalArgumentException("EC価格版の適用期間が重複しています");
             }
         }
+    }
+
+    public EcPrice resolveEffectivePrice(UUID ecProductId, UUID skuId, Instant effectiveAt, List<EcPrice> prices) {
+        Objects.requireNonNull(effectiveAt);
+        validatePeriods(ecProductId, skuId, prices);
+        List<EcPrice> effectivePrices = prices.stream()
+                .filter(ecPrice -> ecPrice.isEffectiveAt(effectiveAt))
+                .toList();
+        if (effectivePrices.size() != 1) {
+            throw new IllegalStateException("適用可能なEC価格版がありません");
+        }
+        return effectivePrices.getFirst();
     }
 }

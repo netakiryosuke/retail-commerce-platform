@@ -8,24 +8,16 @@ import com.netakiryosuke.mockpsp.domain.valueobject.PspOperationType;
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.security.GeneralSecurityException;
-import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.Objects;
 import java.util.UUID;
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 
 public final class HmacPspOperationDigester implements PspOperationDigester {
-    private static final String ALGORITHM = "HmacSHA256";
     private static final String FORMAT = "psp-operation/v1";
-    private final SecretKeySpec secretKey;
+    private final PspOperationKey operationKey;
 
     public HmacPspOperationDigester(byte[] secret) {
-        if (secret == null || secret.length != 32) {
-            throw new IllegalArgumentException("Invalid PSP operation digest key");
-        }
-        this.secretKey = new SecretKeySpec(secret, ALGORITHM);
+        this.operationKey = new PspOperationKey(secret);
     }
 
     @Override
@@ -78,15 +70,7 @@ public final class HmacPspOperationDigester implements PspOperationDigester {
     }
 
     private OperationDigest digest(byte[] input) {
-        try {
-            Mac mac = Mac.getInstance(ALGORITHM);
-            mac.init(secretKey);
-            return new OperationDigest(HexFormat.of().formatHex(mac.doFinal(input)));
-        } catch (GeneralSecurityException exception) {
-            throw new IllegalStateException("PSP operation digest unavailable");
-        } finally {
-            Arrays.fill(input, (byte) 0);
-        }
+        return new OperationDigest(HexFormat.of().formatHex(operationKey.digest(input)));
     }
 
     @Override

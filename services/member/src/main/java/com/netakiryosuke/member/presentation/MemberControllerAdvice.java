@@ -24,29 +24,29 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 
 @RestControllerAdvice
 @ConditionalOnProperty(prefix = "member.security.customer", name = "issuer")
-class MemberControllerAdvice extends ResponseEntityExceptionHandler {
+public class MemberControllerAdvice extends ResponseEntityExceptionHandler {
     @ExceptionHandler(MemberNotFoundException.class)
-    ResponseEntity<ProblemDetail> notFound() {
+    public ResponseEntity<ProblemDetail> notFound() {
         return error(HttpStatus.NOT_FOUND);
     }
 
     @ExceptionHandler(AccessDeniedException.class)
-    ResponseEntity<ProblemDetail> forbidden() {
+    public ResponseEntity<ProblemDetail> forbidden() {
         return error(HttpStatus.FORBIDDEN);
     }
 
     @ExceptionHandler({IdentityUnavailableException.class, DataAccessException.class})
-    ResponseEntity<ProblemDetail> unavailable() {
+    public ResponseEntity<ProblemDetail> unavailable() {
         return error(HttpStatus.SERVICE_UNAVAILABLE);
     }
 
     @ExceptionHandler(MemberRestController.InvalidMemberIdException.class)
-    ResponseEntity<ProblemDetail> invalidInput() {
+    public ResponseEntity<ProblemDetail> invalidInput() {
         return error(HttpStatus.UNPROCESSABLE_CONTENT);
     }
 
     @ExceptionHandler(Exception.class)
-    ResponseEntity<ProblemDetail> unexpected() {
+    public ResponseEntity<ProblemDetail> unexpected() {
         return error(HttpStatus.INTERNAL_SERVER_ERROR);
     }
 

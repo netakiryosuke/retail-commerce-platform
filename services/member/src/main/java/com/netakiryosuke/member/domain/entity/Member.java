@@ -6,6 +6,7 @@ import com.netakiryosuke.member.domain.valueobject.Profile;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
+import java.util.Objects;
 import java.util.UUID;
 
 public sealed interface Member {
@@ -34,7 +35,7 @@ public sealed interface Member {
         }
         Consent currentConsent = registrationConsent();
         Consent replacementConsent = replacement.registrationConsent();
-        if (!currentConsent.termsVersion().equals(replacementConsent.termsVersion())
+        if (!Objects.equals(currentConsent.termsVersion(), replacementConsent.termsVersion())
                 || !currentConsent.acceptedAt().equals(replacementConsent.acceptedAt())) {
             throw new IllegalArgumentException("初回規約同意は変更できません");
         }

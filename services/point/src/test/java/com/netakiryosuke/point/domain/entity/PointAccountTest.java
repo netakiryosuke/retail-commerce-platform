@@ -25,6 +25,137 @@ class PointAccountTest {
     private static final Instant EXPIRED = Instant.parse("2028-01-01T15:00:00Z");
 
     @Test
+    @DisplayName("退会準備は残高を保ったまま利用を停止し、取消で同一口座の利用が戻る")
+    void preparesAndAbortsClosure() {
+        // Given
+        PointAccount account = PointAccount.empty(MEMBER_ID).earn(100, NOW).account();
+
+        // When
+        PointMutation prepared = account.prepareClosure(NOW);
+        PointMutation aborted = prepared.account().abortClosure(NOW.plusSeconds(1));
+
+        // Then
+        Assertions.assertThat(prepared.account().state()).isEqualTo(PointAccountState.PREPARED);
+        Assertions.assertThat(prepared.account().balance()).isEqualTo(100);
+        Assertions.assertThat(prepared.account().availableAt(NOW, true)).isZero();
+        Assertions.assertThat(prepared.account().version()).isEqualTo(account.version() + 1);
+        Assertions.assertThat(prepared.ledger()).isEmpty();
+        Assertions.assertThatThrownBy(() -> prepared.account().earn(1, NOW)).isInstanceOf(IllegalStateException.class);
+        Assertions.assertThatThrownBy(() -> prepared.account().reserve(FIRST_ID, "key", UUID.randomUUID(),
+                UUID.randomUUID(), 1, true, NOW)).isInstanceOf(IllegalStateException.class);
+        Assertions.assertThat(aborted.account().state()).isEqualTo(PointAccountState.ACTIVE);
+        Assertions.assertThat(aborted.account().availableAt(NOW.plusSeconds(1), true)).isEqualTo(100);
+        Assertions.assertThat(aborted.account().validityPeriods()).isEqualTo(account.validityPeriods());
+        Assertions.assertThat(aborted.ledger()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("保護原資がない保証だけの予約でも準備できず、準備無しの閉鎖も拒否する")
+    void rejectsClosureWithHeldReservation() {
+        // Given
+        PointAccount account = reserved(100, 80).revoke(100, NOW).account();
+
+        // When・Then
+        Assertions.assertThat(account.reserved()).isEqualTo(80);
+        Assertions.assertThat(account.reservations().getFirst().protectedPrincipal()).isZero();
+        Assertions.assertThatThrownBy(() -> account.prepareClosure(NOW)).isInstanceOf(IllegalStateException.class);
+        Assertions.assertThatThrownBy(() -> account.commitClosure(NOW)).isInstanceOf(IllegalStateException.class);
+        Assertions.assertThatThrownBy(() -> account.abortClosure(NOW)).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    @DisplayName("正残高を精算し、旧口座を再開も再付与もできない状態にする")
+    void settlesPrincipal() {
+        // Given
+        PointAccount prepared = PointAccount.empty(MEMBER_ID).earn(100, NOW).account().prepareClosure(NOW).account();
+
+        // When
+        PointMutation committed = prepared.commitClosure(NOW.plusSeconds(1));
+
+        // Then
+        PointAccount closed = committed.account();
+        Assertions.assertThat(closed.state()).isEqualTo(PointAccountState.CLOSED);
+        Assertions.assertThat(closed.balance()).isZero();
+        Assertions.assertThat(closed.availablePrincipal()).isZero();
+        Assertions.assertThat(closed.realizedDebt()).isZero();
+        Assertions.assertThat(closed.availableAt(NOW, true)).isZero();
+        Assertions.assertThat(closed.version()).isEqualTo(prepared.version() + 1);
+        Assertions.assertThat(committed.ledger()).extracting(PointLedgerDelta::kind)
+                .containsExactly(PointTransactionKind.WITHDRAW_SETTLE);
+        Assertions.assertThat(committed.ledger()).extracting(PointLedgerDelta::balanceDelta).containsExactly(-100L);
+        Assertions.assertThat(committed.ledger()).extracting(PointLedgerDelta::availablePrincipalDelta).containsExactly(-100L);
+        Assertions.assertThat(closed.expire(EXPIRED).account()).isSameAs(closed);
+        Assertions.assertThatThrownBy(() -> closed.abortClosure(NOW)).isInstanceOf(IllegalStateException.class);
+        Assertions.assertThatThrownBy(() -> closed.prepareClosure(NOW)).isInstanceOf(IllegalStateException.class);
+        Assertions.assertThatThrownBy(() -> closed.commitClosure(NOW)).isInstanceOf(IllegalStateException.class);
+        Assertions.assertThatThrownBy(() -> closed.earn(10, NOW)).isInstanceOf(IllegalStateException.class);
+        Assertions.assertThatThrownBy(() -> closed.returnPoints(10, 1, NOW)).isInstanceOf(IllegalStateException.class);
+        Assertions.assertThatThrownBy(() -> closed.revoke(10, NOW)).isInstanceOf(IllegalStateException.class);
+        Assertions.assertThat(PointAccount.empty(UUID.randomUUID()).balance()).isZero();
+    }
+
+    @Test
+    @DisplayName("負残債は準備と期限経過で消えず、閉鎖の精算によってのみ0となる")
+    void settlesDebt() {
+        // Given
+        PointAccount prepared = PointAccount.empty(MEMBER_ID).earn(10, NOW).account().revoke(40, NOW)
+                .account().prepareClosure(NOW).account();
+
+        // When
+        PointMutation committed = prepared.commitClosure(EXPIRED);
+
+        // Then
+        Assertions.assertThat(prepared.realizedDebt()).isEqualTo(30);
+        Assertions.assertThat(committed.account().balance()).isZero();
+        Assertions.assertThat(committed.account().realizedDebt()).isZero();
+        Assertions.assertThat(committed.ledger()).extracting(PointLedgerDelta::kind)
+                .containsExactly(PointTransactionKind.EXPIRE, PointTransactionKind.WITHDRAW_SETTLE);
+        Assertions.assertThat(committed.ledger()).extracting(PointLedgerDelta::balanceDelta).containsExactly(0L, 30L);
+        Assertions.assertThat(committed.ledger()).extracting(PointLedgerDelta::realizedDebtDelta).containsExactly(0L, -30L);
+    }
+
+    @Test
+    @DisplayName("準備中に期限が到来すれば通常失効を先に記録し、取消でも失効原資は復活しない")
+    void doesNotRestoreExpiredBalance() {
+        // Given
+        PointAccount prepared = PointAccount.empty(MEMBER_ID).earn(100, NOW).account().prepareClosure(NOW).account();
+
+        // When
+        PointMutation aborted = prepared.abortClosure(EXPIRED);
+        PointMutation committed = prepared.commitClosure(EXPIRED);
+
+        // Then
+        Assertions.assertThat(aborted.account().balance()).isZero();
+        Assertions.assertThat(aborted.account().state()).isEqualTo(PointAccountState.ACTIVE);
+        Assertions.assertThat(aborted.ledger()).extracting(PointLedgerDelta::kind).containsExactly(PointTransactionKind.EXPIRE);
+        Assertions.assertThat(committed.account().state()).isEqualTo(PointAccountState.CLOSED);
+        Assertions.assertThat(committed.ledger()).extracting(PointLedgerDelta::kind)
+                .containsExactly(PointTransactionKind.EXPIRE, PointTransactionKind.WITHDRAW_SETTLE);
+        Assertions.assertThat(committed.ledger()).extracting(PointLedgerDelta::balanceDelta).containsExactly(-100L, 0L);
+    }
+
+    @Test
+    @DisplayName("未付与の空口座も閉鎖履歴を記録でき、精算履歴のない閉鎖への直接変更は拒否する")
+    void settlesEmptyAccountAndRejectsForgedMutation() {
+        // Given
+        PointAccount active = PointAccount.empty(MEMBER_ID);
+        PointAccount prepared = active.prepareClosure(NOW).account();
+
+        // When
+        PointMutation committed = prepared.commitClosure(NOW);
+
+        // Then
+        Assertions.assertThat(committed.account().currentEpoch()).isNull();
+        Assertions.assertThat(committed.ledger()).extracting(PointLedgerDelta::kind)
+                .containsExactly(PointTransactionKind.WITHDRAW_SETTLE);
+        Assertions.assertThat(committed.ledger()).extracting(PointLedgerDelta::balanceDelta).containsExactly(0L);
+        Assertions.assertThatThrownBy(() -> new PointMutation(prepared, committed.account(), List.of()))
+                .isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> new PointMutation(active, committed.account(), committed.ledger()))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     @DisplayName("手動新規付与は初回世代・期限延長・失効後新世代をADJUSTとして記録する")
     void adjustsNewEarn() {
         // Given

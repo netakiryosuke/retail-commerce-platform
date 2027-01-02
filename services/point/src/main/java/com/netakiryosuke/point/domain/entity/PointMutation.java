@@ -51,7 +51,7 @@ public record PointMutation(
     }
 
     private void verifyOperationShape() {
-        if (before.state() != account.state() || ledger.size() > 3
+        if (ledger.size() > 3
                 || (adjustmentKind != null) != ledger.stream().anyMatch(delta -> delta.kind() == PointTransactionKind.ADJUST)) {
             throw invalidLedger();
         }
@@ -73,6 +73,16 @@ public record PointMutation(
     }
 
     private void verifyMetadata() {
+        if (before.state() == PointAccountState.CLOSED) {
+            if (!before.equals(account) || !ledger.isEmpty()) {
+                throw invalidLedger();
+            }
+            return;
+        }
+        if (before.state() != account.state()) {
+            verifyClosureMetadata();
+            return;
+        }
         List<PointValidityPeriod> periods = new ArrayList<>(before.validityPeriods());
         List<PointReservation> reservations = new ArrayList<>(before.reservations());
         Long epoch = before.currentEpoch();
@@ -114,6 +124,56 @@ public record PointMutation(
         }
         if (!Objects.equals(epoch, account.currentEpoch()) || expectedVersion != account.version()
                 || !periods.equals(account.validityPeriods()) || !reservations.equals(account.reservations())) {
+            throw invalidLedger();
+        }
+    }
+
+    private void verifyClosureMetadata() {
+        boolean committing = before.state() == PointAccountState.PREPARED && account.state() == PointAccountState.CLOSED;
+        boolean preparing = before.state() == PointAccountState.ACTIVE && account.state() == PointAccountState.PREPARED;
+        boolean aborting = before.state() == PointAccountState.PREPARED && account.state() == PointAccountState.ACTIVE;
+        if ((!committing && !preparing && !aborting) || before.reserved() != 0
+                || !before.reservations().equals(account.reservations())
+                || !Objects.equals(before.currentEpoch(), account.currentEpoch()) || adjustmentKind != null) {
+            throw invalidLedger();
+        }
+        List<PointValidityPeriod> periods = new ArrayList<>(before.validityPeriods());
+        long expectedVersion = Math.incrementExact(before.version());
+        int actionIndex = 0;
+        PointValidityPeriod current = findPeriod(periods, before.currentEpoch());
+        if (!ledger.isEmpty()) {
+            Instant now = ledger.getFirst().occurredAt();
+            if (current != null && (now.isBefore(current.openedAt())
+                    || PointValidityPeriod.businessDate(now).isBefore(current.lastEarnedOn())
+                    || (current.closedAt() != null && now.isBefore(current.closedAt())))) {
+                throw invalidLedger();
+            }
+            if (current != null && current.closedAt() == null && current.isExpiredAt(now)) {
+                PointLedgerDelta expiry = ledger.getFirst();
+                if (expiry.kind() != PointTransactionKind.EXPIRE || !Objects.equals(expiry.epoch(), before.currentEpoch())
+                        || expiry.balanceDelta() != -before.availablePrincipal()
+                        || expiry.availablePrincipalDelta() != -before.availablePrincipal()
+                        || !expiry.principalChanges().isEmpty()) {
+                    throw invalidLedger();
+                }
+                periods.set(periods.indexOf(current), current.close(now));
+                expectedVersion = Math.incrementExact(expectedVersion);
+                actionIndex++;
+            }
+        }
+        if (committing) {
+            if (ledger.size() != actionIndex + 1) {
+                throw invalidLedger();
+            }
+            PointLedgerDelta settlement = ledger.get(actionIndex);
+            if (settlement.kind() != PointTransactionKind.WITHDRAW_SETTLE
+                    || !Objects.equals(settlement.epoch(), before.currentEpoch())) {
+                throw invalidLedger();
+            }
+        } else if (ledger.size() != actionIndex) {
+            throw invalidLedger();
+        }
+        if (account.version() != expectedVersion || !periods.equals(account.validityPeriods())) {
             throw invalidLedger();
         }
     }
@@ -404,7 +464,9 @@ public record PointMutation(
             case ADJUST -> reserved == 0 && (balance > 0 && available >= 0 && debt <= 0
                     && entry.principalChanges().isEmpty()
                     || balance < 0 && available <= 0 && debt >= 0 && principalNonIncreasing);
-            case WITHDRAW_SETTLE -> false;
+            case WITHDRAW_SETTLE -> reserved == 0 && available <= 0 && debt <= 0
+                    && entry.resultingBalance() == 0 && entry.resultingReserved() == 0
+                    && entry.principalChanges().isEmpty();
         };
         if (!valid) {
             throw invalidLedger();

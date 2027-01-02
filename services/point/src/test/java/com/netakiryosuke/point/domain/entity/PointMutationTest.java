@@ -17,6 +17,34 @@ class PointMutationTest {
     private static final Instant EXPIRED = Instant.parse("2028-01-01T15:00:00Z");
 
     @Test
+    @DisplayName("閉鎖済み口座に期限失効差分を直接構築しても更新できず、準備中の通常失効はできる")
+    void rejectsForgedExpiryAfterWithdrawal() {
+        // Given
+        PointAccount prepared = PointAccount.empty(MEMBER_ID).earn(100, NOW).account().prepareClosure(NOW).account();
+        PointAccount closed = prepared.commitClosure(NOW).account();
+        PointValidityPeriod period = closed.validityPeriods().getFirst();
+        PointAccount fabricated = restored(closed, closed.version() + 1,
+                List.of(period.close(EXPIRED)), closed.reservations());
+        PointLedgerDelta zeroExpiry = new PointLedgerDelta(PointTransactionKind.EXPIRE, 0, 0, 0, 0,
+                0, 0, closed.currentEpoch(), EXPIRED, List.of());
+
+        // When
+        Throwable forgedExpiry = Assertions.catchThrowable(() -> new PointMutation(closed, fabricated, List.of(zeroExpiry)));
+        PointMutation closedExpiry = closed.expire(EXPIRED);
+        PointMutation preparedExpiry = prepared.expire(EXPIRED);
+
+        // Then
+        Assertions.assertThat(forgedExpiry).isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThat(closedExpiry.account()).isSameAs(closed);
+        Assertions.assertThat(closedExpiry.ledger()).isEmpty();
+        Assertions.assertThat(preparedExpiry.account().state()).isEqualTo(prepared.state());
+        Assertions.assertThat(preparedExpiry.account().balance()).isZero();
+        Assertions.assertThat(preparedExpiry.account().validityPeriods().getFirst().closedAt()).isEqualTo(EXPIRED);
+        Assertions.assertThat(preparedExpiry.ledger()).extracting(PointLedgerDelta::kind)
+                .containsExactly(PointTransactionKind.EXPIRE);
+    }
+
+    @Test
     @DisplayName("手動調整の由来欠落、非調整への偽装、期限由来の改変を拒否する")
     void rejectsForgedAdjustmentProvenance() {
         // Given

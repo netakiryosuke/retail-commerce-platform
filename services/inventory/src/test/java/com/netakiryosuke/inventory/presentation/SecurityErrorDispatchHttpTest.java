@@ -54,7 +54,7 @@ class SecurityErrorDispatchHttpTest {
     @DisplayName("本番認可後の既存healthで発生したServlet 503をERROR dispatchが維持し直接error要求は拒否する")
     void preservesServletErrorAfterSecurityWithoutOpeningDirectErrorPath() throws Exception {
         // Given
-        HttpRequest normal = request(HEALTH).GET().build();
+        HttpRequest normal = request(HEALTH).setHeader("Accept", "*/*").GET().build();
         HttpRequest direct = request("/error?message=" + SENSITIVE).GET().build();
         HttpRequest fault = request(HEALTH).header(FAULT_HEADER, SENSITIVE).GET().build();
         // When

@@ -31,7 +31,11 @@ public record MemberEligibility(
         if (withdrawalPending || !identityCurrent) {
             return denied(member.id(), member.version());
         }
-        return new MemberEligibility(member.id(), true, true, member instanceof Member.Full, member.version());
+        return switch (member) {
+            case Member.Provisional provisional ->
+                    new MemberEligibility(provisional.id(), true, true, false, provisional.version());
+            case Member.Full full -> new MemberEligibility(full.id(), true, true, true, full.version());
+        };
     }
 
     public static MemberEligibility denied(UUID memberId, long memberVersion) {

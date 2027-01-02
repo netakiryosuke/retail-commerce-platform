@@ -8,5 +8,7 @@ import java.util.UUID;
 public interface EarnRuleRepository {
     Optional<EarnRule> findById(UUID earnRuleId);
 
+    Optional<EarnRule> findByVersionCode(String versionCode);
+
     Optional<EarnRule> findByEffectiveAt(Instant effectiveAt);
 }

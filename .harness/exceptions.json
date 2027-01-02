@@ -2556,6 +2556,18 @@
       "approvedAt": "2027-01-01T19:19:33Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/406#issuecomment-8288916032",
       "reason": "#182/#405 PO承認済み11列Cc制約V6 migration SQLを既存Harness検査対象へ追加。#406承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.direct-dependency-change",
+      "file": "services/mock-psp/pom.xml",
+      "target": "org.springframework.data:spring-data-commons:jar: (追加前) → (managed)",
+      "fingerprint": "5e0022465ccd45fb582f3b255fbd0845109a2b914e197e7672af4179742265ae",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-02T08:41:35Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/436#issuecomment-8302959323",
+      "reason": "#74/#119 承認済みUC05のPage/Pageable型に必要なBoot管理Spring Data Commons依存1件。#436承認済み実測指紋のみ。"
     }
   ]
 }

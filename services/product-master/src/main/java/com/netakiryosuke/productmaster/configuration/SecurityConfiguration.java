@@ -51,7 +51,7 @@ public class SecurityConfiguration {
             ObjectProvider<StaffProductJwtDecoder> staffDecoders, JsonMapper jsonMapper) throws Exception {
         http.securityMatcher(new OrRequestMatcher(
                 PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/brands"),
-                PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/brands/{brandId}")));
+                PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/brands/{brandid}")));
         configureCommon(http, jsonMapper);
         StaffProductJwtDecoder decoder = staffDecoders.getIfUnique();
         if (decoder == null) {

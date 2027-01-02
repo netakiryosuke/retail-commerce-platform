@@ -1,59 +1,49 @@
 package com.netakiryosuke.productmaster.presentation;
 
 import com.netakiryosuke.productmaster.application.service.ProductResourceNotFoundException;
-import java.net.URI;
-import java.util.UUID;
 import org.springframework.dao.DataAccessException;
-import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.transaction.TransactionException;
+import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
-import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
-@RestControllerAdvice(assignableTypes = BrandRestController.class)
+@RestControllerAdvice
 public class BrandControllerAdvice {
     @ExceptionHandler(ProductResourceNotFoundException.class)
     public ResponseEntity<ProblemDetail> notFound() {
-        return error(HttpStatus.NOT_FOUND, "The requested resource was not found.");
+        return FrameworkProblemDetails.response(HttpStatus.NOT_FOUND, HttpHeaders.EMPTY);
     }
 
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<ProblemDetail> forbidden() {
-        return error(HttpStatus.FORBIDDEN, "The requested operation is not permitted.");
+        return FrameworkProblemDetails.response(HttpStatus.FORBIDDEN, HttpHeaders.EMPTY);
     }
 
-    @ExceptionHandler(DataAccessException.class)
+    @ExceptionHandler({DataAccessException.class, TransactionException.class})
     public ResponseEntity<ProblemDetail> unavailable() {
-        return error(HttpStatus.SERVICE_UNAVAILABLE, "A required service is unavailable.");
+        return FrameworkProblemDetails.response(HttpStatus.SERVICE_UNAVAILABLE, HttpHeaders.EMPTY);
     }
 
-    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    @ExceptionHandler(BrandRestController.InvalidBrandFormatException.class)
     public ResponseEntity<ProblemDetail> invalidFormat() {
-        return error(HttpStatus.BAD_REQUEST, "The request format is invalid.");
+        return FrameworkProblemDetails.response(HttpStatus.BAD_REQUEST, HttpHeaders.EMPTY);
     }
 
     @ExceptionHandler(BrandRestController.InvalidBrandInputException.class)
     public ResponseEntity<ProblemDetail> invalidInput() {
-        return error(HttpStatus.UNPROCESSABLE_CONTENT, "The request contains invalid input.");
+        return FrameworkProblemDetails.response(HttpStatus.UNPROCESSABLE_CONTENT, HttpHeaders.EMPTY);
     }
 
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<ProblemDetail> unexpected() {
-        return error(HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected error occurred.");
-    }
-
-    private ResponseEntity<ProblemDetail> error(HttpStatus status, String detail) {
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
-        problem.setType(URI.create("about:blank"));
-        problem.setTitle(status.getReasonPhrase());
-        problem.setInstance(URI.create("urn:uuid:" + UUID.randomUUID()));
-        problem.setProperty("code", status.name());
-        problem.setProperty("correlationId", UUID.randomUUID().toString());
-        return ResponseEntity.status(status).contentType(MediaType.APPLICATION_PROBLEM_JSON)
-                .cacheControl(CacheControl.noStore()).body(problem);
+    public ResponseEntity<ProblemDetail> handle(Exception exception) {
+        if (exception instanceof ErrorResponse framework) {
+            return FrameworkProblemDetails.response(framework.getStatusCode(), framework.getHeaders());
+        }
+        return FrameworkProblemDetails.response(HttpStatus.INTERNAL_SERVER_ERROR, HttpHeaders.EMPTY);
     }
 }

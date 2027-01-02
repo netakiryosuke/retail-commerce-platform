@@ -1,6 +1,6 @@
 package com.netakiryosuke.core.infrastructure.dao;
 
-import com.netakiryosuke.core.infrastructure.dto.MonthlySalesSummaryRow;
+import com.netakiryosuke.core.infrastructure.dto.PeriodSalesSummaryRow;
 import java.time.LocalDate;
 import java.util.List;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -14,7 +14,15 @@ public class SalesSummaryDao {
         this.jdbcClient = jdbcClient;
     }
 
-    public List<MonthlySalesSummaryRow> selectByMonth(LocalDate businessDateFrom, LocalDate businessDateTo) {
+    public List<PeriodSalesSummaryRow> selectByDay(LocalDate businessDateFrom, LocalDate businessDateTo) {
+        return selectByPeriod("day", businessDateFrom, businessDateTo);
+    }
+
+    public List<PeriodSalesSummaryRow> selectByMonth(LocalDate businessDateFrom, LocalDate businessDateTo) {
+        return selectByPeriod("month", businessDateFrom, businessDateTo);
+    }
+
+    private List<PeriodSalesSummaryRow> selectByPeriod(String period, LocalDate businessDateFrom, LocalDate businessDateTo) {
         return jdbcClient.sql("""
                 WITH posting_lines AS (
                     SELECT
@@ -48,7 +56,7 @@ public class SalesSummaryDao {
                     WHERE return_documents.business_date BETWEEN :businessDateFrom AND :businessDateTo
                 )
                 SELECT
-                    CAST(date_trunc('month', CAST(business_date AS timestamp)) AS date) AS month_start,
+                    CAST(date_trunc(:period, CAST(business_date AS timestamp)) AS date) AS period_start,
                     SUM(CASE WHEN line_type = 'PRODUCT' AND document_kind = 'SALE'
                         THEN net_amount ELSE 0 END) AS sale_net_amount,
                     SUM(CASE WHEN line_type = 'PRODUCT' AND document_kind = 'RETURN'
@@ -62,12 +70,13 @@ public class SalesSummaryDao {
                     SUM(CASE WHEN line_type = 'PRODUCT' AND document_kind = 'RETURN'
                         THEN quantity ELSE 0 END) AS returned_quantity
                 FROM posting_lines
-                GROUP BY month_start
-                ORDER BY month_start
+                GROUP BY period_start
+                ORDER BY period_start
                 """)
+                .param("period", period)
                 .param("businessDateFrom", businessDateFrom)
                 .param("businessDateTo", businessDateTo)
-                .query(MonthlySalesSummaryRow.class)
+                .query(PeriodSalesSummaryRow.class)
                 .list();
     }
 }

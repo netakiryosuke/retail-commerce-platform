@@ -394,6 +394,66 @@ class JdbcReturnDocumentRepositoryIntegrationTest {
         Assertions.assertThat(margins.findMonthlySummariesByBusinessDateBetween(firstDay, secondDay)).isEmpty();
     }
 
+    @Test
+    @DisplayName("日次通常売上と専用原価集計は同月内のJST日付で赤伝を別日計上し遅延到来と送料を区別する")
+    void summarizesSalesAndReturnsByBusinessDay() {
+        // Given
+        CorePersistenceFixture fixture = fixture();
+        JdbcSalesSummaryRepository summaries = new JdbcSalesSummaryRepository(new SalesSummaryDao(fixture.jdbcClient));
+        JdbcMarginSummaryRepository margins = new JdbcMarginSummaryRepository(new MarginSummaryDao(fixture.jdbcClient));
+        SaleDocument productSale = CoreReturnFixture.sale();
+        SaleLine product = productSale.lines().getFirst();
+        SaleLine shipping = new SaleLine(CoreReturnFixture.id(), UUID.randomUUID(), SaleLineType.SHIPPING,
+                null, 1, new LedgerAmounts(110, 0, 100, 10, 110), 0, 0, 1000, null);
+        Instant saleOccurredAt = Instant.parse("2031-12-20T14:59:59Z");
+        Instant returnOccurredAt = Instant.parse("2031-12-20T15:00:00Z");
+        Instant postedAt = Instant.parse("2032-02-01T00:00:00Z");
+        SaleDocument sale = SaleDocument.post(productSale.id(), productSale.orderId(), productSale.sourceShipmentId(),
+                productSale.eventId(), PostingTime.recorded(saleOccurredAt, postedAt),
+                product.amounts().plus(shipping.amounts()), List.of(product, shipping));
+        ReturnLine productReturn = ReturnLine.reverse(CoreReturnFixture.id(), product, 1, 0,
+                new LedgerAmounts(1100, 1, 999, 100, 1099), 1, 2);
+        ReturnLine shippingReturn = ReturnLine.reverse(CoreReturnFixture.id(), shipping, 1, 0, shipping.amounts(), 0, 0);
+        ReturnDocument returned = ReturnDocument.post(CoreReturnFixture.id(), sale.id(), sale.orderId(),
+                sale.sourceShipmentId(), UUID.randomUUID(), UUID.randomUUID(),
+                PostingTime.recorded(returnOccurredAt, postedAt),
+                productReturn.signedAmounts().plus(shippingReturn.signedAmounts()),
+                List.of(productReturn, shippingReturn), sale, List.of());
+        LocalDate firstDay = LocalDate.of(2031, 12, 20);
+        LocalDate secondDay = LocalDate.of(2031, 12, 21);
+        SalesSummary saleDay = new SalesSummary(new SalesGroup(SalesGrouping.DAY, "2031-12-20", "2031年12月20日"),
+                1999, 0, 100, 210, 2309, 1, 2, 0);
+        SalesSummary returnDay = new SalesSummary(new SalesGroup(SalesGrouping.DAY, "2031-12-21", "2031年12月21日"),
+                0, -999, -100, -110, -1209, -1, 0, -1);
+
+        MarginSummary saleDayMargin = new MarginSummary(saleDay.group(), new MarginAmounts(1999, 1200, 0));
+        MarginSummary returnDayMargin = new MarginSummary(returnDay.group(), new MarginAmounts(-999, -600, 600));
+
+        // When・Then
+        fixture.transactionTemplate.executeWithoutResult(status -> {
+            try {
+                storeSale(fixture, sale);
+                storeReturn(fixture, sale, returned, 3);
+                Assertions.assertThat(margins.findDailySummariesByBusinessDateBetween(firstDay, secondDay))
+                        .containsExactly(saleDayMargin, returnDayMargin);
+                Assertions.assertThat(margins.findDailySummariesByBusinessDateBetween(firstDay, firstDay)).containsExactly(saleDayMargin);
+                Assertions.assertThat(margins.findDailySummariesByBusinessDateBetween(secondDay, secondDay)).containsExactly(returnDayMargin);
+                Assertions.assertThat(margins.findDailySummariesByBusinessDateBetween(firstDay.minusDays(1), firstDay.minusDays(1)))
+                        .isEmpty();
+                Assertions.assertThat(summaries.findDailySummariesByBusinessDateBetween(firstDay, secondDay))
+                        .containsExactly(saleDay, returnDay);
+                Assertions.assertThat(summaries.findDailySummariesByBusinessDateBetween(firstDay, firstDay)).containsExactly(saleDay);
+                Assertions.assertThat(summaries.findDailySummariesByBusinessDateBetween(secondDay, secondDay)).containsExactly(returnDay);
+                Assertions.assertThat(summaries.findDailySummariesByBusinessDateBetween(firstDay.minusDays(1), firstDay.minusDays(1)))
+                        .isEmpty();
+            } finally {
+                status.setRollbackOnly();
+            }
+        });
+        Assertions.assertThat(summaries.findDailySummariesByBusinessDateBetween(firstDay, secondDay)).isEmpty();
+        Assertions.assertThat(margins.findDailySummariesByBusinessDateBetween(firstDay, secondDay)).isEmpty();
+    }
+
     private static void await(CountDownLatch latch) {
         try {
             if (!latch.await(5, TimeUnit.SECONDS)) {

@@ -76,6 +76,18 @@ def checked(command, environment, cwd, timeout):
     return result.stdout
 
 
+def require_test_counts(result):
+    counts = {}
+    for line in result.splitlines():
+        match = re.fullmatch(r"(?:#|ℹ) (tests|pass|fail|skipped) ([0-9]+)", line)
+        if match:
+            require(match.group(1) not in counts)
+            counts[match.group(1)] = int(match.group(2))
+    require(counts.get("tests", 0) > 0 and counts.get("pass") == counts["tests"]
+            and counts.get("fail") == 0 and counts.get("skipped") == 0)
+    return counts
+
+
 def run():
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-directory", type=Path, required=True)
@@ -129,9 +141,9 @@ def run():
                           "MEMBER_ADMIN_AUTH_TEST_ADMIN_DATABASE_URL": db_url("member_admin_auth_owner", owner_password)},
                          app, 150)
         require(process_proof(data, pg_bin) == identity)
-        for line in result.splitlines():
-            if re.fullmatch(r"(?:#|ℹ) (?:tests|pass|fail|skipped) [0-9]+", line):
-                print(line)
+        counts = require_test_counts(result)
+        for name in ("tests", "pass", "fail", "skipped"):
+            print(f"{name} {counts[name]}")
         print("Owned staff PostgreSQL fixture tests completed", flush=True)
     except Exception:
         print("Staff PostgreSQL fixture failed at stage:", stage, flush=True)

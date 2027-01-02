@@ -118,11 +118,12 @@ check_database() {
     SELECT COUNT(*) FROM public.flyway_schema_history
     WHERE ((version = '1' AND script = 'V1__create_service_schema.sql')
         OR (version = '2' AND script = 'V2__create_cart_tables.sql')
-        OR (version = '3' AND script = 'V3__create_member_trade_gates.sql'))
+        OR (version = '3' AND script = 'V3__create_member_trade_gates.sql')
+        OR (version = '4' AND script = 'V4__create_checkout_order_tables.sql'))
       AND success AND installed_by = current_user
       AND current_database() = 'ec' AND current_schema() = 'ec'
       AND NOT (SELECT rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls FROM pg_roles WHERE rolname = current_user)
-  " | grep -qx 3
+  " | grep -qx 4
 }
 check_database
 verify_project_ownership
@@ -162,11 +163,12 @@ SELECT current_database() = 'ec' AND current_user = 'ec_app'
     AND inet_server_addr() = CAST(:'fixture_address' AS inet) AND inet_server_port() = 5432
     AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname = current_user
         AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls))
-    AND (SELECT COUNT(*) FROM public.flyway_schema_history) = 3
+    AND (SELECT COUNT(*) FROM public.flyway_schema_history) = 4
     AND (SELECT COUNT(*) FROM public.flyway_schema_history WHERE success AND installed_by = current_user
         AND ((version = '1' AND script = 'V1__create_service_schema.sql')
             OR (version = '2' AND script = 'V2__create_cart_tables.sql')
-            OR (version = '3' AND script = 'V3__create_member_trade_gates.sql'))) = 3
+            OR (version = '3' AND script = 'V3__create_member_trade_gates.sql')
+            OR (version = '4' AND script = 'V4__create_checkout_order_tables.sql'))) = 4
     AND to_regclass('ec.cart_ci_fixture_guard') IS NULL
     AND NOT EXISTS (SELECT 1 FROM ec.carts)
     AND NOT EXISTS (SELECT 1 FROM ec.cart_items)
@@ -187,6 +189,8 @@ echo 'カート三表の実DB制約を検証する'
 fixture_psql < src/test/resources/sql/cart_constraints.sql
 echo '購入受付Gate表の実DB制約を検証する'
 fixture_psql < src/test/resources/sql/member_trade_gate_constraints.sql
+echo 'Checkout・注文の実DB制約を検証する'
+fixture_psql < src/test/resources/sql/checkout_order_constraints.sql
 
 # Linux CI runnerから限定のCompose IPv4へ接続する。DBのホスト公開は行わない。
 if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
@@ -195,7 +199,7 @@ if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
     EC_CART_JDBC_TEST_USER=ec_app \
     EC_CART_JDBC_TEST_PASSWORD="$EC_PASSWORD" \
     EC_CART_JDBC_TEST_MARKER="$fixture_marker" \
-    ./mvnw -B -ntp -Dtest=JdbcCartRepositoryIntegrationTest,JdbcCartClaimRepositoryIntegrationTest,JdbcMemberTradeGateRepositoryIntegrationTest,GuardedCartFixtureDataSourceTest test
+    ./mvnw -B -ntp -Dtest=JdbcCartRepositoryIntegrationTest,JdbcCartClaimRepositoryIntegrationTest,JdbcMemberTradeGateRepositoryIntegrationTest,JdbcOrderRepositoryIntegrationTest,GuardedCartFixtureDataSourceTest test
 fi
 verify_project_ownership
 "${compose[@]}" restart ec

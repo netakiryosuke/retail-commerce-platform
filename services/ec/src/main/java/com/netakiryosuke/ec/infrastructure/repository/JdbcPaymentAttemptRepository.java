@@ -214,7 +214,7 @@ public class JdbcPaymentAttemptRepository implements PaymentAttemptRepository {
                 throw new IllegalStateException("Invalid payment attempt operation key type");
             }
             PaymentAttemptOperation operation = Arrays.stream(PaymentAttemptOperation.values())
-                    .filter(candidate -> candidate.name().equals(entry.getKey()))
+                    .filter(candidate -> Objects.equals(candidate.name(), entry.getKey()))
                     .findFirst()
                     .orElseThrow(() -> new IllegalStateException("Invalid payment attempt operation"));
             keys.put(operation, entry.getValue().asString());

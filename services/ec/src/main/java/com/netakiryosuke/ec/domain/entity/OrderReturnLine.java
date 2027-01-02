@@ -4,6 +4,7 @@ import com.netakiryosuke.ec.domain.validation.CodePointLength;
 import com.netakiryosuke.ec.domain.validation.DomainValidator;
 import com.netakiryosuke.ec.domain.valueobject.InspectedOrderReturnLine;
 import com.netakiryosuke.ec.domain.valueobject.ReturnAllocation;
+import com.netakiryosuke.ec.domain.valueobject.ReturnAllocationSource;
 import com.netakiryosuke.ec.domain.valueobject.ReturnQuantityAvailability;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -86,23 +87,22 @@ public record OrderReturnLine(
                 inspection.approvedQuantity(), inspection.resellableQuantity(), inspection.reasonCode(), null, null);
     }
 
-    public OrderReturnLine allocate(ReturnAllocation original, ReturnAllocation remaining, ReturnAllocation fixedAllocation,
-            long shippedQuantity, long completedQuantity) {
+    public OrderReturnLine allocate(ReturnAllocationSource source) {
         if (approvedQuantity == null || approvedQuantity == 0 || allocation != null) {
             throw new IllegalStateException("Return line is not eligible for allocation");
         }
-        if (original == null || remaining == null || fixedAllocation == null || !remaining.isWithin(original)
-                || !fixedAllocation.isWithin(remaining)
-                || fixedAllocation.usedPoints() != ReturnAllocation.pointsForUnits(original.usedPoints(),
-                        shippedQuantity, completedQuantity, approvedQuantity)
-                || fixedAllocation.earnedPoints() != ReturnAllocation.pointsForUnits(original.earnedPoints(),
-                        shippedQuantity, completedQuantity, approvedQuantity)
-                || (completedQuantity == 0 && !remaining.equals(original))
-                || (approvedQuantity == shippedQuantity - completedQuantity && !fixedAllocation.equals(remaining))) {
+        if (source == null || !originalShipmentId.equals(source.originalShipmentId())
+                || !originalLineId.equals(source.originalLineId())
+                || approvedQuantity > source.shippedQuantity() - source.completedQuantity()) {
             throw new IllegalArgumentException("Return allocation conflicts with original shipment");
         }
+        ReturnAllocation fixedAllocation = source.original().provisionalAllocationForUnits(source.shippedQuantity(),
+                source.completedQuantity(), approvedQuantity);
+        if (!fixedAllocation.isWithin(source.remaining())) {
+            throw new IllegalArgumentException("Return allocation exceeds remaining amount");
+        }
         return new OrderReturnLine(returnId, lineId, originalShipmentId, originalLineId, requestedQuantity,
-                approvedQuantity, resellableQuantity, inspectionReason, fixedAllocation, completedQuantity + 1);
+                approvedQuantity, resellableQuantity, inspectionReason, fixedAllocation, source.completedQuantity() + 1);
     }
 
     @Override

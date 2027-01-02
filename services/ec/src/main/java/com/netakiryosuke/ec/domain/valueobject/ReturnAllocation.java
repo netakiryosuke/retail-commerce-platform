@@ -2,6 +2,7 @@ package com.netakiryosuke.ec.domain.valueobject;
 
 import com.netakiryosuke.ec.domain.validation.DomainValidator;
 import jakarta.validation.constraints.Max;
+import java.math.BigInteger;
 import jakarta.validation.constraints.PositiveOrZero;
 
 public record ReturnAllocation(
@@ -48,6 +49,26 @@ public record ReturnAllocation(
                 && chargeAmount <= original.chargeAmount && taxAmount <= original.taxAmount
                 && netAmount <= original.netAmount && usedPoints <= original.usedPoints
                 && earnedPoints <= original.earnedPoints;
+    }
+
+    public ReturnAllocation provisionalAllocationForUnits(long shippedQuantity, long completedQuantity, long quantity) {
+        long gross = pointsForUnits(grossAmount, shippedQuantity, completedQuantity, quantity);
+        long discount = pointsForUnits(usedPoints, shippedQuantity, completedQuantity, quantity);
+        long earned = pointsForUnits(earnedPoints, shippedQuantity, completedQuantity, quantity);
+        long charge = gross - discount;
+        long previousCharge = completedQuantity == 0 ? 0
+                : pointsForUnits(grossAmount, shippedQuantity, 0, completedQuantity)
+                - pointsForUnits(usedPoints, shippedQuantity, 0, completedQuantity);
+        long tax = cumulativeTax(previousCharge + charge) - cumulativeTax(previousCharge);
+        return new ReturnAllocation(gross, discount, charge, tax, charge - tax, discount, earned);
+    }
+
+    private long cumulativeTax(long cumulativeCharge) {
+        if (chargeAmount == 0) {
+            return 0;
+        }
+        return BigInteger.valueOf(taxAmount).multiply(BigInteger.valueOf(cumulativeCharge))
+                .divide(BigInteger.valueOf(chargeAmount)).longValueExact();
     }
 
     public static long pointsForUnits(long originalPoints, long shippedQuantity, long completedQuantity,

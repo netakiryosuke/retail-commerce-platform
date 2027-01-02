@@ -49,4 +49,20 @@ class ReturnAllocationTest {
         Assertions.assertThatIllegalArgumentException()
                 .isThrownBy(() -> new ReturnAllocation(100, 20, 80, 7, 73, 19, 1));
     }
+    @Test
+    @DisplayName("暫定固定配賦は端数と全額値引を含む単位の内訳・累計を保存する")
+    void preservesAmountsAcrossUnevenUnits() {
+        // Given
+        ReturnAllocation original = new ReturnAllocation(2, 1, 1, 1, 0, 1, 1);
+        // When
+        ReturnAllocation first = original.provisionalAllocationForUnits(2, 0, 1);
+        ReturnAllocation second = original.provisionalAllocationForUnits(2, 1, 1);
+        // Then
+        Assertions.assertThat(first).isEqualTo(new ReturnAllocation(1, 1, 0, 0, 0, 1, 1));
+        Assertions.assertThat(second).isEqualTo(new ReturnAllocation(1, 0, 1, 1, 0, 0, 0));
+        Assertions.assertThat(original.provisionalAllocationForUnits(2, 0, 2)).isEqualTo(original);
+        Assertions.assertThat(new ReturnAllocation(300, 0, 300, 27, 273, 0, 0).provisionalAllocationForUnits(3, 0, 1))
+                .isEqualTo(new ReturnAllocation(100, 0, 100, 9, 91, 0, 0));
+    }
+
 }

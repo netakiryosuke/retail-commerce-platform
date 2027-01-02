@@ -2,6 +2,7 @@ package com.netakiryosuke.ec.domain.entity;
 
 import com.netakiryosuke.ec.domain.valueobject.InspectedOrderReturnLine;
 import com.netakiryosuke.ec.domain.valueobject.ReturnAllocation;
+import com.netakiryosuke.ec.domain.valueobject.ReturnAllocationSource;
 import com.netakiryosuke.ec.domain.valueobject.ReturnQuantityAvailability;
 import java.util.UUID;
 import org.assertj.core.api.Assertions;
@@ -39,17 +40,17 @@ class OrderReturnLineTest {
         ReturnAllocation remaining = new ReturnAllocation(200, 2, 198, 18, 180, 2, 2);
         ReturnAllocation unit = new ReturnAllocation(100, 1, 99, 9, 90, 1, 1);
         // When
-        OrderReturnLine allocated = inspected.allocate(original, remaining, unit, 3, 1);
+        OrderReturnLine allocated = inspected.allocate(new ReturnAllocationSource(SHIPMENT_ID, ORIGINAL_LINE_ID, 3, 1, original, remaining));
         // Then
         Assertions.assertThat(inspected.allocation()).isNull();
         Assertions.assertThat(allocated.firstUnitOrdinal()).isEqualTo(2L);
         Assertions.assertThat(allocated.allocation()).isEqualTo(unit);
         Assertions.assertThatIllegalStateException()
-                .isThrownBy(() -> allocated.allocate(original, remaining, unit, 3, 1));
+                .isThrownBy(() -> allocated.allocate(new ReturnAllocationSource(SHIPMENT_ID, ORIGINAL_LINE_ID, 3, 1, original, remaining)));
         Assertions.assertThatIllegalArgumentException()
-                .isThrownBy(() -> inspected.allocate(original, unit, new ReturnAllocation(99, 1, 98, 8, 90, 1, 1), 3, 2));
+                .isThrownBy(() -> new ReturnAllocationSource(SHIPMENT_ID, ORIGINAL_LINE_ID, 3, 2, original, new ReturnAllocation(99, 1, 98, 8, 90, 1, 1)));
         Assertions.assertThatIllegalArgumentException()
-                .isThrownBy(() -> inspected.allocate(original, remaining, new ReturnAllocation(100, 1, 99, 9, 90, 1, 0), 3, 1));
+                .isThrownBy(() -> new ReturnAllocationSource(SHIPMENT_ID, ORIGINAL_LINE_ID, 3, 1, original, new ReturnAllocation(200, 2, 198, 18, 180, 2, 0)));
     }
 
     private OrderReturnLine requested() {

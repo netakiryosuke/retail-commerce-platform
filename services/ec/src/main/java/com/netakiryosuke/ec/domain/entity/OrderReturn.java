@@ -5,6 +5,7 @@ import com.netakiryosuke.ec.domain.validation.DomainValidator;
 import com.netakiryosuke.ec.domain.valueobject.InspectedOrderReturnLine;
 import com.netakiryosuke.ec.domain.valueobject.OrderStatus;
 import com.netakiryosuke.ec.domain.valueobject.ReturnRequesterKind;
+import com.netakiryosuke.ec.domain.valueobject.ReturnAllocationSource;
 import com.netakiryosuke.ec.domain.valueobject.ReturnStatus;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -126,26 +127,20 @@ public record OrderReturn(
         return transition(ReturnStatus.CANCELLED, lines);
     }
 
-    public OrderReturn beginRefund(List<OrderReturnLine> allocatedLines, long expectedVersion) {
+    public OrderReturn beginRefund(List<ReturnAllocationSource> sources, long expectedVersion) {
         requireState(ReturnStatus.APPROVED, expectedVersion);
-        if (allocatedLines == null || allocatedLines.size() != lines.size()) {
-            throw new IllegalArgumentException("Refund must cover each inspected return line");
+        long approvedLineCount = lines.stream().filter(line -> line.approvedQuantity() > 0).count();
+        if (sources == null || sources.size() != approvedLineCount) {
+            throw new IllegalArgumentException("Refund must cover each approved return line");
         }
-        Map<UUID, OrderReturnLine> byLineId = new HashMap<>();
-        for (OrderReturnLine allocated : allocatedLines) {
-            if (allocated == null || byLineId.putIfAbsent(allocated.lineId(), allocated) != null) {
-                throw new IllegalArgumentException("Duplicate or invalid refund allocation");
+        Map<UUID, ReturnAllocationSource> byOriginalLineId = new HashMap<>();
+        for (ReturnAllocationSource source : sources) {
+            if (source == null || byOriginalLineId.putIfAbsent(source.originalLineId(), source) != null) {
+                throw new IllegalArgumentException("Duplicate or invalid refund allocation source");
             }
         }
-        for (OrderReturnLine line : lines) {
-            OrderReturnLine allocated = byLineId.get(line.lineId());
-            if (allocated == null || !line.equals(new OrderReturnLine(allocated.returnId(), allocated.lineId(),
-                    allocated.originalShipmentId(), allocated.originalLineId(), allocated.requestedQuantity(),
-                    allocated.approvedQuantity(), allocated.resellableQuantity(), allocated.inspectionReason(),
-                    null, null))) {
-                throw new IllegalArgumentException("Refund allocation changes the inspection");
-            }
-        }
+        List<OrderReturnLine> allocatedLines = lines.stream().map(line -> line.approvedQuantity() == 0
+                ? line : line.allocate(byOriginalLineId.get(line.originalLineId()))).toList();
         return transition(ReturnStatus.REFUND_PENDING, allocatedLines);
     }
 

@@ -8,6 +8,7 @@ import com.netakiryosuke.ec.domain.valueobject.PointReservationDecision;
 import java.sql.Types;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.Objects;
@@ -203,22 +204,22 @@ public class JdbcPaymentAttemptRepository implements PaymentAttemptRepository {
     }
 
     private Map<PaymentAttemptOperation, String> decodeOperationKeys(String json) {
-        try {
-            JsonNode object = jsonMapper.readTree(json);
-            if (!object.isObject()) {
-                throw new IllegalStateException("Invalid payment attempt operation keys");
-            }
-            Map<PaymentAttemptOperation, String> keys = new EnumMap<>(PaymentAttemptOperation.class);
-            for (Map.Entry<String, JsonNode> entry : object.properties()) {
-                if (!entry.getValue().isString()) {
-                    throw new IllegalStateException("Invalid payment attempt operation key type");
-                }
-                keys.put(PaymentAttemptOperation.valueOf(entry.getKey()), entry.getValue().asString());
-            }
-            return keys;
-        } catch (RuntimeException exception) {
+        JsonNode object = jsonMapper.readTree(json);
+        if (!object.isObject()) {
             throw new IllegalStateException("Invalid payment attempt operation keys");
         }
+        Map<PaymentAttemptOperation, String> keys = new EnumMap<>(PaymentAttemptOperation.class);
+        for (Map.Entry<String, JsonNode> entry : object.properties()) {
+            if (!entry.getValue().isString()) {
+                throw new IllegalStateException("Invalid payment attempt operation key type");
+            }
+            PaymentAttemptOperation operation = Arrays.stream(PaymentAttemptOperation.values())
+                    .filter(candidate -> candidate.name().equals(entry.getKey()))
+                    .findFirst()
+                    .orElseThrow(() -> new IllegalStateException("Invalid payment attempt operation"));
+            keys.put(operation, entry.getValue().asString());
+        }
+        return keys;
     }
 
     private void validateSnapshot(PaymentAttempt current, PaymentAttempt updated) {

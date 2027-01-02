@@ -11,6 +11,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,5 +48,20 @@ public class SkuCostApplicationService {
         } catch (ConflictingEffectiveSkuCostsException exception) {
             throw new EffectiveSkuCostConflictException(exception);
         }
+    }
+
+    @PreAuthorize("@staffProductMethodAuthorization.canReadCost()")
+    @Transactional(readOnly = true)
+    public Page<SkuCost> search(SkuId skuId, Instant effectiveAt, Pageable pageable) {
+        if (pageable == null || pageable.isUnpaged() || pageable.getPageSize() > 100) {
+            throw new IllegalArgumentException("Invalid search page");
+        }
+        return skuCostRepository.findBySkuIdAndEffectiveAt(skuId == null ? null : skuId.value(), effectiveAt, pageable);
+    }
+
+    @PreAuthorize("@staffProductMethodAuthorization.canReadCost()")
+    @Transactional(readOnly = true)
+    public SkuCost lookup(UUID skuCostId) {
+        return skuCostRepository.findById(skuCostId).orElseThrow(ProductResourceNotFoundException::new);
     }
 }

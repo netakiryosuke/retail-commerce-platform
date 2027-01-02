@@ -1,6 +1,10 @@
 package com.netakiryosuke.productmaster.application.service;
 
 import com.netakiryosuke.productmaster.application.port.MutationRecordStore;
+import com.netakiryosuke.productmaster.security.StaffProductMethodAuthorization;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.junit.jupiter.api.AfterEach;
 import com.netakiryosuke.productmaster.application.port.MutationRecordStore.MutationScope;
 import com.netakiryosuke.productmaster.application.port.MutationRecordStore.Operation;
 import com.netakiryosuke.productmaster.domain.entity.Product;
@@ -41,6 +45,13 @@ class MutationTransactionProxyTest {
     private DataSource dataSource;
     @MockitoBean
     private ProductRepository productRepository;
+    @MockitoBean
+    private StaffProductMethodAuthorization staffProductMethodAuthorization;
+
+    @AfterEach
+    void clearAuthentication() {
+        SecurityContextHolder.clearContext();
+    }
 
     @Test
     @DisplayName("Boot標準TMの設定と実proxyでトランザクションなしを拒否する")
@@ -111,6 +122,10 @@ class MutationTransactionProxyTest {
         Product product = new Product(productId, "PRODUCT", "商品", UUID.randomUUID(), UUID.randomUUID(),
                 MasterStatus.ACTIVE, 0, now, List.of(sku));
         Mockito.when(productRepository.findById(productId)).thenReturn(Optional.of(product));
+
+        Mockito.when(staffProductMethodAuthorization.canReadProduct()).thenReturn(true);
+        SecurityContextHolder.getContext().setAuthentication(
+                UsernamePasswordAuthenticationToken.authenticated("fixture", "fixture", List.of()));
 
         // When
         Product foundProduct = productApplicationService.lookup(productId);

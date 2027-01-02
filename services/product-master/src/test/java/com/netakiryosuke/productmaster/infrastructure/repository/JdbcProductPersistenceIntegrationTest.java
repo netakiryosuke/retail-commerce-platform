@@ -12,6 +12,7 @@ import java.util.UUID;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.PageRequest;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.dao.DataIntegrityViolationException;
 
@@ -181,4 +182,30 @@ class JdbcProductPersistenceIntegrationTest {
         });
     }
 
+
+    @Test
+    @DisplayName("税分類検索はコード完全一致と状態を絞り、空ページに総件数を保持する")
+    void searchesTaxClassificationPage() {
+        // Given
+        ProductPersistenceFixture fixture = new ProductPersistenceFixture();
+        String code = UUID.randomUUID().toString();
+        TaxClassification classification = new TaxClassification(UUID.randomUUID(), code, "税分類",
+                MasterStatus.ACTIVE, 0, ProductPersistenceFixture.NOW);
+
+        // When・Then
+        fixture.transactionTemplate.executeWithoutResult(transaction -> {
+            transaction.setRollbackOnly();
+            fixture.taxClassificationRepository.save(classification);
+            var result = fixture.taxClassificationRepository.findByCodeAndStatus(
+                    code, MasterStatus.ACTIVE, PageRequest.of(0, 1));
+            Assertions.assertThat(result.getContent()).containsExactly(classification);
+            Assertions.assertThat(result.getTotalElements()).isEqualTo(1);
+            var beyond = fixture.taxClassificationRepository.findByCodeAndStatus(
+                    code, MasterStatus.ACTIVE, PageRequest.of(1, 1));
+            Assertions.assertThat(beyond.getContent()).isEmpty();
+            Assertions.assertThat(beyond.getTotalElements()).isEqualTo(1);
+            Assertions.assertThat(fixture.taxClassificationRepository.findByCodeAndStatus(
+                    code, MasterStatus.RETIRED, PageRequest.of(0, 1)).getTotalElements()).isZero();
+        });
+    }
 }

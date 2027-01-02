@@ -9,7 +9,11 @@ import org.springframework.security.oauth2.jwt.Jwt;
 enum StaffProductClaim {
     COST_READ("product.cost.read"),
     COST_WRITE("product.cost.write"),
-    BRAND_READ("product.brand.read");
+    BRAND_READ("product.brand.read"),
+    PRODUCT_READ("product.read"),
+    CATEGORY_READ("product.category.read"),
+    TAX_CLASSIFICATION_READ("tax.classification.read"),
+    TAX_RATE_READ("tax.rate.read");
 
     private final String role;
 

@@ -78,7 +78,11 @@ public final class StaffProductJwtDecoder implements JwtDecoder {
         }
         return StaffProductClaim.COST_READ.matchesClaims(claims, issuer)
                 || StaffProductClaim.COST_WRITE.matchesClaims(claims, issuer)
-                || StaffProductClaim.BRAND_READ.matchesClaims(claims, issuer);
+                || StaffProductClaim.BRAND_READ.matchesClaims(claims, issuer)
+                || StaffProductClaim.PRODUCT_READ.matchesClaims(claims, issuer)
+                || StaffProductClaim.CATEGORY_READ.matchesClaims(claims, issuer)
+                || StaffProductClaim.TAX_CLASSIFICATION_READ.matchesClaims(claims, issuer)
+                || StaffProductClaim.TAX_RATE_READ.matchesClaims(claims, issuer);
     }
 
     private boolean validDates(Map<String, Object> claims) {

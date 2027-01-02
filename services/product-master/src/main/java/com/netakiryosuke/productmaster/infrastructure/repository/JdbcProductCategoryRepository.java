@@ -9,6 +9,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.ArrayList;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -16,6 +17,10 @@ import java.util.UUID;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -27,6 +32,79 @@ public class JdbcProductCategoryRepository implements ProductCategoryRepository 
     public JdbcProductCategoryRepository(NamedParameterJdbcTemplate jdbcTemplate) {
         this.jdbcTemplate = jdbcTemplate;
         this.jdbcClient = JdbcClient.create(jdbcTemplate);
+    }
+
+
+    @Override
+    public Page<ProductCategory> findByCodeAndNameContainingAndParentIdAndStatus(String categoryCode, String categoryName, UUID parentCategoryId, MasterStatus status, Pageable pageable) {
+        if (pageable == null || pageable.isUnpaged() || pageable.getSort().isSorted()
+                || pageable.getPageSize() < 1 || pageable.getPageSize() > 100) {
+            throw new IllegalArgumentException("Master search requires bounded pagination without custom sort");
+        }
+        return jdbcClient.sql("""
+                WITH matching AS (
+                    SELECT
+                        id,
+                        code,
+                        name,
+                        parent_id,
+                        status,
+                        version,
+                        updated_at
+                    FROM product_master.product_categories
+                    WHERE (CAST(:categoryCode AS varchar) IS NULL OR code = CAST(:categoryCode AS varchar))
+                        AND (CAST(:status AS varchar) IS NULL OR status = CAST(:status AS varchar))
+                        AND (CAST(:categoryName AS varchar) IS NULL
+                            OR strpos(name COLLATE "C", CAST(:categoryName AS varchar)) > 0)
+                        AND (CAST(:parentCategoryId AS uuid) IS NULL OR parent_id = CAST(:parentCategoryId AS uuid))
+                ), totals AS (
+                    SELECT COUNT(*) AS total_elements
+                    FROM matching
+                ), page_rows AS (
+                    SELECT
+                        id,
+                        code,
+                        name,
+                        parent_id,
+                        status,
+                        version,
+                        updated_at
+                    FROM matching
+                    ORDER BY code, id
+                    LIMIT :limit OFFSET :offset
+                )
+                SELECT
+                    totals.total_elements,
+                    page_rows.id,
+                    page_rows.code,
+                    page_rows.name,
+                    page_rows.parent_id,
+                    page_rows.status,
+                    page_rows.version,
+                    page_rows.updated_at
+                FROM totals
+                LEFT JOIN page_rows ON TRUE
+                ORDER BY page_rows.code, page_rows.id
+                """)
+                .param("categoryCode", categoryCode)
+                .param("categoryName", categoryName)
+                .param("parentCategoryId", parentCategoryId)
+                .param("status", status == null ? null : status.name())
+                .param("limit", pageable.getPageSize())
+                .param("offset", pageable.getOffset())
+                .query((ResultSetExtractor<Page<ProductCategory>>) resultSet -> {
+                    if (!resultSet.next()) {
+                        throw new IllegalStateException("Master page count is missing");
+                    }
+                    long total = resultSet.getLong("total_elements");
+                    List<ProductCategory> results = new ArrayList<>();
+                    do {
+                        if (resultSet.getObject("id", UUID.class) != null) {
+                            results.add(map(resultSet, results.size()));
+                        }
+                    } while (resultSet.next());
+                    return new PageImpl<>(results, pageable, total);
+                });
     }
 
     @Override

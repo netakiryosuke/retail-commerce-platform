@@ -2,8 +2,16 @@ package com.netakiryosuke.productmaster.application.service;
 
 import com.netakiryosuke.productmaster.domain.entity.TaxClassification;
 import com.netakiryosuke.productmaster.domain.repository.TaxClassificationRepository;
+import com.netakiryosuke.productmaster.domain.repository.TaxRateRepository;
 import com.netakiryosuke.productmaster.domain.valueobject.MasterStatus;
 import java.time.Instant;
+import java.time.LocalDate;
+import com.netakiryosuke.productmaster.domain.entity.TaxRate;
+import com.netakiryosuke.productmaster.domain.valueobject.SalesForm;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.assertj.core.api.Assertions;
@@ -17,7 +25,8 @@ import org.springframework.dao.DataAccessResourceFailureException;
 class TaxApplicationServiceTest {
     private final UUID taxClassificationId = UUID.fromString("0195f8ab-1234-7000-8000-000000000001");
     private final TaxClassificationRepository taxClassificationRepository = Mockito.mock(TaxClassificationRepository.class);
-    private final TaxApplicationService service = new TaxApplicationService(taxClassificationRepository);
+    private final TaxRateRepository taxRateRepository = Mockito.mock(TaxRateRepository.class);
+    private final TaxApplicationService service = new TaxApplicationService(taxClassificationRepository, taxRateRepository);
 
     @ParameterizedTest
     @EnumSource(MasterStatus.class)
@@ -56,5 +65,50 @@ class TaxApplicationServiceTest {
 
         // When・Then
         Assertions.assertThatThrownBy(() -> service.lookupClassification(taxClassificationId)).isSameAs(failure);
+    }
+
+    @Test
+    @DisplayName("税分類・販売形態・適用日を保持して有効税率版を検索する")
+    void searchesEffectiveRates() {
+        // Given
+        LocalDate effectiveOn = LocalDate.of(2027, 1, 1);
+        SalesForm salesForm = SalesForm.values()[0];
+        PageRequest pageable = PageRequest.of(0, 100);
+        TaxRate rate = new TaxRate(UUID.randomUUID(), taxClassificationId, salesForm,
+                1000, effectiveOn, null, 0, Instant.EPOCH);
+        Page<TaxRate> rates = new PageImpl<>(List.of(rate), pageable, 1);
+        Mockito.when(taxRateRepository.findByTaxClassificationIdAndSalesFormAndEffectiveOn(
+                taxClassificationId, salesForm, effectiveOn, pageable)).thenReturn(rates);
+
+        // When
+        Page<TaxRate> result = service.searchRates(taxClassificationId, salesForm, effectiveOn, pageable);
+
+        // Then
+        Assertions.assertThat(result).isEqualTo(rates);
+        Mockito.verifyNoInteractions(taxClassificationRepository);
+    }
+
+    @Test
+    @DisplayName("上限を超える税率版検索ではデータベースを読まない")
+    void rejectsOversizedRatePage() {
+        // Given
+        PageRequest pageable = PageRequest.of(0, 101);
+
+        // When・Then
+        Assertions.assertThatThrownBy(() -> service.searchRates(null, null, null, pageable))
+                .isInstanceOf(IllegalArgumentException.class);
+        Mockito.verifyNoInteractions(taxRateRepository);
+    }
+
+    @Test
+    @DisplayName("税率版が存在しなければ未検出を返す")
+    void missingTaxRate() {
+        // Given
+        UUID taxRateId = UUID.randomUUID();
+        Mockito.when(taxRateRepository.findById(taxRateId)).thenReturn(Optional.empty());
+
+        // When・Then
+        Assertions.assertThatThrownBy(() -> service.lookupRate(taxRateId))
+                .isInstanceOf(ProductResourceNotFoundException.class);
     }
 }

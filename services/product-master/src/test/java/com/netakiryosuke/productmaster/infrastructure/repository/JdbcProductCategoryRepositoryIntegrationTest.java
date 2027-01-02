@@ -8,6 +8,7 @@ import java.util.UUID;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.PageRequest;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -87,4 +88,38 @@ class JdbcProductCategoryRepositoryIntegrationTest {
         });
     }
 
+
+    @Test
+    @DisplayName("分類検索は親・名前の文字列・状態を絞り、空のページにも総件数を保持する")
+    void searchesCategoryPage() {
+        // Given
+        ProductPersistenceFixture fixture = new ProductPersistenceFixture();
+        UUID parentId = UUID.randomUUID();
+        String prefix = UUID.randomUUID().toString();
+        ProductCategory parent = new ProductCategory(parentId, prefix + "-P", "親", null,
+                MasterStatus.ACTIVE, 0, ProductPersistenceFixture.NOW);
+        ProductCategory first = new ProductCategory(UUID.randomUUID(), prefix + "-A", "A%分類", parentId,
+                MasterStatus.ACTIVE, 0, ProductPersistenceFixture.NOW);
+        ProductCategory second = new ProductCategory(UUID.randomUUID(), prefix + "-B", "B%分類", parentId,
+                MasterStatus.ACTIVE, 0, ProductPersistenceFixture.NOW);
+        ProductCategory unmatched = new ProductCategory(UUID.randomUUID(), prefix + "-C", "他分類", parentId,
+                MasterStatus.ACTIVE, 0, ProductPersistenceFixture.NOW);
+
+        // When・Then
+        fixture.transactionTemplate.executeWithoutResult(transaction -> {
+            transaction.setRollbackOnly();
+            fixture.categoryRepository.save(parent);
+            fixture.categoryRepository.save(first);
+            fixture.categoryRepository.save(second);
+            fixture.categoryRepository.save(unmatched);
+            var page = fixture.categoryRepository.findByCodeAndNameContainingAndParentIdAndStatus(
+                    null, "%", parentId, MasterStatus.ACTIVE, PageRequest.of(0, 1));
+            Assertions.assertThat(page.getContent()).containsExactly(first);
+            Assertions.assertThat(page.getTotalElements()).isEqualTo(2);
+            var beyond = fixture.categoryRepository.findByCodeAndNameContainingAndParentIdAndStatus(
+                    null, "%", parentId, MasterStatus.ACTIVE, PageRequest.of(2, 1));
+            Assertions.assertThat(beyond.getContent()).isEmpty();
+            Assertions.assertThat(beyond.getTotalElements()).isEqualTo(2);
+        });
+    }
 }

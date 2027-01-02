@@ -4,22 +4,25 @@ import com.netakiryosuke.productmaster.domain.entity.Product;
 import com.netakiryosuke.productmaster.domain.entity.Sku;
 import com.netakiryosuke.productmaster.domain.repository.ProductRepository;
 import java.util.UUID;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-class ProductApplicationService {
+public class ProductApplicationService {
     private final ProductRepository productRepository;
 
-    ProductApplicationService(ProductRepository productRepository) {
+    public ProductApplicationService(ProductRepository productRepository) {
         this.productRepository = productRepository;
     }
 
+    @PreAuthorize("@staffProductMethodAuthorization.canReadProduct()")
     @Transactional(readOnly = true)
     public Product lookup(UUID productId) {
         return loadProduct(productId);
     }
 
+    @PreAuthorize("@staffProductMethodAuthorization.canReadProduct()")
     @Transactional(readOnly = true)
     public Sku lookupSku(UUID productId, UUID skuId) {
         Product product = loadProduct(productId);

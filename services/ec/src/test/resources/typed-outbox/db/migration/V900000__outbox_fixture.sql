@@ -1,9 +1,4 @@
--- 実業務注文表を代替するものではない。型付き書込と処理権を隔離DBで検証するための最小構造。
-CREATE TABLE ec.ec_orders (
-    id UUID PRIMARY KEY,
-    member_id UUID NOT NULL
-);
-
+-- 本番注文表を参照する型付きOutboxの隔離試験用構造。
 CREATE TABLE ec.outbox_events (
     event_id UUID PRIMARY KEY,
     order_id UUID NOT NULL REFERENCES ec.ec_orders(id),

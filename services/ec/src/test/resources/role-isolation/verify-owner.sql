@@ -32,12 +32,13 @@ BEGIN
             SELECT 1 FROM pg_tables WHERE schemaname = 'public' AND tablename = 'flyway_schema_history'
                 AND tableowner = current_user
         )
-        OR (SELECT COUNT(*) FROM public.flyway_schema_history) <> 3
+        OR (SELECT COUNT(*) FROM public.flyway_schema_history) <> 4
         OR (SELECT COUNT(*) FROM public.flyway_schema_history
             WHERE installed_by = current_user AND success
                 AND ((version = '1' AND script = 'V1__create_service_schema.sql')
                     OR (version = '2' AND script = 'V2__create_cart_tables.sql')
-                    OR (version = '3' AND script = 'V3__create_member_trade_gates.sql'))) <> 3
+                    OR (version = '3' AND script = 'V3__create_member_trade_gates.sql')
+                    OR (version = '4' AND script = 'V4__create_checkout_order_tables.sql'))) <> 4
         OR EXISTS (SELECT 1 FROM ec.carts)
         OR EXISTS (SELECT 1 FROM ec.cart_items)
         OR EXISTS (SELECT 1 FROM ec.cart_claims)

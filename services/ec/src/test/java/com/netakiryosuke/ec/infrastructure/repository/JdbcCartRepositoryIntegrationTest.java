@@ -13,7 +13,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.springframework.dao.OptimisticLockingFailureException;
-import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.jdbc.UncategorizedSQLException;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -117,7 +117,9 @@ class JdbcCartRepositoryIntegrationTest {
                     repository.save(competitor);
                 }));
                 Assertions.assertThatThrownBy(() -> competing.get(5, TimeUnit.SECONDS))
-                        .hasCauseInstanceOf(PessimisticLockingFailureException.class);
+                        .hasCauseInstanceOf(UncategorizedSQLException.class)
+                        .satisfies(error -> Assertions.assertThat(((UncategorizedSQLException) error.getCause())
+                                .getSQLException().getSQLState()).isEqualTo("55P03"));
             });
             Assertions.assertThatThrownBy(() -> transaction.execute(status -> repository.save(competitor)))
                     .isInstanceOf(OptimisticLockingFailureException.class);

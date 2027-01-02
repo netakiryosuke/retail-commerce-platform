@@ -233,7 +233,7 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
                 throw new IllegalStateException(UNSUPPORTED_HISTORY);
             }
             PointMutation mutation;
-            if ("OrderAccepted".equals(operation.kind())) {
+            if (Objects.equals(operation.kind(), "OrderAccepted")) {
                 mutation = replayBinding(current, operation);
             } else {
                 if (entries.isEmpty()) {

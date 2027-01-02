@@ -3,6 +3,7 @@ package com.netakiryosuke.point.domain.entity;
 import com.netakiryosuke.point.domain.validation.DomainValidator;
 import com.netakiryosuke.point.domain.shared.PointAmounts;
 import com.netakiryosuke.point.domain.valueobject.PointTransactionKind;
+import com.netakiryosuke.point.domain.valueobject.AdjustmentKind;
 import com.netakiryosuke.point.domain.valueobject.PointAccountState;
 import com.netakiryosuke.point.domain.valueobject.PointReservationState;
 import jakarta.validation.Valid;
@@ -25,12 +26,19 @@ public record PointMutation(
         @NotNull
         PointAccount account,
         @NotNull
-        List<@NotNull @Valid PointLedgerDelta> ledger) {
+        List<@NotNull @Valid PointLedgerDelta> ledger,
+        AdjustmentKind adjustmentKind) {
 
     public PointMutation(PointAccount before, PointAccount account, List<PointLedgerDelta> ledger) {
+        this(before, account, ledger, null);
+    }
+
+    public PointMutation(PointAccount before, PointAccount account, List<PointLedgerDelta> ledger,
+            AdjustmentKind adjustmentKind) {
         this.before = before;
         this.account = account;
         this.ledger = ledger == null ? null : Collections.unmodifiableList(new ArrayList<>(ledger));
+        this.adjustmentKind = adjustmentKind;
         DomainValidator.validate(this);
         verifyOperationShape();
         verifyLedger();
@@ -43,7 +51,8 @@ public record PointMutation(
     }
 
     private void verifyOperationShape() {
-        if (before.state() != account.state() || ledger.size() > 3) {
+        if (before.state() != account.state() || ledger.size() > 3
+                || (adjustmentKind != null) != ledger.stream().anyMatch(delta -> delta.kind() == PointTransactionKind.ADJUST)) {
             throw invalidLedger();
         }
         if (ledger.isEmpty()) {
@@ -146,7 +155,32 @@ public record PointMutation(
                     throw invalidLedger();
                 }
             }
-            case EXPIRE, ADJUST, WITHDRAW_SETTLE -> throw invalidLedger();
+            case ADJUST -> {
+                if (adjustmentKind == AdjustmentKind.NEW_EARN) {
+                    if (action.balanceDelta() <= 0) {
+                        throw invalidLedger();
+                    }
+                    if (current == null || current.closedAt() != null) {
+                        epoch = current == null ? 1L : Math.incrementExact(current.epoch());
+                        periods.add(PointValidityPeriod.open(epoch, now));
+                    } else {
+                        periods.set(periods.indexOf(current), current.extend(now));
+                    }
+                    verifyCredit(action, before.realizedDebt());
+                } else {
+                    if (current == null || current.closedAt() != null || current.isExpiredAt(now)
+                            || now.isBefore(current.openedAt())) {
+                        throw invalidLedger();
+                    }
+                    if (action.balanceDelta() > 0) {
+                        verifyCredit(action, before.realizedDebt());
+                    } else {
+                        verifyRevocation(reservations, action, available);
+                    }
+                }
+                verifyEpoch(action, epoch);
+            }
+            case EXPIRE, WITHDRAW_SETTLE -> throw invalidLedger();
         }
         return epoch;
     }
@@ -367,7 +401,10 @@ public record PointMutation(
             case CONSUME -> balance < 0 && reserved == balance && available <= 0 && debt >= 0 && principalNonIncreasing;
             case RELEASE -> balance == 0 && reserved < 0 && available >= 0 && debt <= 0 && principalNonIncreasing;
             case EXPIRE -> balance <= 0 && reserved == 0 && available <= 0 && debt == 0 && principalNonIncreasing;
-            case ADJUST, WITHDRAW_SETTLE -> false;
+            case ADJUST -> reserved == 0 && (balance > 0 && available >= 0 && debt <= 0
+                    && entry.principalChanges().isEmpty()
+                    || balance < 0 && available <= 0 && debt >= 0 && principalNonIncreasing);
+            case WITHDRAW_SETTLE -> false;
         };
         if (!valid) {
             throw invalidLedger();

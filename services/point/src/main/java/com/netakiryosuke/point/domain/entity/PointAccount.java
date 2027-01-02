@@ -2,6 +2,7 @@ package com.netakiryosuke.point.domain.entity;
 
 import com.netakiryosuke.point.domain.validation.DomainValidator;
 import com.netakiryosuke.point.domain.valueobject.PointAccountState;
+import com.netakiryosuke.point.domain.valueobject.AdjustmentKind;
 import com.netakiryosuke.point.domain.shared.PointAmounts;
 import com.netakiryosuke.point.domain.valueobject.PointReservationState;
 import com.netakiryosuke.point.domain.valueobject.PointTransactionKind;
@@ -205,23 +206,56 @@ public record PointAccount(
             return expiration;
         }
         PointAmounts.positive(points);
-        PointAccount before = expiration.account();
-        long debtOffset = Math.min(before.realizedDebt, points);
-        long debt = before.realizedDebt - debtOffset;
-        long principal = PointAmounts.checked(Math.addExact(before.availablePrincipal, points - debtOffset));
-        PointValidityPeriod period = before.currentPeriod();
+        return append(expiration, expiration.account().creditEarned(points, now, null));
+    }
+
+    private PointMutation creditEarned(long points, Instant now, AdjustmentKind adjustmentKind) {
+        long debtOffset = Math.min(realizedDebt, points);
+        long debt = realizedDebt - debtOffset;
+        long principal = PointAmounts.checked(Math.addExact(availablePrincipal, points - debtOffset));
+        PointValidityPeriod period = currentPeriod();
         List<PointValidityPeriod> periods;
         long epoch;
         if (period == null || period.closedAt() != null) {
             epoch = period == null ? 1 : PointAmounts.checked(Math.incrementExact(period.epoch()));
-            periods = new ArrayList<>(before.validityPeriods);
+            periods = new ArrayList<>(validityPeriods);
             periods.add(PointValidityPeriod.open(epoch, now));
         } else {
             epoch = period.epoch();
-            periods = before.replacePeriod(period.extend(now));
+            periods = replacePeriod(period.extend(now));
         }
-        PointAccount after = before.updated(principal, debt, periods, before.reservations, epoch);
-        return append(expiration, before.change(after, PointTransactionKind.EARN, epoch, now));
+        PointAccount after = updated(principal, debt, periods, reservations, epoch);
+        return adjustmentKind == null ? change(after, PointTransactionKind.EARN, epoch, now)
+                : adjustment(after, adjustmentKind, now);
+    }
+
+    public PointMutation adjust(long delta, AdjustmentKind adjustmentKind, Instant now) {
+        requireActive();
+        if (adjustmentKind == null || now == null || delta == 0) {
+            throw new IllegalArgumentException("Invalid point adjustment");
+        }
+        PointAmounts.checked(delta);
+        if (adjustmentKind == AdjustmentKind.NEW_EARN) {
+            PointAmounts.positive(delta);
+            PointMutation expiration = expire(now);
+            return append(expiration, expiration.account().creditEarned(delta, now, adjustmentKind));
+        }
+        PointValidityPeriod period = currentPeriod();
+        if (period == null || period.closedAt() != null || period.isExpiredAt(now) || now.isBefore(period.openedAt())) {
+            throw new IllegalStateException("Correction requires current valid epoch");
+        }
+        if (delta < 0) {
+            return debit(-delta, now, adjustmentKind);
+        }
+        long debtOffset = Math.min(realizedDebt, delta);
+        PointAccount after = updated(PointAmounts.checked(Math.addExact(availablePrincipal, delta - debtOffset)),
+                realizedDebt - debtOffset, validityPeriods, reservations, currentEpoch);
+        return adjustment(after, adjustmentKind, now);
+    }
+
+    private PointMutation adjustment(PointAccount after, AdjustmentKind adjustmentKind, Instant now) {
+        return new PointMutation(this, after, List.of(delta(after, PointTransactionKind.ADJUST,
+                after.currentEpoch, now, 0)), adjustmentKind);
     }
 
     public PointMutation reserve(UUID reservationId, String reservationKey, UUID checkoutId, UUID attemptId,
@@ -248,11 +282,14 @@ public record PointAccount(
         requireActive();
         PointAmounts.positive(points);
         PointMutation expiration = expire(now);
-        PointAccount before = expiration.account();
-        long fromPrincipal = Math.min(before.availablePrincipal, points);
+        return append(expiration, expiration.account().debit(points, now, null));
+    }
+
+    private PointMutation debit(long points, Instant now, AdjustmentKind adjustmentKind) {
+        long fromPrincipal = Math.min(availablePrincipal, points);
         long remaining = points - fromPrincipal;
-        List<PointReservation> adjusted = new ArrayList<>(before.reservations);
-        List<PointReservation> ordered = before.reservations.stream()
+        List<PointReservation> adjusted = new ArrayList<>(reservations);
+        List<PointReservation> ordered = reservations.stream()
                 .filter(reservation -> reservation.state() == PointReservationState.HELD)
                 .sorted(Comparator.comparing(PointReservation::reservedAt).reversed()
                         .thenComparing(reservation -> reservation.id().toString())).toList();
@@ -263,10 +300,10 @@ public record PointAccount(
                 remaining -= reduction;
             }
         }
-        PointAccount after = before.updated(before.availablePrincipal - fromPrincipal,
-                PointAmounts.checked(Math.addExact(before.realizedDebt, remaining)), before.validityPeriods, adjusted,
-                before.currentEpoch);
-        return append(expiration, before.change(after, PointTransactionKind.REVOKE, before.currentEpoch, now));
+        PointAccount after = updated(availablePrincipal - fromPrincipal,
+                PointAmounts.checked(Math.addExact(realizedDebt, remaining)), validityPeriods, adjusted, currentEpoch);
+        return adjustmentKind == null ? change(after, PointTransactionKind.REVOKE, currentEpoch, now)
+                : adjustment(after, adjustmentKind, now);
     }
 
     public PointMutation bindOrder(UUID reservationId, UUID orderId, UUID expectedMemberId, UUID checkoutId,
@@ -445,6 +482,6 @@ public record PointAccount(
         }
         List<PointLedgerDelta> ledger = new ArrayList<>(first.ledger());
         ledger.addAll(second.ledger());
-        return new PointMutation(first.before(), second.account(), ledger);
+        return new PointMutation(first.before(), second.account(), ledger, second.adjustmentKind());
     }
 }

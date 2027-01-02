@@ -1,6 +1,7 @@
 package com.netakiryosuke.point.domain.entity;
 
 import com.netakiryosuke.point.domain.valueobject.PointAccountState;
+import com.netakiryosuke.point.domain.valueobject.AdjustmentKind;
 import com.netakiryosuke.point.domain.shared.PointAmounts;
 import com.netakiryosuke.point.domain.valueobject.PointReservationState;
 import com.netakiryosuke.point.domain.valueobject.PointTransactionKind;
@@ -22,6 +23,112 @@ class PointAccountTest {
     private static final UUID SECOND_ID = UUID.fromString("0195f8ab-1234-7000-8000-000000000002");
     private static final Instant NOW = Instant.parse("2027-01-01T00:00:00Z");
     private static final Instant EXPIRED = Instant.parse("2028-01-01T15:00:00Z");
+
+    @Test
+    @DisplayName("手動新規付与は初回世代・期限延長・失効後新世代をADJUSTとして記録する")
+    void adjustsNewEarn() {
+        // Given
+        PointAccount empty = PointAccount.empty(MEMBER_ID);
+        Instant later = NOW.plusSeconds(86400);
+
+        // When
+        PointMutation first = empty.adjust(50, AdjustmentKind.NEW_EARN, NOW);
+        PointMutation extended = first.account().adjust(10, AdjustmentKind.NEW_EARN, later);
+        PointMutation opened = extended.account().adjust(20, AdjustmentKind.NEW_EARN,
+                EXPIRED.plusSeconds(86400));
+
+        // Then
+        Assertions.assertThat(first.adjustmentKind()).isEqualTo(AdjustmentKind.NEW_EARN);
+        Assertions.assertThat(first.ledger()).extracting(PointLedgerDelta::kind).containsExactly(PointTransactionKind.ADJUST);
+        Assertions.assertThat(first.account().validityPeriods().getFirst().openedAt()).isEqualTo(NOW);
+        Assertions.assertThat(extended.account().validityPeriods().getFirst().lastEarnedOn()).isEqualTo(LocalDate.of(2027, 1, 2));
+        Assertions.assertThat(opened.ledger()).extracting(PointLedgerDelta::kind)
+                .containsExactly(PointTransactionKind.EXPIRE, PointTransactionKind.ADJUST);
+        Assertions.assertThat(opened.account().balance()).isEqualTo(20);
+        Assertions.assertThat(opened.account().currentEpoch()).isEqualTo(2L);
+    }
+
+    @Test
+    @DisplayName("負残債全額相殺でも明示新規付与は世代を開き、訂正では延長しない")
+    void offsetsDebtWithoutCorrectionExtension() {
+        // Given
+        PointAccount debt = PointAccount.empty(MEMBER_ID).revoke(50, NOW).account();
+
+        // When
+        PointMutation earned = debt.adjust(20, AdjustmentKind.NEW_EARN, NOW);
+        PointMutation corrected = earned.account().adjust(40, AdjustmentKind.CORRECTION, NOW.plusSeconds(86400));
+
+        // Then
+        Assertions.assertThat(earned.account().balance()).isEqualTo(-30);
+        Assertions.assertThat(earned.account().validityPeriods()).hasSize(1);
+        Assertions.assertThat(corrected.account().balance()).isEqualTo(10);
+        Assertions.assertThat(corrected.account().realizedDebt()).isZero();
+        Assertions.assertThat(corrected.account().validityPeriods()).isEqualTo(earned.account().validityPeriods());
+        Assertions.assertThat(corrected.ledger()).extracting(PointLedgerDelta::kind).containsExactly(PointTransactionKind.ADJUST);
+    }
+
+    @Test
+    @DisplayName("負訂正は未予約原資、保護原資、負残債の順で減算し、予約保証額と期限は保持する")
+    void correctsNegativeWithHeldPrincipal() {
+        // Given
+        PointAccount held = reserved(100, 80);
+
+        // When
+        PointMutation corrected = held.adjust(-120, AdjustmentKind.CORRECTION, NOW);
+
+        // Then
+        Assertions.assertThat(corrected.account().reserved()).isEqualTo(80);
+        Assertions.assertThat(corrected.account().balance()).isEqualTo(-20);
+        Assertions.assertThat(corrected.account().realizedDebt()).isEqualTo(20);
+        Assertions.assertThat(corrected.account().reservations().getFirst().protectedPrincipal()).isZero();
+        Assertions.assertThat(corrected.account().validityPeriods()).isEqualTo(held.validityPeriods());
+        Assertions.assertThat(corrected.ledger()).extracting(PointLedgerDelta::kind).containsExactly(PointTransactionKind.ADJUST);
+    }
+
+    @Test
+    @DisplayName("失効済世代の予約保護原資も負訂正の対象となり、期限当日の訂正は延長しない")
+    void correctsClosedEpochPrincipalOnCurrentExpiryDay() {
+        // Given
+        PointAccount account = reserved(100, 80).earn(10, EXPIRED).account();
+        Instant deadline = Instant.parse("2029-01-02T14:59:59Z");
+
+        // When
+        PointMutation corrected = account.adjust(-50, AdjustmentKind.CORRECTION, deadline);
+
+        // Then
+        Assertions.assertThat(corrected.account().balance()).isEqualTo(40);
+        Assertions.assertThat(corrected.account().availablePrincipal()).isZero();
+        Assertions.assertThat(corrected.account().reservations().getFirst().protectedPrincipal()).isEqualTo(40);
+        Assertions.assertThat(corrected.account().reserved()).isEqualTo(80);
+        Assertions.assertThat(corrected.account().validityPeriods()).isEqualTo(account.validityPeriods());
+    }
+
+    @Test
+    @DisplayName("世代なし・期限切れの訂正と不正な手動調整を拒否する")
+    void rejectsInvalidAdjustments() {
+        // Given
+        PointAccount empty = PointAccount.empty(MEMBER_ID);
+        PointAccount earned = empty.earn(50, NOW).account();
+        PointAccount closed = new PointAccount(MEMBER_ID, 0, 0, 0, 0,
+                PointAccountState.CLOSED, 0, null, List.of(), List.of());
+
+        // When・Then
+        Assertions.assertThatThrownBy(() -> empty.adjust(10, AdjustmentKind.CORRECTION, NOW))
+                .isInstanceOf(IllegalStateException.class);
+        Assertions.assertThatThrownBy(() -> earned.adjust(-10, AdjustmentKind.CORRECTION, EXPIRED))
+                .isInstanceOf(IllegalStateException.class);
+        Assertions.assertThatThrownBy(() -> earned.adjust(10, AdjustmentKind.CORRECTION, NOW.minusSeconds(1)))
+                .isInstanceOf(IllegalStateException.class);
+        Assertions.assertThatThrownBy(() -> earned.adjust(-1, AdjustmentKind.NEW_EARN, NOW))
+                .isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> earned.adjust(0, AdjustmentKind.CORRECTION, NOW))
+                .isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> earned.adjust(1, null, NOW)).isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> earned.adjust(PointAmounts.MAX, AdjustmentKind.NEW_EARN, NOW))
+                .isInstanceOf(ArithmeticException.class);
+        Assertions.assertThatThrownBy(() -> closed.adjust(1, AdjustmentKind.NEW_EARN, NOW))
+                .isInstanceOf(IllegalStateException.class);
+    }
 
     @Test
     @DisplayName("負残債を次の付与で相殺し、残額だけを利用できる")

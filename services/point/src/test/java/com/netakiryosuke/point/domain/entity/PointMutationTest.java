@@ -1,6 +1,7 @@
 package com.netakiryosuke.point.domain.entity;
 
 import com.netakiryosuke.point.domain.valueobject.PointTransactionKind;
+import com.netakiryosuke.point.domain.valueobject.AdjustmentKind;
 import com.netakiryosuke.point.domain.valueobject.PointReservationState;
 import java.time.Instant;
 import java.util.List;
@@ -14,6 +15,30 @@ class PointMutationTest {
     private static final UUID FIRST_ID = UUID.fromString("0195f8ab-1234-7000-8000-000000000001");
     private static final Instant NOW = Instant.parse("2027-01-01T00:00:00Z");
     private static final Instant EXPIRED = Instant.parse("2028-01-01T15:00:00Z");
+
+    @Test
+    @DisplayName("手動調整の由来欠落、非調整への偽装、期限由来の改変を拒否する")
+    void rejectsForgedAdjustmentProvenance() {
+        // Given
+        PointAccount account = PointAccount.empty(MEMBER_ID).earn(100, NOW).account();
+        Instant later = NOW.plusSeconds(86400);
+        PointMutation earned = account.adjust(20, AdjustmentKind.NEW_EARN, later);
+        PointMutation corrected = account.adjust(20, AdjustmentKind.CORRECTION, later);
+        PointMutation debit = account.adjust(-20, AdjustmentKind.CORRECTION, later);
+        PointMutation automatic = account.earn(20, later);
+
+        // When・Then
+        Assertions.assertThatThrownBy(() -> new PointMutation(account, earned.account(), earned.ledger()))
+                .isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> new PointMutation(account, automatic.account(), automatic.ledger(), AdjustmentKind.NEW_EARN))
+                .isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> new PointMutation(account, earned.account(), earned.ledger(), AdjustmentKind.CORRECTION))
+                .isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> new PointMutation(account, corrected.account(), corrected.ledger(), AdjustmentKind.NEW_EARN))
+                .isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> new PointMutation(account, debit.account(), debit.ledger(), AdjustmentKind.NEW_EARN))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
 
     @Test
     @DisplayName("追記された差分だけで残高・予約額・原資・負残債を再構成できる")

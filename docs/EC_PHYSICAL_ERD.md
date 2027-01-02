@@ -278,6 +278,9 @@ erDiagram
     uuid sku_id
     bigint quantity
     bigint cart_line_version
+    uuid common_category_id
+    varchar(200) category_name
+    varchar(200) sku_name
     bigint product_version
     uuid price_version_id
     uuid tax_version_id
@@ -317,7 +320,7 @@ erDiagram
   }
 ```
 
-CheckoutのOPEN前はreservation/expires/delivery未確定可。delivery_snapshotは配送先スキーマで検証し、COMPLETED/EXPIRED/CANCELLEDへの遷移TXでNULL（成立は注文配送先への転記と同TX、未成立終端は補償中も不要）。CHECKで終端stateのsnapshot NULLを保証。外部参照はFKなし。payment_attemptsの稼働中1件は部分UNIQUE。point_reservation_decisionはNOT_REQUIRED/RESERVATION_ALLOWED/NON_ACCEPTANCE_DECIDED/ORDER_ACCEPTED/ORDER_CANCELLATION_DECIDED、成立・非成立・取消決定の不可逆条件・ECのローカルTX/外部呼出し契約はEC_DATA_MODEL.md §3参照。商品ID/版・価格/税/ポイント版は固定値。Checkoutと受付の新規生成を同一TXに置く。
+CheckoutのOPEN前はreservation/expires/delivery未確定可。delivery_snapshotは配送先スキーマで検証し、COMPLETED/EXPIRED/CANCELLEDへの遷移TXでNULL（成立は注文配送先への転記と同TX、未成立終端は補償中も不要）。CHECKで終端stateのsnapshot NULLを保証。外部参照はFKなし。payment_attemptsの稼働中1件は部分UNIQUE。point_reservation_decisionはNOT_REQUIRED/RESERVATION_ALLOWED/NON_ACCEPTANCE_DECIDED/ORDER_ACCEPTED/ORDER_CANCELLATION_DECIDED、成立・非成立・取消決定の不可逆条件・ECのローカルTX/外部呼出し契約はEC_DATA_MODEL.md §3参照。商品ID/版・価格/税/ポイント版、共通分類ID/名称・SKU名称は同じ固定見積のsnapshot。見積前の選択情報と未確定列の永続化方式は実装設計で決める（[#482 PO承認](https://github.com/netakiryosuke/retail-commerce-platform/pull/482#pullrequestreview-6590439180)）。Checkoutと受付の新規生成を同一TXに置く。
 
 ## 4. 注文明細・出荷・配送PII
 

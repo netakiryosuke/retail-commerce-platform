@@ -6142,18 +6142,31 @@
                   "quoteVersion": 1,
                   "lines": [
                     {
+                      "checkoutId": "33333333-3333-4333-8333-333333333333",
                       "lineId": "44444444-4444-4444-8444-444444444444",
                       "skuId": "22222222-2222-4222-8222-222222222222",
-                      "name": "デモ商品",
                       "quantity": 1,
+                      "skuName": "デモ商品",
+                      "commonCategoryId": "66666666-6666-4666-8666-666666666666",
+                      "categoryName": "デモ分類",
+                      "priceYen": 1000,
+                      "priceType": "INCLUSIVE",
+                      "priceVersionId": "55555555-5555-4555-8555-555555555555",
+                      "taxVersionId": "77777777-7777-4777-8777-777777777777",
+                      "pointRuleVersion": "demo-v1",
+                      "quoteTaxRateBps": 1000,
+                      "commonPointEarnAllowed": true,
+                      "commonPointRedeemAllowed": true,
+                      "ecPointEarnAllowed": true,
+                      "ecPointRedeemAllowed": false,
+                      "pointEarnAllowed": true,
+                      "pointRedeemAllowed": false,
                       "grossAmount": 1000,
                       "usedPoints": 0,
                       "chargeAmount": 1000,
                       "taxAmount": 91,
-                      "taxRateBps": 1000,
-                      "priceVersion": "55555555-5555-4555-8555-555555555555",
-                      "pointEarnAllowed": true,
-                      "pointRedeemAllowed": true
+                      "netAmount": 909,
+                      "estimatedEarnedPoints": 9
                     }
                   ],
                   "deliveryDestination": null,
@@ -6164,7 +6177,7 @@
                     "chargeAmount": 1300,
                     "taxAmount": 118,
                     "netAmount": 1182,
-                    "earnedPoints": 9
+                    "estimatedEarnedPoints": 9
                   },
                   "version": 1,
                   "orderId": null
@@ -6186,6 +6199,45 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Checkout"
+                },
+                "example": {
+                  "id": "33333333-3333-4333-8333-333333333333",
+                  "state": "REQUESTING",
+                  "expiresAt": null,
+                  "quoteVersion": null,
+                  "lines": [
+                    {
+                      "checkoutId": "33333333-3333-4333-8333-333333333333",
+                      "lineId": "44444444-4444-4444-8444-444444444444",
+                      "skuId": "22222222-2222-4222-8222-222222222222",
+                      "quantity": 1,
+                      "skuName": null,
+                      "commonCategoryId": null,
+                      "categoryName": null,
+                      "priceYen": null,
+                      "priceType": null,
+                      "priceVersionId": null,
+                      "taxVersionId": null,
+                      "pointRuleVersion": null,
+                      "quoteTaxRateBps": null,
+                      "commonPointEarnAllowed": null,
+                      "commonPointRedeemAllowed": null,
+                      "ecPointEarnAllowed": null,
+                      "ecPointRedeemAllowed": null,
+                      "pointEarnAllowed": null,
+                      "pointRedeemAllowed": null,
+                      "grossAmount": null,
+                      "usedPoints": null,
+                      "chargeAmount": null,
+                      "taxAmount": null,
+                      "netAmount": null,
+                      "estimatedEarnedPoints": null
+                    }
+                  ],
+                  "deliveryDestination": null,
+                  "amounts": null,
+                  "version": 1,
+                  "orderId": null
                 }
               }
             }
@@ -6367,18 +6419,31 @@
                   "quoteVersion": 1,
                   "lines": [
                     {
+                      "checkoutId": "33333333-3333-4333-8333-333333333333",
                       "lineId": "44444444-4444-4444-8444-444444444444",
                       "skuId": "22222222-2222-4222-8222-222222222222",
-                      "name": "デモ商品",
                       "quantity": 1,
+                      "skuName": "デモ商品",
+                      "commonCategoryId": "66666666-6666-4666-8666-666666666666",
+                      "categoryName": "デモ分類",
+                      "priceYen": 1000,
+                      "priceType": "INCLUSIVE",
+                      "priceVersionId": "55555555-5555-4555-8555-555555555555",
+                      "taxVersionId": "77777777-7777-4777-8777-777777777777",
+                      "pointRuleVersion": "demo-v1",
+                      "quoteTaxRateBps": 1000,
+                      "commonPointEarnAllowed": true,
+                      "commonPointRedeemAllowed": true,
+                      "ecPointEarnAllowed": true,
+                      "ecPointRedeemAllowed": true,
+                      "pointEarnAllowed": true,
+                      "pointRedeemAllowed": true,
                       "grossAmount": 1000,
                       "usedPoints": 100,
                       "chargeAmount": 900,
-                      "taxAmount": 81,
-                      "taxRateBps": 1000,
-                      "priceVersion": "55555555-5555-4555-8555-555555555555",
-                      "pointEarnAllowed": true,
-                      "pointRedeemAllowed": true
+                      "taxAmount": 82,
+                      "netAmount": 818,
+                      "estimatedEarnedPoints": 8
                     }
                   ],
                   "deliveryDestination": {
@@ -6397,7 +6462,7 @@
                     "chargeAmount": 1200,
                     "taxAmount": 109,
                     "netAmount": 1091,
-                    "earnedPoints": 8
+                    "estimatedEarnedPoints": 8
                   },
                   "version": 1,
                   "orderId": null
@@ -6551,18 +6616,31 @@
                   "quoteVersion": 1,
                   "lines": [
                     {
+                      "checkoutId": "33333333-3333-4333-8333-333333333333",
                       "lineId": "44444444-4444-4444-8444-444444444444",
                       "skuId": "22222222-2222-4222-8222-222222222222",
-                      "name": "デモ商品",
                       "quantity": 1,
+                      "skuName": "デモ商品",
+                      "commonCategoryId": "66666666-6666-4666-8666-666666666666",
+                      "categoryName": "デモ分類",
+                      "priceYen": 1000,
+                      "priceType": "INCLUSIVE",
+                      "priceVersionId": "55555555-5555-4555-8555-555555555555",
+                      "taxVersionId": "77777777-7777-4777-8777-777777777777",
+                      "pointRuleVersion": "demo-v1",
+                      "quoteTaxRateBps": 1000,
+                      "commonPointEarnAllowed": true,
+                      "commonPointRedeemAllowed": true,
+                      "ecPointEarnAllowed": true,
+                      "ecPointRedeemAllowed": true,
+                      "pointEarnAllowed": true,
+                      "pointRedeemAllowed": true,
                       "grossAmount": 1000,
                       "usedPoints": 100,
                       "chargeAmount": 900,
-                      "taxAmount": 81,
-                      "taxRateBps": 1000,
-                      "priceVersion": "55555555-5555-4555-8555-555555555555",
-                      "pointEarnAllowed": true,
-                      "pointRedeemAllowed": true
+                      "taxAmount": 82,
+                      "netAmount": 818,
+                      "estimatedEarnedPoints": 8
                     }
                   ],
                   "deliveryDestination": {
@@ -6581,7 +6659,7 @@
                     "chargeAmount": 1200,
                     "taxAmount": 109,
                     "netAmount": 1091,
-                    "earnedPoints": 8
+                    "estimatedEarnedPoints": 8
                   },
                   "version": 2,
                   "orderId": null
@@ -12373,6 +12451,14 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "checkoutId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "所属Checkout ID（親idと一致）",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
           "lineId": {
             "type": "string",
             "format": "uuid",
@@ -12389,79 +12475,310 @@
             "maxLength": 36,
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
-          "name": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 200,
-            "description": "商品名"
-          },
           "quantity": {
             "type": "integer",
             "minimum": 1,
             "maximum": 9007199254740991,
             "description": "数量"
           },
-          "grossAmount": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991,
-            "description": "税込商品額"
+          "skuName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "固定見積SKU名称"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
-          "usedPoints": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991,
-            "description": "ポイント値引配賦"
+          "commonCategoryId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "description": "固定見積共通分類ID",
+                "minLength": 36,
+                "maxLength": 36,
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
-          "chargeAmount": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991,
-            "description": "値引後税込額"
+          "categoryName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "固定見積共通分類名称"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
-          "taxAmount": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991,
-            "description": "見積税額"
+          "priceYen": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "採用販売単価（円）"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
-          "taxRateBps": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991,
-            "description": "税率basis points"
+          "priceType": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "INCLUSIVE",
+                  "EXCLUSIVE"
+                ],
+                "description": "採用価格税区分"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
-          "priceVersion": {
-            "type": "string",
-            "format": "uuid",
-            "description": "採用価格版ID",
-            "minLength": 36,
-            "maxLength": 36,
-            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          "priceVersionId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "description": "採用価格版ID",
+                "minLength": 36,
+                "maxLength": 36,
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "taxVersionId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "description": "採用税率版ID",
+                "minLength": 36,
+                "maxLength": 36,
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pointRuleVersion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "採用ポイント付与ルール版コード"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quoteTaxRateBps": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000,
+                "description": "見積税率basis points"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "commonPointEarnAllowed": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "description": "共通付与可"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "commonPointRedeemAllowed": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "description": "共通利用可"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ecPointEarnAllowed": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "description": "EC付与可"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ecPointRedeemAllowed": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "description": "EC利用可"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "pointEarnAllowed": {
-            "type": "boolean",
-            "description": "付与可"
+            "anyOf": [
+              {
+                "type": "boolean",
+                "description": "共通付与可 AND EC付与可（会員資格とは別）"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "pointRedeemAllowed": {
-            "type": "boolean",
-            "description": "利用可"
+            "anyOf": [
+              {
+                "type": "boolean",
+                "description": "共通利用可 AND EC利用可（会員資格とは別）"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "grossAmount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "税込商品額"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "usedPoints": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "ポイント値引配賦"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "chargeAmount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "値引後税込額"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "taxAmount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "見積税額"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "netAmount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "値引後見積税抜額"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "estimatedEarnedPoints": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "商品付与見込pt"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
+          "checkoutId",
           "lineId",
           "skuId",
-          "name",
           "quantity",
+          "skuName",
+          "commonCategoryId",
+          "categoryName",
+          "priceYen",
+          "priceType",
+          "priceVersionId",
+          "taxVersionId",
+          "pointRuleVersion",
+          "quoteTaxRateBps",
+          "commonPointEarnAllowed",
+          "commonPointRedeemAllowed",
+          "ecPointEarnAllowed",
+          "ecPointRedeemAllowed",
+          "pointEarnAllowed",
+          "pointRedeemAllowed",
           "grossAmount",
           "usedPoints",
           "chargeAmount",
           "taxAmount",
-          "taxRateBps",
-          "priceVersion",
-          "pointEarnAllowed",
-          "pointRedeemAllowed"
-        ]
+          "netAmount",
+          "estimatedEarnedPoints"
+        ],
+        "description": "選択明細。見積の有無は親Checkoutと一致し、見積ありなら全見積属性に値、見積なしなら選択4属性以外すべてnull。固定見積名称・分類・価格・税・ポイント可否/各版を現在マスタで補完・再算出しない。"
       },
       "Checkout": {
         "type": "object",
@@ -12501,10 +12818,17 @@
             ]
           },
           "quoteVersion": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991,
-            "description": "状態版"
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "固定見積版（未確定null）"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "lines": {
             "type": "array",
@@ -12526,60 +12850,67 @@
             "description": "終端状態（COMPLETED/EXPIRED/CANCELLED）では必ずnull。"
           },
           "amounts": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "grossAmount": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991,
-                "description": "税込商品総額"
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "grossAmount": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "税込商品総額"
+                  },
+                  "pointDiscountAmount": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "商品ポイント値引額"
+                  },
+                  "shippingAmount": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "税込送料"
+                  },
+                  "chargeAmount": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "顧客請求総額"
+                  },
+                  "taxAmount": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "送料を含む見積税額"
+                  },
+                  "netAmount": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "送料を含む値引後見積税抜額"
+                  },
+                  "estimatedEarnedPoints": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "商品付与見込pt（送料対象外）"
+                  }
+                },
+                "required": [
+                  "grossAmount",
+                  "pointDiscountAmount",
+                  "shippingAmount",
+                  "chargeAmount",
+                  "taxAmount",
+                  "netAmount",
+                  "estimatedEarnedPoints"
+                ]
               },
-              "pointDiscountAmount": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991,
-                "description": "商品ポイント値引額"
-              },
-              "shippingAmount": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991,
-                "description": "税込送料"
-              },
-              "chargeAmount": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991,
-                "description": "顧客請求総額"
-              },
-              "taxAmount": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991,
-                "description": "見積/確定税額"
-              },
-              "netAmount": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991,
-                "description": "値引後税抜額"
-              },
-              "earnedPoints": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991,
-                "description": "付与見込/確定pt"
+              {
+                "type": "null"
               }
-            },
-            "required": [
-              "grossAmount",
-              "pointDiscountAmount",
-              "shippingAmount",
-              "chargeAmount",
-              "taxAmount",
-              "netAmount",
-              "earnedPoints"
             ]
           },
           "version": {
@@ -12614,6 +12945,233 @@
           "amounts",
           "version",
           "orderId"
+        ],
+        "description": "固定見積を返す。見積未確定なら親quoteVersion/amountsと全明細の見積属性はnull（選択明細を保持）。見積ありならすべて値あり。0や空明細で未確定を表さない。税/税抜は送料込み、付与見込は商品のみ。",
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "quoteVersion": {
+                  "type": "null"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "amounts": {
+                  "type": "null"
+                },
+                "lines": {
+                  "items": {
+                    "properties": {
+                      "skuName": {
+                        "type": "null"
+                      },
+                      "commonCategoryId": {
+                        "type": "null"
+                      },
+                      "categoryName": {
+                        "type": "null"
+                      },
+                      "priceYen": {
+                        "type": "null"
+                      },
+                      "priceType": {
+                        "type": "null"
+                      },
+                      "priceVersionId": {
+                        "type": "null"
+                      },
+                      "taxVersionId": {
+                        "type": "null"
+                      },
+                      "pointRuleVersion": {
+                        "type": "null"
+                      },
+                      "quoteTaxRateBps": {
+                        "type": "null"
+                      },
+                      "commonPointEarnAllowed": {
+                        "type": "null"
+                      },
+                      "commonPointRedeemAllowed": {
+                        "type": "null"
+                      },
+                      "ecPointEarnAllowed": {
+                        "type": "null"
+                      },
+                      "ecPointRedeemAllowed": {
+                        "type": "null"
+                      },
+                      "pointEarnAllowed": {
+                        "type": "null"
+                      },
+                      "pointRedeemAllowed": {
+                        "type": "null"
+                      },
+                      "grossAmount": {
+                        "type": "null"
+                      },
+                      "usedPoints": {
+                        "type": "null"
+                      },
+                      "chargeAmount": {
+                        "type": "null"
+                      },
+                      "taxAmount": {
+                        "type": "null"
+                      },
+                      "netAmount": {
+                        "type": "null"
+                      },
+                      "estimatedEarnedPoints": {
+                        "type": "null"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "amounts": {
+                  "type": "object"
+                },
+                "lines": {
+                  "items": {
+                    "properties": {
+                      "skuName": {
+                        "not": {
+                          "type": "null"
+                        }
+                      },
+                      "commonCategoryId": {
+                        "not": {
+                          "type": "null"
+                        }
+                      },
+                      "categoryName": {
+                        "not": {
+                          "type": "null"
+                        }
+                      },
+                      "priceYen": {
+                        "not": {
+                          "type": "null"
+                        }
+                      },
+                      "priceType": {
+                        "not": {
+                          "type": "null"
+                        }
+                      },
+                      "priceVersionId": {
+                        "not": {
+                          "type": "null"
+                        }
+                      },
+                      "taxVersionId": {
+                        "not": {
+                          "type": "null"
+                        }
+                      },
+                      "pointRuleVersion": {
+                        "not": {
+                          "type": "null"
+                        }
+                      },
+                      "quoteTaxRateBps": {
+                        "not": {
+                          "type": "null"
+                        }
+                      },
+                      "commonPointEarnAllowed": {
+                        "not": {
+                          "type": "null"
+                        }
+                      },
+                      "commonPointRedeemAllowed": {
+                        "not": {
+                          "type": "null"
+                        }
+                      },
+                      "ecPointEarnAllowed": {
+                        "not": {
+                          "type": "null"
+                        }
+                      },
+                      "ecPointRedeemAllowed": {
+                        "not": {
+                          "type": "null"
+                        }
+                      },
+                      "pointEarnAllowed": {
+                        "not": {
+                          "type": "null"
+                        }
+                      },
+                      "pointRedeemAllowed": {
+                        "not": {
+                          "type": "null"
+                        }
+                      },
+                      "grossAmount": {
+                        "not": {
+                          "type": "null"
+                        }
+                      },
+                      "usedPoints": {
+                        "not": {
+                          "type": "null"
+                        }
+                      },
+                      "chargeAmount": {
+                        "not": {
+                          "type": "null"
+                        }
+                      },
+                      "taxAmount": {
+                        "not": {
+                          "type": "null"
+                        }
+                      },
+                      "netAmount": {
+                        "not": {
+                          "type": "null"
+                        }
+                      },
+                      "estimatedEarnedPoints": {
+                        "not": {
+                          "type": "null"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "state": {
+                  "enum": [
+                    "OPEN",
+                    "PROCESSING",
+                    "FINALIZING",
+                    "COMPLETED"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "quoteVersion": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
         ]
       },
       "PaymentAttemptCreate": {

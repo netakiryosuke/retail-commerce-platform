@@ -43,6 +43,8 @@ class JdbcPointTransactionRepositoryIntegrationTest {
 
             PointTransaction expire = repository.findById(first).orElseThrow();
             PointTransaction earn = repository.findById(last).orElseThrow();
+            Assertions.assertThat(repository.findByMemberIdAndId(memberId, last)).contains(earn);
+            Assertions.assertThat(repository.findByMemberIdAndId(UUID.randomUUID(), last)).isEmpty();
 
             Assertions.assertThat(expire.kind()).isEqualTo(PointTransactionKind.EXPIRE);
             Assertions.assertThat(expire.resultingBalance()).isZero();

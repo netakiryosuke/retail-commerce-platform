@@ -12,5 +12,7 @@ public interface PointTransactionRepository {
     Page<PointTransaction> findByMemberIdAndOccurredAtAndKind(UUID memberId, Instant from, Instant to,
             PointTransactionKind transactionKind, Pageable pageable);
 
+    Optional<PointTransaction> findByMemberIdAndId(UUID memberId, UUID pointTransactionId);
+
     Optional<PointTransaction> findById(UUID pointTransactionId);
 }

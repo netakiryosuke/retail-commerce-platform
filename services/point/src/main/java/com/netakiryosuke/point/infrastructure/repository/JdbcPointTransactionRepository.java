@@ -39,6 +39,12 @@ public class JdbcPointTransactionRepository implements PointTransactionRepositor
     }
 
     @Override
+    public Optional<PointTransaction> findByMemberIdAndId(UUID memberId, UUID pointTransactionId) {
+        return pointTransactionDao.selectByMemberIdAndId(memberId, pointTransactionId)
+                .map(JdbcPointTransactionRepository::map);
+    }
+
+    @Override
     public Optional<PointTransaction> findById(UUID pointTransactionId) {
         return pointTransactionDao.selectById(pointTransactionId).map(JdbcPointTransactionRepository::map);
     }

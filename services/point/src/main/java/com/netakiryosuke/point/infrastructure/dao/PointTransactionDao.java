@@ -116,6 +116,17 @@ public class PointTransactionDao {
     }
 
     public Optional<PointTransactionRow> selectById(UUID pointTransactionId) {
+        return selectById(null, pointTransactionId);
+    }
+
+    public Optional<PointTransactionRow> selectByMemberIdAndId(UUID memberId, UUID pointTransactionId) {
+        if (memberId == null) {
+            throw new IllegalArgumentException("Member identity is required");
+        }
+        return selectById(memberId, pointTransactionId);
+    }
+
+    private Optional<PointTransactionRow> selectById(UUID memberId, UUID pointTransactionId) {
         return jdbcClient.sql("""
                 SELECT point_transactions.id,
                        point_transactions.member_id,
@@ -138,8 +149,10 @@ public class PointTransactionDao {
                     AND first_transaction.member_id = point_transactions.member_id
                     AND first_transaction.sequence = 1
                 WHERE point_transactions.id = :pointTransactionId
+                    AND (CAST(:memberId AS uuid) IS NULL OR point_transactions.member_id = CAST(:memberId AS uuid))
                 """)
                 .param("pointTransactionId", pointTransactionId)
+                .param("memberId", memberId)
                 .query(PointTransactionDao::map)
                 .optional();
     }

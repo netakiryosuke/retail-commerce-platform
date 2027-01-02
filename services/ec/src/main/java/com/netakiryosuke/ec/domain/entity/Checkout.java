@@ -92,8 +92,9 @@ public record Checkout(
     }
 
     /** 在庫側で全SKUの引当成功と固定見積が確定した場合にのみ更新する。 */
-    public Checkout open(long expectedVersion, UUID reservationId, Instant reservationExpiresAt, Instant evaluatedAt, UUID newQuoteId, long newQuoteVersion,
-            CheckoutAmounts newAmounts, List<CheckoutLine> quotedLines) {
+    public Checkout open(long expectedVersion, UUID reservationId, Instant reservationExpiresAt,
+            Instant evaluatedAt, UUID newQuoteId, long newQuoteVersion, CheckoutAmounts newAmounts,
+            List<CheckoutLine> quotedLines) {
         requireState(CheckoutState.REQUESTING, expectedVersion);
         if (reservationId == null || reservationExpiresAt == null || evaluatedAt == null
                 || reservationExpiresAt.isAfter(evaluatedAt.plus(INITIAL_HOLD))
@@ -122,7 +123,7 @@ public record Checkout(
 
     /** 最大20分の上限は在庫正本が判定する。成功結果の期限とserverNowを照合し、5分未確保の結果は採用しない。 */
     public Checkout extend(long expectedVersion, Instant evaluatedAt, Instant confirmedExpiresAt) {
-        requireState(CheckoutState.OPEN, expectedVersion);
+        requireState(CheckoutState.PROCESSING, expectedVersion);
         requireActive(evaluatedAt);
         Instant required = evaluatedAt.plus(PAYMENT_HOLD);
         Instant target = expiresAt.isAfter(required) ? expiresAt : required;
@@ -139,10 +140,19 @@ public record Checkout(
     public Checkout beginPayment(long expectedVersion, Instant evaluatedAt) {
         requireState(CheckoutState.OPEN, expectedVersion);
         requireActive(evaluatedAt);
-        if (deliveryDestination == null || evaluatedAt.plus(PAYMENT_HOLD).isAfter(expiresAt)) {
+        if (deliveryDestination == null) {
             throw new IllegalStateException("Checkout payment conditions are incomplete");
         }
         return copy(CheckoutState.PROCESSING, expiresAt, deliveryDestination, null);
+    }
+
+    /** 試行権と在庫延長結果を確定した後、外部ポイント予約・PSP操作を開始できるか確認する。 */
+    public void requirePaymentReady(long expectedVersion, Instant evaluatedAt) {
+        requireState(CheckoutState.PROCESSING, expectedVersion);
+        requireActive(evaluatedAt);
+        if (evaluatedAt.plus(PAYMENT_HOLD).isAfter(expiresAt)) {
+            throw new IllegalStateException("Checkout payment hold is insufficient");
+        }
     }
 
     /** PSP/ポイント等の成功が確定した場合に限る。 */

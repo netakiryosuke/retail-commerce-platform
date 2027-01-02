@@ -117,18 +117,21 @@ class CheckoutTest {
         // Given
         Checkout checkout = ready();
         Instant now = HELD_AT.plusSeconds(840);
+        Checkout processing = checkout.beginPayment(checkout.version(), now);
         // When
-        Checkout extended = checkout.extend(checkout.version(), now, now.plusSeconds(300));
+        Checkout extended = processing.extend(processing.version(), now, now.plusSeconds(300));
         Instant later = HELD_AT.plusSeconds(1100);
         // Then
         Assertions.assertThat(extended.expiresAt()).isEqualTo(now.plusSeconds(300));
-        Assertions.assertThatIllegalStateException().isThrownBy(() -> checkout.beginPayment(checkout.version(), now));
+        Assertions.assertThatIllegalStateException().isThrownBy(() ->
+                processing.requirePaymentReady(processing.version(), now));
         Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
                 extended.extend(extended.version(), later, HELD_AT.plusSeconds(1200)));
-        Assertions.assertThatIllegalStateException().isThrownBy(() -> extended.beginPayment(extended.version(), later));
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> extended.requirePaymentReady(extended.version(), later));
         Assertions.assertThatIllegalStateException().isThrownBy(() ->
-                checkout.extend(checkout.version(), EXPIRY, EXPIRY.plusSeconds(300)));
-        Assertions.assertThat(extended.beginPayment(extended.version(), now).state()).isEqualTo(CheckoutState.PROCESSING);
+                processing.extend(processing.version(), EXPIRY, EXPIRY.plusSeconds(300)));
+        Assertions.assertThatCode(() -> extended.requirePaymentReady(extended.version(), now)).doesNotThrowAnyException();
+        Assertions.assertThat(extended.state()).isEqualTo(CheckoutState.PROCESSING);
     }
 
     @Test

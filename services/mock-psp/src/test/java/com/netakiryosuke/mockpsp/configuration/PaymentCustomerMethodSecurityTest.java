@@ -32,6 +32,10 @@ import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.core.AuthenticationException;
@@ -193,6 +197,119 @@ class PaymentCustomerMethodSecurityTest {
         Assertions.assertThat(List.of(writeOnlySearch, writeOnlyLookup, methodOnlySearch, methodOnlyLookup,
                 genericSearch, genericLookup)).allSatisfy(failure -> Assertions.assertThat(failure).isInstanceOf(AccessDeniedException.class));
         Mockito.verifyNoInteractions(repository, transactionManager);
+    }
+
+    @Test
+    @DisplayName("支払手段検索は有効・無効の所有手段をIDの安定順で取得し全件数を維持する")
+    void searchesOwnedPaymentMethods() {
+        // Given
+        authenticate("psp.method.read");
+        PaymentMethodId firstId = new PaymentMethodId(UUID.fromString("00000000-0000-7000-8000-000000000003"));
+        PaymentMethodId secondId = new PaymentMethodId(UUID.fromString("80000000-0000-7000-8000-000000000004"));
+        PaymentCustomer customer = PaymentCustomer.register(CUSTOMER_ID, MERCHANT, REFERENCE)
+                .registerPaymentMethod(secondId, MockInstrumentCode.MOCK_VISA, NOW)
+                .registerPaymentMethod(firstId, MockInstrumentCode.MOCK_MASTERCARD, NOW)
+                .deactivatePaymentMethod(secondId);
+        Mockito.when(repository.findByMerchantIdAndId(MERCHANT, CUSTOMER_ID)).thenReturn(Optional.of(customer));
+        // When
+        Page<PaymentMethod> first = service.searchMethods(CUSTOMER_ID, PageRequest.of(0, 1));
+        Page<PaymentMethod> second = service.searchMethods(CUSTOMER_ID, PageRequest.of(1, 1));
+        Page<PaymentMethod> beyond = service.searchMethods(CUSTOMER_ID, PageRequest.of(Integer.MAX_VALUE, 100));
+        // Then
+        Assertions.assertThat(first.getContent()).containsExactly(customer.lookupPaymentMethod(firstId));
+        Assertions.assertThat(first.getContent().getFirst().state()).isEqualTo(PaymentMethodState.ACTIVE);
+        Assertions.assertThat(first.getTotalElements()).isEqualTo(2);
+        Assertions.assertThat(first.getTotalPages()).isEqualTo(2);
+        Assertions.assertThat(second.getContent()).containsExactly(customer.lookupPaymentMethod(secondId));
+        Assertions.assertThat(second.getContent().getFirst().state()).isEqualTo(PaymentMethodState.INACTIVE);
+        Assertions.assertThat(second.getNumber()).isEqualTo(1);
+        Assertions.assertThat(second.getTotalElements()).isEqualTo(2);
+        Assertions.assertThat(beyond.getContent()).isEmpty();
+        Assertions.assertThat(beyond.getTotalElements()).isEqualTo(2);
+        Mockito.verify(repository, Mockito.times(3)).findByMerchantIdAndId(MERCHANT, CUSTOMER_ID);
+        Mockito.verifyNoMoreInteractions(repository);
+        Mockito.verify(transactionManager, Mockito.times(3)).getTransaction(ArgumentMatchers.argThat(
+                definition -> definition.isReadOnly()
+                        && definition.getIsolationLevel() == TransactionDefinition.ISOLATION_REPEATABLE_READ));
+    }
+
+    @Test
+    @DisplayName("手段なしの商店内顧客を空ページにし、未観測顧客と区別する")
+    void distinguishesEmptyMethodsFromMissingCustomer() {
+        // Given
+        authenticate("psp.method.read");
+        PaymentCustomer empty = PaymentCustomer.register(CUSTOMER_ID, MERCHANT, REFERENCE);
+        Mockito.when(repository.findByMerchantIdAndId(MERCHANT, CUSTOMER_ID)).thenReturn(Optional.of(empty), Optional.empty());
+        PageRequest page = PageRequest.of(0, 20);
+        // When
+        Page<PaymentMethod> observed = service.searchMethods(CUSTOMER_ID, page);
+        Throwable missing = Assertions.catchThrowable(() -> service.searchMethods(CUSTOMER_ID, page));
+        // Then
+        Assertions.assertThat(observed.getContent()).isEmpty();
+        Assertions.assertThat(observed.getTotalElements()).isZero();
+        Assertions.assertThat(observed.getTotalPages()).isZero();
+        Assertions.assertThat(missing).isExactlyInstanceOf(PaymentCustomerNotFoundException.class)
+                .hasMessage("Payment customer not found");
+    }
+
+    @Test
+    @DisplayName("別商店・別顧客のRepository結果をページとして返さない")
+    void rejectsMismatchedCustomerForMethodSearch() {
+        // Given
+        authenticate("psp.method.read");
+        PaymentCustomer foreign = PaymentCustomer.register(CUSTOMER_ID, "other-merchant", REFERENCE);
+        PaymentCustomerId otherId = new PaymentCustomerId(UUID.fromString("00000000-0000-7000-8000-000000000004"));
+        PaymentCustomer other = PaymentCustomer.register(otherId, MERCHANT, REFERENCE);
+        Mockito.when(repository.findByMerchantIdAndId(MERCHANT, CUSTOMER_ID)).thenReturn(Optional.of(foreign), Optional.of(other));
+        PageRequest page = PageRequest.of(0, 20);
+        // When
+        Throwable merchantFailure = Assertions.catchThrowable(() -> service.searchMethods(CUSTOMER_ID, page));
+        Throwable idFailure = Assertions.catchThrowable(() -> service.searchMethods(CUSTOMER_ID, page));
+        // Then
+        Assertions.assertThat(merchantFailure).isExactlyInstanceOf(IllegalStateException.class)
+                .hasMessage("Stored payment customer scope mismatch");
+        Assertions.assertThat(idFailure).isExactlyInstanceOf(IllegalStateException.class)
+                .hasMessage("Stored payment customer scope mismatch");
+    }
+
+    @Test
+    @DisplayName("未指定、無制限、100件超過、任意sortのページ指定をRepository呼出し前に拒否する")
+    void rejectsInvalidMethodSearchPage() {
+        // Given
+        authenticate("psp.method.read");
+        // When
+        Throwable missing = Assertions.catchThrowable(() -> service.searchMethods(CUSTOMER_ID, null));
+        Throwable unpaged = Assertions.catchThrowable(() -> service.searchMethods(CUSTOMER_ID, Pageable.unpaged()));
+        Throwable oversized = Assertions.catchThrowable(() -> service.searchMethods(CUSTOMER_ID, PageRequest.of(0, 101)));
+        Throwable sorted = Assertions.catchThrowable(() -> service.searchMethods(CUSTOMER_ID, PageRequest.of(0, 20, Sort.by("brand"))));
+        // Then
+        Assertions.assertThat(List.of(missing, unpaged, oversized, sorted)).allSatisfy(
+                failure -> Assertions.assertThat(failure).isExactlyInstanceOf(IllegalArgumentException.class));
+        Mockito.verifyNoInteractions(repository);
+    }
+
+    @Test
+    @DisplayName("支払手段検索は未認証・顧客照会・手段登録のみscope・別認証型をTX前に拒否する")
+    void deniesMethodSearchBeforeTransaction() {
+        // Given
+        PageRequest page = PageRequest.of(0, 20);
+        // When
+        Throwable unauthenticated = Assertions.catchThrowable(() -> service.searchMethods(CUSTOMER_ID, page));
+        authenticate("psp.customer.read");
+        Throwable customerRead = Assertions.catchThrowable(() -> service.searchMethods(CUSTOMER_ID, page));
+        authenticate("psp.method.write");
+        Throwable methodWrite = Assertions.catchThrowable(() -> service.searchMethods(CUSTOMER_ID, page));
+        authenticate("psp.method.verify");
+        Throwable methodVerify = Assertions.catchThrowable(() -> service.searchMethods(CUSTOMER_ID, page));
+        Jwt token = Jwt.withTokenValue("fixture-token").header("alg", "RS256").subject("fixture-sub").build();
+        SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(token,
+                List.of(new SimpleGrantedAuthority("SCOPE_psp.method.read"))));
+        Throwable wrongType = Assertions.catchThrowable(() -> service.searchMethods(CUSTOMER_ID, page));
+        // Then
+        Assertions.assertThat(unauthenticated).isInstanceOf(AuthenticationException.class);
+        Assertions.assertThat(List.of(customerRead, methodWrite, methodVerify, wrongType)).allSatisfy(
+                failure -> Assertions.assertThat(failure).isInstanceOf(AccessDeniedException.class));
+        Mockito.verifyNoInteractions(repository, mockVerificationRepository, transactionManager);
     }
 
     @Test

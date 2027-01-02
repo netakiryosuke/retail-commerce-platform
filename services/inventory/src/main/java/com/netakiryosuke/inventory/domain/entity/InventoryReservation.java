@@ -157,15 +157,14 @@ public record InventoryReservation(
                 lines, createdAt, expiresAt, evaluatedAt, Math.incrementExact(version), null);
     }
 
-    public InventoryReservation release(ReleaseReason reason, java.util.Optional<OrderId> targetOrderId) {
+    public InventoryReservation release(ReleaseReason reason, OrderId targetOrderId) {
         Objects.requireNonNull(reason);
-        Objects.requireNonNull(targetOrderId);
         InventoryReservationState current = evaluatedState();
         if (reason == ReleaseReason.ORDER_CANCELLED
-                && (orderId == null || !targetOrderId.equals(java.util.Optional.of(orderId)))) {
+                && (orderId == null || !Objects.equals(targetOrderId, orderId))) {
             throw new IllegalStateException("Inventory reservation order does not match");
         }
-        if (orderId != null && !targetOrderId.equals(java.util.Optional.of(orderId))) {
+        if (orderId != null && !Objects.equals(targetOrderId, orderId)) {
             throw new IllegalStateException("Inventory reservation order does not match");
         }
         if (current == InventoryReservationState.RELEASED) {

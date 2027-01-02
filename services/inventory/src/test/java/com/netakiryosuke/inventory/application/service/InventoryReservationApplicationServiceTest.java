@@ -1,5 +1,6 @@
 package com.netakiryosuke.inventory.application.service;
 
+import com.netakiryosuke.inventory.domain.entity.Inventory;
 import com.netakiryosuke.inventory.domain.entity.InventoryOperation;
 import com.netakiryosuke.inventory.domain.entity.InventoryReservation;
 import com.netakiryosuke.inventory.domain.entity.InventoryReservationExtension;
@@ -35,18 +36,16 @@ import com.netakiryosuke.inventory.application.port.InventoryIdentifierGenerator
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.*;
+import org.assertj.core.api.Assertions;
+import org.mockito.ArgumentMatchers;
+import org.mockito.Mockito;
 
 class InventoryReservationApplicationServiceTest {
     private static final Instant CREATED_AT = Instant.parse("2027-01-01T00:00:00Z");
-    private final InventoryRepository inventories = mock(InventoryRepository.class);
-    private final InventoryReservationRepository reservations = mock(InventoryReservationRepository.class);
-    private final InventoryReservationExtensionRepository extensions = mock(InventoryReservationExtensionRepository.class);
-    private final InventoryOperationRepository operations = mock(InventoryOperationRepository.class);
+    private final InventoryRepository inventories = Mockito.mock(InventoryRepository.class);
+    private final InventoryReservationRepository reservations = Mockito.mock(InventoryReservationRepository.class);
+    private final InventoryReservationExtensionRepository extensions = Mockito.mock(InventoryReservationExtensionRepository.class);
+    private final InventoryOperationRepository operations = Mockito.mock(InventoryOperationRepository.class);
     private final SkuId skuId = new SkuId(UUID.randomUUID());
     private final ReservationId reservationId = new ReservationId(UUID.randomUUID());
     private final CheckoutId checkoutId = new CheckoutId(UUID.randomUUID());
@@ -61,9 +60,9 @@ class InventoryReservationApplicationServiceTest {
     void setUp() {
         SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
                 "ec-inventory", "", List.of()));
-        when(reservations.findById(reservationId)).thenReturn(Optional.of(held));
-        when(reservations.findByIdForUpdate(reservationId)).thenReturn(Optional.of(held));
-        when(inventories.findByIdsForUpdate(List.of(skuId))).thenReturn(List.of(mock(com.netakiryosuke.inventory.domain.entity.Inventory.class)));
+        Mockito.when(reservations.findById(reservationId)).thenReturn(Optional.of(held));
+        Mockito.when(reservations.findByIdForUpdate(reservationId)).thenReturn(Optional.of(held));
+        Mockito.when(inventories.findByIdsForUpdate(List.of(skuId))).thenReturn(List.of(Mockito.mock(Inventory.class)));
     }
 
     @AfterEach
@@ -90,20 +89,20 @@ class InventoryReservationApplicationServiceTest {
 
         // When
         InventoryReservationExtension extension = service.extend(reservationId, attemptId, key);
-        verify(operations).save(saved.capture());
-        when(operations.findForUpdate(eq("ec-inventory"), eq(InventoryOperationKind.EXTEND), any()))
+        Mockito.verify(operations).save(saved.capture());
+        Mockito.when(operations.findByClientScopeAndOperationAndKeyHash(ArgumentMatchers.eq("ec-inventory"), ArgumentMatchers.eq(InventoryOperationKind.EXTEND), ArgumentMatchers.any()))
                 .thenReturn(Optional.of(saved.getValue()));
-        when(extensions.findById(extension.id())).thenReturn(Optional.of(extension));
+        Mockito.when(extensions.findById(extension.id())).thenReturn(Optional.of(extension));
         InventoryReservationExtension replay = serviceAt(now.plusSeconds(500)).extend(reservationId, attemptId, key);
 
         // Then
-        assertThat(extension.effectiveExpiresAt()).isEqualTo(now.plusSeconds(300));
-        assertThat(extension.extended()).isTrue();
-        assertThat(extension.id().value().version()).isEqualTo(7);
-        assertThat(replay).isEqualTo(extension);
-        verify(extensions, times(1)).save(extension);
-        verify(reservations, times(1)).findByIdForUpdate(reservationId);
-        assertThatIllegalStateException().isThrownBy(() ->
+        Assertions.assertThat(extension.effectiveExpiresAt()).isEqualTo(now.plusSeconds(300));
+        Assertions.assertThat(extension.extended()).isTrue();
+        Assertions.assertThat(extension.id().value().version()).isEqualTo(7);
+        Assertions.assertThat(replay).isEqualTo(extension);
+        Mockito.verify(extensions, Mockito.times(1)).save(extension);
+        Mockito.verify(reservations, Mockito.times(1)).findByIdForUpdate(reservationId);
+        Assertions.assertThatIllegalStateException().isThrownBy(() ->
                 service.extend(reservationId, new AttemptId(UUID.randomUUID()), key));
     }
 
@@ -114,11 +113,11 @@ class InventoryReservationApplicationServiceTest {
         InventoryReservationApplicationService service = serviceAt(held.expiresAt());
 
         // When
-        assertThatIllegalStateException().isThrownBy(() -> service.commit(reservationId, orderId, key));
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> service.commit(reservationId, orderId, key));
 
         // Then
-        verify(reservations, never()).save(any());
-        verify(operations, never()).save(any());
+        Mockito.verify(reservations, Mockito.never()).save(ArgumentMatchers.any());
+        Mockito.verify(operations, Mockito.never()).save(ArgumentMatchers.any());
     }
 
     @Test
@@ -132,10 +131,10 @@ class InventoryReservationApplicationServiceTest {
                 Optional.empty(), key);
 
         // Then
-        assertThat(released.state()).isEqualTo(InventoryReservationState.RELEASED);
-        assertThat(released.version()).isEqualTo(1);
-        assertThat(released.holdsStock()).isFalse();
-        verify(reservations).save(released);
-        verify(operations).save(any());
+        Assertions.assertThat(released.state()).isEqualTo(InventoryReservationState.RELEASED);
+        Assertions.assertThat(released.version()).isEqualTo(1);
+        Assertions.assertThat(released.holdsStock()).isFalse();
+        Mockito.verify(reservations).save(released);
+        Mockito.verify(operations).save(ArgumentMatchers.any());
     }
 }

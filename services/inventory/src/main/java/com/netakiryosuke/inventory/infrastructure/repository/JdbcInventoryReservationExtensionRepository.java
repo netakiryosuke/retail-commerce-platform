@@ -32,7 +32,7 @@ public class JdbcInventoryReservationExtensionRepository implements InventoryRes
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public void save(InventoryReservationExtension extension) {
+    public InventoryReservationExtension save(InventoryReservationExtension extension) {
         int affected = inventoryReservationExtensionDao.insert(new InventoryReservationExtensionDao.ExtensionRow(
                 extension.id().value(), extension.reservationId().value(), extension.attemptId().value(),
                 extension.effectiveExpiresAt().atOffset(ZoneOffset.UTC), extension.evaluatedAt().atOffset(ZoneOffset.UTC),
@@ -40,6 +40,7 @@ public class JdbcInventoryReservationExtensionRepository implements InventoryRes
         if (affected != 1) {
             throw new IllegalStateException("Unexpected inventory reservation extension insert count");
         }
+        return extension;
     }
 
     private InventoryReservationExtension restore(InventoryReservationExtensionDao.ExtensionRow row) {

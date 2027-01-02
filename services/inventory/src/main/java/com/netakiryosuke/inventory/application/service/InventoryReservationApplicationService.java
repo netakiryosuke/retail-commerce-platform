@@ -1,5 +1,6 @@
 package com.netakiryosuke.inventory.application.service;
 
+import com.netakiryosuke.inventory.domain.entity.Inventory;
 import com.netakiryosuke.inventory.domain.entity.InventoryOperation;
 import com.netakiryosuke.inventory.domain.entity.InventoryReservation;
 import com.netakiryosuke.inventory.domain.entity.InventoryReservationExtension;
@@ -21,6 +22,7 @@ import com.netakiryosuke.inventory.domain.valueobject.OrderId;
 import com.netakiryosuke.inventory.domain.valueobject.ReleaseReason;
 import com.netakiryosuke.inventory.domain.valueobject.ReservationId;
 import com.netakiryosuke.inventory.domain.valueobject.SkuId;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -34,6 +36,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -85,22 +88,22 @@ public class InventoryReservationApplicationService {
         String keyHash = digest("inventory/key/v1", scope, kind.name(), idempotencyKey.value());
         String inputHash = digest("inventory/input/v1", kind.name(), checkoutId.value().toString(),
                 lines.stream().map(line -> line.skuId().value() + ":" + line.quantity()).collect(Collectors.joining(",")));
-        Optional<InventoryOperation> operation = inventoryOperationRepository.findForUpdate(scope, kind, keyHash);
+        Optional<InventoryOperation> operation = inventoryOperationRepository.findByClientScopeAndOperationAndKeyHash(scope, kind, keyHash);
         if (operation.isPresent()) {
             InventoryOperation existing = operation.orElseThrow();
             existing.verifyInput(inputHash);
             InventoryReservation stored = loadResult(existing);
-            if (!stored.checkoutId().equals(checkoutId) || !java.util.Set.copyOf(stored.lines()).equals(java.util.Set.copyOf(lines))) {
+            if (!stored.checkoutId().equals(checkoutId) || !Set.copyOf(stored.lines()).equals(Set.copyOf(lines))) {
                 throw new IllegalStateException("Inventory reservation result mismatch");
             }
             return new InventoryReservation(stored.id(), checkoutId, null, InventoryReservationState.HELD,
                     stored.lines(), stored.createdAt(), stored.createdAt().plusSeconds(900), stored.createdAt(), 0, null);
         }
-        var inventories = inventoryRepository.findByIdsForUpdate(skuIds);
+        List<Inventory> inventories = inventoryRepository.findByIdsForUpdate(skuIds);
         if (inventoryReservationRepository.findByCheckoutId(checkoutId).isPresent()) {
             throw new IllegalStateException("Inventory checkout already reserved");
         }
-        var reservations = inventoryReservationRepository.findBySkuIds(skuIds);
+        List<InventoryReservation> reservations = inventoryReservationRepository.findBySkuIds(skuIds);
         Instant evaluatedAt = now();
         List<InventoryShortage> shortages = inventoryReservationDomainService.findShortages(lines,
                 inventoryDomainService.evaluateAvailabilities(skuIds, inventories, reservations, evaluatedAt), evaluatedAt);
@@ -129,7 +132,7 @@ public class InventoryReservationApplicationService {
         String keyHash = digest("inventory/key/v1", scope, kind.name(), idempotencyKey.value());
         String inputHash = digest("inventory/input/v1", kind.name(), reservationId.value().toString(),
                 paymentAttemptId.value().toString());
-        Optional<InventoryOperation> operation = inventoryOperationRepository.findForUpdate(scope, kind, keyHash);
+        Optional<InventoryOperation> operation = inventoryOperationRepository.findByClientScopeAndOperationAndKeyHash(scope, kind, keyHash);
         if (operation.isPresent()) {
             InventoryOperation existing = operation.orElseThrow();
             existing.verifyInput(inputHash);
@@ -171,7 +174,7 @@ public class InventoryReservationApplicationService {
         InventoryOperationKind kind = InventoryOperationKind.COMMIT;
         String keyHash = digest("inventory/key/v1", scope, kind.name(), idempotencyKey.value());
         String inputHash = digest("inventory/input/v1", kind.name(), reservationId.value().toString(), orderId.value().toString());
-        Optional<InventoryOperation> operation = inventoryOperationRepository.findForUpdate(scope, kind, keyHash);
+        Optional<InventoryOperation> operation = inventoryOperationRepository.findByClientScopeAndOperationAndKeyHash(scope, kind, keyHash);
         if (operation.isPresent()) {
             InventoryOperation existing = operation.orElseThrow();
             existing.verifyInput(inputHash);
@@ -206,7 +209,7 @@ public class InventoryReservationApplicationService {
         String keyHash = digest("inventory/key/v1", scope, kind.name(), idempotencyKey.value());
         String inputHash = digest("inventory/input/v1", kind.name(), reservationId.value().toString(),
                 releaseReason.name(), orderId.map(value -> value.value().toString()).orElse(""));
-        Optional<InventoryOperation> operation = inventoryOperationRepository.findForUpdate(scope, kind, keyHash);
+        Optional<InventoryOperation> operation = inventoryOperationRepository.findByClientScopeAndOperationAndKeyHash(scope, kind, keyHash);
         if (operation.isPresent()) {
             InventoryOperation existing = operation.orElseThrow();
             existing.verifyInput(inputHash);
@@ -219,12 +222,12 @@ public class InventoryReservationApplicationService {
                     && evaluated.state() != InventoryReservationState.EXPIRED) {
                 throw new IllegalStateException("Inventory release result requires reconciliation");
             }
-            return evaluated.release(releaseReason, orderId);
+            return evaluated.release(releaseReason, orderId.orElse(null));
         }
         InventoryReservation reservation = lockReservation(reservationId);
         Instant evaluatedAt = now();
         InventoryReservation evaluated = reservation.evaluate(evaluatedAt);
-        InventoryReservation released = evaluated.release(releaseReason, orderId);
+        InventoryReservation released = evaluated.release(releaseReason, orderId.orElse(null));
         if (released.version() != evaluated.version()) {
             inventoryReservationRepository.save(released);
         }
@@ -271,7 +274,7 @@ public class InventoryReservationApplicationService {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             for (String part : parts) {
                 byte[] bytes = part.getBytes(StandardCharsets.UTF_8);
-                digest.update(java.nio.ByteBuffer.allocate(Integer.BYTES).putInt(bytes.length).array());
+                digest.update(ByteBuffer.allocate(Integer.BYTES).putInt(bytes.length).array());
                 digest.update(bytes);
             }
             return HexFormat.of().formatHex(digest.digest());

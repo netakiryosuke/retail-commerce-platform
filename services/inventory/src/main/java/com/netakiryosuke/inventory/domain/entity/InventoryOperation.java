@@ -6,6 +6,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.Objects;
 
 public record InventoryOperation(
         @NotNull String clientScope,
@@ -24,13 +25,13 @@ public record InventoryOperation(
         this.resultRef = resultRef;
         this.completedAt = completedAt;
         DomainValidator.validate(this);
-        if (!"ec-inventory".equals(clientScope) || completedAt.getNano() % 1_000 != 0) {
+        if (!Objects.equals("ec-inventory", clientScope) || completedAt.getNano() % 1_000 != 0) {
             throw new IllegalArgumentException("Invalid inventory operation");
         }
     }
 
     public void verifyInput(String digest) {
-        if (!inputHash.equals(digest)) {
+        if (!Objects.equals(inputHash, digest)) {
             throw new IllegalStateException("Inventory operation idempotency conflict");
         }
     }

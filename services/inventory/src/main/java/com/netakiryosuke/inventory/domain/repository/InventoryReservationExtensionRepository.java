@@ -11,5 +11,5 @@ public interface InventoryReservationExtensionRepository {
 
     Optional<InventoryReservationExtension> findByReservationIdAndAttemptId(ReservationId reservationId, AttemptId attemptId);
 
-    void save(InventoryReservationExtension extension);
+    InventoryReservationExtension save(InventoryReservationExtension extension);
 }

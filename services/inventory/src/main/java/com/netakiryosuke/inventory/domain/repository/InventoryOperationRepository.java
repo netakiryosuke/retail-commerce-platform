@@ -5,7 +5,7 @@ import com.netakiryosuke.inventory.domain.valueobject.InventoryOperationKind;
 import java.util.Optional;
 
 public interface InventoryOperationRepository {
-    Optional<InventoryOperation> findForUpdate(String clientScope, InventoryOperationKind operation, String keyHash);
+    Optional<InventoryOperation> findByClientScopeAndOperationAndKeyHash(String clientScope, InventoryOperationKind operation, String keyHash);
 
-    void save(InventoryOperation operation);
+    InventoryOperation save(InventoryOperation operation);
 }

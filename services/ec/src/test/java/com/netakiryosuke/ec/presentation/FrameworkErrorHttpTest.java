@@ -8,6 +8,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.assertj.core.api.Assertions;
@@ -116,7 +117,10 @@ class FrameworkErrorHttpTest {
         @Bean
         @Order(0)
         SecurityFilterChain frameworkOnlySecurityFilterChain(HttpSecurity http) throws Exception {
-            return http.csrf(AbstractHttpConfigurer::disable)
+            return http.securityMatcher(request -> request.getDispatcherType() == DispatcherType.REQUEST
+                            && List.of("/unmapped/" + SENSITIVE, "/actuator/env", "/actuator/health",
+                                    "/error", "/fixture-servlet-error").contains(request.getServletPath()))
+                    .csrf(AbstractHttpConfigurer::disable)
                     .authorizeHttpRequests(requests -> requests.anyRequest().permitAll())
                     .build();
         }

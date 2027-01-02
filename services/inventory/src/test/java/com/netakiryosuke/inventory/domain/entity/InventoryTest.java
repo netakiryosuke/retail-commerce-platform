@@ -5,6 +5,7 @@ import com.netakiryosuke.inventory.domain.valueobject.CheckoutId;
 import com.netakiryosuke.inventory.domain.valueobject.InventoryAdjustmentKind;
 import com.netakiryosuke.inventory.domain.valueobject.InventoryReservationLine;
 import com.netakiryosuke.inventory.domain.valueobject.InventoryReservationState;
+import com.netakiryosuke.inventory.domain.valueobject.InventoryReturnLine;
 import com.netakiryosuke.inventory.domain.valueobject.OrderId;
 import com.netakiryosuke.inventory.domain.valueobject.ReleaseReason;
 import com.netakiryosuke.inventory.domain.valueobject.ReservationId;
@@ -295,6 +296,47 @@ class InventoryTest {
                 .isInstanceOf(ConstraintViolationException.class);
         Assertions.assertThatThrownBy(() -> raw.evaluate(overflowing, NOW))
                 .isInstanceOf(ArithmeticException.class);
+    }
+
+    @Test
+    @DisplayName("返品入庫は有効引当を変更せず再販可数量を販売可能在庫へ戻す")
+    void receivesReturnWithoutChangingReservations() {
+        // Given
+        Inventory inventory = new Inventory(SKU_ID, 10, 7, 4, NOW, NOW);
+        Instant receivedAt = NOW.plusSeconds(1);
+
+        // When
+        Inventory received = inventory.receiveReturn(new InventoryReturnLine(SKU_ID, 2), receivedAt);
+
+        // Then
+        Assertions.assertThat(received.skuId()).isEqualTo(SKU_ID);
+        Assertions.assertThat(received.onHand()).isEqualTo(12);
+        Assertions.assertThat(received.effectiveReserved()).isEqualTo(7);
+        Assertions.assertThat(received.available()).isEqualTo(5);
+        Assertions.assertThat(received.version()).isEqualTo(5);
+        Assertions.assertThat(received.updatedAt()).isEqualTo(receivedAt);
+        Assertions.assertThat(received.evaluatedAt()).isEqualTo(NOW);
+        Assertions.assertThat(inventory.onHand()).isEqualTo(10);
+    }
+
+    @Test
+    @DisplayName("返品入庫は別SKU・未評価残高・数量と版の安全整数上限超過を拒否する")
+    void rejectsInvalidReturnBalanceUpdate() {
+        // Given
+        long maximum = InventoryLimits.MAX_QUANTITY;
+        Inventory full = new Inventory(SKU_ID, maximum, 0, 0, NOW, NOW);
+        Inventory versionLimit = new Inventory(SKU_ID, 0, 0, maximum, NOW, NOW);
+        Inventory unevaluated = new Inventory(SKU_ID, 0, 0, NOW);
+        InventoryReturnLine line = new InventoryReturnLine(SKU_ID, 1);
+        InventoryReturnLine otherLine = new InventoryReturnLine(new SkuId(UUID.randomUUID()), 1);
+
+        // When・Then
+        Assertions.assertThatThrownBy(() -> full.receiveReturn(line, NOW))
+                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatThrownBy(() -> versionLimit.receiveReturn(line, NOW))
+                .isInstanceOf(ConstraintViolationException.class);
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> unevaluated.receiveReturn(line, NOW));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> full.receiveReturn(otherLine, NOW));
     }
 
     private InventoryReservation reservation(InventoryReservationState state, List<InventoryReservationLine> lines,

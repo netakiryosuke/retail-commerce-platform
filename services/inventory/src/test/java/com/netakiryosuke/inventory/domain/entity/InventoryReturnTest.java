@@ -2,6 +2,9 @@ package com.netakiryosuke.inventory.domain.entity;
 
 import com.netakiryosuke.inventory.domain.InventoryLimits;
 import com.netakiryosuke.inventory.domain.valueobject.InventoryReturnLine;
+import com.netakiryosuke.inventory.domain.valueobject.InventoryShipmentLine;
+import com.netakiryosuke.inventory.domain.valueobject.OrderId;
+import com.netakiryosuke.inventory.domain.valueobject.ReservationId;
 import com.netakiryosuke.inventory.domain.valueobject.ReturnId;
 import com.netakiryosuke.inventory.domain.valueobject.ShipmentId;
 import com.netakiryosuke.inventory.domain.valueobject.SkuId;
@@ -99,5 +102,98 @@ class InventoryReturnTest {
                 .isInstanceOf(ConstraintViolationException.class);
         Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
                 new InventoryReturn(returnId, shipmentId, lines, RECEIVED_AT.plusNanos(1)));
+    }
+
+    @Test
+    @DisplayName("複数SKUの部分返品を累積し元出荷数量のちょうど上限まで許容する")
+    void acceptsPartialReturnsAtLimit() {
+        // Given
+        SkuId otherSkuId = new SkuId(UUID.randomUUID());
+        InventoryShipment shipment = shipment(List.of(
+                new InventoryShipmentLine(skuId, MAX), new InventoryShipmentLine(otherSkuId, 2)));
+        InventoryReturn previous = previousReturn(List.of(new InventoryReturnLine(skuId, MAX - 1)));
+        InventoryReturn current = new InventoryReturn(returnId, shipmentId,
+                List.of(new InventoryReturnLine(skuId, 1), new InventoryReturnLine(otherSkuId, 2)), RECEIVED_AT);
+
+        // When・Then
+        Assertions.assertThatCode(() -> current.validateReceivableAgainst(shipment, List.of(previous)))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("再販可の累積返品数量が元出荷の上限を1でも超える場合は拒否する")
+    void rejectsOverReturnAtLimit() {
+        // Given
+        InventoryShipment shipment = shipment(List.of(new InventoryShipmentLine(skuId, MAX)));
+        InventoryReturn previous = previousReturn(List.of(new InventoryReturnLine(skuId, MAX)));
+        InventoryReturn current = new InventoryReturn(returnId, shipmentId, List.of(line), RECEIVED_AT);
+
+        // When・Then
+        Assertions.assertThatIllegalArgumentException()
+                .isThrownBy(() -> current.validateReceivableAgainst(shipment, List.of(previous)));
+    }
+
+    @Test
+    @DisplayName("元出荷にないSKUや別出荷への付替えを拒否する")
+    void rejectsUnshippedSkuAndOtherShipment() {
+        // Given
+        InventoryShipment shipment = shipment(List.of(new InventoryShipmentLine(skuId, 1)));
+        InventoryReturn unknownSku = new InventoryReturn(returnId, shipmentId,
+                List.of(new InventoryReturnLine(new SkuId(UUID.randomUUID()), 1)), RECEIVED_AT);
+        InventoryReturn otherShipment = new InventoryReturn(returnId, new ShipmentId(UUID.randomUUID()),
+                List.of(line), RECEIVED_AT);
+
+        // When・Then
+        Assertions.assertThatIllegalArgumentException()
+                .isThrownBy(() -> unknownSku.validateReceivableAgainst(shipment, List.of()));
+        Assertions.assertThatIllegalArgumentException()
+                .isThrownBy(() -> otherShipment.validateReceivableAgainst(shipment, List.of()));
+    }
+
+    @Test
+    @DisplayName("同一返品IDの再入庫や重複した履歴を拒否する")
+    void rejectsDuplicateReturn() {
+        // Given
+        InventoryShipment shipment = shipment(List.of(new InventoryShipmentLine(skuId, 10)));
+        InventoryReturn previous = previousReturn(List.of(line));
+        InventoryReturn current = new InventoryReturn(returnId, shipmentId, List.of(line), RECEIVED_AT);
+
+        // When・Then
+        Assertions.assertThatIllegalArgumentException()
+                .isThrownBy(() -> current.validateReceivableAgainst(shipment, List.of(current)));
+        Assertions.assertThatIllegalArgumentException()
+                .isThrownBy(() -> current.validateReceivableAgainst(shipment, List.of(previous, previous)));
+    }
+
+    @Test
+    @DisplayName("確定済み履歴に別出荷・不正なSKU・過剰数量・欠落があれば安全に拒否する")
+    void rejectsInvalidHistory() {
+        // Given
+        InventoryShipment shipment = shipment(List.of(new InventoryShipmentLine(skuId, 5)));
+        InventoryReturn current = new InventoryReturn(returnId, shipmentId, List.of(line), RECEIVED_AT);
+        InventoryReturn otherShipment = new InventoryReturn(new ReturnId(UUID.randomUUID()),
+                new ShipmentId(UUID.randomUUID()), List.of(line), RECEIVED_AT);
+        InventoryReturn unknownSku = previousReturn(
+                List.of(new InventoryReturnLine(new SkuId(UUID.randomUUID()), 1)));
+        InventoryReturn overLimit = previousReturn(List.of(new InventoryReturnLine(skuId, 6)));
+
+        // When・Then
+        Assertions.assertThatIllegalArgumentException()
+                .isThrownBy(() -> current.validateReceivableAgainst(shipment, List.of(otherShipment)));
+        Assertions.assertThatIllegalArgumentException()
+                .isThrownBy(() -> current.validateReceivableAgainst(shipment, List.of(unknownSku)));
+        Assertions.assertThatIllegalArgumentException()
+                .isThrownBy(() -> current.validateReceivableAgainst(shipment, List.of(overLimit)));
+        Assertions.assertThatIllegalArgumentException()
+                .isThrownBy(() -> current.validateReceivableAgainst(shipment, Arrays.asList((InventoryReturn) null)));
+    }
+
+    private InventoryShipment shipment(List<InventoryShipmentLine> lines) {
+        return new InventoryShipment(shipmentId, new ReservationId(UUID.randomUUID()),
+                new OrderId(UUID.randomUUID()), lines, RECEIVED_AT.minusSeconds(60));
+    }
+
+    private InventoryReturn previousReturn(List<InventoryReturnLine> lines) {
+        return new InventoryReturn(new ReturnId(UUID.randomUUID()), shipmentId, lines, RECEIVED_AT.minusSeconds(1));
     }
 }

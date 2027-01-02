@@ -4,6 +4,7 @@ import com.netakiryosuke.inventory.domain.InventoryLimits;
 import com.netakiryosuke.inventory.domain.validation.DomainValidator;
 import com.netakiryosuke.inventory.domain.valueobject.InventoryAdjustmentKind;
 import com.netakiryosuke.inventory.domain.valueobject.InventoryAvailability;
+import com.netakiryosuke.inventory.domain.valueobject.InventoryReturnLine;
 import com.netakiryosuke.inventory.domain.valueobject.ReservationId;
 import com.netakiryosuke.inventory.domain.valueobject.SkuId;
 import jakarta.validation.Valid;
@@ -106,5 +107,18 @@ public record Inventory(
         }
         return new Inventory(skuId, resultingOnHand, effectiveReserved, Math.incrementExact(version),
                 now.truncatedTo(ChronoUnit.MICROS), evaluatedAt);
+    }
+
+    /**
+     * 元出荷の累積返品上限を照合済みの再販可能数量を戻す。
+     * 残高更新と返品履歴の記録は呼出元で同一トランザクションに含める。
+     */
+    public Inventory receiveReturn(InventoryReturnLine line, Instant now) {
+        Objects.requireNonNull(line);
+        if (!skuId.equals(line.skuId())) {
+            throw new IllegalArgumentException("Inventory return SKU mismatch");
+        }
+        return new Inventory(skuId, Math.addExact(onHand, line.quantity()), effectiveReserved(),
+                Math.incrementExact(version), now.truncatedTo(ChronoUnit.MICROS), evaluatedAt);
     }
 }

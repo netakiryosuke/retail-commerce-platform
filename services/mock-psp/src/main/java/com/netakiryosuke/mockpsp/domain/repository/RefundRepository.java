@@ -13,11 +13,9 @@ public interface RefundRepository {
     Optional<Refund> findByMerchantIdAndMerchantRefundReference(String merchantId,
             MerchantRefundReference merchantRefundReference);
     /**
-     * 元captureの確定成功と商店所属を検証し、返金受付TXの終了まで行ロックを保持する。
+     * 元captureの確定成功と商店所属を検証し、返金受付TXの終了まで元capture行ロックを保持した返金履歴を取得する。
      */
-    boolean lockCaptureForRefund(String merchantId, CaptureId captureId);
-
-    List<Refund> findAllByMerchantIdAndCaptureId(String merchantId, CaptureId captureId);
+    List<Refund> findAllForUpdateByMerchantIdAndCaptureId(String merchantId, CaptureId captureId);
 
     /**
      * 元captureロック下でDomainの返金枠・冪等性を確認済みの新規返金を追記する。

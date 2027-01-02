@@ -43,13 +43,7 @@ public class JdbcRefundRepository implements RefundRepository {
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public boolean lockCaptureForRefund(String merchantId, CaptureId captureId) {
-        return refundDao.lockCaptureForRefund(merchantId, captureId.value());
-    }
-
-    @Override
-    @Transactional(propagation = Propagation.MANDATORY)
-    public List<Refund> findAllByMerchantIdAndCaptureId(String merchantId, CaptureId captureId) {
+    public List<Refund> findAllForUpdateByMerchantIdAndCaptureId(String merchantId, CaptureId captureId) {
         if (!refundDao.lockCaptureForRefund(merchantId, captureId.value())) {
             throw new IllegalStateException("Refund capture unavailable");
         }

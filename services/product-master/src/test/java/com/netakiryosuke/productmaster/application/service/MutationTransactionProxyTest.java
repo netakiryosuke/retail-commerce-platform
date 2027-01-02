@@ -1,5 +1,6 @@
 package com.netakiryosuke.productmaster.application.service;
 
+import com.netakiryosuke.productmaster.application.idempotency.MutationIdempotency;
 import com.netakiryosuke.productmaster.application.port.MutationRecordStore;
 import com.netakiryosuke.productmaster.application.port.MutationRecordStore.MutationScope;
 import com.netakiryosuke.productmaster.application.port.MutationRecordStore.Operation;
@@ -10,7 +11,9 @@ import com.netakiryosuke.productmaster.domain.valueobject.MasterStatus;
 import com.netakiryosuke.productmaster.domain.valueobject.StandardPrice;
 import com.netakiryosuke.productmaster.domain.valueobject.StandardPriceType;
 import java.sql.Connection;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -34,6 +37,8 @@ class MutationTransactionProxyTest {
     @Autowired
     private MutationRecordStore mutationRecordStore;
     @Autowired
+    private MutationIdempotency mutationIdempotency;
+    @Autowired
     private DataSourceTransactionManager transactionManager;
     @Autowired
     private ProductApplicationService productApplicationService;
@@ -53,6 +58,20 @@ class MutationTransactionProxyTest {
         Assertions.assertThatThrownBy(() -> mutationRecordStore.lookupForUpdate(scope))
                 .isInstanceOf(IllegalTransactionStateException.class);
         Mockito.verifyNoInteractions(dataSource);
+    }
+
+    @Test
+    @DisplayName("協働部品も書込TXなしではdigest計算前に拒否する")
+    void rejectsClaimWithoutTransaction() {
+        // Given
+        MutationIdempotency.RequestDigest requestDigest = Mockito.mock(MutationIdempotency.RequestDigest.class);
+        Clock clock = Clock.fixed(Instant.parse("2027-01-01T00:00:00Z"), ZoneOffset.UTC);
+
+        // When・Then
+        Assertions.assertThat(AopUtils.isAopProxy(mutationIdempotency)).isTrue();
+        Assertions.assertThatThrownBy(() -> mutationIdempotency.claim(scope, UUID.randomUUID(), requestDigest, clock))
+                .isInstanceOf(IllegalTransactionStateException.class);
+        Mockito.verifyNoInteractions(dataSource, requestDigest);
     }
 
     @Test

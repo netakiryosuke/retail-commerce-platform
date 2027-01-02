@@ -2,6 +2,7 @@ package com.netakiryosuke.mockpsp.infrastructure.security;
 
 import java.util.Arrays;
 import java.util.HexFormat;
+import java.util.Locale;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -51,8 +52,10 @@ class PspOperationKeyTest {
     void rejectsMissingOrMalformedEvidence() {
         // Given
         PspOperationKey operationKey = new PspOperationKey(syntheticKey());
-        String[] invalidEvidence = {null, "", EVIDENCE.toUpperCase(java.util.Locale.ROOT), "x".repeat(64),
+        String[] invalidEvidence = {null, "", EVIDENCE.toUpperCase(Locale.ROOT), "x".repeat(64),
                 EVIDENCE.substring(1), "0".repeat(64)};
+        String invalidAssignment = "invalid" + Character.toString(0);
+        String invalidVersion = Character.toString(Character.MIN_SURROGATE);
         // When・Then
         for (String evidence : invalidEvidence) {
             Assertions.assertThatThrownBy(() -> operationKey.requireContinuity(ASSIGNMENT_ID, KEY_VERSION,
@@ -63,7 +66,14 @@ class PspOperationKeyTest {
         Assertions.assertThatThrownBy(() -> operationKey.requireContinuity(null, KEY_VERSION,
                 null, KEY_VERSION, EVIDENCE)).isInstanceOf(IllegalStateException.class).hasMessage(FAILURE);
         Assertions.assertThatThrownBy(() -> operationKey.requireContinuity(ASSIGNMENT_ID, " ",
-                ASSIGNMENT_ID, " ", EVIDENCE)).isInstanceOf(IllegalStateException.class).hasMessage(FAILURE);
+                ASSIGNMENT_ID, " ", EVIDENCE)).isInstanceOf(IllegalStateException.class).hasMessage(FAILURE)
+                .hasNoCause();
+        Assertions.assertThatThrownBy(() -> operationKey.requireContinuity(invalidAssignment, KEY_VERSION,
+                invalidAssignment, KEY_VERSION, EVIDENCE)).isInstanceOf(IllegalStateException.class)
+                .hasMessage(FAILURE).hasNoCause();
+        Assertions.assertThatThrownBy(() -> operationKey.requireContinuity(ASSIGNMENT_ID, invalidVersion,
+                ASSIGNMENT_ID, invalidVersion, EVIDENCE)).isInstanceOf(IllegalStateException.class)
+                .hasMessage(FAILURE).hasNoCause();
     }
 
     @Test

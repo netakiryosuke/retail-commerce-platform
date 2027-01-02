@@ -6,6 +6,7 @@ import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.HexFormat;
+import java.util.Objects;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
@@ -38,18 +39,13 @@ public final class PspOperationKey {
 
     public void requireContinuity(String expectedAssignmentId, String expectedKeyVersion,
             String recordedAssignmentId, String recordedKeyVersion, String recordedEvidence) {
-        if (expectedAssignmentId == null || expectedKeyVersion == null
-                || !expectedAssignmentId.equals(recordedAssignmentId)
-                || !expectedKeyVersion.equals(recordedKeyVersion)
+        if (!validIdentifier(expectedAssignmentId) || !validIdentifier(expectedKeyVersion)
+                || !Objects.equals(expectedAssignmentId, recordedAssignmentId)
+                || !Objects.equals(expectedKeyVersion, recordedKeyVersion)
                 || recordedEvidence == null || !recordedEvidence.matches("[0-9a-f]{64}")) {
             throw new IllegalStateException("PSP operation key continuity unavailable");
         }
-        String expectedEvidence;
-        try {
-            expectedEvidence = continuityEvidence(expectedAssignmentId, expectedKeyVersion);
-        } catch (IllegalArgumentException exception) {
-            throw new IllegalStateException("PSP operation key continuity unavailable");
-        }
+        String expectedEvidence = continuityEvidence(expectedAssignmentId, expectedKeyVersion);
         if (!MessageDigest.isEqual(HexFormat.of().parseHex(expectedEvidence),
                 HexFormat.of().parseHex(recordedEvidence))) {
             throw new IllegalStateException("PSP operation key continuity unavailable");
@@ -57,11 +53,16 @@ public final class PspOperationKey {
     }
 
     private static byte[] identifierBytes(String identifier) {
-        if (identifier == null || identifier.isBlank() || identifier.codePoints().anyMatch(codePoint -> codePoint == 0
-                || codePoint >= Character.MIN_SURROGATE && codePoint <= Character.MAX_SURROGATE)) {
+        if (!validIdentifier(identifier)) {
             throw new IllegalArgumentException("Invalid PSP operation key continuity identifier");
         }
         return identifier.getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static boolean validIdentifier(String identifier) {
+        return identifier != null && !identifier.isBlank()
+                && identifier.codePoints().noneMatch(codePoint -> codePoint == 0
+                        || codePoint >= Character.MIN_SURROGATE && codePoint <= Character.MAX_SURROGATE);
     }
 
     byte[] digest(byte[] input) {

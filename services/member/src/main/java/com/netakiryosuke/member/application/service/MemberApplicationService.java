@@ -8,12 +8,15 @@ import com.netakiryosuke.member.domain.repository.MemberIdentityLinkRepository;
 import com.netakiryosuke.member.domain.repository.MemberRepository;
 import com.netakiryosuke.member.domain.repository.MemberWithdrawalStateRepository;
 import com.netakiryosuke.member.domain.valueobject.VerifiedEmail;
+import com.netakiryosuke.member.domain.valueobject.WithdrawalRequestStatus;
 import com.netakiryosuke.member.security.AuthenticatedIdentity;
 import com.netakiryosuke.member.security.AuthenticatedIdentityProvider;
 import com.netakiryosuke.member.security.IdentityUnavailableException;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
@@ -26,13 +29,13 @@ public class MemberApplicationService {
     private final AuthenticatedIdentityProvider authenticatedIdentityProvider;
     private final MemberIdentityLinkRepository memberIdentityLinkRepository;
     private final MemberRepository memberRepository;
-    private final Optional<MemberWithdrawalStateRepository> memberWithdrawalStateRepository;
-    private final Optional<MemberIdentityCurrentness> memberIdentityCurrentness;
+    private final ObjectProvider<MemberWithdrawalStateRepository> memberWithdrawalStateRepository;
+    private final ObjectProvider<MemberIdentityCurrentness> memberIdentityCurrentness;
 
     public MemberApplicationService(AuthenticatedIdentityProvider authenticatedIdentityProvider,
             MemberIdentityLinkRepository memberIdentityLinkRepository, MemberRepository memberRepository,
-            Optional<MemberWithdrawalStateRepository> memberWithdrawalStateRepository,
-            Optional<MemberIdentityCurrentness> memberIdentityCurrentness) {
+            ObjectProvider<MemberWithdrawalStateRepository> memberWithdrawalStateRepository,
+            ObjectProvider<MemberIdentityCurrentness> memberIdentityCurrentness) {
         this.authenticatedIdentityProvider = authenticatedIdentityProvider;
         this.memberIdentityLinkRepository = memberIdentityLinkRepository;
         this.memberRepository = memberRepository;
@@ -64,12 +67,14 @@ public class MemberApplicationService {
             and hasAnyAuthority('SCOPE_ec.member.eligibility', 'SCOPE_point.member.eligibility')""")
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public MemberEligibility lookupEligibility(UUID memberId) {
-        MemberWithdrawalStateRepository withdrawalStateRepository = memberWithdrawalStateRepository
-                .orElseThrow(IdentityUnavailableException::new);
-        MemberIdentityCurrentness identityCurrentness = memberIdentityCurrentness
-                .orElseThrow(IdentityUnavailableException::new);
+        MemberWithdrawalStateRepository withdrawalStateRepository = memberWithdrawalStateRepository.getIfAvailable();
+        MemberIdentityCurrentness identityCurrentness = memberIdentityCurrentness.getIfAvailable();
+        if (withdrawalStateRepository == null || identityCurrentness == null) {
+            throw new IdentityUnavailableException();
+        }
         Member member = memberRepository.findById(memberId).orElseThrow(MemberNotFoundException::new);
-        if (withdrawalStateRepository.hasPendingWithdrawal(member.id())) {
+        if (withdrawalStateRepository.existsByMemberIdAndStatusIn(member.id(),
+                Set.of(WithdrawalRequestStatus.PREPARING, WithdrawalRequestStatus.ABORTING))) {
             return MemberEligibility.denied(member.id(), member.version());
         }
         MemberIdentityLink link = memberIdentityLinkRepository.findByMemberId(member.id())

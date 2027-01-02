@@ -9,17 +9,20 @@ import com.netakiryosuke.member.domain.repository.MemberRepository;
 import com.netakiryosuke.member.domain.repository.MemberWithdrawalStateRepository;
 import com.netakiryosuke.member.domain.valueobject.Consent;
 import com.netakiryosuke.member.domain.valueobject.VerifiedEmail;
+import com.netakiryosuke.member.domain.valueobject.WithdrawalRequestStatus;
 import com.netakiryosuke.member.security.AuthenticatedIdentity;
 import com.netakiryosuke.member.security.AuthenticatedIdentityProvider;
 import com.netakiryosuke.member.security.IdentityUnavailableException;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.mockito.Mockito;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.access.AccessDeniedException;
 
 class MemberApplicationServiceTest {
@@ -32,7 +35,7 @@ class MemberApplicationServiceTest {
     private final MemberIdentityLinkRepository identityRepository = Mockito.mock(MemberIdentityLinkRepository.class);
     private final MemberRepository memberRepository = Mockito.mock(MemberRepository.class);
     private final MemberApplicationService service = new MemberApplicationService(identityProvider, identityRepository,
-            memberRepository, Optional.empty(), Optional.empty());
+            memberRepository, provider(null), provider(null));
 
     @Test
     @DisplayName("検証済issuerとsubjectから本人会員の照会だけを許可する")
@@ -184,13 +187,32 @@ class MemberApplicationServiceTest {
     }
 
     @Test
+    @DisplayName("退会正本またはIdP正本の一方でも未配備なら拒否する")
+    void eligibilityUnavailableWithoutEitherDependency() {
+        // Given
+        MemberWithdrawalStateRepository withdrawals = Mockito.mock(MemberWithdrawalStateRepository.class);
+        MemberIdentityCurrentness currentness = Mockito.mock(MemberIdentityCurrentness.class);
+        MemberApplicationService noWithdrawal = new MemberApplicationService(identityProvider, identityRepository,
+                memberRepository, provider(null), provider(currentness));
+        MemberApplicationService noCurrentness = new MemberApplicationService(identityProvider, identityRepository,
+                memberRepository, provider(withdrawals), provider(null));
+        // When
+        Throwable unavailableWithdrawal = Assertions.catchThrowable(() -> noWithdrawal.lookupEligibility(memberId));
+        Throwable unavailableCurrentness = Assertions.catchThrowable(() -> noCurrentness.lookupEligibility(memberId));
+        // Then
+        Assertions.assertThat(unavailableWithdrawal).isInstanceOf(IdentityUnavailableException.class);
+        Assertions.assertThat(unavailableCurrentness).isInstanceOf(IdentityUnavailableException.class);
+        Mockito.verifyNoInteractions(identityProvider, identityRepository, memberRepository, withdrawals, currentness);
+    }
+
+    @Test
     @DisplayName("仮会員の現在資格は対象リンクと退会調整を照合して算出する")
     void eligibilityForProvisional() {
         // Given
         MemberWithdrawalStateRepository withdrawals = Mockito.mock(MemberWithdrawalStateRepository.class);
         MemberIdentityCurrentness currentness = Mockito.mock(MemberIdentityCurrentness.class);
         MemberApplicationService candidate = new MemberApplicationService(identityProvider, identityRepository,
-                memberRepository, Optional.of(withdrawals), Optional.of(currentness));
+                memberRepository, provider(withdrawals), provider(currentness));
         MemberIdentityLink link = new MemberIdentityLink(ISSUER, SUBJECT, memberId);
         Mockito.when(memberRepository.findById(memberId)).thenReturn(Optional.of(member));
         Mockito.when(identityRepository.findByMemberId(memberId)).thenReturn(Optional.of(link));
@@ -201,7 +223,7 @@ class MemberApplicationServiceTest {
         Assertions.assertThat(result).isEqualTo(new MemberEligibility(memberId, true, true, false, 0));
         InOrder order = Mockito.inOrder(memberRepository, withdrawals, identityRepository, currentness);
         order.verify(memberRepository).findById(memberId);
-        order.verify(withdrawals).hasPendingWithdrawal(memberId);
+        order.verify(withdrawals).existsByMemberIdAndStatusIn(memberId, Set.of(WithdrawalRequestStatus.PREPARING, WithdrawalRequestStatus.ABORTING));
         order.verify(identityRepository).findByMemberId(memberId);
         order.verify(currentness).isActiveAndVerified(link);
         Mockito.verifyNoInteractions(identityProvider);
@@ -214,9 +236,9 @@ class MemberApplicationServiceTest {
         MemberWithdrawalStateRepository withdrawals = Mockito.mock(MemberWithdrawalStateRepository.class);
         MemberIdentityCurrentness currentness = Mockito.mock(MemberIdentityCurrentness.class);
         MemberApplicationService candidate = new MemberApplicationService(identityProvider, identityRepository,
-                memberRepository, Optional.of(withdrawals), Optional.of(currentness));
+                memberRepository, provider(withdrawals), provider(currentness));
         Mockito.when(memberRepository.findById(memberId)).thenReturn(Optional.of(member));
-        Mockito.when(withdrawals.hasPendingWithdrawal(memberId)).thenReturn(true);
+        Mockito.when(withdrawals.existsByMemberIdAndStatusIn(memberId, Set.of(WithdrawalRequestStatus.PREPARING, WithdrawalRequestStatus.ABORTING))).thenReturn(true);
         // When
         MemberEligibility result = candidate.lookupEligibility(memberId);
         // Then
@@ -231,7 +253,7 @@ class MemberApplicationServiceTest {
         MemberWithdrawalStateRepository withdrawals = Mockito.mock(MemberWithdrawalStateRepository.class);
         MemberIdentityCurrentness currentness = Mockito.mock(MemberIdentityCurrentness.class);
         MemberApplicationService candidate = new MemberApplicationService(identityProvider, identityRepository,
-                memberRepository, Optional.of(withdrawals), Optional.of(currentness));
+                memberRepository, provider(withdrawals), provider(currentness));
         Mockito.when(memberRepository.findById(memberId)).thenReturn(Optional.empty());
         // When
         Throwable failure = Assertions.catchThrowable(() -> candidate.lookupEligibility(memberId));
@@ -247,7 +269,7 @@ class MemberApplicationServiceTest {
         MemberWithdrawalStateRepository withdrawals = Mockito.mock(MemberWithdrawalStateRepository.class);
         MemberIdentityCurrentness currentness = Mockito.mock(MemberIdentityCurrentness.class);
         MemberApplicationService candidate = new MemberApplicationService(identityProvider, identityRepository,
-                memberRepository, Optional.of(withdrawals), Optional.of(currentness));
+                memberRepository, provider(withdrawals), provider(currentness));
         Mockito.when(memberRepository.findById(memberId)).thenReturn(Optional.of(member));
         Mockito.when(identityRepository.findByMemberId(memberId)).thenReturn(Optional.empty(),
                 Optional.of(new MemberIdentityLink(ISSUER, SUBJECT, UUID.randomUUID())));
@@ -267,7 +289,7 @@ class MemberApplicationServiceTest {
         MemberWithdrawalStateRepository withdrawals = Mockito.mock(MemberWithdrawalStateRepository.class);
         MemberIdentityCurrentness currentness = Mockito.mock(MemberIdentityCurrentness.class);
         MemberApplicationService candidate = new MemberApplicationService(identityProvider, identityRepository,
-                memberRepository, Optional.of(withdrawals), Optional.of(currentness));
+                memberRepository, provider(withdrawals), provider(currentness));
         MemberIdentityLink link = new MemberIdentityLink(ISSUER, SUBJECT, memberId);
         Mockito.when(memberRepository.findById(memberId)).thenReturn(Optional.of(member));
         Mockito.when(identityRepository.findByMemberId(memberId)).thenReturn(Optional.of(link));
@@ -279,6 +301,12 @@ class MemberApplicationServiceTest {
         // Then
         Assertions.assertThat(disabled).isEqualTo(MemberEligibility.denied(memberId, 0));
         Assertions.assertThat(unavailable).isInstanceOf(IdentityUnavailableException.class);
+    }
+
+    private static <T> ObjectProvider<T> provider(T value) {
+        ObjectProvider<T> provider = Mockito.mock();
+        Mockito.when(provider.getIfAvailable()).thenReturn(value);
+        return provider;
     }
 
     private AuthenticatedIdentityProvider.VerifiedCustomer customer() {

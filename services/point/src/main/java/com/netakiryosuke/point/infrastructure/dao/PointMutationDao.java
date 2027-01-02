@@ -50,10 +50,10 @@ public class PointMutationDao {
                 INSERT INTO point.point_operations
                     (operation_key, member_id, account_member_id, account_version_before, account_version_after,
                      kind, business_key, order_id, order_sequence, input_hash, result_ref, completed_at,
-                     operation_occurred_at, target_reservation_id)
+                     operation_occurred_at, target_reservation_id, release_mode, target_order_id)
                 VALUES (:operationKey, :memberId, :accountMemberId, :accountVersionBefore, :accountVersionAfter,
                         :kind, :businessKey, :orderId, :orderSequence, :inputHash, :resultRef, :completedAt,
-                        :operationOccurredAt, :targetReservationId)
+                        :operationOccurredAt, :targetReservationId, :releaseMode, :targetOrderId)
                 """)
                 .param("operationKey", record.operationKey())
                 .param("memberId", record.mutation().account().memberId())
@@ -69,6 +69,8 @@ public class PointMutationDao {
                 .param("completedAt", timestamp(record.completedAt()))
                 .param("operationOccurredAt", timestamp(record.operationOccurredAt()))
                 .param("targetReservationId", record.targetReservationId(), Types.OTHER)
+                .param("releaseMode", record.releaseMode() == null ? null : record.releaseMode().name(), Types.VARCHAR)
+                .param("targetOrderId", record.targetOrderId(), Types.OTHER)
                 .update();
         requireOneRow(insertedRows);
     }
@@ -161,6 +163,23 @@ public class PointMutationDao {
                 .param("id", reservation.id())
                 .param("memberId", reservation.memberId())
                 .param("expectedVersion", expectedVersion)
+                .update();
+        requireOneRow(updatedRows);
+    }
+
+    public void releaseReservation(PointReservation reservation, UUID previousOrderId, long expectedVersion) {
+        int updatedRows = jdbcClient.sql("""
+                UPDATE point.point_reservations
+                SET state = 'RELEASED', protected_principal = 0, order_id = :orderId, version = :version
+                WHERE id = :id AND member_id = :memberId AND version = :expectedVersion
+                    AND state = 'HELD' AND order_id IS NOT DISTINCT FROM :previousOrderId
+                """)
+                .param("orderId", reservation.orderId(), Types.OTHER)
+                .param("version", reservation.version())
+                .param("id", reservation.id())
+                .param("memberId", reservation.memberId())
+                .param("expectedVersion", expectedVersion)
+                .param("previousOrderId", previousOrderId, Types.OTHER)
                 .update();
         requireOneRow(updatedRows);
     }

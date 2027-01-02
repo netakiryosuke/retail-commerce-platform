@@ -8,6 +8,7 @@ import com.netakiryosuke.point.domain.entity.PointValidityPeriod;
 import com.netakiryosuke.point.domain.repository.PointAccountRepository;
 import com.netakiryosuke.point.domain.repository.PointMutationRepository;
 import com.netakiryosuke.point.domain.valueobject.PointOperationKind;
+import com.netakiryosuke.point.domain.valueobject.PointReservationState;
 import com.netakiryosuke.point.infrastructure.dao.PointMutationDao;
 import java.time.Instant;
 import java.util.HashMap;
@@ -67,6 +68,8 @@ public class JdbcPointMutationRepository implements PointMutationRepository {
             PointReservation existing = previous.remove(reservation.id());
             if (existing == null) {
                 pointMutationDao.insertReservation(reservation);
+            } else if (existing.state() == PointReservationState.HELD && reservation.state() == PointReservationState.RELEASED) {
+                pointMutationDao.releaseReservation(reservation, existing.orderId(), existing.version());
             } else if (existing.orderId() == null && reservation.orderId() != null) {
                 pointMutationDao.bindReservationOrder(reservation, existing.version());
             } else if (!existing.equals(reservation)) {

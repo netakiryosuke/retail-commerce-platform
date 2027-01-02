@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
+import javax.sql.DataSource;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -24,7 +25,7 @@ class JdbcInventoryReservationRepositoryTest {
     private final CheckoutId checkoutId = new CheckoutId(UUID.randomUUID());
     private final SkuId skuId = new SkuId(UUID.randomUUID());
     private final InventoryReservationDao dao = Mockito.mock(InventoryReservationDao.class);
-    private final JdbcInventoryReservationRepository repository = new JdbcInventoryReservationRepository(dao);
+    private final JdbcInventoryReservationRepository repository = new JdbcInventoryReservationRepository(dao, Mockito.mock(DataSource.class));
 
     @Test
     @DisplayName("予約IDとCheckout IDの照会で保存済み未評価状態を復元しDomainで期限評価する")

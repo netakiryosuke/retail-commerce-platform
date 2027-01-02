@@ -9,6 +9,7 @@ import com.netakiryosuke.inventory.domain.valueobject.OrderId;
 import com.netakiryosuke.inventory.domain.valueobject.ReleaseReason;
 import com.netakiryosuke.inventory.domain.valueobject.ReservationId;
 import com.netakiryosuke.inventory.domain.valueobject.SkuId;
+import com.netakiryosuke.inventory.infrastructure.dao.InventoryDao;
 import com.netakiryosuke.inventory.infrastructure.dao.InventoryReservationDao;
 import com.netakiryosuke.inventory.test.support.GuardedInventoryFixtureDataSource;
 import java.time.Instant;
@@ -19,6 +20,7 @@ import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -32,7 +34,7 @@ class JdbcInventoryReservationRepositoryIntegrationTest {
             System.getenv("INVENTORY_JDBC_TEST_PASSWORD"), System.getenv("INVENTORY_JDBC_TEST_MARKER"));
     private final JdbcClient jdbcClient = JdbcClient.create(dataSource);
     private final JdbcInventoryReservationRepository repository =
-            new JdbcInventoryReservationRepository(new InventoryReservationDao(jdbcClient));
+            new JdbcInventoryReservationRepository(new InventoryReservationDao(jdbcClient), dataSource);
     private final TransactionTemplate transaction = new TransactionTemplate(new JdbcTransactionManager(dataSource));
     private final ReservationId reservationId = new ReservationId(UUID.randomUUID());
     private final CheckoutId checkoutId = new CheckoutId(UUID.randomUUID());
@@ -160,6 +162,61 @@ class JdbcInventoryReservationRepositoryIntegrationTest {
         });
     }
 
+    @Test
+    @DisplayName("複数SKU排他後に予約一括保存・延長・正式引当を版と不変明細を維持して実施する")
+    void savesAndUpdatesReservationWithLockedSkuRows() {
+        // Given
+        InventoryReservationLine first = new InventoryReservationLine(
+                new SkuId(UUID.fromString("018f0000-0000-7000-8000-000000000001")), 2);
+        InventoryReservationLine second = new InventoryReservationLine(
+                new SkuId(UUID.fromString("018f0000-0000-7000-8000-000000000002")), 3);
+        JdbcInventoryRepository inventoryRepository = new JdbcInventoryRepository(new InventoryDao(jdbcClient), dataSource);
+
+        // When・Then
+        transaction.executeWithoutResult(status -> {
+            status.setRollbackOnly();
+            insertBalance(first);
+            insertBalance(second);
+            Assertions.assertThat(inventoryRepository.findByIdsForUpdate(List.of(second.skuId(), first.skuId())))
+                    .hasSize(2);
+            InventoryReservation held = new InventoryReservation(reservationId, checkoutId, null,
+                    InventoryReservationState.HELD, List.of(second, first), CREATED_AT, EXPIRES_AT, CREATED_AT, 0, null);
+            InventoryReservation saved = repository.save(held);
+            Assertions.assertThat(saved.lines()).containsExactly(second, first);
+            InventoryReservation initial = repository.findByIdForUpdate(reservationId).orElseThrow();
+            Assertions.assertThat(initial.lines()).containsExactly(first, second);
+            Assertions.assertThat(initial.evaluatedAt()).isNull();
+            InventoryReservation extended = saved.evaluate(EXPIRES_AT.minusSeconds(60)).extend();
+            InventoryReservation withAlteredLine = new InventoryReservation(
+                    extended.id(), extended.checkoutId(), extended.orderId(), extended.state(),
+                    List.of(second, new InventoryReservationLine(first.skuId(), 1)),
+                    extended.createdAt(), extended.expiresAt(), extended.evaluatedAt(), extended.version(), null);
+            Assertions.assertThatIllegalArgumentException().isThrownBy(() -> repository.save(withAlteredLine));
+            Assertions.assertThat(repository.save(extended).lines()).containsExactly(second, first);
+            Assertions.assertThat(repository.findByIdForUpdate(reservationId).orElseThrow().expiresAt())
+                    .isEqualTo(EXPIRES_AT.plusSeconds(240));
+            InventoryReservation committed = extended.commit(orderId);
+            repository.save(committed);
+            InventoryReservation restored = repository.findByCheckoutId(checkoutId).orElseThrow();
+            Assertions.assertThat(restored.orderId()).isEqualTo(orderId);
+            Assertions.assertThat(restored.state()).isEqualTo(InventoryReservationState.COMMITTED);
+            Assertions.assertThat(restored.version()).isEqualTo(2);
+            Assertions.assertThat(restored.lines()).containsExactlyInAnyOrder(first, second);
+            Assertions.assertThatIllegalStateException().isThrownBy(restored::holdsStock);
+            Assertions.assertThatThrownBy(() -> repository.save(extended))
+                    .isInstanceOf(OptimisticLockingFailureException.class);
+        });
+        Assertions.assertThat(repository.findById(reservationId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("トランザクションなしの予約排他取得は拒否する")
+    void rejectsUnscopedWriteLock() {
+        // Given
+        // When・Then
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> repository.findByIdForUpdate(reservationId));
+    }
+
     private void insertReservation(InventoryReservationState state, OrderId storedOrderId, ReleaseReason releaseReason) {
         jdbcClient.sql("""
                 INSERT INTO inventory.inventory_reservations (
@@ -193,7 +250,7 @@ class JdbcInventoryReservationRepositoryIntegrationTest {
                 .update();
     }
 
-    private void insertLine(InventoryReservationLine line) {
+    private void insertBalance(InventoryReservationLine line) {
         jdbcClient.sql("""
                 INSERT INTO inventory.inventory_balances (
                     sku_id,
@@ -212,6 +269,10 @@ class JdbcInventoryReservationRepositoryIntegrationTest {
                 .param("onHand", line.quantity())
                 .param("updatedAt", CREATED_AT.atOffset(ZoneOffset.UTC))
                 .update();
+    }
+
+    private void insertLine(InventoryReservationLine line) {
+        insertBalance(line);
         jdbcClient.sql("""
                 INSERT INTO inventory.inventory_reservation_lines (
                     reservation_id,

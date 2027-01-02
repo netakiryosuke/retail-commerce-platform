@@ -45,4 +45,21 @@ public class InventoryDao {
                 .query(InventoryRow.class)
                 .list();
     }
+
+    public List<InventoryRow> selectByIdsForUpdate(List<UUID> skuIds) {
+        return jdbcClient.sql("""
+                SELECT
+                    sku_id,
+                    on_hand,
+                    version,
+                    updated_at
+                FROM inventory.inventory_balances
+                WHERE sku_id IN (:skuIds)
+                ORDER BY sku_id
+                FOR UPDATE
+                """)
+                .param("skuIds", skuIds)
+                .query(InventoryRow.class)
+                .list();
+    }
 }

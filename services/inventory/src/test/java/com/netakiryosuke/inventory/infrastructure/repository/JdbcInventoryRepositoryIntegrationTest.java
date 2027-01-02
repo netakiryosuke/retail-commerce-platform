@@ -31,9 +31,9 @@ class JdbcInventoryRepositoryIntegrationTest {
             System.getenv("INVENTORY_JDBC_TEST_URL"), System.getenv("INVENTORY_JDBC_TEST_USER"),
             System.getenv("INVENTORY_JDBC_TEST_PASSWORD"), System.getenv("INVENTORY_JDBC_TEST_MARKER"));
     private final JdbcClient jdbcClient = JdbcClient.create(dataSource);
-    private final JdbcInventoryRepository inventoryRepository = new JdbcInventoryRepository(new InventoryDao(jdbcClient));
+    private final JdbcInventoryRepository inventoryRepository = new JdbcInventoryRepository(new InventoryDao(jdbcClient), dataSource);
     private final JdbcInventoryReservationRepository reservationRepository =
-            new JdbcInventoryReservationRepository(new InventoryReservationDao(jdbcClient));
+            new JdbcInventoryReservationRepository(new InventoryReservationDao(jdbcClient), dataSource);
     private final TransactionTemplate transaction = new TransactionTemplate(new JdbcTransactionManager(dataSource));
 
     @Test

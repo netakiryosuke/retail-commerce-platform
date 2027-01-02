@@ -26,7 +26,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -122,13 +121,9 @@ public class AuthorizationApplicationService {
         CaptureId captureId = idGenerator.generate();
         Authorization updated = authorization.beginCapture(captureId, captureAmount,
                 new OperationDecision(OperationOutcome.SUCCEEDED, now, null), now);
-        try {
-            authorizationRepository.save(updated);
-            pspOperationRepository.save(new PspOperation(merchantId, PspOperationType.CAPTURE, keyHash,
-                    inputHash, captureId.value(), now));
-        } catch (DuplicateKeyException exception) {
-            throw new IllegalStateException("PSP operation conflict");
-        }
+        authorizationRepository.save(updated);
+        pspOperationRepository.save(new PspOperation(merchantId, PspOperationType.CAPTURE, keyHash,
+                inputHash, captureId.value(), now));
         return updated.capture();
     }
 

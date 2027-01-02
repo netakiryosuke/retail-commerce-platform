@@ -43,7 +43,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -187,11 +186,11 @@ class CaptureApplicationMethodSecurityTest {
         Mockito.when(operations.findByMerchantIdAndOperationAndKeyHash(MERCHANT, PspOperationType.CAPTURE, keyHash()))
                 .thenReturn(Optional.empty());
         Mockito.when(generator.generate()).thenReturn(CAPTURE_ID);
-        Mockito.when(operations.save(ArgumentMatchers.any())).thenThrow(new DuplicateKeyException("fixture detail"));
+        Mockito.when(operations.save(ArgumentMatchers.any())).thenThrow(new IllegalStateException("PSP write state conflict"));
         // When
         Throwable failure = Assertions.catchThrowable(() -> service.capture(AUTHORIZATION_ID, AMOUNT, KEY));
         // Then
-        Assertions.assertThat(failure).isInstanceOf(IllegalStateException.class).hasMessage("PSP operation conflict");
+        Assertions.assertThat(failure).isInstanceOf(IllegalStateException.class).hasMessage("PSP write state conflict");
         Mockito.verify(repository).save(ArgumentMatchers.any());
         Mockito.verify(transactionManager).rollback(ArgumentMatchers.any());
         Mockito.verify(transactionManager, Mockito.never()).commit(ArgumentMatchers.any());

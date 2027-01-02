@@ -17,7 +17,10 @@ enum StaffCostClaim {
     }
 
     boolean matches(Jwt signedAccessToken, URI trustedIssuer) {
-        Map<String, Object> claims = signedAccessToken.getClaims();
+        return matchesClaims(signedAccessToken.getClaims(), trustedIssuer);
+    }
+
+    boolean matchesClaims(Map<String, Object> claims, URI trustedIssuer) {
         return Objects.equals(trustedIssuer.getRawPath(), "/realms/staff")
                 && Objects.equals(trustedIssuer.toASCIIString(), claims.get("iss"))
                 && Objects.equals(claims.get("typ"), "Bearer")

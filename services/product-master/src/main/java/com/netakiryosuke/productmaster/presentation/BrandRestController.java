@@ -4,6 +4,7 @@ import com.netakiryosuke.productmaster.application.service.BrandApplicationServi
 import com.netakiryosuke.productmaster.domain.entity.Brand;
 import com.netakiryosuke.productmaster.domain.valueobject.MasterStatus;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -83,7 +84,7 @@ public class BrandRestController {
             return null;
         }
         for (MasterStatus status : MasterStatus.values()) {
-            if (java.util.Objects.equals(status.name(), value)) {
+            if (Objects.equals(status.name(), value)) {
                 return status;
             }
         }

@@ -1,6 +1,7 @@
 package com.netakiryosuke.productmaster.security;
 
 import com.netakiryosuke.productmaster.application.port.StaffTokenIntrospection;
+import java.util.List;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -22,7 +23,7 @@ class StaffProductMethodAuthorizationTest {
     void missingBeanFailsClosed() {
         // Given
         Jwt jwt = Jwt.withTokenValue("fixture-token").header("alg", "RS256").subject("fixture").build();
-        SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt, java.util.List.of()));
+        SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt, List.of()));
         ObjectProvider<StaffProductCurrentness> currentness = Mockito.mock(ObjectProvider.class);
         ObjectProvider<StaffTokenIntrospection> introspection = Mockito.mock(ObjectProvider.class);
         StaffProductCurrentness checker = Mockito.mock(StaffProductCurrentness.class);

@@ -1,7 +1,9 @@
 package com.netakiryosuke.point.infrastructure.repository;
 
 import com.netakiryosuke.point.domain.entity.PointAccount;
+import com.netakiryosuke.point.domain.entity.PointLedgerDelta;
 import com.netakiryosuke.point.domain.entity.PointMutationRecord;
+import com.netakiryosuke.point.domain.entity.PointReservation;
 import com.netakiryosuke.point.domain.entity.PointValidityPeriod;
 import com.netakiryosuke.point.domain.repository.PointAccountRepository;
 import com.netakiryosuke.point.domain.repository.PointMutationRepository;
@@ -9,8 +11,11 @@ import com.netakiryosuke.point.domain.valueobject.PointOperationKind;
 import com.netakiryosuke.point.infrastructure.dao.PointMutationDao;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,20 +42,53 @@ public class JdbcPointMutationRepository implements PointMutationRepository {
                 throw new IllegalStateException("Point account not found");
             }
             pointMutationDao.insertAccount(before);
-        } else if (!loaded.orElseThrow().equals(before)) {
+        } else if (!sameSnapshot(loaded.orElseThrow(), before)) {
             throw new IllegalStateException("Point account snapshot conflict");
         }
 
         pointMutationDao.insertOperation(pointMutationRecord);
         persistPeriods(before, after);
+        persistReservations(before, after);
         for (int index = 0; index < pointMutationRecord.mutation().ledger().size(); index++) {
             pointMutationDao.insertTransaction(pointMutationRecord, index);
+            for (PointLedgerDelta.PrincipalChange change : pointMutationRecord.mutation().ledger().get(index).principalChanges()) {
+                pointMutationDao.insertPrincipalChange(pointMutationRecord.transactionIds().get(index), change);
+            }
         }
         pointMutationDao.updateAccount(after, before.version());
-        if (!accountRepository.findByIdForUpdate(after.memberId()).orElseThrow().equals(after)) {
+        if (!sameSnapshot(accountRepository.findByIdForUpdate(after.memberId()).orElseThrow(), after)) {
             throw new IllegalStateException("Point account persistence differs from mutation");
         }
         return pointMutationRecord;
+    }
+
+    private static boolean sameSnapshot(PointAccount first, PointAccount second) {
+        return first.memberId().equals(second.memberId())
+                && first.balance() == second.balance()
+                && first.reserved() == second.reserved()
+                && first.availablePrincipal() == second.availablePrincipal()
+                && first.realizedDebt() == second.realizedDebt()
+                && first.state() == second.state()
+                && first.version() == second.version()
+                && Objects.equals(first.currentEpoch(), second.currentEpoch())
+                && first.validityPeriods().equals(second.validityPeriods())
+                && new HashSet<>(first.reservations()).equals(new HashSet<>(second.reservations()));
+    }
+
+    private void persistReservations(PointAccount before, PointAccount after) {
+        Map<UUID, PointReservation> previous = new HashMap<>();
+        before.reservations().forEach(reservation -> previous.put(reservation.id(), reservation));
+        for (PointReservation reservation : after.reservations()) {
+            PointReservation existing = previous.remove(reservation.id());
+            if (existing == null) {
+                pointMutationDao.insertReservation(reservation);
+            } else if (!existing.equals(reservation)) {
+                pointMutationDao.updateReservationPrincipal(reservation, existing.version());
+            }
+        }
+        if (!previous.isEmpty()) {
+            throw new IllegalStateException("Point reservation history cannot be removed");
+        }
     }
 
     private void persistPeriods(PointAccount before, PointAccount after) {
@@ -72,6 +110,7 @@ public class JdbcPointMutationRepository implements PointMutationRepository {
     private static void requireTimestampPrecision(PointMutationRecord record) {
         requireTimestampPrecision(record.completedAt());
         record.mutation().ledger().forEach(delta -> requireTimestampPrecision(delta.occurredAt()));
+        record.mutation().account().reservations().forEach(reservation -> requireTimestampPrecision(reservation.reservedAt()));
         for (PointValidityPeriod period : record.mutation().account().validityPeriods()) {
             requireTimestampPrecision(period.openedAt());
             if (period.closedAt() != null) {

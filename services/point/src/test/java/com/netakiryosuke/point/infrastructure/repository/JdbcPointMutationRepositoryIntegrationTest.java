@@ -375,7 +375,7 @@ class JdbcPointMutationRepositoryIntegrationTest {
                 fixture.jdbcClient.sql(insertAccepted).params(accepted).update())).isInstanceOf(DataAccessException.class);
         PointMutationRecord prepared = record(PointAccount.empty(memberId).earn(10, NOW), PointOperationKind.ORDER_SHIPPED, NOW);
         PointMutationRecord earned = new PointMutationRecord(prepared.mutation(), prepared.operationKey(), prepared.kind(),
-                prepared.businessKey(), orderId, 2, prepared.inputHash(), prepared.resultRef(), prepared.actorRef(),
+                prepared.businessKey(), orderId, 2L, prepared.inputHash(), prepared.resultRef(), prepared.actorRef(),
                 prepared.reason(), prepared.completedAt(), prepared.transactionIds());
         commit(fixture, earned);
         Assertions.assertThat(fixture.accountRepository.findById(memberId)).contains(earned.mutation().account());
@@ -560,6 +560,93 @@ class JdbcPointMutationRepositoryIntegrationTest {
         Assertions.assertThat(fixture.accountRepository.findById(memberId)).contains(first.mutation().account());
     }
 
+    @Test
+    @DisplayName("同時刻の複数予約と取消に伴う原資減額を単一TXで保存し復元する")
+    void persistsHeldReservationsAndRevokedPrincipal() {
+        // Given
+        PointPersistenceFixture fixture = new PointPersistenceFixture();
+        UUID memberId = UUID.randomUUID();
+        PointMutationRecord earned = record(PointAccount.empty(memberId).earn(100, NOW),
+                PointOperationKind.ORDER_SHIPPED, NOW);
+        commit(fixture, earned);
+        PointAccount before = earned.mutation().account();
+        long suffix = UUID.randomUUID().getLeastSignificantBits() & 0x0fff_ffff_ffff_ffffL;
+        UUID firstId = new UUID(0x0195f8ab12347000L, 0x9000000000000000L | suffix);
+        UUID secondId = new UUID(0x0195f8ab12347000L, 0x8000000000000000L | suffix);
+        PointMutationRecord first = reservationRecord(before.reserve(firstId, "reserve-" + firstId,
+                UUID.randomUUID(), UUID.randomUUID(), 40, true, NOW));
+        PointMutationRecord second = reservationRecord(first.mutation().account().reserve(secondId,
+                "reserve-" + secondId, UUID.randomUUID(), UUID.randomUUID(), 40, true, NOW));
+
+        // When
+        commit(fixture, first);
+        commit(fixture, second);
+        PointAccount directlyRestored = fixture.accountRepository.findById(memberId).orElseThrow();
+        PointMutationRecord revoked = record(directlyRestored.revoke(50, NOW),
+                PointOperationKind.RETURN_REFUNDED, NOW);
+        commit(fixture, revoked);
+
+        // Then
+        Assertions.assertThat(fixture.accountRepository.findById(memberId)).contains(revoked.mutation().account());
+        fixture.transactionTemplate.executeWithoutResult(status -> {
+            PointAccount restored = fixture.accountRepository.findByIdForUpdate(memberId).orElseThrow();
+            Assertions.assertThat(restored.reservations())
+                    .containsExactlyInAnyOrderElementsOf(revoked.mutation().account().reservations());
+            Assertions.assertThat(restored.reserved()).isEqualTo(80);
+            Assertions.assertThat(restored.balance()).isEqualTo(50);
+        });
+        Assertions.assertThat(fixture.jdbcClient.sql("""
+                SELECT COUNT(*) FROM point.point_operations
+                WHERE account_member_id = :memberId AND kind = 'reserve'
+                    AND order_id IS NULL AND order_sequence IS NULL
+                """).param("memberId", memberId).query(Long.class).single()).isEqualTo(2);
+        Assertions.assertThat(fixture.jdbcClient.sql("""
+                SELECT COUNT(*) FROM point.point_reservation_principal_changes
+                JOIN point.point_transactions ON point_transactions.id = point_reservation_principal_changes.transaction_id
+                WHERE point_transactions.member_id = :memberId
+                """).param("memberId", memberId).query(Long.class).single()).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("別会員の予約キー重複を拒否し操作・台帳・口座をロールバックする")
+    void rollsBackCollidingReservationKey() {
+        // Given
+        PointPersistenceFixture fixture = new PointPersistenceFixture();
+        UUID firstMember = UUID.randomUUID();
+        UUID secondMember = UUID.randomUUID();
+        PointMutationRecord firstEarn = record(PointAccount.empty(firstMember).earn(100, NOW),
+                PointOperationKind.ORDER_SHIPPED, NOW);
+        PointMutationRecord secondEarn = record(PointAccount.empty(secondMember).earn(100, NOW),
+                PointOperationKind.ORDER_SHIPPED, NOW);
+        commit(fixture, firstEarn);
+        commit(fixture, secondEarn);
+        long suffix = UUID.randomUUID().getLeastSignificantBits() & 0x0fff_ffff_ffff_ffffL;
+        UUID reservationId = new UUID(0x0195f8ab12347000L, 0x9000000000000000L | suffix);
+        UUID collisionId = new UUID(0x0195f8ab12347000L, 0x8000000000000000L | suffix);
+        String key = "reserve-" + reservationId;
+        commit(fixture, reservationRecord(firstEarn.mutation().account().reserve(
+                reservationId, key, UUID.randomUUID(), UUID.randomUUID(), 10, true, NOW)));
+        PointMutationRecord collision = reservationRecord(secondEarn.mutation().account().reserve(
+                collisionId, key, UUID.randomUUID(), UUID.randomUUID(), 10, true, NOW));
+
+        // When・Then
+        Assertions.assertThatThrownBy(() -> commit(fixture, collision)).isInstanceOf(DataAccessException.class);
+        Assertions.assertThat(fixture.accountRepository.findById(secondMember)).contains(secondEarn.mutation().account());
+        Assertions.assertThat(historyCount(fixture, secondMember)).isEqualTo(1);
+        Assertions.assertThat(operationCount(fixture, secondMember)).isEqualTo(1);
+        Assertions.assertThat(fixture.jdbcClient.sql("""
+                SELECT COUNT(*) FROM point.point_reservations WHERE member_id = :memberId
+                """).param("memberId", secondMember).query(Long.class).single()).isZero();
+    }
+
+    private static PointMutationRecord reservationRecord(PointMutation mutation) {
+        List<UUID> ids = mutation.ledger().stream().map(entry -> new UUID(0x0195f8ab12347000L,
+                UUID.randomUUID().getLeastSignificantBits())).toList();
+        return new PointMutationRecord(mutation, "fixture-" + UUID.randomUUID(), PointOperationKind.RESERVE,
+                null, null, null, "a".repeat(64), mutation.account().reservations().getLast().id().toString(),
+                "fixture", "fixture", NOW, ids);
+    }
+
     private static PointMutationRecord withHistoryId(PointMutationRecord source, UUID transactionId) {
         return new PointMutationRecord(source.mutation(), source.operationKey(), source.kind(), source.businessKey(),
                 source.orderId(), source.orderSequence(), source.inputHash(), source.resultRef(), source.actorRef(),
@@ -574,7 +661,7 @@ class JdbcPointMutationRepositoryIntegrationTest {
         List<UUID> ids = mutation.ledger().stream().map(entry -> new UUID(0x0195f8ab12347000L,
                 UUID.randomUUID().getLeastSignificantBits())).toList();
         return new PointMutationRecord(mutation, "fixture-" + UUID.randomUUID(), kind, "fixture-" + UUID.randomUUID(),
-                UUID.randomUUID(), 2, "a".repeat(64), mutation.account().memberId().toString(),
+                UUID.randomUUID(), 2L, "a".repeat(64), mutation.account().memberId().toString(),
                 "fixture", "fixture", completedAt, ids);
     }
 

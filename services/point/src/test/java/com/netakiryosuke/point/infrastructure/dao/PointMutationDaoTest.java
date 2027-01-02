@@ -5,6 +5,7 @@ import com.netakiryosuke.point.domain.entity.PointMutationRecord;
 import com.netakiryosuke.point.domain.entity.PointValidityPeriod;
 import com.netakiryosuke.point.support.PointMutationTestData;
 import java.sql.Types;
+import java.time.ZoneOffset;
 import java.util.UUID;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
@@ -41,6 +42,8 @@ class PointMutationDaoTest {
         Mockito.verify(statement, Mockito.times(2)).param("operationKey", record.operationKey());
         Mockito.verify(statement).param("accountVersionBefore", 0L);
         Mockito.verify(statement).param("accountVersionAfter", 1L);
+        Mockito.verify(statement).param("operationOccurredAt", record.mutation().ledger().getLast().occurredAt().atOffset(ZoneOffset.UTC));
+        Mockito.verify(statement).param("targetReservationId", null, Types.OTHER);
         Mockito.verify(statement).param("sequence", 1);
         Mockito.verify(statement).param("expectedVersion", 0L);
         Mockito.verify(statement, Mockito.times(5)).update();

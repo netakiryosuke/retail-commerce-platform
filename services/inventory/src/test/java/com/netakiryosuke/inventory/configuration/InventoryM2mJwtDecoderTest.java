@@ -2,6 +2,8 @@ package com.netakiryosuke.inventory.configuration;
 
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.JWSObject;
+import com.nimbusds.jose.Payload;
 import com.nimbusds.jose.crypto.RSASSASigner;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.RSAKey;
@@ -15,8 +17,11 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Collections;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.assertj.core.api.Assertions;
@@ -84,6 +89,48 @@ class InventoryM2mJwtDecoderTest {
         // When・Then
         Assertions.assertThatThrownBy(() -> decoder.decode(expired)).isInstanceOf(BadJwtException.class);
         Assertions.assertThatThrownBy(() -> decoder.decode(overlong)).isInstanceOf(BadJwtException.class);
+    }
+
+    @Test
+    @DisplayName("実署名に成功する異常な生claim型・欠落・別用途をdecoderが拒否する")
+    void rejectsMalformedSignedWireClaims() throws Exception {
+        // Given
+        serveJwks(new AtomicReference<>(signingKey));
+        InventoryM2mJwtDecoder decoder = decoder(SUBJECT);
+        Map<String, Object> validClaims = Map.of(
+                "iss", issuer, "sub", SUBJECT, "aud", "inventory-api",
+                "iat", NOW.getEpochSecond(), "exp", NOW.plusSeconds(300).getEpochSecond(),
+                "azp", "ec-inventory", "typ", "Bearer", "scope", "ec.inventory.read");
+        List<Map<String, Object>> malformedClaims = List.of(
+                Map.of("iss", List.of(issuer)),
+                Map.of("iss", issuer.replace("/m2m", "/staff")),
+                Map.of("sub", 42),
+                Map.of("azp", List.of("ec-inventory")),
+                Map.of("typ", "ID"),
+                Map.of("scope", List.of("ec.inventory.read")),
+                Map.of("scope", "ec.inventory.read ec.inventory.write"),
+                Map.of("aud", List.of("inventory-api", "other-api")),
+                Map.of("aud", List.of("inventory-api", "inventory-api")),
+                Map.of("iat", Long.toString(NOW.getEpochSecond())),
+                Map.of("iat", NOW.getEpochSecond() + 0.5),
+                Map.of("exp", Long.MAX_VALUE),
+                Collections.singletonMap("nbf", null),
+                Map.of("nbf", NOW.plusSeconds(1).getEpochSecond()));
+        // When・Then
+        Assertions.assertThat(decoder.decode(rawToken(validClaims)).getSubject()).isEqualTo(SUBJECT);
+        for (Map<String, Object> malformed : malformedClaims) {
+            Map<String, Object> claims = new HashMap<>(validClaims);
+            claims.putAll(malformed);
+            String token = rawToken(claims);
+            Assertions.assertThatThrownBy(() -> decoder.decode(token)).isInstanceOf(BadJwtException.class)
+                    .hasMessage("Invalid inventory M2M access token").hasNoCause();
+        }
+        for (String required : validClaims.keySet()) {
+            Map<String, Object> claims = new HashMap<>(validClaims);
+            claims.remove(required);
+            String token = rawToken(claims);
+            Assertions.assertThatThrownBy(() -> decoder.decode(token)).isInstanceOf(BadJwtException.class);
+        }
     }
 
     @Test
@@ -199,6 +246,13 @@ class InventoryM2mJwtDecoderTest {
             environment.withProperty("inventory.security.ec-m2m.subjects[0]", subject);
         }
         return new InventoryM2mJwtDecoder(new InventoryM2mTokenPolicy(environment, Clock.fixed(NOW, ZoneOffset.UTC)));
+    }
+
+    private String rawToken(Map<String, Object> claims) throws Exception {
+        JWSObject signed = new JWSObject(new JWSHeader.Builder(JWSAlgorithm.RS256)
+                .keyID(signingKey.getKeyID()).build(), new Payload(claims));
+        signed.sign(new RSASSASigner(signingKey));
+        return signed.serialize();
     }
 
     private String token(JWSAlgorithm algorithm, RSAKey key, Instant issuedAt, Instant expiresAt) throws Exception {

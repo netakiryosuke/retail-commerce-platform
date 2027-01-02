@@ -2596,6 +2596,18 @@
     {
       "module": ".",
       "ruleId": "maven.check-scope-change",
+      "file": "services/point/pom.xml",
+      "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/executions/migrations/configuration/files",
+      "fingerprint": "8d264d6a653107678ebb5eb5f5e5fcb0dc797107c3bd181d212571de40824713",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-02T10:54:29Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/466#issuecomment-8305192788",
+      "reason": "#86/#460/#465 承認済み前方V5 migration SQLを既存Harness検査対象へ1行追加。#466承認済み実測指紋のみ。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.check-scope-change",
       "file": "services/member/pom.xml",
       "target": "build/plugins/io.github.netakiryosuke:spring-api-harness-maven-plugin/executions/migrations/configuration/files",
       "fingerprint": "63ef68e1927eb6da2d0a786f8c3f6bfdf11c04b845bfd01df7dee4e17d5e380f",

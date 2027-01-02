@@ -5,6 +5,7 @@ import com.netakiryosuke.point.domain.entity.PointLedgerDelta;
 import com.netakiryosuke.point.domain.entity.PointMutationRecord;
 import com.netakiryosuke.point.domain.entity.PointReservation;
 import com.netakiryosuke.point.domain.entity.PointValidityPeriod;
+import com.netakiryosuke.point.domain.valueobject.PointOperationKind;
 import java.sql.Types;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -49,9 +50,11 @@ public class PointMutationDao {
         int insertedRows = jdbcClient.sql("""
                 INSERT INTO point.point_operations
                     (operation_key, member_id, account_member_id, account_version_before, account_version_after,
-                     kind, business_key, order_id, order_sequence, input_hash, result_ref, completed_at)
+                     kind, business_key, order_id, order_sequence, input_hash, result_ref, completed_at,
+                     operation_occurred_at, target_reservation_id)
                 VALUES (:operationKey, :memberId, :accountMemberId, :accountVersionBefore, :accountVersionAfter,
-                        :kind, :businessKey, :orderId, :orderSequence, :inputHash, :resultRef, :completedAt)
+                        :kind, :businessKey, :orderId, :orderSequence, :inputHash, :resultRef, :completedAt,
+                        :operationOccurredAt, :targetReservationId)
                 """)
                 .param("operationKey", record.operationKey())
                 .param("memberId", record.mutation().account().memberId())
@@ -65,6 +68,9 @@ public class PointMutationDao {
                 .param("inputHash", record.inputHash())
                 .param("resultRef", record.resultRef())
                 .param("completedAt", timestamp(record.completedAt()))
+                .param("operationOccurredAt", timestamp(record.mutation().ledger().getLast().occurredAt()))
+                .param("targetReservationId", record.kind() == PointOperationKind.RESERVE
+                        ? record.mutation().ledger().getLast().principalChanges().getFirst().reservationId() : null, Types.OTHER)
                 .update();
         requireOneRow(insertedRows);
     }

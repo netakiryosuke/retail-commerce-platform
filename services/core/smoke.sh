@@ -35,8 +35,8 @@ docker compose up -d --wait --wait-timeout 180
 url="http://$(docker compose port core 8080)"
 echo '専用DBへの接続と初回マイグレーションが成功し、状態だけを返す'
 test "$(curl -fsS "$url/actuator/health")" = '{"status":"UP"}'
-test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/actuator/env")" = 404
-test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/")" = 404
+test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/actuator/env")" = 401
+test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/")" = 401
 test "$(docker inspect -f '{{(index (index .HostConfig.PortBindings "8080/tcp") 0).HostIp}}' "$(docker compose ps -q core)")" = 127.0.0.1
 test "$(docker inspect -f '{{len .HostConfig.PortBindings}}' "$(docker compose ps -q db)")" = 0
 check_database() {

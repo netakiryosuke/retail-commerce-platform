@@ -3,6 +3,10 @@ package com.netakiryosuke.mockpsp.infrastructure.security;
 import com.netakiryosuke.mockpsp.application.port.PspOperationDigester;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationId;
 import com.netakiryosuke.mockpsp.domain.valueobject.IdempotencyKey;
+import com.netakiryosuke.mockpsp.domain.valueobject.MerchantAttemptId;
+import com.netakiryosuke.mockpsp.domain.valueobject.MockVerificationToken;
+import com.netakiryosuke.mockpsp.domain.valueobject.PaymentCustomerId;
+import com.netakiryosuke.mockpsp.domain.valueobject.PaymentMethodId;
 import com.netakiryosuke.mockpsp.domain.valueobject.Money;
 import com.netakiryosuke.mockpsp.domain.valueobject.OperationDigest;
 import com.netakiryosuke.mockpsp.domain.valueobject.PspOperationType;
@@ -34,6 +38,14 @@ public final class HmacPspOperationDigester implements PspOperationDigester {
     @Override
     public OperationDigest keyHash(String merchantId, PspOperationType operation, IdempotencyKey idempotencyKey) {
         return new OperationDigest(digest(encodeKey(merchantId, operation, idempotencyKey)));
+    }
+
+    @Override
+    public OperationDigest authorizeInputHash(String merchantId, PaymentCustomerId paymentCustomerId,
+            PaymentMethodId paymentMethodId, MerchantAttemptId merchantAttemptId, Money authorizationAmount,
+            MockVerificationToken mockVerificationToken) {
+        return new OperationDigest(digest(encodeAuthorizeInput(merchantId, paymentCustomerId, paymentMethodId,
+                merchantAttemptId, authorizationAmount, mockVerificationToken)));
     }
 
     @Override
@@ -86,6 +98,24 @@ public final class HmacPspOperationDigester implements PspOperationDigester {
         Objects.requireNonNull(idempotencyKey, "Idempotency key is required");
         ByteArrayOutputStream bytes = prefix("KEY", merchantId, operation);
         appendString(bytes, idempotencyKey.value());
+        return bytes.toByteArray();
+    }
+
+    static byte[] encodeAuthorizeInput(String merchantId, PaymentCustomerId paymentCustomerId,
+            PaymentMethodId paymentMethodId, MerchantAttemptId merchantAttemptId, Money authorizationAmount,
+            MockVerificationToken mockVerificationToken) {
+        Objects.requireNonNull(paymentCustomerId, "Payment customer ID is required");
+        Objects.requireNonNull(paymentMethodId, "Payment method ID is required");
+        Objects.requireNonNull(merchantAttemptId, "Merchant attempt ID is required");
+        Objects.requireNonNull(authorizationAmount, "Authorization amount is required");
+        Objects.requireNonNull(mockVerificationToken, "Mock verification token is required");
+        ByteArrayOutputStream bytes = prefix("INPUT", merchantId, PspOperationType.AUTHORIZE);
+        appendUuid(bytes, paymentCustomerId.value());
+        appendUuid(bytes, paymentMethodId.value());
+        appendUuid(bytes, merchantAttemptId.value());
+        bytes.writeBytes(ByteBuffer.allocate(Long.BYTES).putLong(authorizationAmount.amount()).array());
+        bytes.writeBytes(authorizationAmount.currency().name().getBytes(StandardCharsets.US_ASCII));
+        appendString(bytes, mockVerificationToken.value());
         return bytes.toByteArray();
     }
 

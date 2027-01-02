@@ -30,11 +30,22 @@ import com.netakiryosuke.mockpsp.domain.valueobject.PspOperationType;
 import com.netakiryosuke.mockpsp.domain.valueobject.VerificationId;
 import com.netakiryosuke.mockpsp.infrastructure.dao.PaymentCustomerReadDao;
 import com.netakiryosuke.mockpsp.test.support.GuardedPspFixtureDataSource;
+import com.netakiryosuke.mockpsp.application.port.AuthorizationIdGenerator;
+import com.netakiryosuke.mockpsp.application.port.MockVerificationTokenVerifier;
+import com.netakiryosuke.mockpsp.application.port.PspOperationDigester;
+import com.netakiryosuke.mockpsp.application.service.AuthorizationApplicationService;
+import com.netakiryosuke.mockpsp.configuration.PspAuthentication;
+import com.netakiryosuke.mockpsp.configuration.PspAuthorizationProperties;
+import com.netakiryosuke.mockpsp.domain.valueobject.IdempotencyKey;
+import com.netakiryosuke.mockpsp.domain.valueobject.MockVerificationToken;
+import com.netakiryosuke.mockpsp.infrastructure.security.HmacPspOperationDigester;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -51,11 +62,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.mockito.Mockito;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
@@ -87,6 +102,13 @@ class JdbcAuthorizationRepositoryIntegrationTest {
         context.registerBean(DataSource.class, () -> dataSource);
         context.registerBean(JdbcClient.class, () -> JdbcClient.create(dataSource));
         context.registerBean(DataSourceTransactionManager.class, () -> new DataSourceTransactionManager(dataSource));
+        context.registerBean(Clock.class, () -> Clock.fixed(NOW, ZoneOffset.UTC));
+        context.registerBean(PspAuthorizationProperties.class, () -> new PspAuthorizationProperties(Duration.ofDays(7)));
+        context.registerBean(PspOperationDigester.class, () -> new HmacPspOperationDigester(HexFormat.of().parseHex(
+                "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")));
+        context.registerBean(AuthorizationIdGenerator.class, () -> Mockito.mock(AuthorizationIdGenerator.class));
+        context.registerBean(MockVerificationTokenVerifier.class, () -> Mockito.mock(MockVerificationTokenVerifier.class));
+        context.register(AuthorizationApplicationService.class);
         context.register(TransactionConfiguration.class, JdbcAuthorizationRepository.class, JdbcPspOperationRepository.class,
                 JdbcPaymentCustomerRepository.class, JdbcMockVerificationRepository.class, PaymentCustomerReadDao.class);
         context.refresh();
@@ -108,7 +130,49 @@ class JdbcAuthorizationRepositoryIntegrationTest {
 
     @Configuration(proxyBeanMethods = false)
     @EnableTransactionManagement
+    @EnableMethodSecurity
     static class TransactionConfiguration {}
+
+    @Test
+    @DisplayName("UC08は確認消費と与信をコミットし同一キー再送を再消費なしで解決する")
+    void applicationAuthorizeCommitsAndReplays() {
+        // Given
+        Fixture fixture = transactions.execute(transaction -> seed());
+        PspAuthentication authentication = Mockito.mock(PspAuthentication.class);
+        Mockito.when(authentication.isAuthenticated()).thenReturn(true);
+        Mockito.when(authentication.getPrincipal()).thenReturn(fixture.merchantId());
+        Mockito.doReturn(List.of(new SimpleGrantedAuthority("SCOPE_psp.authorize"))).when(authentication).getAuthorities();
+        SecurityContextHolder.getContext().setAuthentication(authentication);
+        AuthorizationApplicationService service = context.getBean(AuthorizationApplicationService.class);
+        AuthorizationIdGenerator generator = context.getBean(AuthorizationIdGenerator.class);
+        MockVerificationTokenVerifier verifier = context.getBean(MockVerificationTokenVerifier.class);
+        MockVerificationToken token = new MockVerificationToken("fixture-verification");
+        IdempotencyKey key = new IdempotencyKey("fixture-key-123456");
+        Mockito.when(generator.generate()).thenReturn(fixture.authorizationId());
+        Mockito.when(verifier.identify(token)).thenReturn(fixture.verification().id());
+        Mockito.when(verifier.matches(token, fixture.merchantId(), fixture.paymentCustomer().id(),
+                fixture.verification().paymentMethodId(), fixture.verification())).thenReturn(true);
+        // When・Then
+        try {
+            Authorization first = service.authorize(fixture.paymentCustomer().id(), fixture.verification().paymentMethodId(),
+                    fixture.merchantAttemptId(), AMOUNT, token, key);
+            Assertions.assertThat(first.state()).isEqualTo(AuthorizationState.AUTHORIZED);
+            Assertions.assertThat(authorizationRepository.findByMerchantIdAndId(fixture.merchantId(),
+                    fixture.authorizationId())).contains(first);
+            Assertions.assertThat(verificationRepository.findByMerchantIdAndId(fixture.merchantId(), fixture.verification().id()))
+                    .contains(fixture.verification().consume(fixture.verification().paymentMethodId(), NOW));
+            Assertions.assertThat(service.authorize(fixture.paymentCustomer().id(), fixture.verification().paymentMethodId(),
+                    fixture.merchantAttemptId(), AMOUNT, token, key)).isEqualTo(first);
+            Assertions.assertThatThrownBy(() -> service.authorize(fixture.paymentCustomer().id(), fixture.verification().paymentMethodId(),
+                    fixture.merchantAttemptId(), AMOUNT, token, new IdempotencyKey("fixture-key-123457")))
+                    .isInstanceOf(IllegalStateException.class);
+            Mockito.verify(generator).generate();
+            Mockito.verify(verifier).identify(token);
+        } finally {
+            SecurityContextHolder.clearContext();
+            removeFixture(fixture);
+        }
+    }
 
     @Test
     @DisplayName("顧客IDと参照から同一商店の顧客集約だけを復元し手段なしも保持する")

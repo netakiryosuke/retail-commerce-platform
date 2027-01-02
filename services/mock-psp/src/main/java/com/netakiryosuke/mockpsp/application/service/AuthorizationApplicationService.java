@@ -1,24 +1,41 @@
 package com.netakiryosuke.mockpsp.application.service;
 
 import com.netakiryosuke.mockpsp.application.exception.CaptureNotFoundException;
+import com.netakiryosuke.mockpsp.application.exception.MockVerificationNotFoundException;
+import com.netakiryosuke.mockpsp.application.exception.PaymentCustomerNotFoundException;
+import com.netakiryosuke.mockpsp.application.exception.PaymentMethodNotFoundException;
+import com.netakiryosuke.mockpsp.application.port.AuthorizationIdGenerator;
 import com.netakiryosuke.mockpsp.application.port.CaptureIdGenerator;
+import com.netakiryosuke.mockpsp.application.port.MockVerificationTokenVerifier;
 import com.netakiryosuke.mockpsp.application.port.PspOperationDigester;
 import com.netakiryosuke.mockpsp.configuration.PspAuthentication;
+import com.netakiryosuke.mockpsp.configuration.PspAuthorizationProperties;
 import com.netakiryosuke.mockpsp.domain.entity.Authorization;
+import com.netakiryosuke.mockpsp.domain.entity.AuthorizationAcceptance;
 import com.netakiryosuke.mockpsp.domain.entity.AuthorizationVoid;
 import com.netakiryosuke.mockpsp.domain.entity.Capture;
+import com.netakiryosuke.mockpsp.domain.entity.MockVerification;
+import com.netakiryosuke.mockpsp.domain.entity.PaymentCustomer;
+import com.netakiryosuke.mockpsp.domain.entity.PaymentMethod;
 import com.netakiryosuke.mockpsp.domain.entity.PspOperation;
 import com.netakiryosuke.mockpsp.domain.repository.AuthorizationRepository;
+import com.netakiryosuke.mockpsp.domain.repository.MockVerificationRepository;
+import com.netakiryosuke.mockpsp.domain.repository.PaymentCustomerRepository;
 import com.netakiryosuke.mockpsp.domain.repository.PspOperationRepository;
+import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationDecision;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationId;
 import com.netakiryosuke.mockpsp.domain.valueobject.CaptureId;
 import com.netakiryosuke.mockpsp.domain.valueobject.IdempotencyKey;
 import com.netakiryosuke.mockpsp.domain.valueobject.MerchantAttemptId;
+import com.netakiryosuke.mockpsp.domain.valueobject.MockVerificationToken;
 import com.netakiryosuke.mockpsp.domain.valueobject.Money;
 import com.netakiryosuke.mockpsp.domain.valueobject.OperationDecision;
 import com.netakiryosuke.mockpsp.domain.valueobject.OperationDigest;
 import com.netakiryosuke.mockpsp.domain.valueobject.OperationOutcome;
+import com.netakiryosuke.mockpsp.domain.valueobject.PaymentCustomerId;
+import com.netakiryosuke.mockpsp.domain.valueobject.PaymentMethodId;
 import com.netakiryosuke.mockpsp.domain.valueobject.PspOperationType;
+import com.netakiryosuke.mockpsp.domain.valueobject.VerificationId;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -41,15 +58,90 @@ public class AuthorizationApplicationService {
     private final PspOperationRepository pspOperationRepository;
     private final ObjectProvider<PspOperationDigester> operationDigester;
     private final ObjectProvider<CaptureIdGenerator> captureIdGenerator;
+    private final PaymentCustomerRepository paymentCustomerRepository;
+    private final MockVerificationRepository mockVerificationRepository;
+    private final ObjectProvider<AuthorizationIdGenerator> authorizationIdGenerator;
+    private final ObjectProvider<MockVerificationTokenVerifier> verificationTokenVerifier;
+    private final PspAuthorizationProperties authorizationProperties;
 
     public AuthorizationApplicationService(AuthorizationRepository authorizationRepository, Clock clock,
             PspOperationRepository pspOperationRepository, ObjectProvider<PspOperationDigester> operationDigester,
-            ObjectProvider<CaptureIdGenerator> captureIdGenerator) {
+            ObjectProvider<CaptureIdGenerator> captureIdGenerator, PaymentCustomerRepository paymentCustomerRepository,
+            MockVerificationRepository mockVerificationRepository, ObjectProvider<AuthorizationIdGenerator> authorizationIdGenerator,
+            ObjectProvider<MockVerificationTokenVerifier> verificationTokenVerifier, PspAuthorizationProperties authorizationProperties) {
         this.authorizationRepository = authorizationRepository;
         this.clock = clock;
         this.pspOperationRepository = pspOperationRepository;
         this.operationDigester = operationDigester;
         this.captureIdGenerator = captureIdGenerator;
+        this.paymentCustomerRepository = paymentCustomerRepository;
+        this.mockVerificationRepository = mockVerificationRepository;
+        this.authorizationIdGenerator = authorizationIdGenerator;
+        this.verificationTokenVerifier = verificationTokenVerifier;
+        this.authorizationProperties = authorizationProperties;
+    }
+
+    @PreAuthorize("""
+            isAuthenticated() and authentication instanceof T(com.netakiryosuke.mockpsp.configuration.PspAuthentication) \
+            and hasAuthority('SCOPE_psp.authorize')""")
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Authorization authorize(PaymentCustomerId paymentCustomerId, PaymentMethodId paymentMethodId,
+            MerchantAttemptId merchantAttemptId, Money authorizationAmount, MockVerificationToken mockVerificationToken,
+            IdempotencyKey idempotencyKey) {
+        String merchantId = currentMerchantId();
+        PspOperationDigester digester = operationDigester.getIfAvailable();
+        AuthorizationIdGenerator idGenerator = authorizationIdGenerator.getIfAvailable();
+        MockVerificationTokenVerifier tokenVerifier = verificationTokenVerifier.getIfAvailable();
+        if (digester == null || idGenerator == null || tokenVerifier == null) {
+            throw new IllegalStateException("PSP write operation unavailable");
+        }
+        OperationDigest keyHash = digester.keyHash(merchantId, PspOperationType.AUTHORIZE, idempotencyKey);
+        OperationDigest inputHash = digester.authorizeInputHash(merchantId, paymentCustomerId, paymentMethodId,
+                merchantAttemptId, authorizationAmount, mockVerificationToken);
+        PaymentCustomer customer = paymentCustomerRepository.findForUpdateByMerchantIdAndId(merchantId, paymentCustomerId)
+                .orElseThrow(PaymentCustomerNotFoundException::new);
+        if (!Objects.equals(merchantId, customer.merchantId()) || !paymentCustomerId.equals(customer.id())) {
+            throw new IllegalStateException("Stored payment customer scope mismatch");
+        }
+        PaymentMethod paymentMethod = customer.findPaymentMethod(paymentMethodId).orElseThrow(PaymentMethodNotFoundException::new);
+        Optional<PspOperation> observed = pspOperationRepository.findByMerchantIdAndOperationAndKeyHash(
+                merchantId, PspOperationType.AUTHORIZE, keyHash);
+        Optional<Authorization> existing = authorizationRepository.findByMerchantIdAndMerchantAttemptId(merchantId, merchantAttemptId);
+        if (observed.isPresent()) {
+            PspOperation operation = observed.orElseThrow();
+            Authorization authorization = existing.orElseThrow(() -> new IllegalStateException("PSP operation result conflict"));
+            if (!operation.replay(merchantId, PspOperationType.AUTHORIZE, keyHash, inputHash).equals(authorization.id().value())
+                    || !Objects.equals(merchantId, authorization.merchantId())
+                    || !merchantAttemptId.equals(authorization.merchantAttemptId())
+                    || !paymentMethodId.equals(authorization.paymentMethodId())
+                    || !authorizationAmount.equals(authorization.amount())) {
+                throw new IllegalStateException("PSP operation result conflict");
+            }
+            return authorization.resolve(clock.instant().truncatedTo(ChronoUnit.MICROS));
+        }
+        if (existing.isPresent()) {
+            throw new IllegalStateException("Merchant attempt already exists");
+        }
+        customer.requireActivePaymentMethod(merchantId, paymentMethodId);
+        VerificationId verificationId = tokenVerifier.identify(mockVerificationToken);
+        if (verificationId == null) {
+            throw new MockVerificationNotFoundException();
+        }
+        MockVerification verification = mockVerificationRepository.findForUpdateByIdAndPaymentMethodId(verificationId, paymentMethodId)
+                .orElseThrow(MockVerificationNotFoundException::new);
+        if (!verification.id().equals(verificationId) || !verification.paymentMethodId().equals(paymentMethodId)
+                || !tokenVerifier.matches(mockVerificationToken, merchantId, paymentCustomerId, paymentMethodId, verification)) {
+            throw new MockVerificationNotFoundException();
+        }
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        AuthorizationDecision decision = paymentMethod.decideAuthorization(now, authorizationProperties.validity());
+        AuthorizationAcceptance acceptance = Authorization.accept(idGenerator.generate(), customer, merchantId,
+                paymentMethodId, merchantAttemptId, authorizationAmount, verification, decision, now);
+        mockVerificationRepository.save(acceptance.consumedVerification());
+        authorizationRepository.save(acceptance.authorization());
+        pspOperationRepository.save(new PspOperation(merchantId, PspOperationType.AUTHORIZE, keyHash,
+                inputHash, acceptance.authorization().id().value(), now));
+        return acceptance.authorization();
     }
 
     @PreAuthorize("""

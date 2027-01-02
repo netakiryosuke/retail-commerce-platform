@@ -20,6 +20,10 @@ import com.netakiryosuke.mockpsp.domain.valueobject.OperationDecision;
 import com.netakiryosuke.mockpsp.domain.valueobject.OperationOutcome;
 import com.netakiryosuke.mockpsp.domain.valueobject.OperationState;
 import com.netakiryosuke.mockpsp.domain.valueobject.PaymentMethodId;
+import com.netakiryosuke.mockpsp.application.port.AuthorizationIdGenerator;
+import com.netakiryosuke.mockpsp.application.port.MockVerificationTokenVerifier;
+import com.netakiryosuke.mockpsp.domain.repository.PaymentCustomerRepository;
+import com.netakiryosuke.mockpsp.domain.repository.MockVerificationRepository;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -35,6 +39,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -540,7 +545,10 @@ class AuthorizationMethodSecurityTest {
         AuthorizationApplicationService service(AuthorizationRepository repository,
                 ObjectProvider<PspOperationDigester> digester, ObjectProvider<CaptureIdGenerator> generator) {
             return new AuthorizationApplicationService(repository, Clock.fixed(NOW, ZoneOffset.UTC),
-                    Mockito.mock(PspOperationRepository.class), digester, generator);
+                    Mockito.mock(PspOperationRepository.class), digester, generator, Mockito.mock(PaymentCustomerRepository.class),
+                    Mockito.mock(MockVerificationRepository.class), new StaticListableBeanFactory().getBeanProvider(AuthorizationIdGenerator.class),
+                    new StaticListableBeanFactory().getBeanProvider(MockVerificationTokenVerifier.class),
+                    new PspAuthorizationProperties(Duration.ofDays(7)));
         }
     }
 }

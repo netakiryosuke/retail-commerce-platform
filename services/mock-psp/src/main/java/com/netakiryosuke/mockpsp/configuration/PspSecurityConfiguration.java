@@ -38,7 +38,7 @@ import org.springframework.web.client.RestTemplate;
 
 @Configuration(proxyBeanMethods = false)
 @EnableMethodSecurity
-@EnableConfigurationProperties(PspSecurityProperties.class)
+@EnableConfigurationProperties({PspSecurityProperties.class, PspAuthorizationProperties.class})
 class PspSecurityConfiguration {
     @Bean
     PspTokenPolicy pspTokenPolicy(PspSecurityProperties properties, Clock clock) {

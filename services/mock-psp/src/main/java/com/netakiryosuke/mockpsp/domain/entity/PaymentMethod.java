@@ -2,6 +2,9 @@ package com.netakiryosuke.mockpsp.domain.entity;
 
 import com.netakiryosuke.mockpsp.domain.validation.CodePointLength;
 import com.netakiryosuke.mockpsp.domain.validation.DomainValidator;
+import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationDecision;
+import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationOutcome;
+import com.netakiryosuke.mockpsp.domain.valueobject.FailureCode;
 import com.netakiryosuke.mockpsp.domain.valueobject.MockInstrumentCode;
 import com.netakiryosuke.mockpsp.domain.valueobject.PaymentCustomerId;
 import com.netakiryosuke.mockpsp.domain.valueobject.PaymentMethodId;
@@ -10,6 +13,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 
@@ -58,6 +62,15 @@ public record PaymentMethod(
         }
         return new PaymentMethod(id, paymentCustomerId, mockInstrumentCode, PaymentMethodState.ACTIVE,
                 mockInstrumentCode.brand(), mockInstrumentCode.lastFour(), createdAt);
+    }
+
+    public AuthorizationDecision decideAuthorization(Instant now, Duration validity) {
+        if (state != PaymentMethodState.ACTIVE) {
+            throw new IllegalStateException("Payment method is inactive");
+        }
+        return mockInstrumentCode == MockInstrumentCode.MOCK_DECLINE
+                ? new AuthorizationDecision(AuthorizationOutcome.DECLINED, now, null, FailureCode.DECLINED)
+                : AuthorizationDecision.authorized(now, validity);
     }
 
     PaymentMethod deactivate() {

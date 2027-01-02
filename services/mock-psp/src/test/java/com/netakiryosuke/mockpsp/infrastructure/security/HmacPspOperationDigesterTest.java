@@ -2,6 +2,10 @@ package com.netakiryosuke.mockpsp.infrastructure.security;
 
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationId;
 import com.netakiryosuke.mockpsp.domain.valueobject.IdempotencyKey;
+import com.netakiryosuke.mockpsp.domain.valueobject.MerchantAttemptId;
+import com.netakiryosuke.mockpsp.domain.valueobject.MockVerificationToken;
+import com.netakiryosuke.mockpsp.domain.valueobject.PaymentCustomerId;
+import com.netakiryosuke.mockpsp.domain.valueobject.PaymentMethodId;
 import com.netakiryosuke.mockpsp.domain.valueobject.Money;
 import com.netakiryosuke.mockpsp.domain.valueobject.OperationDigest;
 import com.netakiryosuke.mockpsp.domain.valueobject.PspOperationType;
@@ -159,6 +163,29 @@ class HmacPspOperationDigesterTest {
         Assertions.assertThat(digester.captureInputHash(MERCHANT_ID,
                 new AuthorizationId(UUID.fromString("018f0000-0000-7000-8000-000000000002")), amount)).isNotEqualTo(digest);
         Assertions.assertThat(digester.voidInputHash(MERCHANT_ID, AUTHORIZATION_ID)).isNotEqualTo(digest);
+    }
+
+    @Test
+    @DisplayName("与信要求は顧客・手段・試行・金額・元確認tokenを固定順に符号化する")
+    void matchesAuthorizeInputVector() {
+        // Given
+        HmacPspOperationDigester digester = new HmacPspOperationDigester(syntheticKey());
+        PaymentCustomerId customer = new PaymentCustomerId(UUID.fromString("018f0000-0000-7000-8000-000000000002"));
+        PaymentMethodId method = new PaymentMethodId(UUID.fromString("018f0000-0000-7000-8000-000000000003"));
+        MerchantAttemptId attempt = new MerchantAttemptId(UUID.fromString("018f0000-0000-7000-8000-000000000004"));
+        Money amount = new Money(1000, Money.Currency.JPY);
+        MockVerificationToken token = new MockVerificationToken("fixture-verification");
+        // When
+        byte[] encoded = HmacPspOperationDigester.encodeAuthorizeInput(MERCHANT_ID, customer, method, attempt, amount, token);
+        OperationDigest digest = digester.authorizeInputHash(MERCHANT_ID, customer, method, attempt, amount, token);
+        // Then
+        Assertions.assertThat(HexFormat.of().formatHex(encoded)).isEqualTo(
+                "000000107073702d6f7065726174696f6e2f763100000005494e50555400000010666978747572652d6d65726368616e7400000009415554484f52495a45018f0000000070008000000000000002018f0000000070008000000000000003018f000000007000800000000000000400000000000003e84a505900000014666978747572652d766572696669636174696f6e");
+        Assertions.assertThat(digest.value()).isEqualTo("8e61ad7ea00060b92601291c4c482a2752d9ec27fd79887875a4b619ca075ab0");
+        Assertions.assertThat(digester.authorizeInputHash(MERCHANT_ID, customer, method, attempt, amount,
+                new MockVerificationToken("fixture-verification-other"))).isNotEqualTo(digest);
+        Assertions.assertThat(digester.authorizeInputHash(MERCHANT_ID, customer, method, attempt,
+                new Money(1001, Money.Currency.JPY), token)).isNotEqualTo(digest);
     }
 
     private static byte[] syntheticKey() {

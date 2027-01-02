@@ -1,6 +1,8 @@
 package com.netakiryosuke.ec.domain.entity;
 
 import com.netakiryosuke.ec.domain.valueobject.PriceType;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
@@ -51,23 +53,28 @@ class CheckoutLineTest {
     @DisplayName("付与可否と利用可否はそれぞれ共通・ECの両方が許可した場合のみ真となる")
     void combinesPointFlagsIndependently() {
         // Given
+        List<CheckoutLine> lines = new ArrayList<>();
         // When
         for (boolean commonEarn : new boolean[]{false, true}) {
             for (boolean commonRedeem : new boolean[]{false, true}) {
                 for (boolean ecEarn : new boolean[]{false, true}) {
                     for (boolean ecRedeem : new boolean[]{false, true}) {
-                        CheckoutLine line = line(commonEarn, commonRedeem, ecEarn, ecRedeem,
-                                1000, 0, 1000, 91, 909, 0);
-                        // Then
-                        Assertions.assertThat(line.commonPointEarnAllowed()).isEqualTo(commonEarn);
-                        Assertions.assertThat(line.commonPointRedeemAllowed()).isEqualTo(commonRedeem);
-                        Assertions.assertThat(line.ecPointEarnAllowed()).isEqualTo(ecEarn);
-                        Assertions.assertThat(line.ecPointRedeemAllowed()).isEqualTo(ecRedeem);
-                        Assertions.assertThat(line.pointEarnAllowed()).isEqualTo(commonEarn && ecEarn);
-                        Assertions.assertThat(line.pointRedeemAllowed()).isEqualTo(commonRedeem && ecRedeem);
+                        lines.add(line(commonEarn, commonRedeem, ecEarn, ecRedeem,
+                                1000, 0, 1000, 91, 909, 0));
                     }
                 }
             }
+        }
+        // Then
+        Assertions.assertThat(lines).hasSize(16);
+        for (int index = 0; index < lines.size(); index++) {
+            CheckoutLine line = lines.get(index);
+            Assertions.assertThat(line.commonPointEarnAllowed()).isEqualTo((index & 8) != 0);
+            Assertions.assertThat(line.commonPointRedeemAllowed()).isEqualTo((index & 4) != 0);
+            Assertions.assertThat(line.ecPointEarnAllowed()).isEqualTo((index & 2) != 0);
+            Assertions.assertThat(line.ecPointRedeemAllowed()).isEqualTo((index & 1) != 0);
+            Assertions.assertThat(line.pointEarnAllowed()).isEqualTo((index & 10) == 10);
+            Assertions.assertThat(line.pointRedeemAllowed()).isEqualTo((index & 5) == 5);
         }
     }
 
@@ -177,6 +184,61 @@ class CheckoutLineTest {
         Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
                 snapshot(categoryId, "分類", "商品", 1, priceVersionId, taxVersionId, String.valueOf(Character.MIN_HIGH_SURROGATE),
                         1000, 1000, 1000, 91, 909));
+    }
+
+    @Test
+    @DisplayName("内税単価と数量の積を税込額として保持し、税率を加算した額や超過を拒否する")
+    void validatesInclusivePriceBeforeDiscount() {
+        // Given
+        // When
+        CheckoutLine line = pricedLine(2, 100, PriceType.INCLUSIVE, 1000, 200, 50, 13);
+        // Then
+        Assertions.assertThat(line.grossAmount()).isEqualTo(200);
+        Assertions.assertThat(line.chargeAmount()).isEqualTo(150);
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                pricedLine(2, 100, PriceType.INCLUSIVE, 1000, 201, 50, 13));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                pricedLine(2, 100, PriceType.INCLUSIVE, 1000, 220, 50, 15));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                pricedLine(2, MAX_AMOUNT, PriceType.INCLUSIVE, 0, MAX_AMOUNT, 0, 0));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                pricedLine(MAX_AMOUNT, MAX_AMOUNT, PriceType.INCLUSIVE, 0, MAX_AMOUNT, 0, 0));
+    }
+
+    @Test
+    @DisplayName("外税では数量分の税抜額と見積税の配賦可能範囲だけを税込額として許す")
+    void validatesExclusivePriceBeforeDiscount() {
+        // Given
+        // When
+        CheckoutLine floor = pricedLine(2, 101, PriceType.EXCLUSIVE, 800, 218, 18, 14);
+        CheckoutLine ceiling = pricedLine(2, 101, PriceType.EXCLUSIVE, 800, 219, 19, 14);
+        CheckoutLine exact = pricedLine(2, 100, PriceType.EXCLUSIVE, 800, 216, 16, 14);
+        CheckoutLine zeroRate = pricedLine(1, 100, PriceType.EXCLUSIVE, 0, 100, 0, 0);
+        // Then
+        Assertions.assertThat(floor.grossAmount()).isEqualTo(218);
+        Assertions.assertThat(ceiling.grossAmount()).isEqualTo(219);
+        Assertions.assertThat(floor.chargeAmount()).isEqualTo(200);
+        Assertions.assertThat(ceiling.chargeAmount()).isEqualTo(200);
+        Assertions.assertThat(exact.grossAmount()).isEqualTo(216);
+        Assertions.assertThat(zeroRate.grossAmount()).isEqualTo(100);
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                pricedLine(2, 101, PriceType.EXCLUSIVE, 800, 217, 17, 14));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                pricedLine(2, 101, PriceType.EXCLUSIVE, 800, 220, 20, 14));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                pricedLine(2, 100, PriceType.EXCLUSIVE, 800, 217, 17, 14));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                pricedLine(1, 100, PriceType.EXCLUSIVE, 0, 101, 1, 0));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
+                pricedLine(1, MAX_AMOUNT, PriceType.EXCLUSIVE, 10000, MAX_AMOUNT, 0, MAX_AMOUNT / 2));
+    }
+
+    private CheckoutLine pricedLine(long quantity, long unitPrice, PriceType priceType, int rate,
+            long gross, long used, long amountTax) {
+        long charge = gross - used;
+        return new CheckoutLine(checkoutId, lineId, cartId, skuId, quantity, 2, categoryId, "分類", "商品", 3,
+                unitPrice, priceType, priceVersionId, taxVersionId, "demo-v1", rate, true, true, true, true,
+                gross, used, charge, amountTax, charge - amountTax, 0);
     }
 
     private CheckoutLine line(boolean commonEarn, boolean commonRedeem, boolean ecEarn, boolean ecRedeem,

@@ -107,6 +107,7 @@ public record CheckoutLine(
         this.netAmount = netAmount;
         this.estimatedEarnedPoints = estimatedEarnedPoints;
         DomainValidator.validate(this);
+        validateGrossAmount();
         if (usedPoints > grossAmount || grossAmount - usedPoints != chargeAmount
                 || (!pointRedeemAllowed() && usedPoints != 0)
                 || taxAmount > chargeAmount || chargeAmount - taxAmount != netAmount
@@ -118,6 +119,24 @@ public record CheckoutLine(
         long wholeYenTax = tax[0].longValueExact();
         if (taxAmount != wholeYenTax && (tax[1].signum() == 0 || taxAmount != wholeYenTax + 1)) {
             throw new IllegalArgumentException("Checkout line tax allocation is inconsistent");
+        }
+    }
+
+    private void validateGrossAmount() {
+        BigInteger baseAmount = BigInteger.valueOf(priceYen).multiply(BigInteger.valueOf(quantity));
+        BigInteger gross = BigInteger.valueOf(grossAmount);
+        if (priceType == PriceType.INCLUSIVE) {
+            if (!gross.equals(baseAmount)) {
+                throw new IllegalArgumentException("Checkout line inclusive price is inconsistent");
+            }
+            return;
+        }
+        BigInteger[] quoteTax = baseAmount.multiply(BigInteger.valueOf(quoteTaxRateBps))
+                .divideAndRemainder(BigInteger.valueOf(10000));
+        BigInteger wholeYenGross = baseAmount.add(quoteTax[0]);
+        if (!gross.equals(wholeYenGross)
+                && (quoteTax[1].signum() == 0 || !gross.equals(wholeYenGross.add(BigInteger.ONE)))) {
+            throw new IllegalArgumentException("Checkout line exclusive price is inconsistent");
         }
     }
 

@@ -99,7 +99,11 @@ class JdbcAuthorizationRepositoryIntegrationTest {
         context.registerBean(DataSource.class, () -> dataSource);
         context.registerBean(JdbcClient.class, () -> JdbcClient.create(dataSource));
         context.registerBean(DataSourceTransactionManager.class, () -> new DataSourceTransactionManager(dataSource));
-        context.registerBean(Clock.class, () -> Clock.fixed(NOW, ZoneOffset.UTC));
+        context.registerBean(Clock.class, () -> {
+            Clock clock = Mockito.mock(Clock.class);
+            Mockito.when(clock.instant()).thenReturn(NOW);
+            return clock;
+        });
         context.registerBean(PspOperationDigester.class, () -> new HmacPspOperationDigester(HexFormat.of().parseHex(
                 "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")));
         context.register(AuthorizationApplicationService.class);
@@ -457,6 +461,139 @@ class JdbcAuthorizationRepositoryIntegrationTest {
             SecurityContextHolder.clearContext();
             removeFixture(fixture);
         }
+    }
+
+    @Test
+    @DisplayName("別与信の同一取消キー並行競合では敗者の取消行と版更新をロールバックする")
+    void applicationVoidRollsBackConcurrentKeyCollision() throws Exception {
+        // Given
+        List<Fixture> fixtures = transactions.execute(transaction -> {
+            Fixture winner = seed();
+            Fixture contender = seed(MockInstrumentCode.MOCK_VISA, winner.merchantId());
+            insertAuthorized(winner);
+            saveAcceptance(accept(contender, NOW), new PspOperation(contender.merchantId(), PspOperationType.AUTHORIZE,
+                    digest("c"), digest("d"), contender.authorizationId().value(), NOW));
+            return List.of(winner, contender);
+        });
+        Fixture winner = fixtures.getFirst();
+        Fixture contender = fixtures.getLast();
+        Authorization original = authorizationRepository.findByMerchantIdAndId(contender.merchantId(),
+                contender.authorizationId()).orElseThrow();
+        IdempotencyKey key = new IdempotencyKey("fixture-key-123456");
+        AuthorizationApplicationService service = context.getBean(AuthorizationApplicationService.class);
+        CountDownLatch claimed = new CountDownLatch(1);
+        CountDownLatch allowCommit = new CountDownLatch(1);
+        CountDownLatch contenderStarted = new CountDownLatch(1);
+        AtomicInteger winnerPid = new AtomicInteger();
+        AtomicInteger contenderPid = new AtomicInteger();
+        // When・Then
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<?> winning = executor.submit(() -> {
+                authenticateVoid(winner.merchantId());
+                try {
+                    transactions.executeWithoutResult(transaction -> {
+                        winnerPid.set(currentPid());
+                        service.voidAuthorization(winner.authorizationId(), key);
+                        claimed.countDown();
+                        await(allowCommit);
+                    });
+                } finally {
+                    SecurityContextHolder.clearContext();
+                }
+            });
+            try {
+                await(claimed);
+                Future<?> losing = executor.submit(() -> {
+                    authenticateVoid(contender.merchantId());
+                    try {
+                        Assertions.assertThatThrownBy(() -> transactions.executeWithoutResult(transaction -> {
+                            contenderPid.set(currentPid());
+                            contenderStarted.countDown();
+                            service.voidAuthorization(contender.authorizationId(), key);
+                        })).isInstanceOf(IllegalStateException.class).hasMessage("PSP write state conflict");
+                    } finally {
+                        SecurityContextHolder.clearContext();
+                    }
+                });
+                await(contenderStarted);
+                awaitBlockedTransaction(winnerPid.get(), contenderPid.get());
+                allowCommit.countDown();
+                winning.get(15, TimeUnit.SECONDS);
+                losing.get(15, TimeUnit.SECONDS);
+                Assertions.assertThat(authorizationRepository.findByMerchantIdAndId(contender.merchantId(),
+                        contender.authorizationId())).contains(original);
+                Assertions.assertThat(authorizationRepository.findByMerchantIdAndId(winner.merchantId(),
+                        winner.authorizationId()).orElseThrow().state()).isEqualTo(AuthorizationState.VOIDED);
+                PspOperationDigester digester = context.getBean(PspOperationDigester.class);
+                Assertions.assertThat(operationRepository.findByMerchantIdAndOperationAndKeyHash(winner.merchantId(),
+                        PspOperationType.VOID, digester.keyHash(winner.merchantId(), PspOperationType.VOID, key)))
+                        .contains(new PspOperation(winner.merchantId(), PspOperationType.VOID,
+                                digester.keyHash(winner.merchantId(), PspOperationType.VOID, key),
+                                digester.voidInputHash(winner.merchantId(), winner.authorizationId()),
+                                winner.authorizationId().value(), NOW));
+            } finally {
+                allowCommit.countDown();
+            }
+        } finally {
+            transactions.executeWithoutResult(transaction -> {
+                jdbcTemplate.update("DELETE FROM mock_psp.psp_operations WHERE merchant_id = :merchantId",
+                        Map.of("merchantId", winner.merchantId()));
+                for (Fixture fixture : fixtures) {
+                    jdbcTemplate.update("DELETE FROM mock_psp.authorization_voids WHERE authorization_id = :id",
+                            Map.of("id", fixture.authorizationId().value()));
+                    jdbcTemplate.update("DELETE FROM mock_psp.authorizations WHERE id = :id",
+                            Map.of("id", fixture.authorizationId().value()));
+                    jdbcTemplate.update("DELETE FROM mock_psp.mock_verifications WHERE id = :id",
+                            Map.of("id", fixture.verification().id().value()));
+                    jdbcTemplate.update("DELETE FROM mock_psp.payment_methods WHERE id = :id",
+                            Map.of("id", fixture.verification().paymentMethodId().value()));
+                    jdbcTemplate.update("DELETE FROM mock_psp.payment_customers WHERE id = :id",
+                            Map.of("id", fixture.paymentCustomer().id().value()));
+                }
+            });
+        }
+    }
+
+    @Test
+    @DisplayName("期限ちょうどの取消不要成功は再起動後に同じ結果を返し他商店は読めない")
+    void applicationVoidExpiryAndRestart() {
+        // Given
+        Fixture fixture = transactions.execute(transaction -> {
+            Fixture seeded = seed();
+            insertAuthorized(seeded);
+            return seeded;
+        });
+        IdempotencyKey key = new IdempotencyKey("fixture-key-123456");
+        Instant expiry = NOW.plus(VALIDITY);
+        // When・Then
+        try {
+            Mockito.when(context.getBean(Clock.class).instant()).thenReturn(expiry);
+            authenticateVoid(fixture.merchantId());
+            AuthorizationVoid first = context.getBean(AuthorizationApplicationService.class)
+                    .voidAuthorization(fixture.authorizationId(), key);
+            Assertions.assertThat(first.completedAt()).isEqualTo(expiry);
+            Assertions.assertThat(authorizationRepository.findByMerchantIdAndId(fixture.merchantId(),
+                    fixture.authorizationId()).orElseThrow().state()).isEqualTo(AuthorizationState.EXPIRED);
+            closeContext();
+            setUp();
+            Mockito.when(context.getBean(Clock.class).instant()).thenReturn(expiry.plusSeconds(30));
+            AuthorizationApplicationService restarted = context.getBean(AuthorizationApplicationService.class);
+            Assertions.assertThat(restarted.voidAuthorization(fixture.authorizationId(), key)).isEqualTo(first);
+            authenticateVoid("other-merchant");
+            Assertions.assertThatThrownBy(() -> restarted.voidAuthorization(fixture.authorizationId(), key))
+                    .hasMessage("Authorization not found");
+        } finally {
+            SecurityContextHolder.clearContext();
+            removeFixture(fixture);
+        }
+    }
+
+    private static void authenticateVoid(String merchantId) {
+        PspAuthentication authentication = Mockito.mock(PspAuthentication.class);
+        Mockito.when(authentication.isAuthenticated()).thenReturn(true);
+        Mockito.when(authentication.getPrincipal()).thenReturn(merchantId);
+        Mockito.doReturn(List.of(new SimpleGrantedAuthority("SCOPE_psp.void"))).when(authentication).getAuthorities();
+        SecurityContextHolder.getContext().setAuthentication(authentication);
     }
 
     @Test
@@ -832,15 +969,19 @@ class JdbcAuthorizationRepositoryIntegrationTest {
             }));
             try {
                 await(claimed);
-                Future<?> contender = executor.submit(() -> transactions.executeWithoutResult(transaction -> {
-                    contenderPid.set(currentPid());
-                    contenderStarted.countDown();
-                    Authorization current = authorizationRepository.findForUpdateByMerchantIdAndId(fixture.merchantId(),
-                            fixture.authorizationId()).orElseThrow();
-                    Assertions.assertThatThrownBy(() -> current.beginVoid(succeededAt(NOW.plusSeconds(1)),
-                            NOW.plusSeconds(1))).isInstanceOf(IllegalStateException.class);
-                    transaction.setRollbackOnly();
-                }));
+                Future<?> contender = executor.submit(() -> {
+                    authenticateVoid(fixture.merchantId());
+                    try {
+                        Assertions.assertThatThrownBy(() -> transactions.executeWithoutResult(transaction -> {
+                            contenderPid.set(currentPid());
+                            contenderStarted.countDown();
+                            context.getBean(AuthorizationApplicationService.class).voidAuthorization(fixture.authorizationId(),
+                                    new IdempotencyKey("fixture-key-123456"));
+                        })).isInstanceOf(IllegalStateException.class);
+                    } finally {
+                        SecurityContextHolder.clearContext();
+                    }
+                });
                 await(contenderStarted);
                 awaitBlockedTransaction(winnerPid.get(), contenderPid.get());
                 allowCommit.countDown();

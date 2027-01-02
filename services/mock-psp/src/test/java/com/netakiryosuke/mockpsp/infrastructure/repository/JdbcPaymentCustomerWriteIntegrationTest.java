@@ -10,6 +10,7 @@ import com.netakiryosuke.mockpsp.domain.valueobject.PaymentMethodState;
 import com.netakiryosuke.mockpsp.infrastructure.dao.PaymentCustomerReadDao;
 import com.netakiryosuke.mockpsp.test.support.GuardedPspFixtureDataSource;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.AfterEach;
@@ -74,6 +75,24 @@ class JdbcPaymentCustomerWriteIntegrationTest {
 
         // Then
         Assertions.assertThat(inactiveMethod.state()).isEqualTo(PaymentMethodState.INACTIVE);
+        Assertions.assertThatThrownBy(() -> repository.save(withMethod))
+                .isInstanceOf(IllegalArgumentException.class);
+        PaymentMethod alteredMethod = new PaymentMethod(method.id(), customer.id(), method.mockInstrumentCode(),
+                PaymentMethodState.INACTIVE, method.brand(), method.lastFour(), NOW.plusSeconds(1));
+        PaymentCustomer alteredCustomer = new PaymentCustomer(customer.id(), MERCHANT,
+                customer.merchantCustomerReference(), List.of(alteredMethod));
+        Assertions.assertThatThrownBy(() -> repository.save(alteredCustomer))
+                .isInstanceOf(IllegalArgumentException.class);
+        PaymentCustomer imprecise = inactiveCustomer.registerPaymentMethod(new PaymentMethodId(newId()),
+                MockInstrumentCode.MOCK_MASTERCARD, NOW.plusNanos(1));
+        Assertions.assertThatThrownBy(() -> repository.save(imprecise))
+                .isInstanceOf(IllegalArgumentException.class);
+        PaymentMethod legacyIdMethod = new PaymentMethod(new PaymentMethodId(UUID.randomUUID()), customer.id(),
+                MockInstrumentCode.MOCK_VISA, PaymentMethodState.ACTIVE, "MOCK VISA", "0001", NOW);
+        PaymentCustomer wrongVersion = new PaymentCustomer(customer.id(), MERCHANT,
+                customer.merchantCustomerReference(), List.of(inactiveMethod, legacyIdMethod));
+        Assertions.assertThatThrownBy(() -> repository.save(wrongVersion))
+                .isInstanceOf(IllegalArgumentException.class);
         Assertions.assertThat(repository.findByMerchantIdAndId(MERCHANT, customer.id())).contains(inactiveCustomer);
         Assertions.assertThat(repository.findByMerchantIdAndMerchantCustomerReference(MERCHANT,
                 customer.merchantCustomerReference())).contains(inactiveCustomer);

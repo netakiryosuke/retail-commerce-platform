@@ -91,12 +91,25 @@ CREATE TABLE mock_psp.psp_ci_fixture_guard (
 );
 INSERT INTO mock_psp.psp_ci_fixture_guard (marker) VALUES (:'fixture_marker');
 SQL
+  customer_write_report=target/surefire-reports/TEST-com.netakiryosuke.mockpsp.infrastructure.repository.JdbcPaymentCustomerWriteIntegrationTest.xml
+  rm -f "$customer_write_report"
   MOCK_PSP_JDBC_TEST_ISOLATED=true \
     MOCK_PSP_JDBC_TEST_MARKER="$fixture_marker" \
     MOCK_PSP_JDBC_TEST_URL="jdbc:postgresql://$db_address:5432/mock_psp" \
     MOCK_PSP_JDBC_TEST_USER=mock_psp_app \
     MOCK_PSP_JDBC_TEST_PASSWORD="$MOCK_PSP_PASSWORD" \
-    ./mvnw -B -ntp -Dtest=JdbcAuthorizationRepositoryIntegrationTest,JdbcRefundRepositoryIntegrationTest,GuardedPspFixtureDataSourceTest test
+    ./mvnw -B -ntp -Dtest=JdbcAuthorizationRepositoryIntegrationTest,JdbcRefundRepositoryIntegrationTest,JdbcPaymentCustomerWriteIntegrationTest,GuardedPspFixtureDataSourceTest test
+  python3 - "$customer_write_report" <<'PYTEST'
+import sys
+from xml.etree import ElementTree
+
+suite = ElementTree.parse(sys.argv[1]).getroot()
+assert suite.attrib["tests"] == "2"
+assert all(suite.attrib[name] == "0" for name in ("errors", "failures", "skipped"))
+assert len(suite.findall("testcase")) == 2
+assert all(case.find("skipped") is None and case.find("failure") is None and case.find("error") is None
+           for case in suite.findall("testcase"))
+PYTEST
 fi
 
 echo '実DB停止時に情報を漏らさず503を返し、DBのみ再開後に同じアプリで回復する'

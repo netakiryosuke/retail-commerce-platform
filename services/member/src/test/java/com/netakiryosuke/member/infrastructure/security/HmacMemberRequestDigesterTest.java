@@ -35,12 +35,14 @@ class HmacMemberRequestDigesterTest {
         String registered = digester.register(ACTOR, CONSENT, PROFILE);
         String promoted = digester.promote(ACTOR, full, 7);
         String updated = digester.update(ACTOR, full, 7);
+        String provisionalUpdated = digester.update(ACTOR, new Member.Provisional(ID, CODE, 7, CONSENT), 7);
 
         // Then
         assertThat(provisional).isEqualTo("8d86287f5ace720d3559e1b5651773a213495279c059adb6463975245141aa11");
         assertThat(registered).isEqualTo("0d43e29d8d0f7957fb86ca982faada2c342b77ef6b5b335ced949d03570daeb5");
         assertThat(promoted).isEqualTo("67a62c77a0f7a11db9aa505f87bd45288acbd2ac24190b554c4008206488fb48");
         assertThat(updated).isEqualTo("3cb50a66f8b472365b1e5ee972caaf2ad6ca65cc37a37ff8c977485c4c176778");
+        assertThat(provisionalUpdated).isEqualTo("bece3ec74facd4bda0d4d29827540685cc16bce103b950bda8400153b2dd2e8c");
     }
 
     @Test
@@ -152,13 +154,23 @@ class HmacMemberRequestDigesterTest {
         HmacMemberRequestDigester digester = digester();
         Member.Provisional member = new Member.Provisional(ID, CODE, 7, CONSENT);
         AuthenticatedIdentity invalid = new AuthenticatedIdentity("issuer", "private\uD800");
+        AuthenticatedIdentity invalidLowSurrogate = new AuthenticatedIdentity("issuer", "private\uDC00");
+        AuthenticatedIdentity invalidNul = new AuthenticatedIdentity("issuer", "private\0");
 
         // When
         // Then
+        assertThatThrownBy(() -> new HmacMemberRequestDigester(null))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("冪等照合鍵が不正です");
+        assertThatThrownBy(() -> new HmacMemberRequestDigester(new byte[33]))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("冪等照合鍵が不正です");
         assertThatThrownBy(() -> new HmacMemberRequestDigester(new byte[31]))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("冪等照合鍵が不正です");
         assertThatThrownBy(() -> digester.update(ACTOR, member, -1))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("元の会員版が不正です");
+        assertThatThrownBy(() -> digester.register(invalidLowSurrogate, CONSENT))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("冪等照合入力が不正です");
+        assertThatThrownBy(() -> digester.register(invalidNul, CONSENT))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("冪等照合入力が不正です");
         assertThatThrownBy(() -> digester.register(invalid, CONSENT))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("冪等照合入力が不正です");
     }

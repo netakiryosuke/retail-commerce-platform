@@ -13,11 +13,9 @@ import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.util.Comparator;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
-import java.util.stream.Collectors;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -69,7 +67,7 @@ public record Shipment(
             throw new IllegalArgumentException("Shipment state and results conflict");
         }
         validateLines();
-        validateTaxAllocation();
+        ShipmentLineTax.validateAllocation(this.lines.stream().map(ShipmentLine::allocation).toList());
     }
 
     public static Shipment start(UUID id, Order order, String operatedBy) {
@@ -204,26 +202,6 @@ public record Shipment(
         for (ShipmentLine line : lines) {
             if (line.earnedPoints() != expected.getOrDefault(line.lineId(), 0L)) {
                 throw new IllegalArgumentException("Shipment earned points allocation conflicts");
-            }
-        }
-    }
-
-    private void validateTaxAllocation() {
-        Map<Integer, List<ShipmentLineTax>> rates = lines.stream().map(ShipmentLine::allocation)
-                .collect(Collectors.groupingBy(allocation -> allocation.taxableLine().taxRateBps()));
-        for (List<ShipmentLineTax> rateLines : rates.values()) {
-            long remainders = rateLines.stream().mapToLong(allocation ->
-                    allocation.taxableLine().fractionalTaxNumerator()).sum();
-            long remainingYen = remainders / rateLines.getFirst().taxableLine().taxDenominator();
-            List<ShipmentLineTax> ranked = rateLines.stream().sorted(Comparator
-                    .<ShipmentLineTax>comparingLong(allocation -> allocation.taxableLine().fractionalTaxNumerator())
-                    .reversed().thenComparing(allocation -> allocation.taxableLine().lineId().toString())).toList();
-            for (int index = 0; index < ranked.size(); index++) {
-                ShipmentLineTax allocation = ranked.get(index);
-                long expectedTax = allocation.taxableLine().wholeYenTax() + (index < remainingYen ? 1 : 0);
-                if (allocation.taxAmount() != expectedTax) {
-                    throw new IllegalArgumentException("Shipment tax allocation conflicts");
-                }
             }
         }
     }

@@ -64,6 +64,7 @@ public record ReceiptSnapshot(
             throw new IllegalArgumentException("Receipt issue time precedes transaction");
         }
         validateLines();
+        ShipmentLineTax.validateAllocation(this.lines.stream().map(ShipmentLine::allocation).toList());
     }
 
     public static ReceiptSnapshot fromShipment(Shipment shipment, Instant issuedAt, String issuerName, String addressee,

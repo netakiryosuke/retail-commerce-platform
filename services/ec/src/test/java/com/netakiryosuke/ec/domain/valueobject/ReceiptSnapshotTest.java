@@ -70,4 +70,16 @@ class ReceiptSnapshotTest {
                 order.id(), ShipmentFixtures.id(22), 1, order.acceptedAt(), LocalDate.of(2027, 1, 1),
                 order.acceptedAt(), "デモ販売者", null, "template-v1", "font-v1", List.of(line)));
     }
+    @Test
+    @DisplayName("復元時に税率別確定配賦と一致しない明細を拒否する")
+    void rejectsOverallocatedTaxOnRestoration() {
+        // Given
+        Order order = ShipmentFixtures.order(100, 0, 0);
+        ShipmentLine line = new ShipmentLine(ShipmentFixtures.id(20), order.lines().getFirst(),
+                new ShipmentLineTax(new ShipmentTaxableLine(ShipmentFixtures.id(21), 100, 1000), 10), 0);
+        // When・Then
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new ReceiptSnapshot(
+                order.id(), line.shipmentId(), 2, order.acceptedAt(), LocalDate.of(2027, 1, 1),
+                order.acceptedAt(), "デモ販売者", null, "template-v1", "font-v1", List.of(line)));
+    }
 }

@@ -5,6 +5,9 @@ import com.netakiryosuke.core.domain.valueobject.BusinessKey;
 import com.netakiryosuke.core.domain.valueobject.OrderEventType;
 import com.netakiryosuke.core.domain.valueobject.PayloadHash;
 import jakarta.validation.ConstraintViolationException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -28,6 +31,43 @@ class InboundEventTest {
         // When・Then
         Assertions.assertThat(original.matchesEvidence(replay)).isTrue();
         Assertions.assertThat(original.processedAt()).isEqualTo(processedAt);
+    }
+
+    @Test
+    @DisplayName("同一eventIdでも元wireの空白・キー順・escape・業務値が変われば別の受信証跡になる")
+    void distinguishesWireRepresentations() throws Exception {
+        // Given
+        String wire = Files.readString(Path.of("../../docs/events/fixtures/order-accepted.json"),
+                StandardCharsets.UTF_8).replace("correlation-example-001", "相関-001");
+        byte[] originalBytes = wire.getBytes(StandardCharsets.UTF_8);
+        UUID fixtureEventId = UUID.fromString("11111111-1111-4111-8111-111111111111");
+        UUID fixtureOrderId = UUID.fromString("018f0000-0000-7000-8000-000000000001");
+        BusinessKey fixtureKey = new BusinessKey("orderaccepted:018f0000-0000-7000-8000-000000000001");
+        InboundEvent original = new InboundEvent(fixtureEventId, fixtureOrderId, 1, fixtureKey,
+                PayloadHash.fromValidatedWireBytes(originalBytes), OrderEventType.ORDER_ACCEPTED, processedAt);
+        InboundEvent replay = new InboundEvent(fixtureEventId, fixtureOrderId, 1, fixtureKey,
+                PayloadHash.fromValidatedWireBytes(originalBytes.clone()), OrderEventType.ORDER_ACCEPTED,
+                processedAt.plusSeconds(1));
+        List<String> differentRepresentations = List.of(
+                wire + " ",
+                wire.replace("""
+                        "schemaVersion": 1,
+                          "eventId": "11111111-1111-4111-8111-111111111111"\
+                        """, """
+                        "eventId": "11111111-1111-4111-8111-111111111111",
+                          "schemaVersion": 1\
+                        """),
+                wire.replace("相関-001", "\\u76f8\\u95a2-001"),
+                wire.replace("\"reservedPoints\": 80", "\"reservedPoints\": 81"));
+        // When・Then
+        Assertions.assertThat(original.matchesEvidence(replay)).isTrue();
+        for (String differentWire : differentRepresentations) {
+            Assertions.assertThat(differentWire).isNotEqualTo(wire);
+            InboundEvent conflict = new InboundEvent(fixtureEventId, fixtureOrderId, 1, fixtureKey,
+                    PayloadHash.fromValidatedWireBytes(differentWire.getBytes(StandardCharsets.UTF_8)),
+                    OrderEventType.ORDER_ACCEPTED, processedAt.plusSeconds(2));
+            Assertions.assertThat(original.matchesEvidence(conflict)).isFalse();
+        }
     }
 
     @Test

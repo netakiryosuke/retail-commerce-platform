@@ -1,0 +1,957 @@
+{
+  "description": "設計候補のみ。正本 docs/api/ec.openapi.json の components.schemas にこの7要素を追加・置換する差分。既存他schemaの$refは正本で解決する。未承認のため正本には未反映。",
+  "components": {
+    "schemas": {
+      "QuoteAmounts": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "taxAmount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "固定版見積税額"
+          },
+          "netAmount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "固定版値引後税抜額"
+          },
+          "estimatedEarnedPoints": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "固定版付与見込pt"
+          }
+        },
+        "required": [
+          "taxAmount",
+          "netAmount",
+          "estimatedEarnedPoints"
+        ]
+      },
+      "ConfirmedAmounts": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "taxAmount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "出荷確定税額"
+          },
+          "netAmount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "出荷確定値引後税抜額"
+          },
+          "earnedPoints": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "出荷確定付与pt（台帳反映完了ではない）"
+          }
+        },
+        "required": [
+          "taxAmount",
+          "netAmount",
+          "earnedPoints"
+        ]
+      },
+      "FixedAmounts": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "grossAmount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "税込商品額（送料なし）"
+          },
+          "pointDiscountAmount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "使用ptと等価の商品値引額"
+          },
+          "shippingAmount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "税込送料"
+          },
+          "chargeAmount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "顧客請求総額"
+          }
+        },
+        "required": [
+          "grossAmount",
+          "pointDiscountAmount",
+          "shippingAmount",
+          "chargeAmount"
+        ]
+      },
+      "CheckoutLine": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "checkoutId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "当該Checkout ID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "lineId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "当該Checkout明細ID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "skuId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "SKU ID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "commonCategoryId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "会社共通分類snapshot ID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "categoryName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "分類名称snapshot"
+          },
+          "skuName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "SKU名称snapshot"
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "数量"
+          },
+          "priceYen": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "採用販売単価"
+          },
+          "priceType": {
+            "type": "string",
+            "enum": [
+              "INCLUSIVE",
+              "EXCLUSIVE"
+            ]
+          },
+          "quoteTaxRateBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000,
+            "description": "税率bps"
+          },
+          "pointEarnAllowed": {
+            "type": "boolean",
+            "description": "共通とECの付与可否AND（会員資格とは別）"
+          },
+          "pointRedeemAllowed": {
+            "type": "boolean",
+            "description": "共通とECの利用可否AND（会員資格とは別）"
+          },
+          "pointRuleVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "固定付与ルール版コード"
+          },
+          "grossAmount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "固定税込商品額"
+          },
+          "usedPoints": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "使用pt"
+          },
+          "allocatedDiscount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "配賦値引（使用ptと等価）"
+          },
+          "chargeAmount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "値引後税込商品額"
+          },
+          "priceVersionId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "採用価格版ID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "taxVersionId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "採用見積税版ID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "commonPointEarnAllowed": {
+            "type": "boolean",
+            "description": "固定共通付与可否"
+          },
+          "commonPointRedeemAllowed": {
+            "type": "boolean",
+            "description": "固定共通利用可否"
+          },
+          "ecPointEarnAllowed": {
+            "type": "boolean",
+            "description": "固定EC付与可否"
+          },
+          "ecPointRedeemAllowed": {
+            "type": "boolean",
+            "description": "固定EC利用可否"
+          },
+          "quoteAmounts": {
+            "$ref": "#/components/schemas/QuoteAmounts"
+          }
+        },
+        "required": [
+          "checkoutId",
+          "lineId",
+          "skuId",
+          "commonCategoryId",
+          "categoryName",
+          "skuName",
+          "quantity",
+          "priceYen",
+          "priceType",
+          "quoteTaxRateBps",
+          "pointEarnAllowed",
+          "pointRedeemAllowed",
+          "pointRuleVersion",
+          "grossAmount",
+          "usedPoints",
+          "allocatedDiscount",
+          "chargeAmount",
+          "priceVersionId",
+          "taxVersionId",
+          "commonPointEarnAllowed",
+          "commonPointRedeemAllowed",
+          "ecPointEarnAllowed",
+          "ecPointRedeemAllowed",
+          "quoteAmounts"
+        ]
+      },
+      "OrderLine": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "当該注文ID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "lineId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "永続注文明細ID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "sourceCheckoutLineId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "当該注文元Checkout明細ID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "skuId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "SKU ID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "commonCategoryId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "会社共通分類snapshot ID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "categoryName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "分類名称snapshot"
+          },
+          "skuName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "SKU名称snapshot"
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "数量"
+          },
+          "priceYen": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "採用販売単価"
+          },
+          "priceType": {
+            "type": "string",
+            "enum": [
+              "INCLUSIVE",
+              "EXCLUSIVE"
+            ]
+          },
+          "quoteTaxRateBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000,
+            "description": "税率bps"
+          },
+          "pointEarnAllowed": {
+            "type": "boolean",
+            "description": "共通とECの付与可否AND（会員資格とは別）"
+          },
+          "pointRedeemAllowed": {
+            "type": "boolean",
+            "description": "共通とECの利用可否AND（会員資格とは別）"
+          },
+          "pointRuleVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "固定付与ルール版コード"
+          },
+          "grossAmount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "固定税込商品額"
+          },
+          "usedPoints": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "使用pt"
+          },
+          "allocatedDiscount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "配賦値引（使用ptと等価）"
+          },
+          "chargeAmount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "値引後税込商品額"
+          },
+          "adoptedPriceVersionId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "採用価格版ID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "quoteAmounts": {
+            "$ref": "#/components/schemas/QuoteAmounts"
+          },
+          "shipmentLineId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "description": "同注文の確定出荷PRODUCT明細ID（返品申請のoriginalLineId用）",
+                "minLength": 36,
+                "maxLength": 36,
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "出荷確定まではnull。送料行は対象外。"
+          },
+          "confirmedAmounts": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "taxAmount": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "出荷確定税額"
+                  },
+                  "netAmount": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "出荷確定値引後税抜額"
+                  },
+                  "earnedPoints": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "出荷確定付与pt（台帳反映完了ではない）"
+                  },
+                  "taxRateBps": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000,
+                    "description": "税率bps"
+                  }
+                },
+                "required": [
+                  "taxAmount",
+                  "netAmount",
+                  "earnedPoints",
+                  "taxRateBps"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "orderId",
+          "lineId",
+          "sourceCheckoutLineId",
+          "skuId",
+          "commonCategoryId",
+          "categoryName",
+          "skuName",
+          "quantity",
+          "priceYen",
+          "priceType",
+          "quoteTaxRateBps",
+          "pointEarnAllowed",
+          "pointRedeemAllowed",
+          "pointRuleVersion",
+          "grossAmount",
+          "usedPoints",
+          "allocatedDiscount",
+          "chargeAmount",
+          "adoptedPriceVersionId",
+          "quoteAmounts",
+          "shipmentLineId",
+          "confirmedAmounts"
+        ]
+      },
+      "Checkout": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "リソースID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "REQUESTING",
+              "OPEN",
+              "PROCESSING",
+              "FINALIZING",
+              "COMPLETED",
+              "EXPIRED",
+              "CANCELLED"
+            ],
+            "description": "購入受付状態"
+          },
+          "expiresAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "引当期限"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quoteVersion": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "固定見積版。見積未成立時null"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lines": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CheckoutLine"
+                },
+                "minItems": 1,
+                "maxItems": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deliveryDestination": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeliveryDestination"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "終端状態（COMPLETED/EXPIRED/CANCELLED）では必ずnull。"
+          },
+          "amounts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FixedAmounts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "状態版"
+          },
+          "orderId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "description": "成立済み注文ID",
+                "minLength": 36,
+                "maxLength": 36,
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quoteAmounts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuoteAmounts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "expiresAt",
+          "quoteVersion",
+          "lines",
+          "deliveryDestination",
+          "amounts",
+          "version",
+          "orderId",
+          "quoteAmounts"
+        ]
+      },
+      "Order": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "リソースID",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "orderNumber": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "注文番号"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "ACCEPTED",
+              "CANCEL_PENDING",
+              "CANCELLED",
+              "PREPARING",
+              "SHIPPING_PENDING",
+              "PAYMENT_ATTENTION",
+              "SHIPPED",
+              "DELIVERED"
+            ],
+            "description": "注文状態"
+          },
+          "acceptedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "成立時刻"
+          },
+          "shippedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "出荷完了時刻"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderLine"
+            },
+            "minItems": 1,
+            "maxItems": 100
+          },
+          "amounts": {
+            "$ref": "#/components/schemas/FixedAmounts"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "状態版"
+          },
+          "deliveryDestination": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeliveryDestination"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quoteAmounts": {
+            "$ref": "#/components/schemas/QuoteAmounts"
+          },
+          "confirmedAmounts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmedAmounts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "orderNumber",
+          "state",
+          "acceptedAt",
+          "shippedAt",
+          "lines",
+          "amounts",
+          "version",
+          "quoteAmounts",
+          "confirmedAmounts"
+        ]
+      }
+    }
+  },
+  "examples": {
+    "requesting": {
+      "id": "00000003-0000-4000-8000-000000000000",
+      "state": "REQUESTING",
+      "expiresAt": null,
+      "quoteVersion": null,
+      "lines": null,
+      "deliveryDestination": null,
+      "amounts": null,
+      "quoteAmounts": null,
+      "version": 0,
+      "orderId": null
+    },
+    "checkout": {
+      "id": "00000003-0000-4000-8000-000000000000",
+      "state": "OPEN",
+      "expiresAt": "2027-01-02T00:15:00Z",
+      "quoteVersion": 1,
+      "lines": [
+        {
+          "checkoutId": "00000003-0000-4000-8000-000000000000",
+          "lineId": "00000004-0000-4000-8000-000000000000",
+          "skuId": "00000001-0000-4000-8000-000000000000",
+          "commonCategoryId": "00000002-0000-4000-8000-000000000000",
+          "categoryName": "食品",
+          "skuName": "デモ商品",
+          "quantity": 1,
+          "priceYen": 100,
+          "priceType": "EXCLUSIVE",
+          "quoteTaxRateBps": 800,
+          "pointEarnAllowed": true,
+          "pointRedeemAllowed": false,
+          "pointRuleVersion": "demo-v1",
+          "grossAmount": 108,
+          "usedPoints": 0,
+          "allocatedDiscount": 0,
+          "chargeAmount": 108,
+          "quoteAmounts": {
+            "taxAmount": 8,
+            "netAmount": 100,
+            "estimatedEarnedPoints": 1
+          },
+          "priceVersionId": "00000005-0000-4000-8000-000000000000",
+          "taxVersionId": "00000006-0000-4000-8000-000000000000",
+          "commonPointEarnAllowed": true,
+          "commonPointRedeemAllowed": true,
+          "ecPointEarnAllowed": true,
+          "ecPointRedeemAllowed": false
+        }
+      ],
+      "deliveryDestination": null,
+      "amounts": {
+        "grossAmount": 108,
+        "pointDiscountAmount": 0,
+        "shippingAmount": 0,
+        "chargeAmount": 108
+      },
+      "quoteAmounts": {
+        "taxAmount": 8,
+        "netAmount": 100,
+        "estimatedEarnedPoints": 1
+      },
+      "version": 1,
+      "orderId": null
+    },
+    "order": {
+      "id": "00000007-0000-4000-8000-000000000000",
+      "orderNumber": "DEMO-001",
+      "state": "ACCEPTED",
+      "acceptedAt": "2027-01-02T00:01:00Z",
+      "shippedAt": null,
+      "lines": [
+        {
+          "orderId": "00000007-0000-4000-8000-000000000000",
+          "lineId": "00000008-0000-4000-8000-000000000000",
+          "sourceCheckoutLineId": "00000004-0000-4000-8000-000000000000",
+          "skuId": "00000001-0000-4000-8000-000000000000",
+          "commonCategoryId": "00000002-0000-4000-8000-000000000000",
+          "categoryName": "食品",
+          "skuName": "デモ商品",
+          "quantity": 1,
+          "priceYen": 100,
+          "priceType": "EXCLUSIVE",
+          "quoteTaxRateBps": 800,
+          "pointEarnAllowed": true,
+          "pointRedeemAllowed": false,
+          "pointRuleVersion": "demo-v1",
+          "grossAmount": 108,
+          "usedPoints": 0,
+          "allocatedDiscount": 0,
+          "chargeAmount": 108,
+          "quoteAmounts": {
+            "taxAmount": 8,
+            "netAmount": 100,
+            "estimatedEarnedPoints": 1
+          },
+          "adoptedPriceVersionId": "00000005-0000-4000-8000-000000000000",
+          "shipmentLineId": null,
+          "confirmedAmounts": null
+        }
+      ],
+      "amounts": {
+        "grossAmount": 108,
+        "pointDiscountAmount": 0,
+        "shippingAmount": 0,
+        "chargeAmount": 108
+      },
+      "quoteAmounts": {
+        "taxAmount": 8,
+        "netAmount": 100,
+        "estimatedEarnedPoints": 1
+      },
+      "confirmedAmounts": null,
+      "version": 1
+    },
+    "shipped": {
+      "id": "00000007-0000-4000-8000-000000000000",
+      "orderNumber": "DEMO-001",
+      "state": "SHIPPED",
+      "acceptedAt": "2027-01-02T00:01:00Z",
+      "shippedAt": "2027-04-01T00:00:00Z",
+      "lines": [
+        {
+          "orderId": "00000007-0000-4000-8000-000000000000",
+          "lineId": "00000008-0000-4000-8000-000000000000",
+          "sourceCheckoutLineId": "00000004-0000-4000-8000-000000000000",
+          "skuId": "00000001-0000-4000-8000-000000000000",
+          "commonCategoryId": "00000002-0000-4000-8000-000000000000",
+          "categoryName": "食品",
+          "skuName": "デモ商品",
+          "quantity": 1,
+          "priceYen": 100,
+          "priceType": "EXCLUSIVE",
+          "quoteTaxRateBps": 800,
+          "pointEarnAllowed": true,
+          "pointRedeemAllowed": false,
+          "pointRuleVersion": "demo-v1",
+          "grossAmount": 108,
+          "usedPoints": 0,
+          "allocatedDiscount": 0,
+          "chargeAmount": 108,
+          "quoteAmounts": {
+            "taxAmount": 8,
+            "netAmount": 100,
+            "estimatedEarnedPoints": 1
+          },
+          "adoptedPriceVersionId": "00000005-0000-4000-8000-000000000000",
+          "shipmentLineId": "00000009-0000-4000-8000-000000000000",
+          "confirmedAmounts": {
+            "taxAmount": 1,
+            "netAmount": 107,
+            "earnedPoints": 1,
+            "taxRateBps": 100
+          }
+        }
+      ],
+      "amounts": {
+        "grossAmount": 108,
+        "pointDiscountAmount": 0,
+        "shippingAmount": 0,
+        "chargeAmount": 108
+      },
+      "quoteAmounts": {
+        "taxAmount": 8,
+        "netAmount": 100,
+        "estimatedEarnedPoints": 1
+      },
+      "confirmedAmounts": {
+        "taxAmount": 1,
+        "netAmount": 107,
+        "earnedPoints": 1
+      },
+      "version": 2
+    },
+    "page": {
+      "content": [
+        {
+          "id": "00000007-0000-4000-8000-000000000000",
+          "orderNumber": "DEMO-001",
+          "state": "ACCEPTED",
+          "acceptedAt": "2027-01-02T00:01:00Z",
+          "shippedAt": null,
+          "lines": [
+            {
+              "orderId": "00000007-0000-4000-8000-000000000000",
+              "lineId": "00000008-0000-4000-8000-000000000000",
+              "sourceCheckoutLineId": "00000004-0000-4000-8000-000000000000",
+              "skuId": "00000001-0000-4000-8000-000000000000",
+              "commonCategoryId": "00000002-0000-4000-8000-000000000000",
+              "categoryName": "食品",
+              "skuName": "デモ商品",
+              "quantity": 1,
+              "priceYen": 100,
+              "priceType": "EXCLUSIVE",
+              "quoteTaxRateBps": 800,
+              "pointEarnAllowed": true,
+              "pointRedeemAllowed": false,
+              "pointRuleVersion": "demo-v1",
+              "grossAmount": 108,
+              "usedPoints": 0,
+              "allocatedDiscount": 0,
+              "chargeAmount": 108,
+              "quoteAmounts": {
+                "taxAmount": 8,
+                "netAmount": 100,
+                "estimatedEarnedPoints": 1
+              },
+              "adoptedPriceVersionId": "00000005-0000-4000-8000-000000000000",
+              "shipmentLineId": null,
+              "confirmedAmounts": null
+            }
+          ],
+          "amounts": {
+            "grossAmount": 108,
+            "pointDiscountAmount": 0,
+            "shippingAmount": 0,
+            "chargeAmount": 108
+          },
+          "quoteAmounts": {
+            "taxAmount": 8,
+            "netAmount": 100,
+            "estimatedEarnedPoints": 1
+          },
+          "confirmedAmounts": null,
+          "version": 1
+        }
+      ],
+      "number": 0,
+      "size": 20,
+      "totalElements": 1,
+      "totalPages": 1
+    }
+  }
+}

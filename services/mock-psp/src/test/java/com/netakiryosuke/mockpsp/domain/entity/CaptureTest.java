@@ -125,6 +125,19 @@ class CaptureTest {
         }
     }
 
+    @Test
+    @DisplayName("確定失敗の返金であっても元capture額を超える不正な履歴は拒否する")
+    void rejectsExcessiveFailedRefundHistory() {
+        // Given
+        Capture capture = new Capture(CAPTURE_ID, AUTHORIZATION_ID, AMOUNT,
+                OperationState.SUCCEEDED, NOW, succeededAt(NOW));
+        Refund excessive = refund(1001, OperationState.FAILED,
+                new OperationDecision(OperationOutcome.FAILED, NOW, FailureCode.OPERATION_FAILED), "merchant");
+        // When・Then
+        Assertions.assertThatIllegalArgumentException().isThrownBy(
+                () -> capture.canRefund(new Money(1, Money.Currency.JPY), "merchant", List.of(excessive), NOW));
+    }
+
     private static Refund refund(long amount, OperationState state, OperationDecision decision, String merchantId) {
         return new Refund(new RefundId(UUID.randomUUID()), CAPTURE_ID, merchantId,
                 new MerchantRefundReference(UUID.randomUUID()), new Money(amount, Money.Currency.JPY), state, decision);

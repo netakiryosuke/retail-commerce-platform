@@ -33,6 +33,7 @@ public class RefundDao {
                     ON capture_row.id = refund_row.capture_id
                     AND capture_row.state = 'SUCCEEDED'
                     AND refund_row.amount <= capture_row.amount
+                    AND refund_row.effective_at >= capture_row.effective_at
                 INNER JOIN mock_psp.authorizations AS authorization_row
                     ON authorization_row.id = capture_row.authorization_id
                     AND authorization_row.merchant_id = refund_row.merchant_id
@@ -78,6 +79,7 @@ public class RefundDao {
                     ON capture_row.id = refund_row.capture_id
                     AND capture_row.state = 'SUCCEEDED'
                     AND refund_row.amount <= capture_row.amount
+                    AND refund_row.effective_at >= capture_row.effective_at
                 INNER JOIN mock_psp.authorizations AS authorization_row
                     ON authorization_row.id = capture_row.authorization_id
                     AND authorization_row.merchant_id = refund_row.merchant_id

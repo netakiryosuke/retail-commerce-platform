@@ -78,6 +78,7 @@ public record Capture(
         long pending = 0;
         for (Refund refund : refunds) {
             if (!id.equals(refund.captureId()) || !Objects.equals(merchantId, refund.merchantId())
+                    || refund.amount().amount() > amount.amount()
                     || refund.decision().effectiveAt().isBefore(decision.effectiveAt())
                     || !ids.add(refund.id()) || !references.add(refund.merchantRefundReference())) {
                 throw new IllegalArgumentException("Invalid refund history");

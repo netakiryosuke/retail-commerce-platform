@@ -133,6 +133,24 @@ class JdbcRefundRepositoryIntegrationTest {
     }
 
     @Test
+    @DisplayName("元capture確定時刻より早い返金の不正な履歴は直接照会でも取得しない")
+    void excludesRefundBeforeCaptureEffectiveTime() {
+        // Given
+        CaptureId captureId = seedCapture(MERCHANT, OperationState.SUCCEEDED, true);
+        Refund invalid = seedRefund(captureId, MERCHANT, new MerchantRefundReference(UUID.randomUUID()), AMOUNT,
+                OperationState.SUCCEEDED, new OperationDecision(OperationOutcome.SUCCEEDED, NOW.minusNanos(1000), null));
+        Refund boundary = seedRefund(captureId, MERCHANT, new MerchantRefundReference(UUID.randomUUID()), AMOUNT,
+                OperationState.SUCCEEDED, new OperationDecision(OperationOutcome.SUCCEEDED, NOW, null));
+        // When・Then
+        Assertions.assertThat(refundRepository.findByMerchantIdAndId(MERCHANT, invalid.id())).isEmpty();
+        Assertions.assertThat(refundRepository.findByMerchantIdAndMerchantRefundReference(
+                MERCHANT, invalid.merchantRefundReference())).isEmpty();
+        Assertions.assertThat(refundRepository.findByMerchantIdAndId(MERCHANT, boundary.id())).contains(boundary);
+        Assertions.assertThat(refundRepository.findByMerchantIdAndMerchantRefundReference(
+                MERCHANT, boundary.merchantRefundReference())).contains(boundary);
+    }
+
+    @Test
     @DisplayName("元captureに正規受付証跡がないか受付時刻と与信・結果が矛盾する返金を取得しない")
     void excludesInvalidCaptureAcceptanceEvidence() {
         // Given

@@ -32,7 +32,7 @@ public class PointTransactionDao {
                        point_transactions.actor_ref,
                        point_transactions.reason AS reason_code
                 FROM point.point_transactions
-                LEFT JOIN point.point_transactions first_transaction
+                LEFT JOIN point.point_transactions AS first_transaction
                     ON first_transaction.operation_key = point_transactions.operation_key
                     AND first_transaction.member_id = point_transactions.member_id
                     AND first_transaction.sequence = 1

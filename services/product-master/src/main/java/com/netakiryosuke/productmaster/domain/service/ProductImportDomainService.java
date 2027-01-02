@@ -8,6 +8,7 @@ import com.netakiryosuke.productmaster.domain.valueobject.ProductImportRow;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -55,11 +56,11 @@ public final class ProductImportDomainService {
         ProductImportRow first = rows.getFirst();
         if (rows.stream().anyMatch(row -> row.productOperation() != first.productOperation())) {
             addError(errors, first, Column.PRODUCT_OPERATION, Reason.PRODUCT_ATTRIBUTES_MISMATCH);
-        } else if (rows.stream().anyMatch(row -> !row.productName().equals(first.productName()))) {
+        } else if (rows.stream().anyMatch(row -> !Objects.equals(row.productName(), first.productName()))) {
             addError(errors, first, Column.PRODUCT_NAME, Reason.PRODUCT_ATTRIBUTES_MISMATCH);
-        } else if (rows.stream().anyMatch(row -> !row.brandCode().equals(first.brandCode()))) {
+        } else if (rows.stream().anyMatch(row -> !Objects.equals(row.brandCode(), first.brandCode()))) {
             addError(errors, first, Column.BRAND_CODE, Reason.PRODUCT_ATTRIBUTES_MISMATCH);
-        } else if (rows.stream().anyMatch(row -> !row.categoryCode().equals(first.categoryCode()))) {
+        } else if (rows.stream().anyMatch(row -> !Objects.equals(row.categoryCode(), first.categoryCode()))) {
             addError(errors, first, Column.CATEGORY_CODE, Reason.PRODUCT_ATTRIBUTES_MISMATCH);
         }
 

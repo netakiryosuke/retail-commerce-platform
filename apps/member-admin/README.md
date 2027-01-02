@@ -42,7 +42,7 @@ Server Component が BFF として `server-only` の固定モックを読み、C
 
 ## 会員管理BFF専用認証DB（#37）
 
-顧客・EC管理・会員・KeycloakのDB/ロール/鍵は再利用しない。#115の既存001〜004の契約を専用論理DB `member_admin_auth` に適用する。アプリロールは非所有の `member_admin_auth_app`、所有者は別ロール。現在はサーバー内部のストアとPostgreSQLアダプターまでであり、Auth.js・公開ログイン・BCL HTTP入口は未配線。
+顧客・EC管理・会員・KeycloakのDB/ロール/鍵は再利用しない。#115の既存001〜004と追加005の契約を専用論理DB `member_admin_auth` に適用する。アプリロールは非所有の `member_admin_auth_app`、所有者は別ロール。現在はサーバー内部のストアとPostgreSQLアダプターまでであり、Auth.js・公開ログイン・BCL HTTP入口は未配線。
 
 使い捨てのPostgreSQL 17.12検証インスタンスをprivateディレクトリ（所有者のみアクセス可能）に新規作成し、所有者 `member_admin_auth_owner` の使い捨てパスワードで初期化する。検証済み#205のPG/Nodeバイナリを使い、postmasterは実行ユーザー所有のプロセスとして `postgres -D <private-pgdata> -h 127.0.0.1 -p <未使用ポート> -k ''` で起動する。既存DBや実運用資格情報は使用しない。
 
@@ -50,5 +50,7 @@ Server Component が BFF として `server-only` の固定モックを読み、C
 
 - `npm test` はDBへ接続しないunit test。
 - 実DBでは借用接続ごとのマーカー証明、誤マーカーでの書込み前拒否、独立poolのrefresh/失効競合、受付停止・DB障害観測、復旧後の旧参照/古い認証時刻の拒否、DB起動時刻不一致を確認する。
+
+既存004から005へ移行するときは、外部入口を遮断し旧BFFを停止して、旧リリースのclose.sql（旧表名）を実行する。専用DB所有者が受付停止状態で `psql -X -v ON_ERROR_STOP=1 -d member_admin_auth -f db/migrations/005_session_hash_constraints.sql` を一度実行し、失敗時は受付停止と旧値を保持する。成功後は新リリースのrecover.sqlを用いる。旧BFFの混在は禁止。
 
 復旧時は顧客BFFと同じく外部入口を遮断してから専用DB所有者が `db/operations/close.sql` / `recover.sql` を実行する。障害前世代を観測しなかったBFFは復旧後に再起動し、旧セッションを復元しない。受付再開には旧参照拒否・新認証の確認が必要。これは実運用の自動復旧や認証入口の公開を意味しない。

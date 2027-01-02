@@ -16,8 +16,9 @@ GRANT USAGE ON SCHEMA public TO storefront_auth_app;
 \ir migrations/002_auth_logout_events.sql
 \ir migrations/003_auth_session_gate.sql
 \ir migrations/004_authentication_boundary.sql
+\ir migrations/005_session_hash_constraints.sql
 GRANT SELECT, INSERT, UPDATE ON auth_sessions TO storefront_auth_app;
 GRANT SELECT, INSERT ON auth_logout_events TO storefront_auth_app;
-GRANT SELECT ON auth_session_gate TO storefront_auth_app;
+GRANT SELECT ON auth_session_gates TO storefront_auth_app;
 -- 既存 DB では旧セッションを失効させるため、close.sql と recover.sql を使う。
-UPDATE auth_session_gate SET accepting = TRUE WHERE singleton;
+UPDATE auth_session_gates SET accepting = TRUE WHERE singleton;

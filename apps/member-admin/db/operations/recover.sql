@@ -12,7 +12,7 @@ $staff_database_guard$;
 SELECT pg_advisory_xact_lock(48130, 1);
 DO $session_recovery$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM auth_session_gate WHERE singleton AND NOT accepting) THEN
+  IF NOT EXISTS (SELECT 1 FROM auth_session_gates WHERE singleton AND NOT accepting) THEN
     RAISE EXCEPTION 'Session acceptance must be closed before recovery';
   END IF;
 END;
@@ -21,7 +21,7 @@ UPDATE auth_sessions
   SET revoked_at = clock_timestamp(), generation = generation + 1,
       refresh_claim = NULL, refresh_deadline = NULL
   WHERE revoked_at IS NULL;
-UPDATE auth_session_gate
+UPDATE auth_session_gates
   -- 復旧と同じ秒の認証と、IdP の時計が最大 5 秒進んだ場合の旧認証を除外する。
   SET authenticated_after = GREATEST(authenticated_after, floor(extract(epoch FROM clock_timestamp()))::bigint + 5),
       epoch = epoch + 1, server_started_at = pg_postmaster_start_time(), accepting = TRUE

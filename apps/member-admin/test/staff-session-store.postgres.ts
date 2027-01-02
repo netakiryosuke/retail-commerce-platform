@@ -54,7 +54,7 @@ async function maintenance<T>(work: (admin: Client) => Promise<T>): Promise<T> {
       AND (SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = current_database()) = current_user
       AND (SELECT count(*) = 4 AND bool_and(pg_get_userbyid(c.relowner) = current_user)
         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE n.nspname = 'public' AND c.relname IN ('auth_sessions', 'auth_logout_events', 'auth_session_gate', 'staff_test_fixture_guard'))
+        WHERE n.nspname = 'public' AND c.relname IN ('auth_sessions', 'auth_logout_events', 'auth_session_gates', 'staff_test_fixture_guard'))
       AND public.staff_test_fixture_matches($1,$2,$3,$4,$5) AS allowed`,
     [fixture.systemId, fixture.dataDirectory, fixture.port, fixture.startedAt, fixture.marker]);
     if (result.rows[0]?.allowed !== true) throw new Error("Fixture identity mismatch");
@@ -143,7 +143,7 @@ test("異常を観測したプロセスと停止中のゲートは受付を拒�
   assert.equal(await peer.completeRefresh(claim, nextTokens, new Date(Date.now() + 60_000)), false);
   await assert.rejects(create(login), /Fresh authentication required/);
   const [gate] = await right.query<{ boundary: string }>(
-    "SELECT authenticated_after::text AS boundary FROM auth_session_gate WHERE singleton", []);
+    "SELECT authenticated_after::text AS boundary FROM auth_session_gates WHERE singleton", []);
   const boundary = Number(gate.boundary);
   await assert.rejects(create({ ...identity(), authenticatedAt: boundary, issuedAt: boundary }), /Fresh authentication required/);
   await new Promise(resolve => setTimeout(resolve, Math.max(0, (boundary + 1) * 1000 - Date.now() + 20)));
@@ -154,7 +154,7 @@ test("異常を観測したプロセスと停止中のゲートは受付を拒�
 test("DB起動時刻が異なる場合は新しい接続プールも受付を拒否する", async () => {
   const old = await create();
   await maintenance(async admin => {
-    await admin.query("UPDATE auth_session_gate SET server_started_at = server_started_at - interval '1 second'");
+    await admin.query("UPDATE auth_session_gates SET server_started_at = server_started_at - interval '1 second'");
   });
   const fresh = new StaffPostgresSessionDatabase(appUrl, fixture);
   try {
@@ -165,4 +165,81 @@ test("DB起動時刻が異なる場合は新しい接続プールも受付を拒
     assert.equal(await freshStore.readAccess(old, 60), null);
     assert.equal(await peer.readAccess(old, 60), null);
   } finally { await fresh.close(); }
+});
+
+test("005移行は旧データ・ゲート・権限を保持し不正hashを拒否する", async () => {
+  await maintenance(async admin => {
+    await admin.query("SAVEPOINT phase1_fixture");
+    try {
+      const schema = "phase1_" + randomBytes(12).toString("hex");
+      await admin.query(`CREATE SCHEMA ${schema}`);
+      await admin.query(`SET LOCAL search_path TO ${schema}, pg_catalog`);
+      for (const name of ["001_auth_sessions", "002_auth_logout_events", "003_auth_session_gate", "004_authentication_boundary"]) {
+        const sql = readFileSync(new URL("../db/migrations/" + name + ".sql", import.meta.url), "utf8");
+        await admin.query(sql.replace(/^BEGIN;$/m, "").replace(/COMMIT;\s*$/, ""));
+      }
+      const migration = readFileSync(new URL("../db/migrations/005_session_hash_constraints.sql", import.meta.url), "utf8");
+      assert.match(migration, /^BEGIN;/);
+      assert.match(migration, /COMMIT;\s*$/);
+      const body = migration.replace(/^BEGIN;$/m, "").replace(/COMMIT;\s*$/, "");
+      await admin.query("GRANT SELECT, INSERT, UPDATE ON auth_sessions TO member_admin_auth_app");
+      await admin.query("GRANT SELECT, INSERT ON auth_logout_events TO member_admin_auth_app");
+      await admin.query("GRANT SELECT ON auth_session_gate TO member_admin_auth_app");
+      await admin.query("UPDATE auth_session_gate SET epoch = 7, authenticated_after = 123 WHERE singleton");
+      await admin.query(`INSERT INTO auth_sessions (reference_hash, issuer, subject, identity_session,
+        key_id, encrypted_tokens, generation, access_expires_at, absolute_expires_at, idle_expires_at,
+        refresh_claim, refresh_deadline, session_epoch)
+        VALUES ($1, 'fixture-issuer', 'fixture-subject', 'fixture-sid', 'v1', 'synthetic-ciphertext',
+          3, now(), now() + interval '2 minutes', now() + interval '1 minute',
+          '00000000-0000-4000-8000-000000000001', now(), 7)`, ["a".repeat(64)]);
+      await admin.query(`INSERT INTO auth_logout_events (issuer, jti_hash, event_hash, subject, issued_at, expires_at)
+        VALUES ('fixture-issuer', $1, $2, 'fixture-subject', 123, now())`, ["b".repeat(64), "c".repeat(64)]);
+      async function rows(gate: "auth_session_gate" | "auth_session_gates") {
+        const sessions = await admin.query("SELECT * FROM auth_sessions ORDER BY reference_hash");
+        const events = await admin.query("SELECT * FROM auth_logout_events ORDER BY issuer, jti_hash");
+        const gates = await admin.query(`SELECT * FROM ${gate}`);
+        return [sessions.rows, events.rows, gates.rows];
+      }
+      async function mustFail(work: () => Promise<unknown>) {
+        await admin.query("SAVEPOINT rejected_hash");
+        try { await assert.rejects(work); }
+        finally { await admin.query("ROLLBACK TO SAVEPOINT rejected_hash"); await admin.query("RELEASE SAVEPOINT rejected_hash"); }
+      }
+      const before = await rows("auth_session_gate");
+      await admin.query("UPDATE auth_session_gate SET accepting = TRUE");
+      await mustFail(() => admin.query(body));
+      await admin.query("UPDATE auth_session_gate SET accepting = FALSE");
+      for (const [table, column] of [["auth_sessions", "reference_hash"], ["auth_logout_events", "jti_hash"], ["auth_logout_events", "event_hash"]]) {
+        for (const value of ["A".repeat(64), "g".repeat(64), "a".repeat(63) + " "]) {
+          await admin.query("SAVEPOINT invalid_old_row");
+          await admin.query(`UPDATE ${table} SET ${column} = $1`, [value]);
+          const malformed = await rows("auth_session_gate");
+          await mustFail(() => admin.query(body));
+          assert.deepEqual(await rows("auth_session_gate"), malformed);
+          await admin.query("ROLLBACK TO SAVEPOINT invalid_old_row");
+          await admin.query("RELEASE SAVEPOINT invalid_old_row");
+        }
+      }
+      assert.deepEqual(await rows("auth_session_gate"), before);
+      await admin.query(body);
+      assert.deepEqual(await rows("auth_session_gates"), before);
+      const types = await admin.query(`SELECT table_name, column_name, data_type, character_maximum_length
+        FROM information_schema.columns WHERE table_schema = $1 AND column_name IN ('reference_hash', 'jti_hash', 'event_hash')
+        ORDER BY table_name, column_name`, [schema]);
+      assert.equal(types.rowCount, 3);
+      assert.ok(types.rows.every(row => row.data_type === "character varying" && row.character_maximum_length === 64));
+      const gatePrivileges = await admin.query(`SELECT has_table_privilege('member_admin_auth_app', 'auth_session_gates', 'SELECT') AS readable,
+        has_table_privilege('member_admin_auth_app', 'auth_session_gates', 'UPDATE') AS writable`);
+      assert.deepEqual(gatePrivileges.rows, [{ readable: true, writable: false }]);
+      for (const [table, column] of [["auth_sessions", "reference_hash"], ["auth_logout_events", "jti_hash"], ["auth_logout_events", "event_hash"]]) {
+        for (const value of ["a".repeat(63), "a".repeat(65), "A".repeat(64), "g".repeat(64), "a".repeat(63) + " "]) {
+          await mustFail(() => admin.query(`UPDATE ${table} SET ${column} = $1`, [value]));
+        }
+      }
+      assert.deepEqual(await rows("auth_session_gates"), before);
+    } finally {
+      await admin.query("ROLLBACK TO SAVEPOINT phase1_fixture");
+      await admin.query("RELEASE SAVEPOINT phase1_fixture");
+    }
+  });
 });

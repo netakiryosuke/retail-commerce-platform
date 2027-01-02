@@ -151,8 +151,8 @@ public final class MemberEligibilityAuthenticator {
         }
     }
 
-    private static boolean rawClaimsValid(Map<String, Object> claims) {
-        if (claims == null) {
+    private boolean rawClaimsValid(Map<String, Object> claims) {
+        if (claims == null || !Objects.equals(issuer, claims.get("iss"))) {
             return false;
         }
         for (String name : List.of("iss", "azp", "sub", "typ", "scope")) {

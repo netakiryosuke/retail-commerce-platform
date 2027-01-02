@@ -77,6 +77,9 @@ class MemberEligibilityAuthenticatorTest {
                     .isInstanceOf(JwtException.class);
             for (Map<String, Object> changes : List.<Map<String, Object>>of(
                     Map.of("iss", issuer.replace("/m2m", "/customer")),
+                    Map.of("iss", issuer.replace("http:", "HTTP:")),
+                    Map.of("iss", " " + issuer),
+                    Map.of("iss", issuer + " "),
                     Map.of("aud", List.of("member-internal", "extra")),
                     Map.of("aud", "member-api"),
                     Map.of("typ", "ID"),

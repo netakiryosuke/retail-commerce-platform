@@ -46,8 +46,8 @@ class JdbcMemberTradeGateRepositoryTest {
         // Given
         TransactionSynchronizationManager.setActualTransactionActive(true);
         TransactionSynchronizationManager.setCurrentTransactionReadOnly(true);
+        // When・Then
         try {
-            // When・Then
             Assertions.assertThatIllegalStateException().isThrownBy(() -> repository.findByIdForUpdate(memberId));
             Mockito.verifyNoInteractions(memberTradeGateDao);
         } finally {
@@ -62,11 +62,9 @@ class JdbcMemberTradeGateRepositoryTest {
         MemberTradeGate gate = new MemberTradeGate(memberId, MemberTradeGateState.ACTIVE, null, 0);
         Mockito.when(memberTradeGateDao.selectByIdForUpdate(memberId)).thenReturn(Optional.of(gate));
         TransactionSynchronizationManager.setActualTransactionActive(true);
+        // When・Then
         try {
-            // When
             Optional<MemberTradeGate> actual = repository.findByIdForUpdate(memberId);
-
-            // Then
             Assertions.assertThat(actual).contains(gate);
             Mockito.verify(memberTradeGateDao).selectByIdForUpdate(memberId);
         } finally {

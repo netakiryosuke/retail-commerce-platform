@@ -76,8 +76,8 @@ class JdbcMemberTradeGateRepositoryIntegrationTest {
                         """).param("memberId", memberId).update()).isEqualTo(1);
             }
         });
+        // When・Then
         try {
-            // When・Then
             transaction.executeWithoutResult(status -> {
                 Assertions.assertThat(repository.findByIdForUpdate(targetMemberId)).isPresent();
                 competitor.executeWithoutResult(competingStatus -> {

@@ -105,6 +105,66 @@ VALUES
      1, 'EARN', 10, 0, 10, 0, 30, 0, 1, '2029-02-28 14:00:00+00', 'fixture', 'fixture'),
     ('00000000-0000-0000-0000-000000000047', '00000000-0000-0000-0000-000000000040', 'leap-extended-revoke',
      1, 'REVOKE', -4, 0, -4, 0, 26, 0, 1, '2029-03-01 00:00:00+00', 'fixture', 'fixture');
+INSERT INTO point.point_accounts
+    (member_id, balance, available_principal, realized_debt, reserved, state, version, current_epoch)
+VALUES
+    ('00000000-0000-0000-0000-000000000050', 70, 0, 0, 80, 'ACTIVE', 4, 1),
+    ('00000000-0000-0000-0000-000000000051', -6, 0, 6, 80, 'ACTIVE', 8, 2);
+INSERT INTO point.point_validity_periods (member_id, epoch, last_earned_on, valid_through, closed_at)
+VALUES
+    ('00000000-0000-0000-0000-000000000050', 1, '2027-01-01', '2028-01-01', NULL),
+    ('00000000-0000-0000-0000-000000000051', 1, '2027-01-01', '2028-01-01', '2028-01-01 15:00:00+00'),
+    ('00000000-0000-0000-0000-000000000051', 2, '2028-01-02', '2029-01-02', NULL);
+INSERT INTO point.point_operations
+    (operation_key, member_id, account_member_id, account_version_before, account_version_after,
+     kind, business_key, order_id, order_sequence, input_hash, result_ref, completed_at)
+VALUES
+    ('rank-earn', '00000000-0000-0000-0000-000000000050', '00000000-0000-0000-0000-000000000050', 0, 1, 'OrderShipped', 'rank-earn-business', '00000000-0000-0000-0000-000000000100', 1, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'rank-earn', '2027-01-01 00:00:05+00'),
+    ('rank-reserve-older', '00000000-0000-0000-0000-000000000050', '00000000-0000-0000-0000-000000000050', 1, 2, 'reserve', NULL, NULL, NULL, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'rank-reserve-older', '2027-01-01 00:01:05+00'),
+    ('rank-reserve-newer', '00000000-0000-0000-0000-000000000050', '00000000-0000-0000-0000-000000000050', 2, 3, 'reserve', NULL, NULL, NULL, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'rank-reserve-newer', '2027-01-01 00:02:05+00'),
+    ('rank-revoke', '00000000-0000-0000-0000-000000000050', '00000000-0000-0000-0000-000000000050', 3, 4, 'ReturnRefunded', 'rank-revoke-business', '00000000-0000-0000-0000-000000000101', 1, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'rank-revoke', '2027-01-01 00:03:05+00'),
+    ('tie-earn', '00000000-0000-0000-0000-000000000051', '00000000-0000-0000-0000-000000000051', 0, 1, 'OrderShipped', 'tie-earn-business', '00000000-0000-0000-0000-000000000102', 1, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'tie-earn', '2027-01-01 00:00:05+00'),
+    ('tie-reserve-high', '00000000-0000-0000-0000-000000000051', '00000000-0000-0000-0000-000000000051', 1, 2, 'reserve', NULL, NULL, NULL, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'tie-reserve-high', '2027-01-01 00:01:05+00'),
+    ('tie-reserve-low', '00000000-0000-0000-0000-000000000051', '00000000-0000-0000-0000-000000000051', 2, 3, 'reserve', NULL, NULL, NULL, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'tie-reserve-low', '2027-01-01 00:01:05+00'),
+    ('tie-revoke-first', '00000000-0000-0000-0000-000000000051', '00000000-0000-0000-0000-000000000051', 3, 4, 'ReturnRefunded', 'tie-revoke-first-business', '00000000-0000-0000-0000-000000000103', 1, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'tie-revoke-first', '2027-01-01 00:03:05+00'),
+    ('tie-revoke-partial', '00000000-0000-0000-0000-000000000051', '00000000-0000-0000-0000-000000000051', 4, 5, 'ReturnRefunded', 'tie-revoke-partial-business', '00000000-0000-0000-0000-000000000104', 1, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'tie-revoke-partial', '2027-01-01 00:04:05+00'),
+    ('tie-revoke-closed', '00000000-0000-0000-0000-000000000051', '00000000-0000-0000-0000-000000000051', 5, 7, 'ReturnRefunded', 'tie-revoke-closed-business', '00000000-0000-0000-0000-000000000105', 1, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'tie-revoke-closed', '2028-01-01 15:00:05+00'),
+    ('tie-earn-debt', '00000000-0000-0000-0000-000000000051', '00000000-0000-0000-0000-000000000051', 7, 8, 'OrderShipped', 'tie-earn-debt-business', '00000000-0000-0000-0000-000000000106', 1, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'tie-earn-debt', '2028-01-01 15:01:05+00');
+INSERT INTO point.point_reservations
+    (id, member_id, reservation_key, checkout_id, attempt_id, amount, protected_principal, reserved_at, epoch, state, version)
+VALUES
+    ('00000000-0000-7000-8000-000000000052', '00000000-0000-0000-0000-000000000050', 'rank-older', '00000000-0000-0000-0000-000000000080', '00000000-0000-0000-0000-000000000081', 40, 40, '2027-01-01 00:01:00+00', 1, 'HELD', 0),
+    ('00000000-0000-7000-8000-000000000053', '00000000-0000-0000-0000-000000000050', 'rank-newer', '00000000-0000-0000-0000-000000000082', '00000000-0000-0000-0000-000000000083', 40, 30, '2027-01-01 00:02:00+00', 1, 'HELD', 1),
+    ('00000000-0000-7000-8000-000000000055', '00000000-0000-0000-0000-000000000051', 'tie-high', '00000000-0000-0000-0000-000000000084', '00000000-0000-0000-0000-000000000085', 40, 0, '2027-01-01 00:01:00+00', 1, 'HELD', 2),
+    ('00000000-0000-7000-8000-000000000054', '00000000-0000-0000-0000-000000000051', 'tie-low', '00000000-0000-0000-0000-000000000086', '00000000-0000-0000-0000-000000000087', 40, 0, '2027-01-01 00:01:00+00', 1, 'HELD', 2);
+INSERT INTO point.point_transactions
+    (id, member_id, operation_key, sequence, kind, balance_delta, reserved_delta, available_principal_delta,
+     realized_debt_delta, resulting_balance, resulting_reserved, epoch, occurred_at, actor_ref, reason)
+VALUES
+    ('00000000-0000-7000-8000-000000000120', '00000000-0000-0000-0000-000000000050', 'rank-earn', 1, 'EARN', 100, 0, 100, 0, 100, 0, 1, '2027-01-01 00:00:00+00', 'fixture', 'fixture'),
+    ('00000000-0000-7000-8000-000000000121', '00000000-0000-0000-0000-000000000050', 'rank-reserve-older', 1, 'RESERVE', 0, 40, -40, 0, 100, 40, 1, '2027-01-01 00:01:00+00', 'fixture', 'fixture'),
+    ('00000000-0000-7000-8000-000000000122', '00000000-0000-0000-0000-000000000050', 'rank-reserve-newer', 1, 'RESERVE', 0, 40, -40, 0, 100, 80, 1, '2027-01-01 00:02:00+00', 'fixture', 'fixture'),
+    ('00000000-0000-7000-8000-000000000123', '00000000-0000-0000-0000-000000000050', 'rank-revoke', 1, 'REVOKE', -30, 0, -20, 0, 70, 80, 1, '2027-01-01 00:03:00+00', 'fixture', 'fixture'),
+    ('00000000-0000-7000-8000-000000000124', '00000000-0000-0000-0000-000000000051', 'tie-earn', 1, 'EARN', 120, 0, 120, 0, 120, 0, 1, '2027-01-01 00:00:00+00', 'fixture', 'fixture'),
+    ('00000000-0000-7000-8000-000000000125', '00000000-0000-0000-0000-000000000051', 'tie-reserve-high', 1, 'RESERVE', 0, 40, -40, 0, 120, 40, 1, '2027-01-01 00:01:00+00', 'fixture', 'fixture'),
+    ('00000000-0000-7000-8000-000000000126', '00000000-0000-0000-0000-000000000051', 'tie-reserve-low', 1, 'RESERVE', 0, 40, -40, 0, 120, 80, 1, '2027-01-01 00:01:00+00', 'fixture', 'fixture'),
+    ('00000000-0000-7000-8000-000000000127', '00000000-0000-0000-0000-000000000051', 'tie-revoke-first', 1, 'REVOKE', -70, 0, -40, 0, 50, 80, 1, '2027-01-01 00:03:00+00', 'fixture', 'fixture'),
+    ('00000000-0000-7000-8000-000000000128', '00000000-0000-0000-0000-000000000051', 'tie-revoke-partial', 1, 'REVOKE', -30, 0, 0, 0, 20, 80, 1, '2027-01-01 00:04:00+00', 'fixture', 'fixture'),
+    ('00000000-0000-7000-8000-000000000129', '00000000-0000-0000-0000-000000000051', 'tie-revoke-closed', 1, 'EXPIRE', 0, 0, 0, 0, 20, 80, 1, '2028-01-01 15:00:00+00', 'fixture', 'fixture'),
+    ('00000000-0000-7000-8000-000000000130', '00000000-0000-0000-0000-000000000051', 'tie-revoke-closed', 2, 'REVOKE', -30, 0, 0, 10, -10, 80, 1, '2028-01-01 15:00:00+00', 'fixture', 'fixture'),
+    ('00000000-0000-7000-8000-000000000131', '00000000-0000-0000-0000-000000000051', 'tie-earn-debt', 1, 'EARN', 4, 0, 0, -4, -6, 80, 2, '2028-01-01 15:01:00+00', 'fixture', 'fixture');
+INSERT INTO point.point_reservation_principal_changes
+    (transaction_id, reservation_id, principal_delta, resulting_principal)
+VALUES
+    ('00000000-0000-7000-8000-000000000121', '00000000-0000-7000-8000-000000000052', 40, 40),
+    ('00000000-0000-7000-8000-000000000122', '00000000-0000-7000-8000-000000000053', 40, 40),
+    ('00000000-0000-7000-8000-000000000123', '00000000-0000-7000-8000-000000000053', -10, 30),
+    ('00000000-0000-7000-8000-000000000125', '00000000-0000-7000-8000-000000000055', 40, 40),
+    ('00000000-0000-7000-8000-000000000126', '00000000-0000-7000-8000-000000000054', 40, 40),
+    ('00000000-0000-7000-8000-000000000127', '00000000-0000-7000-8000-000000000054', -30, 10),
+    ('00000000-0000-7000-8000-000000000128', '00000000-0000-7000-8000-000000000054', -10, 0),
+    ('00000000-0000-7000-8000-000000000128', '00000000-0000-7000-8000-000000000055', -20, 20),
+    ('00000000-0000-7000-8000-000000000130', '00000000-0000-7000-8000-000000000055', -20, 0);
 SET CONSTRAINTS ALL IMMEDIATE;
 CREATE TEMP TABLE point_v5_before ON COMMIT DROP AS
 SELECT 'accounts' AS source, to_jsonb(point_accounts) AS value FROM point.point_accounts

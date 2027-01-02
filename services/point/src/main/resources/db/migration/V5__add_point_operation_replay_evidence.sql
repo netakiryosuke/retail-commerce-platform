@@ -115,17 +115,33 @@ BEGIN
         ), principal_evidence AS (
             SELECT point_reservation_principal_changes.reservation_id,
                    point_reservation_principal_changes.resulting_principal,
-                   point_reservations.amount,
+                   point_reservations.amount, point_reservations.reserved_at,
+                   point_operations.account_version_after AS change_version,
+                   LEAD(point_operations.account_version_after) OVER reservation_order AS next_change_version,
                    point_reservations.member_id AS reservation_member_id,
                    point_transactions.member_id AS transaction_member_id,
-                   SUM(point_reservation_principal_changes.principal_delta) OVER (
-                       PARTITION BY point_reservation_principal_changes.reservation_id
-                       ORDER BY point_operations.account_version_after, point_transactions.sequence
-                       ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS principal
+                   SUM(point_reservation_principal_changes.principal_delta) OVER reservation_order AS principal
             FROM point.point_reservation_principal_changes
             INNER JOIN point.point_transactions ON point_transactions.id = point_reservation_principal_changes.transaction_id
             INNER JOIN point.point_operations ON point_operations.operation_key = point_transactions.operation_key
             INNER JOIN point.point_reservations ON point_reservations.id = point_reservation_principal_changes.reservation_id
+            WINDOW reservation_order AS (PARTITION BY point_reservation_principal_changes.reservation_id
+                ORDER BY point_operations.account_version_after, point_transactions.sequence
+                ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+        ), revoke_allocations AS (
+            SELECT point_transactions.id AS transaction_id, principal_evidence.reservation_id, principal_evidence.principal,
+                   -CAST(point_transactions.balance_delta AS NUMERIC) + point_transactions.available_principal_delta AS remaining,
+                   COALESCE(SUM(principal_evidence.principal) OVER (
+                       PARTITION BY point_transactions.id
+                       ORDER BY principal_evidence.reserved_at DESC, CAST(principal_evidence.reservation_id AS VARCHAR(36)) COLLATE "C"
+                       ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS preceding_principal
+            FROM point.point_transactions
+            INNER JOIN point.point_operations ON point_operations.operation_key = point_transactions.operation_key
+            INNER JOIN principal_evidence ON principal_evidence.reservation_member_id = point_transactions.member_id
+                AND principal_evidence.change_version < point_operations.account_version_after
+                AND (principal_evidence.next_change_version IS NULL
+                    OR principal_evidence.next_change_version >= point_operations.account_version_after)
+            WHERE point_transactions.kind = 'REVOKE'
         ), reservation_totals AS (
             SELECT point_reservation_principal_changes.reservation_id,
                    SUM(point_reservation_principal_changes.principal_delta) AS principal,
@@ -220,6 +236,13 @@ BEGIN
         SELECT 1 FROM principal_evidence
         WHERE reservation_member_id <> transaction_member_id
             OR principal <> resulting_principal OR principal NOT BETWEEN 0 AND amount
+        UNION ALL
+        SELECT 1 FROM revoke_allocations
+        LEFT JOIN point.point_reservation_principal_changes
+            ON point_reservation_principal_changes.transaction_id = revoke_allocations.transaction_id
+            AND point_reservation_principal_changes.reservation_id = revoke_allocations.reservation_id
+        WHERE COALESCE(point_reservation_principal_changes.principal_delta, 0) <>
+            -LEAST(revoke_allocations.principal, GREATEST(revoke_allocations.remaining - revoke_allocations.preceding_principal, 0))
         UNION ALL
         SELECT 1 FROM point.point_reservations
         LEFT JOIN reservation_totals ON reservation_totals.reservation_id = point_reservations.id

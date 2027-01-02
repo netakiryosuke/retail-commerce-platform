@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -25,13 +26,14 @@ public final class ShipmentSettlementDomainService {
 
     public List<ShipmentLine> settle(UUID shipmentId, Order order, Map<UUID, ShipmentTaxableLine> productTaxLines,
             ShipmentTaxableLine shippingTaxLine, String earnRuleVersion, long unitYen, long pointsPerUnit) {
-        if (!order.earnedRuleVersion().equals(earnRuleVersion) || unitYen <= 0 || pointsPerUnit <= 0
+        if (!Objects.equals(order.earnedRuleVersion(), earnRuleVersion) || unitYen <= 0 || pointsPerUnit <= 0
                 || productTaxLines.size() != order.lines().size()) {
             throw new IllegalArgumentException("Shipment settlement input conflicts");
         }
         List<ShipmentTaxableLine> taxableLines = new ArrayList<>();
         Map<UUID, OrderLine> sourceLines = new HashMap<>();
         Set<UUID> lineIds = new HashSet<>();
+        order.lines().forEach(line -> lineIds.add(line.lineId()));
         for (OrderLine orderLine : order.lines()) {
             ShipmentTaxableLine taxableLine = productTaxLines.get(orderLine.lineId());
             if (taxableLine == null || taxableLine.chargeAmount() != orderLine.chargeAmount()

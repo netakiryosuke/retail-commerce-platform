@@ -16,6 +16,7 @@ import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 import java.util.List;
 import java.util.Set;
@@ -141,14 +142,20 @@ public record Shipment(
 
     private void requirePendingOrder(Order order, long expectedVersion) {
         if (!orderId.equals(order.id()) || order.state() != OrderStatus.SHIPPING_PENDING
-                || version != expectedVersion || !earnRuleVersion.equals(order.earnedRuleVersion())) {
+                || version != expectedVersion || !Objects.equals(earnRuleVersion, order.earnedRuleVersion())) {
             throw new IllegalStateException("Shipment order or version conflicts");
         }
     }
 
     private void validateOrder(Order order) {
         Set<OrderLine> sources = new HashSet<>();
+        Set<UUID> orderLineIds = new HashSet<>();
+        order.lines().forEach(line -> orderLineIds.add(line.lineId()));
         for (ShipmentLine line : lines) {
+            if (line.lineId().version() != 7 || line.lineId().variant() != 2
+                    || orderLineIds.contains(line.lineId())) {
+                throw new IllegalArgumentException("New shipment line identifier conflicts with source order");
+            }
             if (!line.isShipping()) {
                 sources.add(line.sourceOrderLine());
             }
@@ -187,7 +194,7 @@ public record Shipment(
     }
 
     private void validateEarnedPoints(ShipmentEarnRule earnRule) {
-        if (!earnRuleVersion.equals(earnRule.version())) {
+        if (!Objects.equals(earnRuleVersion, earnRule.version())) {
             throw new IllegalArgumentException("Shipment earning rule conflicts");
         }
         List<ShipmentLineTax> eligible = lines.stream()

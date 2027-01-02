@@ -10,6 +10,4 @@ public interface MemberRepository {
     Optional<Member> findByIdForUpdate(UUID id);
 
     Member save(Member member);
-
-    Member update(Member member);
 }

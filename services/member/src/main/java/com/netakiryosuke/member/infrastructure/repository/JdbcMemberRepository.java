@@ -2,6 +2,7 @@ package com.netakiryosuke.member.infrastructure.repository;
 
 import com.github.f4b6a3.uuid.UuidCreator;
 import com.netakiryosuke.member.domain.entity.Member;
+import com.netakiryosuke.member.domain.exception.MemberCodeConflictException;
 import com.netakiryosuke.member.domain.repository.MemberRepository;
 import com.netakiryosuke.member.domain.valueobject.Consent;
 import com.netakiryosuke.member.domain.valueobject.Profile;
@@ -13,7 +14,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -54,24 +54,26 @@ class JdbcMemberRepository implements MemberRepository {
     }
 
     @Override
+    @Transactional(noRollbackFor = MemberCodeConflictException.class)
     public Member save(Member member) {
         if (member.version() == 0) {
             memberDao.insert(member);
             consentDao.insert(member.id(), member.registrationConsent());
-        } else if (member instanceof Member.Full promoted) {
-            memberDao.updatePromotion(promoted);
         } else {
-            throw new IllegalStateException("仮会員の更新は対象外です");
+            saveRevision(member);
         }
         return findById(member.id()).orElseThrow();
     }
 
-    @Override
-    @Transactional(propagation = Propagation.MANDATORY)
-    public Member update(Member member) {
-        Member current = findByIdForUpdate(member.id()).orElseThrow();
-        if (member.version() <= 0 || current.version() != member.version() - 1) {
+    private void saveRevision(Member member) {
+        Member current = findByIdForUpdate(member.id()).orElseThrow(
+                () -> new IllegalStateException("会員情報を再取得してください"));
+        if (current.version() != member.version() - 1 || !current.code().equals(member.code())) {
             throw new IllegalStateException("会員情報を再取得してください");
+        }
+        if (current instanceof Member.Provisional && member instanceof Member.Full full) {
+            memberDao.updatePromotion(current.promote(current.version(), full.profile()));
+            return;
         }
         Member candidate = switch (member) {
             case Member.Provisional provisional -> new Member.Provisional(provisional.id(), provisional.code(),
@@ -82,7 +84,6 @@ class JdbcMemberRepository implements MemberRepository {
         Member revised = current.revise(candidate, current.version());
         memberDao.update(revised);
         updateMarketingConsent(current, revised);
-        return findById(revised.id()).orElseThrow();
     }
 
     private void updateMarketingConsent(Member current, Member revised) {

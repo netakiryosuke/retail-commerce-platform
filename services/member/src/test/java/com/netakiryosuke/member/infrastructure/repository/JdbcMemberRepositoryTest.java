@@ -15,6 +15,7 @@ import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 class JdbcMemberRepositoryTest {
     private final MemberDao memberDao = Mockito.mock(MemberDao.class);
@@ -82,27 +83,24 @@ class JdbcMemberRepositoryTest {
     void promote() {
         // Given
         Member.Full input = new Member.Full(id, code, 1, new Consent("v2", Instant.EPOCH), profile);
+        Mockito.when(memberDao.selectByIdForUpdate(id)).thenReturn(Optional.of(
+                new MemberDao.MemberRow(id, code, 0, "PROVISIONAL", null, null, null, null, null, null)));
         Mockito.when(memberDao.selectById(id)).thenReturn(Optional.of(
                 new MemberDao.MemberRow(id, code, 1, "FULL", profile.name(), profile.kana(),
                         profile.birthDate(), profile.phone(), profile.address(), profile.gender())));
         Mockito.when(consentDao.selectByMemberId(id)).thenReturn(Optional.of(consent));
         // When
-        Member result = memberRepository.save(input);
+        Member result;
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        try {
+            result = memberRepository.save(input);
+        } finally {
+            TransactionSynchronizationManager.setActualTransactionActive(false);
+        }
         // Then
         Assertions.assertThat(result).isEqualTo(new Member.Full(id, code, 1, consent, profile));
-        Mockito.verify(memberDao).updatePromotion(input);
+        Mockito.verify(memberDao).updatePromotion(new Member.Full(id, code, 1, consent, profile));
         Mockito.verify(consentDao, Mockito.never()).insert(Mockito.any(), Mockito.any());
-    }
-
-    @Test
-    @DisplayName("仮会員の更新を拒否する")
-    void invalidUpdate() {
-        // Given
-        Member input = new Member.Provisional(id, code, 1, consent);
-        // When
-        // Then
-        Assertions.assertThatIllegalStateException().isThrownBy(() -> memberRepository.save(input));
-        Mockito.verifyNoInteractions(memberDao, consentDao);
     }
 
     @Test
@@ -120,13 +118,13 @@ class JdbcMemberRepositoryTest {
     }
 
     @Test
-    @DisplayName("トランザクション外からのプロフィール更新は拒否する")
+    @DisplayName("書込みトランザクションなしの更新処理は拒否する")
     void updateWithoutTransaction() {
         // Given
         Member revised = new Member.Provisional(id, code, 1, consent);
         // When
         // Then
-        Assertions.assertThatIllegalStateException().isThrownBy(() -> memberRepository.update(revised));
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> memberRepository.save(revised));
         Mockito.verifyNoInteractions(memberDao, consentDao);
     }
 

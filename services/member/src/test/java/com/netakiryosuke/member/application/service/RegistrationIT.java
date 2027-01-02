@@ -89,14 +89,17 @@ class RegistrationIT {
         Member candidate = new Member.Full(initial.id(), initial.code(), initial.version(), replacementConsent,
                 replacementProfile);
         // When
-        Member updated = transaction.execute(status -> memberRepository.update(initial.revise(candidate, 0)));
+        Member updated = transaction.execute(status -> memberRepository.save(initial.revise(candidate, 0)));
         // Then
         Assertions.assertThat(updated).isEqualTo(new Member.Full(initial.id(), initial.code(), 1,
                 replacementConsent, replacementProfile));
         Assertions.assertThat(memberRepository.findById(initial.id())).contains(updated);
         Assertions.assertThat(marketingHistory(initial.id())).containsExactly("DIRECT_MAIL:true:1", "NEWSLETTER:false:1");
-        Assertions.assertThat(jdbcClient.sql("SELECT COUNT(*) FROM marketing_consent_histories WHERE member_id = :id AND changed_at IS NOT NULL")
-                .param("id", initial.id()).query(Long.class).single()).isEqualTo(2L);
+        Assertions.assertThat(jdbcClient.sql("SELECT id FROM marketing_consent_histories WHERE member_id = :id")
+                .param("id", initial.id()).query(UUID.class).list()).hasSize(2)
+                .allSatisfy(historyId -> Assertions.assertThat(historyId.version()).isEqualTo(7));
+        Assertions.assertThat(jdbcClient.sql("SELECT COUNT(DISTINCT changed_at) FROM marketing_consent_histories WHERE member_id = :id")
+                .param("id", initial.id()).query(Long.class).single()).isEqualTo(1L);
     }
 
     @Test
@@ -107,8 +110,8 @@ class RegistrationIT {
         Consent replacementConsent = new Consent("v1", initial.registrationConsent().acceptedAt(), false, false);
         Member candidate = new Member.Provisional(initial.id(), initial.code(), initial.version(), replacementConsent);
         // When
-        Member updated = transaction.execute(status -> memberRepository.update(initial.revise(candidate, 0)));
-        Member updatedAgain = transaction.execute(status -> memberRepository.update(updated.revise(updated, 1)));
+        Member updated = transaction.execute(status -> memberRepository.save(initial.revise(candidate, 0)));
+        Member updatedAgain = transaction.execute(status -> memberRepository.save(updated.revise(updated, 1)));
         // Then
         Assertions.assertThat(updatedAgain).isEqualTo(new Member.Provisional(initial.id(), initial.code(), 2,
                 replacementConsent));
@@ -124,7 +127,7 @@ class RegistrationIT {
         Member candidate = new Member.Provisional(initial.id(), initial.code(), 0, replacement);
         // When
         transaction.executeWithoutResult(status -> {
-            memberRepository.update(initial.revise(candidate, 0));
+            memberRepository.save(initial.revise(candidate, 0));
             status.setRollbackOnly();
         });
         // Then
@@ -138,18 +141,68 @@ class RegistrationIT {
         // Given
         Member initial = registrationService.registerFull(identity, consent, profile);
         Member revision = initial.revise(initial, 0);
-        Member updated = transaction.execute(status -> memberRepository.update(revision));
+        Member updated = transaction.execute(status -> memberRepository.save(revision));
         Profile altered = new Profile(profile.name(), profile.kana(), profile.birthDate().plusDays(1),
                 profile.phone(), profile.address(), profile.gender());
         Member.Full forged = new Member.Full(initial.id(), initial.code(), 2, initial.registrationConsent(), altered);
         // When
         // Then
         Assertions.assertThatIllegalStateException().isThrownBy(() ->
-                transaction.execute(status -> memberRepository.update(revision)));
+                transaction.execute(status -> memberRepository.save(revision)));
         Assertions.assertThatIllegalArgumentException().isThrownBy(() ->
-                transaction.execute(status -> memberRepository.update(forged)));
+                transaction.execute(status -> memberRepository.save(forged)));
         Assertions.assertThat(memberRepository.findById(initial.id())).contains(updated);
         Assertions.assertThat(marketingHistory(initial.id())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("同じ版から並行して同意を変更した場合は一件だけ確定する")
+    void concurrentRevision() throws Exception {
+        // Given
+        Member initial = registrationService.registerProvisional(identity, consent);
+        Consent replacement = new Consent("v1", initial.registrationConsent().acceptedAt(), false, true);
+        Member candidate = new Member.Provisional(initial.id(), initial.code(), 0, replacement);
+        Member revised = initial.revise(candidate, 0);
+        CyclicBarrier start = new CyclicBarrier(2);
+        // When
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<Boolean> first = executor.submit(() -> attemptRevision(start, revised));
+            Future<Boolean> second = executor.submit(() -> attemptRevision(start, revised));
+            // Then
+            Assertions.assertThat(List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(true, false);
+        }
+        Assertions.assertThat(memberRepository.findById(initial.id())).contains(revised);
+        Assertions.assertThat(marketingHistory(initial.id())).containsExactly("DIRECT_MAIL:true:1", "NEWSLETTER:false:1");
+    }
+
+    private boolean attemptRevision(CyclicBarrier start, Member revised) throws Exception {
+        start.await(10, TimeUnit.SECONDS);
+        try {
+            memberRepository.save(revised);
+            return true;
+        } catch (IllegalStateException conflict) {
+            return false;
+        }
+    }
+
+    @Test
+    @DisplayName("二つ目の同意履歴が保存できない場合は先行する会員と同意と履歴の更新も取り消す")
+    void rollbackOnHistoryFailure() {
+        // Given
+        Member initial = registrationService.registerProvisional(identity, consent);
+        Consent replacement = new Consent("v1", initial.registrationConsent().acceptedAt(), false, true);
+        Member candidate = new Member.Provisional(initial.id(), initial.code(), 0, replacement);
+        jdbcClient.sql("""
+                INSERT INTO marketing_consent_histories (id, member_id, channel, granted, changed_at, member_version)
+                VALUES (:id, :memberId, 'DIRECT_MAIL', false, CURRENT_TIMESTAMP, 1)
+                """).param("id", UUID.randomUUID()).param("memberId", initial.id()).update();
+        // When
+        // Then
+        Assertions.assertThatThrownBy(() -> memberRepository.save(initial.revise(candidate, 0)))
+                .isInstanceOf(DuplicateKeyException.class);
+        Assertions.assertThat(memberRepository.findById(initial.id())).contains(initial);
+        Assertions.assertThat(marketingHistory(initial.id())).containsExactly("DIRECT_MAIL:false:1");
     }
 
     private List<String> marketingHistory(UUID memberId) {

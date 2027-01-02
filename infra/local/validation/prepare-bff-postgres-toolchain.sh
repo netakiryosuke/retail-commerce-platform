@@ -1,10 +1,22 @@
 #!/usr/bin/env bash
 # Candidate preparation step for #470; does not start PostgreSQL or run application code.
+# The trusted caller MUST clear the environment before starting Bash:
+# /usr/bin/env -i PATH=/usr/bin:/bin /bin/bash --noprofile --norc prepare-bff-postgres-toolchain.sh
+# Bash may process BASH_ENV/imported functions before the script can check them;
+# these checks are a fail-closed preflight, not a substitute for the clean invocation.
 set -euo pipefail
 umask 077
-export PATH=/usr/bin:/bin
-unset CDPATH ENV BASH_ENV LD_PRELOAD LD_LIBRARY_PATH
 die() { printf 'BFF toolchain preparation: %s\n' "$1" >&2; exit 1; }
+
+[[ "${PATH:-}" == /usr/bin:/bin && "$(builtin declare -F)" == 'declare -f die' ]] \
+    || die 'clean caller environment required'
+while IFS= read -r variable; do
+    case "$variable" in
+        PATH|PWD|SHLVL|_) ;;
+        *) die 'clean caller environment required' ;;
+    esac
+done < <(builtin compgen -e)
+export PATH=/usr/bin:/bin
 
 [[ $# == 0 ]] || die 'no arguments or external cache are accepted'
 [[ "$(id -u)" != 0 ]] || die 'non-root runner required'
@@ -30,13 +42,13 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 mkdir -- "$root/archives" "$root/tools" "$root/home"
 cd -- "$root/home"
+clean=(/usr/bin/env -i PATH=/usr/bin:/bin HOME="$root/home" TMPDIR="$root/home" LANG=C LC_ALL=C TZ=UTC)
 
 # Exact subset of infra/local/validation/bootstrap.sh (#205).
 # No inherited curl config/proxy/CA overrides, no cache, no floating release.
 while IFS=$'\t' read -r digest filename url; do
     target="$root/archives/$filename"
-    env -i PATH=/usr/bin:/bin HOME="$root/home" LANG=C \
-        curl --disable --fail --location --silent --show-error --proto '=https' --proto-redir '=https' \
+    "${clean[@]}" curl --disable --fail --location --silent --show-error --proto '=https' --proto-redir '=https' \
         --tlsv1.2 --retry 2 --connect-timeout 20 --max-time 300 --output "$target" "$url" \
         > /dev/null 2>&1 || die 'pinned HTTPS download failed'
     [[ -f "$target" && ! -L "$target" && "$(stat -c '%u:%a:%h' -- "$target")" == "$(id -u):600:1" ]] \
@@ -52,16 +64,15 @@ SOURCES
 # Fresh extraction only; never execute or reuse an existing caller-provided installation.
 payload="$root/tools"
 mkdir -- "$payload/postgresql-17.12"
-tar -xJf "$root/archives/node-v26.15.1-linux-x64.tar.xz" -C "$payload" >/dev/null 2>&1 \
+"${clean[@]}" tar -xJf "$root/archives/node-v26.15.1-linux-x64.tar.xz" -C "$payload" >/dev/null 2>&1 \
     || die 'Node archive extraction failed'
 for archive in postgresql-17_17.12-0+deb13u1_amd64.deb postgresql-client-17_17.12-0+deb13u1_amd64.deb libpq5_17.12-0+deb13u1_amd64.deb; do
-    dpkg-deb --extract "$root/archives/$archive" "$payload/postgresql-17.12" >/dev/null 2>&1 \
+    "${clean[@]}" dpkg-deb --extract "$root/archives/$archive" "$payload/postgresql-17.12" >/dev/null 2>&1 \
         || die 'PostgreSQL archive extraction failed'
 done
 pg_bin="$payload/postgresql-17.12/usr/lib/postgresql/17/bin"
 pg_lib="$payload/postgresql-17.12/usr/lib/x86_64-linux-gnu"
 node="$payload/node-v26.15.1-linux-x64/bin/node"
-clean=(env -i PATH=/usr/bin:/bin HOME="$root/home" TMPDIR="$root/home" LANG=C LC_ALL=C TZ=UTC)
 output=$("${clean[@]}" timeout 10 "$node" --version 2>/dev/null) || die 'Node compatibility check failed'
 [[ "$output" == v26.15.1 ]] || die 'unexpected Node version'
 for executable in postgres initdb pg_ctl pg_controldata psql; do

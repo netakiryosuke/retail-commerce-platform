@@ -2580,6 +2580,18 @@
       "approvedAt": "2027-01-02T09:51:57Z",
       "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/448#issuecomment-8304153980",
       "reason": "#86/#446 EarnRule V4 migration SQLを既存Harness検査対象へ追加。#448承認済み実測指紋のみ。"
+    },
+    {
+      "module": "services/product-master",
+      "ruleId": "java.exception-cause",
+      "file": "src/main/java/com/netakiryosuke/productmaster/security/StaffCostJwtDecoder.java",
+      "target": "com.netakiryosuke.productmaster.security.StaffCostJwtDecoder#decode(java.lang.String) @ THROW",
+      "fingerprint": "6e9f55d3888def485557e8cf1ebf3ab7295a1313180ff39245211d638a1ca72b",
+      "disposition": "accepted",
+      "approvedBy": "netakiryosuke",
+      "approvedAt": "2027-01-02T08:41:47Z",
+      "approvalRef": "https://github.com/netakiryosuke/retail-commerce-platform/issues/437#issuecomment-8302962581",
+      "reason": "#264/#435 Nimbus/JWKS/claim解析失敗のトークン・実URL・内部情報を含み得るcauseを固定BadJwtExceptionに変換し非露出とする。#437承認済み実測指紋のみ。"
     }
   ]
 }

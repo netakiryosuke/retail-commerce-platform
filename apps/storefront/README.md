@@ -34,16 +34,17 @@ ESLint 10 に未対応の peer 依存を避けるため、[Next.js 公式プラ�
 
 認証ストア単独の開発・結合試験には PostgreSQL 17.12 の新規ローカル専用インスタンスを用意する。既存の業務 DB や Keycloak DB に初期化スクリプトを実行してはならない。管理者ロールは初期化のみ使用し、アプリは専用論理 DB `storefront_auth` の非所有者ロール `storefront_auth_app` で接続する。物理配置は接続設定から独立しており、本番のロール・マイグレーション管理は別途設計する。
 
+#205の検証済みPG/Nodeバイナリを使い、所有者 `storefront_auth_owner` の使い捨てパスワードで新規private PGDATAを初期化する。所有者のみアクセス可能なディレクトリ、未使用非5432ポートを用い、postmasterは同一UID/netnsで `postgres -D <private-pgdata> -h 127.0.0.1 -p <未使用ポート> -k ''` として起動する。
+
+所有者の使い捨てパスワードを `STOREFRONT_AUTH_TEST_ADMIN_PASSWORD` として安全に設定し、以下を明示実行する。
+
 ```sh
-# PGHOST/PGPORT/PGUSER/PGPASSWORD はローカルの新規インスタンス管理者へ設定
-# 使い捨てローカル試験専用パスワード（本番では使用しない）
-app_password="$(openssl rand -hex 24)"
-psql -X -d postgres -v "app_password=$app_password" -f db/init-local.sql
-STOREFRONT_AUTH_TEST_DATABASE_URL="postgres://storefront_auth_app:$app_password@$PGHOST:$PGPORT/storefront_auth" \
-STOREFRONT_AUTH_TEST_ADMIN_DATABASE_URL="postgres://$PGUSER:$PGPASSWORD@$PGHOST:$PGPORT/storefront_auth" npm run test:postgres
+python3 db/run-local-fixture.py --data-directory <private-pgdata> --pg-bin "$RETAIL_PG_BIN" --pg-lib "$RETAIL_PG_LIB" --node-bin "$(command -v node)"
 ```
 
-初期化は新規 DB に対して一度だけ実施する。通常の `npm test` とは別に明示的に起動する結合試験であり、接続情報がない場合は失敗させる。実 DB ジョブの CI 追加は別変更で扱う。
+runnerは同UID・PID/開始時刻/実行ファイル・専用loopback listener・system IDを照合してから、初期化用とNode接続用の一回限りの識別情報を生成する。init-local.sqlはCREATE前および再接続後にDB/role/PGDATA/system ID/port/start時刻を確認する。実行するのは `fixture-guard.postgres.ts` の接続証明・ACL正負例のみ。秘密や接続文字列を出力しない。起動・停止・破棄は所有者証明済みの起動元だけが担当し、runnerは既存DB/volumeを停止・削除しない。
+
+既存のfull session/BCL `npm run test:postgres` はこのrunnerから起動しない。BCL内部poolを含む全物理接続の同等guardは別承認の実装が必要であり、Hosted CIまたは通常DB向けには有効化しない。従来の任意URLを手動で渡す方法を推奨しない。本変更は実運用接続/認証を変更せず、#468の005との統合も別途実証する。
 
 ### 共有ストア障害からの復旧（認証専用オペレーター）
 
@@ -57,7 +58,7 @@ DB の `auth_session_gate` に受付可否・世代・PostgreSQL起動時刻を�
 4. 障害を観測したBFFのローカルラッチが新世代を確認していることを確認する（起動前にDB障害を観測し旧世代を把握できなかったものは、この操作完了後に管理者が再起動する）。各BFFから旧参照拒否と新ログインを確認した後、外部入口を再開する。
 5. バックアップ復元でも同じ手順で全旧セッションを無効化する。認証入口との結合は後続変更で扱う。
 
-実 DB 結合試験は使い捨てDBに限り、上記 `STOREFRONT_AUTH_TEST_ADMIN_DATABASE_URL` の管理者接続で受付の停止・復旧を実行する。業務 DB、共有された実DBでは実行しない。
+実 DB 結合試験は使い捨てDBに限る。既存full試験の管理者接続による受付の停止・復旧は、上記の未解決guard境界を満たすまでHosted runnerに接続しない。業務 DB、共有された実DBでは実行しない。
 
 ### 復旧前の認証情報を持ち越さないための契約
 

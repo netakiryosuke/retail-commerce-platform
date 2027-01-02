@@ -26,6 +26,13 @@ function checkIssuedAt(token: JWTPayload): asserts token is JWTPayload & { iat: 
   }
 }
 
+function checkAccessAudience(audience: JWTPayload["aud"]): void {
+  if (audience !== MEMBER_API_AUDIENCE &&
+      !(Array.isArray(audience) && audience.length === 1 && audience[0] === MEMBER_API_AUDIENCE)) {
+    throw new Error("Invalid customer access token audience");
+  }
+}
+
 function scopes(value: unknown): Set<string> {
   if (typeof value !== "string") throw new Error("Invalid customer token scope");
   const result = new Set(value.split(/\s+/).filter(Boolean));
@@ -70,6 +77,7 @@ export class KeycloakTokens {
     const accessTokenPayload = verifiedAccessToken.payload;
     checkIssuedAt(idTokenPayload);
     checkIssuedAt(accessTokenPayload);
+    checkAccessAudience(accessTokenPayload.aud);
     scopes(accessTokenPayload.scope);
     if (idTokenPayload.typ !== "ID" || accessTokenPayload.typ !== "Bearer" ||
         idTokenPayload.azp !== CUSTOMER_CLIENT_ID || accessTokenPayload.azp !== CUSTOMER_CLIENT_ID ||
@@ -103,6 +111,7 @@ export class KeycloakTokens {
       ...common, audience: MEMBER_API_AUDIENCE
     });
     checkIssuedAt(accessTokenPayload);
+    checkAccessAudience(accessTokenPayload.aud);
     const previousAccessTokenPayload = decodeJwt(claim.tokens.accessToken);
     const previousScopes = scopes(previousAccessTokenPayload.scope);
     const refreshedScopes = scopes(accessTokenPayload.scope);

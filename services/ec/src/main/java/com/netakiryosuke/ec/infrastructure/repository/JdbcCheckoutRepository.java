@@ -48,7 +48,22 @@ public class JdbcCheckoutRepository implements CheckoutRepository {
                     checkouts.state AS parent_state,
                     checkouts.inventory_reservation_id AS parent_inventory_reservation_id,
                     checkouts.expires_at AS parent_expires_at,
-                    checkouts.delivery_snapshot AS parent_delivery_snapshot,
+                    checkouts.delivery_snapshot IS NOT NULL AS has_delivery_snapshot,
+                    jsonb_typeof(checkouts.delivery_snapshot->'recipientName') = 'string'
+                        AND jsonb_typeof(checkouts.delivery_snapshot->'postalCode') = 'string'
+                        AND jsonb_typeof(checkouts.delivery_snapshot->'prefecture') = 'string'
+                        AND jsonb_typeof(checkouts.delivery_snapshot->'city') = 'string'
+                        AND jsonb_typeof(checkouts.delivery_snapshot->'addressLine1') = 'string'
+                        AND jsonb_typeof(checkouts.delivery_snapshot->'phone') = 'string'
+                        AND jsonb_typeof(checkouts.delivery_snapshot->'addressLine2') IN ('string', 'null')
+                        AS valid_delivery_snapshot,
+                    checkouts.delivery_snapshot->>'recipientName' AS delivery_recipient_name,
+                    checkouts.delivery_snapshot->>'postalCode' AS delivery_postal_code,
+                    checkouts.delivery_snapshot->>'prefecture' AS delivery_prefecture,
+                    checkouts.delivery_snapshot->>'city' AS delivery_city,
+                    checkouts.delivery_snapshot->>'addressLine1' AS delivery_address_line1,
+                    checkouts.delivery_snapshot->>'addressLine2' AS delivery_address_line2,
+                    checkouts.delivery_snapshot->>'phone' AS delivery_phone,
                     checkouts.requested_points AS parent_requested_points,
                     checkouts.quote_id AS parent_quote_id,
                     checkouts.quote_version AS parent_quote_version,
@@ -369,7 +384,7 @@ public class JdbcCheckoutRepository implements CheckoutRepository {
         CheckoutState state = CheckoutState.valueOf(rows.getString("parent_state"));
         UUID reservation = rows.getObject("parent_inventory_reservation_id", UUID.class);
         Instant expiry = instant(rows, "parent_expires_at");
-        DeliveryDestination destination = decodeDelivery(rows.getString("parent_delivery_snapshot"));
+        DeliveryDestination destination = mapDelivery(rows);
         long points = rows.getLong("parent_requested_points");
         UUID quoteId = rows.getObject("parent_quote_id", UUID.class);
         Long quoteVersion = rows.getObject("parent_quote_version", Long.class);
@@ -422,15 +437,17 @@ public class JdbcCheckoutRepository implements CheckoutRepository {
         return destination == null ? null : jsonMapper.writeValueAsString(destination);
     }
 
-    private DeliveryDestination decodeDelivery(String value) {
-        if (value == null) {
+    private static DeliveryDestination mapDelivery(ResultSet rows) throws SQLException {
+        if (!rows.getBoolean("has_delivery_snapshot")) {
             return null;
         }
-        try {
-            return jsonMapper.readValue(value, DeliveryDestination.class);
-        } catch (RuntimeException failure) {
+        if (!rows.getBoolean("valid_delivery_snapshot")) {
             throw new IllegalStateException("Invalid checkout delivery snapshot");
         }
+        return new DeliveryDestination(rows.getString("delivery_recipient_name"), rows.getString("delivery_postal_code"),
+                rows.getString("delivery_prefecture"), rows.getString("delivery_city"),
+                rows.getString("delivery_address_line1"), rows.getString("delivery_address_line2"),
+                rows.getString("delivery_phone"));
     }
 
     private static OffsetDateTime timestamp(Instant value) {

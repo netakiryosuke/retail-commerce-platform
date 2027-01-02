@@ -56,6 +56,20 @@ class JdbcCheckoutRepositoryIntegrationTest {
             Assertions.assertThat(repository.findById(opened.id())).contains(opened);
             repository.save(updated);
             Assertions.assertThat(repository.findById(updated.id())).contains(updated);
+            int corrupted = jdbcClient.sql("""
+                    UPDATE ec.checkouts SET delivery_snapshot = jsonb_set(delivery_snapshot, '{phone}', '123'::jsonb)
+                    WHERE id = :id
+                    """).param("id", updated.id()).update();
+            Assertions.assertThat(corrupted).isEqualTo(1);
+            Assertions.assertThatThrownBy(() -> repository.findById(updated.id()))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessage("Invalid checkout delivery snapshot");
+            int restored = jdbcClient.sql("""
+                    UPDATE ec.checkouts
+                    SET delivery_snapshot = jsonb_set(delivery_snapshot, '{phone}', to_jsonb(CAST(:phone AS text)))
+                    WHERE id = :id
+                    """).param("id", updated.id()).param("phone", destination.phone()).update();
+            Assertions.assertThat(restored).isEqualTo(1);
             Checkout cancelled = updated.cancel(updated.version());
             repository.save(cancelled);
             Assertions.assertThat(repository.findById(cancelled.id())).contains(cancelled);

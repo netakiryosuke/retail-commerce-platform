@@ -87,4 +87,33 @@ public class MemberDao {
             throw new IllegalStateException("会員情報を再取得してください");
         }
     }
+
+    public void update(Member member) {
+        JdbcClient.StatementSpec statement = switch (member) {
+            case Member.Provisional provisional -> jdbcClient.sql("""
+                    UPDATE members SET version = version + 1
+                    WHERE id = :id AND code = :code AND status = 'PROVISIONAL' AND version = :expected
+                    """);
+            case Member.Full full -> jdbcClient.sql("""
+                    UPDATE members
+                    SET version = version + 1, name = :name, kana = :kana,
+                        phone = :phone, address = :address, gender = :gender
+                    WHERE id = :id AND code = :code AND status = 'FULL'
+                        AND version = :expected AND birth_date = :birthDate
+                    """)
+                    .param("name", full.profile().name())
+                    .param("kana", full.profile().kana())
+                    .param("phone", full.profile().phone())
+                    .param("address", full.profile().address())
+                    .param("gender", full.profile().gender())
+                    .param("birthDate", full.profile().birthDate());
+        };
+        int rows = statement
+                .param("id", member.id())
+                .param("code", member.code())
+                .param("expected", member.version() - 1).update();
+        if (rows != 1) {
+            throw new IllegalStateException("会員情報を再取得してください");
+        }
+    }
 }

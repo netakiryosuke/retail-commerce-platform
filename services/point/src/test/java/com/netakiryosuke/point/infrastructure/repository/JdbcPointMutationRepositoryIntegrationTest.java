@@ -5,6 +5,8 @@ import com.netakiryosuke.point.domain.entity.PointMutation;
 import com.netakiryosuke.point.domain.entity.PointMutationRecord;
 import com.netakiryosuke.point.domain.entity.PointReservation;
 import com.netakiryosuke.point.domain.valueobject.PointOperationKind;
+import com.netakiryosuke.point.domain.valueobject.PointReleaseMode;
+import com.netakiryosuke.point.domain.valueobject.PointReservationState;
 import com.netakiryosuke.point.support.PointPersistenceFixture;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -991,6 +993,200 @@ class JdbcPointMutationRepositoryIntegrationTest {
                 SELECT order_id FROM point.point_operations
                 WHERE member_id = :memberId AND kind = 'OrderAccepted'
                 """).param("memberId", memberId).query(UUID.class).list()).containsExactly(winner.orderId());
+    }
+
+    @Test
+    @DisplayName("同期補償解除と期限失効を同一TXで確定しその後の更新でも復元する")
+    void persistsExpiredCompensationReleaseAtomically() {
+        // Given
+        PointPersistenceFixture fixture = new PointPersistenceFixture();
+        UUID memberId = UUID.randomUUID();
+        PointAccount held = seedBindingAccount(fixture, memberId);
+        UUID reservationId = held.reservations().getFirst().id();
+        Instant occurredAt = NOW.plusSeconds(367L * 86400);
+        PointMutation release = held.releaseCompensation(reservationId, occurredAt);
+        PointMutationRecord record = releaseRecord(release, reservationId, PointReleaseMode.CHECKOUT_COMPENSATION, null, occurredAt);
+
+        // When
+        fixture.transactionTemplate.executeWithoutResult(status -> {
+            fixture.mutationRepository.save(record);
+            status.setRollbackOnly();
+        });
+
+        // Then
+        Assertions.assertThat(fixture.accountRepository.findById(memberId)).contains(held);
+        Assertions.assertThat(operationCount(fixture, memberId)).isEqualTo(2);
+        Assertions.assertThat(historyCount(fixture, memberId)).isEqualTo(2);
+        commit(fixture, record);
+        PointAccount released = release.account();
+        Assertions.assertThat(released.balance()).isZero();
+        Assertions.assertThat(released.reserved()).isZero();
+        Assertions.assertThat(released.reservations().getFirst().state()).isEqualTo(PointReservationState.RELEASED);
+        Assertions.assertThat(historyCount(fixture, memberId)).isEqualTo(5);
+        Assertions.assertThat(fixture.accountRepository.findById(memberId)).contains(released);
+        fixture.transactionTemplate.executeWithoutResult(status ->
+                Assertions.assertThat(fixture.accountRepository.findByIdForUpdate(memberId)).contains(released));
+        Assertions.assertThatThrownBy(() -> commit(fixture, record)).isInstanceOf(IllegalStateException.class);
+        PointMutationRecord renewed = record(released.earn(20, occurredAt.plusSeconds(1)),
+                PointOperationKind.ORDER_SHIPPED, occurredAt.plusSeconds(1));
+        commit(fixture, renewed);
+        Assertions.assertThat(fixture.accountRepository.findById(memberId)).contains(renewed.mutation().account());
+    }
+
+    @Test
+    @DisplayName("注文固定済み予約を取消イベントで解除し注文IDと台帳を保持する")
+    void persistsOrderCancellationRelease() {
+        // Given
+        PointPersistenceFixture fixture = new PointPersistenceFixture();
+        UUID memberId = UUID.randomUUID();
+        PointAccount held = seedBindingAccount(fixture, memberId);
+        UUID reservationId = held.reservations().getFirst().id();
+        UUID orderId = UUID.randomUUID();
+        PointMutationRecord binding = bindingRecord(held, orderId, NOW.plusSeconds(1));
+        commit(fixture, binding);
+        PointAccount bound = binding.mutation().account();
+        Instant occurredAt = NOW.plusSeconds(2);
+        PointMutation release = bound.releaseOrder(reservationId, orderId, occurredAt);
+        PointMutationRecord cancelled = new PointMutationRecord(release, "fixture-" + UUID.randomUUID(),
+                PointOperationKind.ORDER_CANCELLED, "fixture-" + UUID.randomUUID(), orderId, 2L,
+                "a".repeat(64), reservationId.toString(), "fixture", "fixture", occurredAt,
+                release.ledger().stream().map(entry -> newReservationId()).toList(), occurredAt, reservationId);
+
+        // When
+        commit(fixture, cancelled);
+
+        // Then
+        PointAccount released = release.account();
+        Assertions.assertThat(released.balance()).isEqualTo(100);
+        Assertions.assertThat(released.reserved()).isZero();
+        Assertions.assertThat(released.reservations().getFirst().orderId()).isEqualTo(orderId);
+        Assertions.assertThat(fixture.accountRepository.findById(memberId)).contains(released);
+        fixture.transactionTemplate.executeWithoutResult(status ->
+                Assertions.assertThat(fixture.accountRepository.findByIdForUpdate(memberId)).contains(released));
+    }
+
+    @Test
+    @DisplayName("未固定予約を取消理由で解除した後に根拠を改変すると更新ロックで拒否する")
+    void rejectsTamperedReleaseTarget() {
+        // Given
+        PointPersistenceFixture fixture = new PointPersistenceFixture();
+        UUID memberId = UUID.randomUUID();
+        PointAccount held = seedBindingAccount(fixture, memberId);
+        UUID reservationId = held.reservations().getFirst().id();
+        UUID orderId = UUID.randomUUID();
+        PointMutation release = held.releaseOrder(reservationId, orderId, NOW);
+        PointMutationRecord record = releaseRecord(release, reservationId, PointReleaseMode.ORDER_CANCELLED, orderId, NOW);
+        commit(fixture, record);
+
+        // When・Then
+        fixture.transactionTemplate.executeWithoutResult(status -> {
+            fixture.jdbcClient.sql("""
+                    UPDATE point.point_operations SET target_order_id = :otherOrderId WHERE operation_key = :key
+                    """).param("otherOrderId", UUID.randomUUID()).param("key", record.operationKey()).update();
+            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findByIdForUpdate(memberId))
+                    .isInstanceOf(IllegalStateException.class);
+            status.setRollbackOnly();
+        });
+        Assertions.assertThat(fixture.accountRepository.findById(memberId)).contains(release.account());
+    }
+
+    @Test
+    @DisplayName("同額・同世代で原資ゼロの複数予約でも対象IDだけを解除し改竄を更新ロックで拒否する")
+    void rejectsWrongZeroPrincipalReleaseTarget() {
+        // Given
+        PointPersistenceFixture fixture = new PointPersistenceFixture();
+        UUID memberId = UUID.randomUUID();
+        UUID targetId = newReservationId();
+        UUID otherId = newReservationId();
+        PointMutationRecord earned = record(PointAccount.empty(memberId).earn(100, NOW),
+                PointOperationKind.ORDER_SHIPPED, NOW);
+        commit(fixture, earned);
+        PointMutationRecord target = reservationRecord(earned.mutation().account().reserve(targetId,
+                "fixture-" + targetId, UUID.randomUUID(), UUID.randomUUID(), 40, true, NOW));
+        commit(fixture, target);
+        PointMutationRecord other = reservationRecord(target.mutation().account().reserve(otherId,
+                "fixture-" + otherId, UUID.randomUUID(), UUID.randomUUID(), 40, true, NOW));
+        commit(fixture, other);
+        PointMutationRecord revoked = record(other.mutation().account().revoke(100, NOW),
+                PointOperationKind.RETURN_REFUNDED, NOW);
+        commit(fixture, revoked);
+        PointAccount exhausted = revoked.mutation().account();
+        Assertions.assertThat(exhausted.reservations()).allSatisfy(reservation -> {
+            Assertions.assertThat(reservation.protectedPrincipal()).isZero();
+            Assertions.assertThat(reservation.amount()).isEqualTo(40);
+            Assertions.assertThat(reservation.epoch()).isEqualTo(1);
+        });
+        PointMutation release = exhausted.releaseCompensation(targetId, NOW);
+        PointMutationRecord operation = releaseRecord(release, targetId, PointReleaseMode.CHECKOUT_COMPENSATION, null, NOW);
+
+        // When
+        commit(fixture, operation);
+
+        // Then
+        Assertions.assertThat(release.ledger()).hasSize(1);
+        Assertions.assertThat(release.ledger().getFirst().principalChanges()).isEmpty();
+        PointAccount restored = fixture.accountRepository.findById(memberId).orElseThrow();
+        Assertions.assertThat(restored.reserved()).isEqualTo(40);
+        Assertions.assertThat(restored.reservations()).filteredOn(reservation -> reservation.id().equals(targetId))
+                .singleElement().extracting(PointReservation::state).isEqualTo(PointReservationState.RELEASED);
+        Assertions.assertThat(restored.reservations()).filteredOn(reservation -> reservation.id().equals(otherId))
+                .singleElement().extracting(PointReservation::state).isEqualTo(PointReservationState.HELD);
+        fixture.transactionTemplate.executeWithoutResult(status -> {
+            Assertions.assertThat(fixture.accountRepository.findByIdForUpdate(memberId).orElseThrow()
+                    .hasSameSnapshotAs(restored)).isTrue();
+            fixture.jdbcClient.sql("""
+                    UPDATE point.point_operations SET target_reservation_id = :otherId WHERE operation_key = :key
+                    """).param("otherId", otherId).param("key", operation.operationKey()).update();
+            Assertions.assertThatThrownBy(() -> fixture.accountRepository.findByIdForUpdate(memberId))
+                    .isInstanceOf(IllegalStateException.class);
+            status.setRollbackOnly();
+        });
+        Assertions.assertThat(fixture.accountRepository.findById(memberId)).contains(restored);
+    }
+
+    @Test
+    @DisplayName("終端更新後に履歴挿入が失敗し呼出側が捕捉しても全変更をロールバックする")
+    void rollsBackReleaseWhenCallerCatchesLedgerInsertFailure() {
+        // Given
+        PointPersistenceFixture fixture = new PointPersistenceFixture();
+        UUID memberId = UUID.randomUUID();
+        PointMutationRecord earned = record(PointAccount.empty(memberId).earn(100, NOW),
+                PointOperationKind.ORDER_SHIPPED, NOW);
+        commit(fixture, earned);
+        UUID reservationId = newReservationId();
+        PointMutationRecord reserved = reservationRecord(earned.mutation().account().reserve(reservationId,
+                "fixture-" + reservationId, UUID.randomUUID(), UUID.randomUUID(), 80, true, NOW));
+        commit(fixture, reserved);
+        PointAccount held = reserved.mutation().account();
+        PointMutation release = held.releaseCompensation(reservationId, NOW);
+        PointMutationRecord operation = releaseRecord(release, reservationId, PointReleaseMode.CHECKOUT_COMPENSATION, null, NOW);
+        PointMutationRecord duplicateHistory = new PointMutationRecord(release, operation.operationKey(), operation.kind(),
+                operation.businessKey(), operation.orderId(), operation.orderSequence(), operation.inputHash(),
+                operation.resultRef(), operation.actorRef(), operation.reason(), operation.completedAt(),
+                earned.transactionIds(), operation.operationOccurredAt(), reservationId, operation.releaseMode(), null);
+
+        // When・Then
+        Assertions.assertThatThrownBy(() -> fixture.transactionTemplate.executeWithoutResult(status -> {
+            Assertions.assertThatThrownBy(() -> fixture.mutationRepository.save(duplicateHistory))
+                    .isInstanceOf(DataAccessException.class).hasRootCauseInstanceOf(SQLException.class);
+        })).isInstanceOf(UnexpectedRollbackException.class);
+        Assertions.assertThat(fixture.accountRepository.findById(memberId)).contains(held);
+        fixture.transactionTemplate.executeWithoutResult(status ->
+                Assertions.assertThat(fixture.accountRepository.findByIdForUpdate(memberId)).contains(held));
+        Assertions.assertThat(operationCount(fixture, memberId)).isEqualTo(2);
+        Assertions.assertThat(historyCount(fixture, memberId)).isEqualTo(2);
+        Assertions.assertThat(fixture.jdbcClient.sql("""
+                SELECT COUNT(*) FROM point.point_reservation_principal_changes WHERE reservation_id = :reservationId
+                """).param("reservationId", reservationId).query(Long.class).single()).isEqualTo(1);
+        commit(fixture, operation);
+        Assertions.assertThat(fixture.accountRepository.findById(memberId)).contains(release.account());
+    }
+
+    private static PointMutationRecord releaseRecord(PointMutation mutation, UUID reservationId,
+            PointReleaseMode mode, UUID orderId, Instant occurredAt) {
+        return new PointMutationRecord(mutation, "fixture-" + UUID.randomUUID(), PointOperationKind.RELEASE,
+                null, null, null, "a".repeat(64), reservationId.toString(), "fixture", "fixture", occurredAt,
+                mutation.ledger().stream().map(entry -> newReservationId()).toList(), occurredAt, reservationId, mode, orderId);
     }
 
     private static PointAccount seedBindingAccount(PointPersistenceFixture fixture, UUID memberId) {

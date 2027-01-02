@@ -6,4 +6,8 @@ import java.util.UUID;
 
 public interface CartRepository {
     Optional<Cart> findById(UUID cartId);
+
+    Optional<Cart> findByIdForUpdate(UUID cartId);
+
+    Cart save(Cart cart);
 }

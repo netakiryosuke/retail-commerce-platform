@@ -1,6 +1,7 @@
 package com.netakiryosuke.point.domain.entity;
 
 import com.netakiryosuke.point.domain.valueobject.PointOperationKind;
+import com.netakiryosuke.point.domain.valueobject.PointReleaseMode;
 import jakarta.validation.ConstraintViolationException;
 import java.time.Instant;
 import java.util.List;
@@ -108,6 +109,33 @@ class PointMutationRecordTest {
                 reservation.checkoutId(), reservation.amount(), NOW);
         Assertions.assertThatThrownBy(() -> bindingRecord(repeated, orderId, 1L, NOW, reservation.id()))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("解除の操作根拠が対象予約・取消理由・注文IDと一致する場合だけ保存できる")
+    void validatesReleaseEvidence() {
+        // Given
+        PointAccount earned = PointAccount.empty(UUID.randomUUID()).earn(100, NOW).account();
+        PointAccount held = earned.reserve(TRANSACTION_ID, "fixture-reservation", UUID.randomUUID(),
+                UUID.randomUUID(), 10, true, NOW).account();
+        UUID orderId = UUID.randomUUID();
+        PointMutation release = held.releaseOrder(TRANSACTION_ID, orderId, NOW);
+
+        // When・Then
+        Assertions.assertThat(releaseRecord(release, PointReleaseMode.ORDER_CANCELLED, orderId).targetOrderId())
+                .isEqualTo(orderId);
+        Assertions.assertThatThrownBy(() -> releaseRecord(release, PointReleaseMode.ORDER_CANCELLED, UUID.randomUUID()))
+                .isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> releaseRecord(release, PointReleaseMode.CHECKOUT_COMPENSATION, null))
+                .isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> releaseRecord(release, PointReleaseMode.ORDER_CANCELLED, null))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    private static PointMutationRecord releaseRecord(PointMutation mutation, PointReleaseMode mode, UUID orderId) {
+        return new PointMutationRecord(mutation, "fixture-operation", PointOperationKind.RELEASE, null,
+                null, null, "a".repeat(64), "fixture-result", "fixture-actor", "fixture-reason",
+                NOW, List.of(TRANSACTION_ID), NOW, TRANSACTION_ID, mode, orderId);
     }
 
     private static PointMutationRecord bindingRecord(PointMutation mutation, UUID orderId, long sequence,

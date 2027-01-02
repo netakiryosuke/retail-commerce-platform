@@ -53,7 +53,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -527,7 +526,7 @@ class JdbcAuthorizationRepositoryIntegrationTest {
             });
             Assertions.assertThatThrownBy(() -> transactions.executeWithoutResult(transaction ->
                     saveAcceptance(accept(fixture, NOW), invalidOperation)))
-                    .isInstanceOf(DataAccessException.class);
+                    .isInstanceOf(IllegalStateException.class).hasMessage("PSP write state conflict");
             Assertions.assertThat(verificationUsedAt(fixture)).isNull();
             Assertions.assertThat(authorizationRepository.findByMerchantIdAndId(fixture.merchantId(), fixture.authorizationId())).isEmpty();
         } finally {
@@ -543,6 +542,42 @@ class JdbcAuthorizationRepositoryIntegrationTest {
                 jdbcTemplate.update("DELETE FROM mock_psp.payment_customers WHERE id = :paymentCustomerId",
                         Map.of("paymentCustomerId", fixture.paymentCustomer().id().value()));
             });
+        }
+    }
+
+    @Test
+    @DisplayName("capture操作キーINSERT競合では子取引と与信更新も同じTXでロールバックする")
+    void rollsBackCaptureWhenOperationInsertFails() {
+        // Given
+        Fixture fixture = transactions.execute(transaction -> seed());
+        CaptureId captureId = new CaptureId(newUuidV7());
+        PspOperation captureOperation = operation(fixture, PspOperationType.CAPTURE, captureId.value(), NOW);
+        // When・Then
+        try {
+            Authorization original = transactions.execute(transaction -> {
+                Authorization authorization = insertAuthorized(fixture);
+                jdbcTemplate.update("""
+                        INSERT INTO mock_psp.psp_operations (merchant_id, operation, key_hash, input_hash, result_ref, created_at)
+                        VALUES (:merchantId, 'CAPTURE', :keyHash, :inputHash, :resultReference, :createdAt)
+                        """, Map.of("merchantId", fixture.merchantId(), "keyHash", captureOperation.keyHash().value(),
+                        "inputHash", captureOperation.inputHash().value(), "resultReference", UUID.randomUUID().toString(),
+                        "createdAt", OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC)));
+                return authorization;
+            });
+            Throwable conflict = Assertions.catchThrowable(() -> transactions.executeWithoutResult(transaction -> {
+                Authorization locked = authorizationRepository.findForUpdateByMerchantIdAndId(fixture.merchantId(),
+                        fixture.authorizationId()).orElseThrow();
+                Authorization updated = locked.beginCapture(captureId, AMOUNT, succeededAt(NOW), NOW);
+                authorizationRepository.save(updated);
+                operationRepository.save(captureOperation);
+            }));
+            Assertions.assertThat(conflict).isInstanceOf(IllegalStateException.class).hasMessage("PSP write state conflict");
+            Assertions.assertThat(authorizationRepository.findByMerchantIdAndId(fixture.merchantId(),
+                    fixture.authorizationId())).contains(original);
+            Assertions.assertThat(authorizationRepository.findByMerchantIdAndCaptureId(fixture.merchantId(), captureId))
+                    .isEmpty();
+        } finally {
+            removeFixture(fixture);
         }
     }
 

@@ -113,6 +113,7 @@ public class JdbcPspOperationRepository implements PspOperationRepository {
                             AND CAST(void_row.authorization_id AS TEXT) = :resultReference)
                         OR (:operation = 'CAPTURE'
                             AND CAST(capture_row.id AS TEXT) = :resultReference))
+                ON CONFLICT DO NOTHING
                 """)
                 .param("merchantId", operation.merchantId())
                 .param("operation", operation.operation().name())

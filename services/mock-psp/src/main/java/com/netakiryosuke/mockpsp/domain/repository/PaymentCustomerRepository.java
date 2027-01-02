@@ -12,4 +12,6 @@ public interface PaymentCustomerRepository {
             MerchantCustomerReference merchantCustomerReference);
 
     Optional<PaymentCustomer> findForUpdateByMerchantIdAndId(String merchantId, PaymentCustomerId paymentCustomerId);
+
+    PaymentCustomer save(PaymentCustomer customer);
 }

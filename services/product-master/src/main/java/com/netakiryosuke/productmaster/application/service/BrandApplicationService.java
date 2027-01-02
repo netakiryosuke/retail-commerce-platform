@@ -7,21 +7,24 @@ import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-class BrandApplicationService {
+public class BrandApplicationService {
     private final BrandRepository brandRepository;
 
-    BrandApplicationService(BrandRepository brandRepository) {
+    public BrandApplicationService(BrandRepository brandRepository) {
         this.brandRepository = brandRepository;
     }
 
+    @PreAuthorize("@staffProductMethodAuthorization.canReadBrand()")
     @Transactional(readOnly = true)
     public Page<Brand> search(String brandCode, String brandName, MasterStatus status, Pageable pageable) {
         return brandRepository.findByCodeAndNameContainingAndStatus(brandCode, brandName, status, pageable);
     }
 
+    @PreAuthorize("@staffProductMethodAuthorization.canReadBrand()")
     @Transactional(readOnly = true)
     public Brand lookup(UUID brandId) {
         return brandRepository.findById(brandId)

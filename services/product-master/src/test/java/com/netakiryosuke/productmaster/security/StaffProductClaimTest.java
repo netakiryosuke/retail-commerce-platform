@@ -8,7 +8,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.oauth2.jwt.Jwt;
 
-class StaffCostClaimTest {
+class StaffProductClaimTest {
     private static final URI ISSUER = URI.create("https://idp.example.invalid/realms/staff");
 
     @Test
@@ -19,10 +19,10 @@ class StaffCostClaimTest {
         Jwt writer = token(Map.of("resource_access", productRoles(List.of("product.cost.write"))));
 
         // When・Then
-        Assertions.assertThat(StaffCostClaim.READ.matches(reader, ISSUER)).isTrue();
-        Assertions.assertThat(StaffCostClaim.WRITE.matches(reader, ISSUER)).isFalse();
-        Assertions.assertThat(StaffCostClaim.WRITE.matches(writer, ISSUER)).isTrue();
-        Assertions.assertThat(StaffCostClaim.READ.matches(writer, ISSUER)).isFalse();
+        Assertions.assertThat(StaffProductClaim.COST_READ.matches(reader, ISSUER)).isTrue();
+        Assertions.assertThat(StaffProductClaim.COST_WRITE.matches(reader, ISSUER)).isFalse();
+        Assertions.assertThat(StaffProductClaim.COST_WRITE.matches(writer, ISSUER)).isTrue();
+        Assertions.assertThat(StaffProductClaim.COST_READ.matches(writer, ISSUER)).isFalse();
     }
 
     @Test
@@ -42,7 +42,7 @@ class StaffCostClaimTest {
 
         // When・Then
         for (Map<String, Object> claims : invalidClaims) {
-            Assertions.assertThat(StaffCostClaim.READ.matches(token(claims), ISSUER)).isFalse();
+            Assertions.assertThat(StaffProductClaim.COST_READ.matches(token(claims), ISSUER)).isFalse();
         }
     }
 
@@ -58,7 +58,7 @@ class StaffCostClaimTest {
         // When・Then
         for (Object resources : invalidResources) {
             Jwt token = token(Map.of("resource_access", resources, "scope", "product.cost.read"));
-            Assertions.assertThat(StaffCostClaim.READ.matches(token, ISSUER)).isFalse();
+            Assertions.assertThat(StaffProductClaim.COST_READ.matches(token, ISSUER)).isFalse();
         }
     }
 

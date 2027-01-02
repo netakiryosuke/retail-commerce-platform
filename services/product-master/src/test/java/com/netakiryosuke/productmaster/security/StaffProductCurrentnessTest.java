@@ -22,17 +22,17 @@ import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import tools.jackson.databind.json.JsonMapper;
 
-class StaffCostCurrentnessTest {
+class StaffProductCurrentnessTest {
     private static final URI ISSUER = URI.create("https://staff-fixture.invalid/realms/staff");
     private RSAKey key;
-    private StaffCostCurrentness currentness;
+    private StaffProductCurrentness currentness;
 
     @BeforeEach
     void setUp() throws Exception {
         key = new RSAKeyGenerator(2048).keyID("fixture-key").generate();
         NimbusJwtDecoder nimbus = NimbusJwtDecoder.withPublicKey(key.toRSAPublicKey())
                 .signatureAlgorithm(SignatureAlgorithm.RS256).build();
-        currentness = new StaffCostCurrentness(new StaffCostJwtDecoder(nimbus, ISSUER, Clock.systemUTC()), ISSUER);
+        currentness = new StaffProductCurrentness(new StaffProductJwtDecoder(nimbus, ISSUER, Clock.systemUTC()), ISSUER);
     }
 
     @Test
@@ -43,7 +43,7 @@ class StaffCostCurrentnessTest {
         AtomicInteger calls = new AtomicInteger();
 
         // When
-        boolean matched = currentness.matches(token, StaffCostClaim.READ, submitted -> {
+        boolean matched = currentness.matches(token, StaffProductClaim.COST_READ, submitted -> {
             Assertions.assertThat(submitted).isEqualTo(token);
             calls.incrementAndGet();
             return response(Map.of());
@@ -62,15 +62,15 @@ class StaffCostCurrentnessTest {
         AtomicInteger calls = new AtomicInteger();
 
         // When
-        boolean initial = currentness.matches(token, StaffCostClaim.READ, submitted -> {
+        boolean initial = currentness.matches(token, StaffProductClaim.COST_READ, submitted -> {
             calls.incrementAndGet();
             return response(Map.of());
         });
-        boolean revoked = currentness.matches(token, StaffCostClaim.READ, submitted -> {
+        boolean revoked = currentness.matches(token, StaffProductClaim.COST_READ, submitted -> {
             calls.incrementAndGet();
             return response(Map.of("resource_access", resources(List.of("product.cost.write"))));
         });
-        boolean loggedOut = currentness.matches(token, StaffCostClaim.READ, submitted -> {
+        boolean loggedOut = currentness.matches(token, StaffProductClaim.COST_READ, submitted -> {
             calls.incrementAndGet();
             return Map.of("active", false);
         });
@@ -99,18 +99,18 @@ class StaffCostCurrentnessTest {
         // When
         // Then
         for (Map<String, Object> overrides : invalid) {
-            Assertions.assertThat(currentness.matches(token(key, overrides), StaffCostClaim.READ, submitted -> {
+            Assertions.assertThat(currentness.matches(token(key, overrides), StaffProductClaim.COST_READ, submitted -> {
                 calls.incrementAndGet();
                 return response(Map.of());
             })).isFalse();
         }
         for (String missing : List.of("acr", "amr", "auth_time")) {
-            Assertions.assertThat(currentness.matches(token(key, Map.of(), missing), StaffCostClaim.READ, submitted -> {
+            Assertions.assertThat(currentness.matches(token(key, Map.of(), missing), StaffProductClaim.COST_READ, submitted -> {
                 calls.incrementAndGet();
                 return response(Map.of());
             })).isFalse();
         }
-        Assertions.assertThat(currentness.matches(token(other, Map.of()), StaffCostClaim.READ, submitted -> {
+        Assertions.assertThat(currentness.matches(token(other, Map.of()), StaffProductClaim.COST_READ, submitted -> {
             calls.incrementAndGet();
             return response(Map.of());
         })).isFalse();
@@ -132,14 +132,14 @@ class StaffCostCurrentnessTest {
         // When
         // Then
         for (Map<String, Object> overrides : invalid) {
-            Assertions.assertThat(currentness.matches(token, StaffCostClaim.READ, submitted -> response(overrides))).isFalse();
+            Assertions.assertThat(currentness.matches(token, StaffProductClaim.COST_READ, submitted -> response(overrides))).isFalse();
         }
         for (String missing : List.of("active", "sub", "azp", "aud", "resource_access")) {
             Map<String, Object> claims = response(Map.of());
             claims.remove(missing);
-            Assertions.assertThat(currentness.matches(token, StaffCostClaim.READ, submitted -> claims)).isFalse();
+            Assertions.assertThat(currentness.matches(token, StaffProductClaim.COST_READ, submitted -> claims)).isFalse();
         }
-        Assertions.assertThat(currentness.matches(token, StaffCostClaim.READ, submitted -> response(Map.of("aud", "product-api")))).isTrue();
+        Assertions.assertThat(currentness.matches(token, StaffProductClaim.COST_READ, submitted -> response(Map.of("aud", "product-api")))).isTrue();
     }
 
     @Test
@@ -152,9 +152,9 @@ class StaffCostCurrentnessTest {
 
         // When
         // Then
-        Assertions.assertThat(currentness.matches(read, StaffCostClaim.WRITE, submitted -> currentWrite)).isFalse();
-        Assertions.assertThat(currentness.matches(write, StaffCostClaim.WRITE, submitted -> currentWrite)).isTrue();
-        Assertions.assertThat(currentness.matches(write, StaffCostClaim.WRITE, submitted -> response(Map.of()))).isFalse();
+        Assertions.assertThat(currentness.matches(read, StaffProductClaim.COST_WRITE, submitted -> currentWrite)).isFalse();
+        Assertions.assertThat(currentness.matches(write, StaffProductClaim.COST_WRITE, submitted -> currentWrite)).isTrue();
+        Assertions.assertThat(currentness.matches(write, StaffProductClaim.COST_WRITE, submitted -> response(Map.of()))).isFalse();
     }
 
     @Test
@@ -165,10 +165,10 @@ class StaffCostCurrentnessTest {
 
         // When
         // Then
-        Assertions.assertThat(currentness.matches(token, StaffCostClaim.READ, submitted -> {
+        Assertions.assertThat(currentness.matches(token, StaffProductClaim.COST_READ, submitted -> {
             throw new IllegalStateException("synthetic unavailable");
         })).isFalse();
-        Assertions.assertThat(currentness.matches(token, StaffCostClaim.READ, submitted -> null)).isFalse();
+        Assertions.assertThat(currentness.matches(token, StaffProductClaim.COST_READ, submitted -> null)).isFalse();
     }
 
     private Map<String, Object> resources(List<?> roles) {

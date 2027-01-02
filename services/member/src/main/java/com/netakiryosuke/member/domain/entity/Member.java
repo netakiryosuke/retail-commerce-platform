@@ -21,6 +21,34 @@ public sealed interface Member {
         return new Full(id(), code(), version() + 1, registrationConsent(), profile);
     }
 
+    public default Member revise(Member replacement, long expectedVersion) {
+        if (replacement == null) {
+            throw new IllegalArgumentException("変更候補が必要です");
+        }
+        if (version() != expectedVersion || replacement.version() != expectedVersion) {
+            throw new IllegalStateException("現在の会員版と変更候補の版が一致しません");
+        }
+        if (!id().equals(replacement.id()) || !code().equals(replacement.code())
+                || getClass() != replacement.getClass()) {
+            throw new IllegalArgumentException("会員の識別子と状態は変更できません");
+        }
+        Consent currentConsent = registrationConsent();
+        Consent replacementConsent = replacement.registrationConsent();
+        if (!currentConsent.termsVersion().equals(replacementConsent.termsVersion())
+                || !currentConsent.acceptedAt().equals(replacementConsent.acceptedAt())) {
+            throw new IllegalArgumentException("初回規約同意は変更できません");
+        }
+        Consent revisedConsent = new Consent(currentConsent.termsVersion(), currentConsent.acceptedAt(),
+                replacementConsent.newsletter(), replacementConsent.directMail());
+        if (this instanceof Full current && replacement instanceof Full revised) {
+            if (!current.profile().birthDate().equals(revised.profile().birthDate())) {
+                throw new IllegalArgumentException("生年月日は変更できません");
+            }
+            return new Full(id(), code(), Math.incrementExact(version()), revisedConsent, revised.profile());
+        }
+        return new Provisional(id(), code(), Math.incrementExact(version()), revisedConsent);
+    }
+
     record Provisional(
         @NotNull
         UUID id,

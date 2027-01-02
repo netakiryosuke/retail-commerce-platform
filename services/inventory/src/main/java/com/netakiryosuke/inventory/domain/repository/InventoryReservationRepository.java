@@ -10,6 +10,10 @@ import java.util.Optional;
 public interface InventoryReservationRepository {
     Optional<InventoryReservation> findById(ReservationId reservationId);
 
+    Optional<InventoryReservation> findByIdForUpdate(ReservationId reservationId);
+
+    InventoryReservation save(InventoryReservation reservation);
+
     Optional<InventoryReservation> findByCheckoutId(CheckoutId checkoutId);
 
     List<InventoryReservation> findBySkuIds(List<SkuId> skuIds);

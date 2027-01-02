@@ -11,19 +11,27 @@ import com.netakiryosuke.inventory.domain.valueobject.ReservationId;
 import com.netakiryosuke.inventory.domain.valueobject.SkuId;
 import com.netakiryosuke.inventory.infrastructure.dao.InventoryReservationDao;
 import com.netakiryosuke.inventory.infrastructure.dto.InventoryReservationRow;
+import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import javax.sql.DataSource;
 import org.springframework.stereotype.Repository;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Repository
 public class JdbcInventoryReservationRepository implements InventoryReservationRepository {
     private final InventoryReservationDao dao;
+    private final DataSource dataSource;
 
-    public JdbcInventoryReservationRepository(InventoryReservationDao dao) {
+    public JdbcInventoryReservationRepository(InventoryReservationDao dao, DataSource dataSource) {
         this.dao = dao;
+        this.dataSource = dataSource;
     }
 
     @Override
@@ -48,6 +56,71 @@ public class JdbcInventoryReservationRepository implements InventoryReservationR
                 .map(this::restore)
                 .map(Optional::orElseThrow)
                 .toList();
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<InventoryReservation> findByIdForUpdate(ReservationId reservationId) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                || TransactionSynchronizationManager.isCurrentTransactionReadOnly()
+                || !TransactionSynchronizationManager.hasResource(dataSource)) {
+            throw new IllegalStateException("Inventory reservation requires an inventory write transaction");
+        }
+        if (dao.lockById(reservationId.value()).isEmpty()) {
+            return Optional.empty();
+        }
+        return findById(reservationId);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public InventoryReservation save(InventoryReservation reservation) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                || TransactionSynchronizationManager.isCurrentTransactionReadOnly()
+                || !TransactionSynchronizationManager.hasResource(dataSource)) {
+            throw new IllegalStateException("Inventory reservation requires an inventory write transaction");
+        }
+        InventoryReservationState state = reservation.evaluatedState();
+        InventoryReservationRow row = new InventoryReservationRow(
+                reservation.id().value(), reservation.checkoutId().value(),
+                reservation.orderId() == null ? null : reservation.orderId().value(),
+                state.name(), reservation.createdAt().atOffset(ZoneOffset.UTC),
+                reservation.expiresAt().atOffset(ZoneOffset.UTC), reservation.version(),
+                reservation.releaseReason() == null ? null : reservation.releaseReason().name(), null, null);
+        if (reservation.version() == 0) {
+            if (state != InventoryReservationState.HELD
+                    || !reservation.createdAt().equals(reservation.evaluatedAt())
+                    || !reservation.createdAt().plusSeconds(900).equals(reservation.expiresAt())) {
+                throw new IllegalArgumentException("Invalid initial inventory reservation");
+            }
+            requireOneRow(dao.insert(row));
+            for (InventoryReservationLine line : reservation.lines()) {
+                requireOneRow(dao.insertLine(reservation.id().value(), line.skuId().value(), line.quantity()));
+            }
+            return reservation;
+        }
+        InventoryReservation previous = findByIdForUpdate(reservation.id())
+                .orElseThrow(() -> new OptimisticLockingFailureException("Inventory reservation is absent"));
+        if (previous.version() != reservation.version() - 1) {
+            throw new OptimisticLockingFailureException("Inventory reservation version conflict");
+        }
+        InventoryReservation evaluated = previous.evaluate(reservation.evaluatedAt());
+        InventoryReservation expected = switch (state) {
+            case HELD -> evaluated.extend();
+            case COMMITTED -> evaluated.commit(reservation.orderId());
+            default -> throw new IllegalArgumentException("Unsupported inventory reservation persistence change");
+        };
+        if (!expected.equals(reservation)) {
+            throw new IllegalArgumentException("Invalid inventory reservation persistence change");
+        }
+        requireOneRow(dao.update(row, previous.version()));
+        return reservation;
+    }
+
+    private static void requireOneRow(int rows) {
+        if (rows != 1) {
+            throw new OptimisticLockingFailureException("Unexpected inventory reservation row count");
+        }
     }
 
     private Optional<InventoryReservation> restore(List<InventoryReservationRow> rows) {

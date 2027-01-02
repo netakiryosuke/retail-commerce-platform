@@ -9,6 +9,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import javax.sql.DataSource;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -18,7 +19,7 @@ class JdbcInventoryRepositoryTest {
     private static final Instant UPDATED_AT = Instant.parse("2027-01-01T00:00:00.123456Z");
     private final SkuId skuId = new SkuId(UUID.randomUUID());
     private final InventoryDao dao = Mockito.mock(InventoryDao.class);
-    private final JdbcInventoryRepository repository = new JdbcInventoryRepository(dao);
+    private final JdbcInventoryRepository repository = new JdbcInventoryRepository(dao, Mockito.mock(DataSource.class));
 
     @Test
     @DisplayName("SKU IDで保存済み残高だけを未評価Entityに復元する")

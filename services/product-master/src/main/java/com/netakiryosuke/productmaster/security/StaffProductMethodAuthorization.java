@@ -19,6 +19,30 @@ public class StaffProductMethodAuthorization {
     }
 
     public boolean canReadBrand() {
+        return canAccess(StaffProductClaim.BRAND_READ);
+    }
+
+    public boolean canWriteBrand() {
+        return canAccess(StaffProductClaim.BRAND_WRITE);
+    }
+
+    public boolean canWriteProduct() {
+        return canAccess(StaffProductClaim.PRODUCT_WRITE);
+    }
+
+    public boolean canWriteCategory() {
+        return canAccess(StaffProductClaim.CATEGORY_WRITE);
+    }
+
+    public boolean canWriteTaxRate() {
+        return canAccess(StaffProductClaim.TAX_RATE_WRITE);
+    }
+
+    public boolean canWriteCost() {
+        return canAccess(StaffProductClaim.COST_WRITE);
+    }
+
+    private boolean canAccess(StaffProductClaim role) {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (!(authentication instanceof JwtAuthenticationToken token) || !token.isAuthenticated()) {
             return false;
@@ -26,6 +50,6 @@ public class StaffProductMethodAuthorization {
         StaffProductCurrentness checker = currentness.getIfUnique();
         StaffTokenIntrospection introspector = introspection.getIfUnique();
         return checker != null && introspector != null
-                && checker.matches(token.getToken().getTokenValue(), StaffProductClaim.BRAND_READ, introspector::introspect);
+                && checker.matches(token.getToken().getTokenValue(), role, introspector::introspect);
     }
 }

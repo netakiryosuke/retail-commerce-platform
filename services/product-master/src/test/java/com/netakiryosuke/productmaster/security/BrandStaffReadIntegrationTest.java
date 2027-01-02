@@ -132,6 +132,26 @@ class BrandStaffReadIntegrationTest {
     }
 
     @Test
+    @DisplayName("変更roleを持つ職員にも未実装の変更HTTPを公開せずブランド閲覧roleも代用しない")
+    void rejectsWriteOnlyTokensAtHttpBoundary() throws Exception {
+        // Given
+        String write = token(Map.of("resource_access", resources("product.brand.write")));
+
+        // When
+        HttpResponse<String> read = get("/brands", write);
+        HttpResponse<String> create = send("/brands", write, "POST");
+        HttpResponse<String> update = send("/brands/" + BRAND_ID, write, "PATCH");
+        HttpResponse<String> retire = send("/brands/" + BRAND_ID, write, "DELETE");
+
+        // Then
+        assertProblem(read, 403);
+        for (HttpResponse<String> denied : List.of(create, update, retire)) {
+            assertProblem(denied, 401);
+        }
+        Mockito.verifyNoInteractions(repository, transactionManager);
+    }
+
+    @Test
     @DisplayName("検索条件の形式・範囲とDB障害は区別し、検索CcはそのままRepositoryに渡す")
     void validatesSearchAndErrors() throws Exception {
         // Given

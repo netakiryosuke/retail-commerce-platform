@@ -171,6 +171,48 @@ class StaffProductCurrentnessTest {
         Assertions.assertThat(currentness.matches(token, StaffProductClaim.COST_READ, submitted -> null)).isFalse();
     }
 
+    @Test
+    @DisplayName("商品変更操作は署名済みroleと現行roleが一致しMFA済みの場合だけ認可する")
+    void matchesEachWritePermission() throws Exception {
+        // Given
+        Map<StaffProductClaim, String> writes = Map.of(
+                StaffProductClaim.BRAND_WRITE, "product.brand.write",
+                StaffProductClaim.PRODUCT_WRITE, "product.write",
+                StaffProductClaim.CATEGORY_WRITE, "product.category.write",
+                StaffProductClaim.TAX_RATE_WRITE, "tax.rate.write",
+                StaffProductClaim.COST_WRITE, "product.cost.write");
+
+        // When
+        // Then
+        for (Map.Entry<StaffProductClaim, String> operation : writes.entrySet()) {
+            StaffProductClaim role = operation.getKey();
+            String permission = operation.getValue();
+            Map<String, Object> roles = resources(List.of(permission));
+            String signed = token(key, Map.of("resource_access", roles));
+            Map<String, Object> current = response(Map.of("resource_access", roles));
+            AtomicInteger calls = new AtomicInteger();
+            Assertions.assertThat(currentness.matches(signed, role, submitted -> {
+                Assertions.assertThat(submitted).isEqualTo(signed);
+                calls.incrementAndGet();
+                return current;
+            })).isTrue();
+            for (StaffProductClaim other : StaffProductClaim.values()) {
+                if (other != role) {
+                    Assertions.assertThat(currentness.matches(signed, other, submitted -> current)).isFalse();
+                }
+            }
+            Assertions.assertThat(currentness.matches(signed, role, submitted -> {
+                calls.incrementAndGet();
+                return response(Map.of("scope", permission));
+            })).isFalse();
+            Assertions.assertThat(calls.get()).isEqualTo(2);
+            String scopeOnly = token(key, Map.of("scope", permission));
+            Assertions.assertThat(currentness.matches(scopeOnly, role, submitted -> current)).isFalse();
+            String withoutMfa = token(key, Map.of("resource_access", roles, "amr", List.of("pwd")));
+            Assertions.assertThat(currentness.matches(withoutMfa, role, submitted -> current)).isFalse();
+        }
+    }
+
     private Map<String, Object> resources(List<?> roles) {
         return Map.of("product-api", Map.of("roles", roles));
     }

@@ -8,6 +8,7 @@ import java.text.ParseException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -76,9 +77,7 @@ public final class StaffProductJwtDecoder implements JwtDecoder {
         if (claims.get("aud") instanceof String audience) {
             claims.put("aud", List.of(audience));
         }
-        return StaffProductClaim.COST_READ.matchesClaims(claims, issuer)
-                || StaffProductClaim.COST_WRITE.matchesClaims(claims, issuer)
-                || StaffProductClaim.BRAND_READ.matchesClaims(claims, issuer);
+        return Arrays.stream(StaffProductClaim.values()).anyMatch(role -> role.matchesClaims(claims, issuer));
     }
 
     private boolean validDates(Map<String, Object> claims) {

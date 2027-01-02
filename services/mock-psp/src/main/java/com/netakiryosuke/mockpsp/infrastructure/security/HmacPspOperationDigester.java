@@ -79,7 +79,7 @@ public final class HmacPspOperationDigester implements PspOperationDigester {
 
     @Override
     public OperationDigest captureInputHash(String merchantId, AuthorizationId authorizationId, Money captureAmount) {
-        return digest(encodeCaptureInput(merchantId, authorizationId, captureAmount));
+        return new OperationDigest(digest(encodeCaptureInput(merchantId, authorizationId, captureAmount)));
     }
 
     static byte[] encodeKey(String merchantId, PspOperationType operation, IdempotencyKey idempotencyKey) {

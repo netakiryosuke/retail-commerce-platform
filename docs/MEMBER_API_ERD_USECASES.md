@@ -302,6 +302,31 @@ erDiagram
 
 Member.Provisional/Full、MemberIdentityLink、Profile、Consentを生成・復元する全経路で、明示的なrecord canonical constructorのフィールド初期化後、キャッシュ済みDomainValidatorで検証（ネスト値に@Valid、必要な制約は@Validと@NotNullを併用）。Springへの依存なし。既存の相関・状態遷移の明示ロジックは残す。境界N-1/N/N+1、補助文字を含む同数文字、必須null/空白、gender未回答、規約版/認証識別子、直接生成/復元・DB既存行移行・ID/code/版/生年月日の不変条件を検査する。依存provider・Harnessの差分を事前確認し、未承認例外なし。
 
+### 5.2.2 会員冪等鍵の継続性証跡（#31承認済み方針のERD差分案・POレビュー対象）
+
+[#31の提案](https://github.com/netakiryosuke/retail-commerce-platform/issues/31#issuecomment-8304495633) と [PO合意](https://github.com/netakiryosuke/retail-commerce-platform/issues/31#issuecomment-8308115632) を具体化する。#473のACTOR/KEY/REQUESTは変更しない。既存 `idempotency_records.hash_key_version` とHMAC列はそのまま使い、記録が0件でも鍵を検証できるよう各会員DBに独立した証跡1行だけを追加する。
+
+```mermaid
+erDiagram
+  member_idempotency_key_assignments {
+    uuid assignment_id PK
+    varchar(32) hash_key_version
+    varchar(64) continuity_hmac
+  }
+```
+
+| 追加列 | 制約・意味 |
+|---|---|
+| assignment_id | DB ownerが初回に割り当てる不透明な一意ID（UUIDを推奨、新規PK既定に沿いUUIDv7）。会員IDやDB名とは別。 |
+| hash_key_version | NOT NULL、非空・最大32文字。既存冪等レコードと同じ専用鍵版（秘密値でなく固定の版識別子）。 |
+| continuity_hmac | NOT NULL、小文字16進64桁CHECK。会員冪等専用32byte鍵のHMAC-SHA-256。業務のACTOR/KEY/REQUESTと別用途、例：`member-idempotency-key-continuity/v1`、割当IDのcanonical UUID文字列・鍵版を既存の長さ付きUTF-8表現で束縛する（具体vectorは後続実装）。 |
+
+物理配置は会員DBのowner管理schema `key_continuity.member_idempotency_key_assignments` を推奨。業務schemaにCREATE権限を持つ現runtimeとはschema/table所有者を分け、固定のschema修飾名でSELECTだけを許可。INSERT/UPDATE/DELETE/TRUNCATE/DDL・所有者へのSET ROLEは不可。現runtimeのDBレベルCREATE権限も有効化前に分離し、証跡schema欠損時のruntimeによる再作成を拒否する（既存業務schemaの必要権限は維持）。FK・履歴・監査列・別の管理行は不要。1DB/1鍵割当/1行、起動照合では0件・複数件とも拒否する（割当PKだけでは複数行を禁止できないことを明示）。通常のアプリmigration/起動は証跡を作成・上書きしない。
+
+独立したデプロイ側の期待割当ID・版とDBの1行を比較し、実際にACTOR/KEY/REQUESTを計算する鍵でHMACを再計算して照合する。欠損/別鍵/別割当/異版/不明な既存鍵・復元では対象更新を許可しない。既存成功レコードがあるDBへの導入は元鍵・版・DBの独立確認が必要。保証期間中の保存版と現鍵版が不一致なら変更を許可しない。7日保証中に別鍵を作成しない。バックアップの完全cloneは3列とも一致し得るため証跡だけで復元先や時点を証明できない。restore/clone後はownerによる明示的な対応確認まで変更を保留し、独立した期待割当を確認する。新たな外部世代台帳や自動復活機構は設けない。
+
+**今回のPO確認は上図の3列・単一行・owner管理の物理差分のみ。** 鍵版/保管方式の詳細、運用者による初回・復元手順、DDL/ACL、Bean/起動設定、独立した復元検証は後続。Demoの秘密供給は[#74のPO判断](https://github.com/netakiryosuke/retail-commerce-platform/issues/74#issuecomment-8308342686)どおりインフラ整理時に再考する。退会用、BFF用等の鍵への展開、HTTP/UC/既存DB制約変更、実環境操作は本差分の対象外。
+
 ### 5.3 認証BFF DB（現行001〜004を各専用DBに適用）
 
 ```mermaid

@@ -282,6 +282,31 @@ INPUT 000000107073702d6f7065726174696f6e2f763100000005494e5055540000001066697874
 
 与信の具体的な有効期間（初期7日候補）、UC19発行鍵/確認token具体方式、新規採番/依存、PSP鍵回転・移行/DDLは本承認の対象外。まず新規ID不要のUC11を実装・検証し、他操作は既存承認と依存に従う。
 
+### 4.3 PSP操作鍵の継続性証跡（#74承認済み方針のERD差分案・POレビュー対象）
+
+[#74の提案](https://github.com/netakiryosuke/retail-commerce-platform/issues/74#issuecomment-8293422456) と [PO合意](https://github.com/netakiryosuke/retail-commerce-platform/issues/74#issuecomment-8308342686) を具体化する。現行 `psp_operations` のkey_hash/input_hash等はそのまま。操作記録が0件でも別鍵を検出できるよう各模擬PSP DBに独立した証跡1行だけを追加する。
+
+```mermaid
+erDiagram
+  psp_operation_key_assignments {
+    uuid assignment_id PK
+    varchar(32) key_version
+    varchar(64) continuity_hmac
+  }
+```
+
+| 追加列 | 制約・意味 |
+|---|---|
+| assignment_id | DB ownerが初回に割り当てる不透明な一意ID（UUIDを推奨、新規PK既定に沿いUUIDv7）。merchant_idやDB名とは別。 |
+| key_version | NOT NULL、非空・最大32文字を提案。操作専用鍵の固定版識別子。format v1・確認tokenの鍵版とは別。秘密管理の識別子そのものを長さ制限で切捨てない。 |
+| continuity_hmac | NOT NULL、小文字16進64桁CHECK。操作専用32byte鍵のHMAC-SHA-256。#476候補の `psp-operation-key-continuity/v1`、割当IDのcanonical UUID文字列・鍵版の長さ付きUTF-8符号化を使用。既存KEY/INPUT digestとは別用途。 |
+
+物理配置はPSP DBのowner管理schema `key_continuity.psp_operation_key_assignments` を推奨。現runtimeが業務schemaを作成できるため、証跡のschema/table ownerを分離し、固定のschema修飾名でSELECTだけを許可する。INSERT/UPDATE/DELETE/TRUNCATE/DDL・所有者へのSET ROLE不可。現runtimeのDBレベルCREATE権限も有効化前に分離し、証跡schema欠損時のruntimeによる再作成を拒否する（既存業務schemaの必要権限は維持）。FK・履歴・監査列・別の管理行は不要。1DB/1鍵割当/1行、起動照合では0件・複数件とも拒否する（割当PKだけでは複数行を禁止できない）。通常のアプリmigration/起動は証跡を作成・上書きしない。
+
+デプロイ側の独立した期待割当ID・版とDBの1行を比較し、#476候補の照合関数に実際のKEY/INPUT計算鍵を使用する。変更操作は既決のdefault無効、明示有効時に欠損/別鍵/別割当/異版/確認不能なら起動拒否。既存読取は維持。既存操作があるDBへ証跡を導入する場合、元鍵・版・DBの独立確認なしに新鍵で証跡を作成しない。完全clone/restoreでは証跡もコピーされるため単独で復元先や復元時点を判定できない。ownerの対応確認と独立した期待割当の照合まで変更を保留する。新たな外部世代台帳や自動復活機構は設けない。
+
+**今回のPO確認は上図の3列・単一行・owner管理の物理差分のみ。** `psp_operations` の鍵版・期限追加、回転/削除/複数世代移行、UC19確認token、会員鍵との共有は対象外。実装DDL/ACL・起動設定/検証・初回/復元手順は後続。Demoの秘密供給はPO判断どおりインフラ設計時に再考する。実環境・実秘密の操作は行わない。
+
 ## 5. 手段別API
 
 [API一覧](api/psp/README.md) を参照。Private mock-psp、EC backend M2Mのみ。#284 の [M2M 共通認証契約](ARCHITECTURE.md#m2m-共通認証契約284) と [PSP 商店境界](PSP_M2M_SECURITY_PROPOSAL.md) に従い、`m2m` Realm の `ec-psp`、単一 audience `psp-api`、署名済み azp/sub の登録組、完全一致操作 scope を検証する。認証済み主体からサーバー側設定で単一merchantを固定し、リクエストから選択させない。最大5分の短命 access token と緊急 allowlist 失効を用い、毎要求の introspection は行わない。支払手段、authorize、void、capture、refund、read等の権限を分離。EC BFFや顧客ブラウザから直接接続なし。状態変更はIdempotency-Key、JSON、成功201/Location（作成）、GET200、論理無効化204。正常な決済拒否は取引記録として作成し業務状態で返す（HTTP認証・不正入力とは区別）。一時PENDINGも作成されたリソースとIDを返す。構文400、認証401、権限403、対象404（未観測/秘匿）、業務競合409、入力422、依存障害503。同じキーで初回の確定結果/同じLocation、GETで現在状態。

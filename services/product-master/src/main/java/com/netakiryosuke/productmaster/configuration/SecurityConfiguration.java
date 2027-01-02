@@ -1,9 +1,11 @@
 package com.netakiryosuke.productmaster.configuration;
 
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 import com.netakiryosuke.productmaster.security.StaffProductJwtDecoder;
 import java.io.IOException;
 import java.net.URI;
+import java.util.Objects;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
@@ -35,6 +37,9 @@ public class SecurityConfiguration {
             JsonMapper jsonMapper) throws Exception {
         configureCommon(http, jsonMapper);
         http.authorizeHttpRequests(auth -> auth
+                .requestMatchers(request -> request.getDispatcherType() == DispatcherType.ERROR
+                        && Objects.equals(request.getContextPath() + "/error", request.getRequestURI())).permitAll()
+                .dispatcherTypeMatchers(DispatcherType.ERROR).denyAll()
                 .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
                 .anyRequest().denyAll());
         CoreCostJwtDecoder decoder = coreCostJwtDecoders.getIfAvailable();
@@ -57,7 +62,7 @@ public class SecurityConfiguration {
         if (decoder == null) {
             http.authorizeHttpRequests(auth -> auth.anyRequest().denyAll());
         } else {
-            http.authorizeHttpRequests(auth -> auth.anyRequest().authenticated());
+            http.authorizeHttpRequests(auth -> auth.dispatcherTypeMatchers(DispatcherType.ERROR).denyAll().anyRequest().authenticated());
             configureJwt(http, decoder, jsonMapper);
         }
         return http.build();

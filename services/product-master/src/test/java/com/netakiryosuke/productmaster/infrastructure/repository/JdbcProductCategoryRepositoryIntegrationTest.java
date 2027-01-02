@@ -8,6 +8,7 @@ import java.util.UUID;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.transaction.TransactionDefinition;
@@ -112,11 +113,11 @@ class JdbcProductCategoryRepositoryIntegrationTest {
             fixture.categoryRepository.save(first);
             fixture.categoryRepository.save(second);
             fixture.categoryRepository.save(unmatched);
-            var page = fixture.categoryRepository.findByCodeAndNameContainingAndParentIdAndStatus(
+            Page<ProductCategory> page = fixture.categoryRepository.findByCodeAndNameContainingAndParentIdAndStatus(
                     null, "%", parentId, MasterStatus.ACTIVE, PageRequest.of(0, 1));
             Assertions.assertThat(page.getContent()).containsExactly(first);
             Assertions.assertThat(page.getTotalElements()).isEqualTo(2);
-            var beyond = fixture.categoryRepository.findByCodeAndNameContainingAndParentIdAndStatus(
+            Page<ProductCategory> beyond = fixture.categoryRepository.findByCodeAndNameContainingAndParentIdAndStatus(
                     null, "%", parentId, MasterStatus.ACTIVE, PageRequest.of(2, 1));
             Assertions.assertThat(beyond.getContent()).isEmpty();
             Assertions.assertThat(beyond.getTotalElements()).isEqualTo(2);

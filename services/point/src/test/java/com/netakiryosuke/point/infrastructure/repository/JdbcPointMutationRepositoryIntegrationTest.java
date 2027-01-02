@@ -666,7 +666,7 @@ class JdbcPointMutationRepositoryIntegrationTest {
         CompletableFuture<Integer> winnerPid = new CompletableFuture<>();
         CompletableFuture<Integer> loserPid = new CompletableFuture<>();
 
-        // When
+        // When・Then
         try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
             Future<?> winningWrite = executor.submit(() -> fixture.transactionTemplate.executeWithoutResult(status -> {
                 fixture.mutationRepository.save(winner);
@@ -695,7 +695,6 @@ class JdbcPointMutationRepositoryIntegrationTest {
                 permitCommit.countDown();
                 winningWrite.get(5, TimeUnit.SECONDS);
 
-                // Then
                 Assertions.assertThatThrownBy(() -> losingWrite.get(5, TimeUnit.SECONDS))
                         .isInstanceOf(ExecutionException.class)
                         .hasCauseInstanceOf(IllegalStateException.class)

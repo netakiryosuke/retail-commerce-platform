@@ -84,7 +84,7 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
                             row.reservationEpoch(),
                             PointReservationState.valueOf(row.reservationState()),
                             row.reservationVersion());
-                    if (reservation.state() != PointReservationState.HELD || reservation.orderId() != null) {
+                    if (reservation.state() != PointReservationState.HELD) {
                         throw new IllegalStateException(UNSUPPORTED_HISTORY);
                     }
                     reservations.add(reservation);
@@ -113,14 +113,25 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
             throw new IllegalStateException(UNSUPPORTED_HISTORY);
         }
 
-        Map<UUID, HistoryEntry> entries = new LinkedHashMap<>();
+        Map<String, HistoryOperation> operations = new LinkedHashMap<>();
         Map<Long, PeriodState> periods = new LinkedHashMap<>();
         Map<UUID, PointReservation> reservations = new LinkedHashMap<>();
         try {
             for (PointAccountHistoryRow row : rows) {
                 UUID transactionId = row.transactionId();
+                if (row.operationKey() == null) {
+                    if (transactionId != null) {
+                        throw new IllegalStateException(UNSUPPORTED_HISTORY);
+                    }
+                    continue;
+                }
+                HistoryOperation operation = operations.computeIfAbsent(row.operationKey(), key -> new HistoryOperation(
+                        row.operationKind(), row.accountVersionBefore(), row.accountVersionAfter(),
+                        row.completedAt() == null ? null : row.completedAt().toInstant(),
+                        row.operationOccurredAt() == null ? null : row.operationOccurredAt().toInstant(),
+                        row.targetReservationId(), row.operationOrderId(), row.orderSequence(), new LinkedHashMap<>()));
                 if (transactionId != null) {
-                    HistoryEntry entry = entries.get(transactionId);
+                    HistoryEntry entry = operation.entries().get(transactionId);
                     if (entry == null) {
                         if (row.sequence() == null || row.transactionKind() == null || row.balanceDelta() == null
                                 || row.reservedDelta() == null || row.availablePrincipalDelta() == null
@@ -140,15 +151,10 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
                                 row.occurredAt() == null ? null : row.occurredAt().toInstant(),
                                 List.of());
                         entry = new HistoryEntry(
-                                row.operationKey(),
                                 row.sequence(),
-                                row.operationKind(),
-                                row.accountVersionBefore(),
-                                row.accountVersionAfter(),
-                                row.completedAt() == null ? null : row.completedAt().toInstant(),
                                 delta,
                                 new ArrayList<>());
-                        entries.put(transactionId, entry);
+                        operation.entries().put(transactionId, entry);
                     }
                     if (row.periodEpoch() != null) {
                         periods.put(row.periodEpoch(), new PeriodState(row.lastEarnedOn(), row.validThrough(),
@@ -176,7 +182,7 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
                                 PointReservationState.valueOf(row.reservationState()),
                                 row.reservationVersion());
                         if (!accountRow.memberId().equals(reservation.memberId()) || !changedReservationId.equals(reservation.id())
-                                || reservation.state() != PointReservationState.HELD || reservation.orderId() != null) {
+                                || reservation.state() != PointReservationState.HELD) {
                             throw new IllegalStateException(UNSUPPORTED_HISTORY);
                         }
                         reservations.put(reservation.id(), reservation);
@@ -186,7 +192,7 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
                 }
             }
 
-            PointAccount account = replay(accountRow.memberId(), entries, reservations, accountRow.operationCount());
+            PointAccount account = replay(accountRow.memberId(), operations, reservations, accountRow.operationCount());
             if (account.balance() != accountRow.balance() || account.reserved() != accountRow.reserved()
                     || account.availablePrincipal() != accountRow.availablePrincipal() || account.realizedDebt() != accountRow.realizedDebt()) {
                 throw new IllegalStateException("Stored point totals differ from ledger");
@@ -212,46 +218,51 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
         }
     }
 
-    private static PointAccount replay(UUID memberId, Map<UUID, HistoryEntry> entries,
+    private static PointAccount replay(UUID memberId, Map<String, HistoryOperation> operations,
             Map<UUID, PointReservation> reservations, long operationCount) {
-        Map<String, List<HistoryEntry>> operations = new LinkedHashMap<>();
-        for (HistoryEntry entry : entries.values()) {
-            operations.computeIfAbsent(entry.operationKey(), key -> new ArrayList<>()).add(entry);
-        }
         if (operations.size() != operationCount) {
             throw new IllegalStateException(UNSUPPORTED_HISTORY);
         }
         PointAccount current = PointAccount.empty(memberId);
-        for (List<HistoryEntry> operation : operations.values()) {
-            HistoryEntry first = operation.getFirst();
-            HistoryEntry last = operation.getLast();
-            if (first.versionBefore() == null || first.versionAfter() == null
-                    || first.versionBefore().longValue() != current.version() || first.completedAt() == null
-                    || operation.size() > 2 || first.delta().occurredAt().isAfter(first.completedAt())) {
+        for (HistoryOperation operation : operations.values()) {
+            List<HistoryEntry> entries = new ArrayList<>(operation.entries().values());
+            if (operation.versionBefore() == null || operation.versionAfter() == null
+                    || operation.versionBefore().longValue() != current.version() || operation.completedAt() == null
+                    || operation.occurredAt() == null || operation.occurredAt().isAfter(operation.completedAt())
+                    || entries.size() > 2) {
                 throw new IllegalStateException(UNSUPPORTED_HISTORY);
             }
-            PointMutation mutation = switch (first.operationKind()) {
-                case "OrderShipped" -> current.earn(last.delta().balanceDelta(), last.delta().occurredAt());
-                case "ReturnRefunded" -> current.revoke(Math.negateExact(last.delta().balanceDelta()), last.delta().occurredAt());
-                case "reserve" -> replayReservation(current, last, reservations);
-                default -> throw new IllegalStateException(UNSUPPORTED_HISTORY);
-            };
-            PointTransactionKind expectedKind = switch (first.operationKind()) {
-                case "OrderShipped" -> PointTransactionKind.EARN;
-                case "ReturnRefunded" -> PointTransactionKind.REVOKE;
-                case "reserve" -> PointTransactionKind.RESERVE;
-                default -> throw new IllegalStateException(UNSUPPORTED_HISTORY);
-            };
-            if (last.delta().kind() != expectedKind || mutation.ledger().size() != operation.size()
-                    || mutation.account().version() != first.versionAfter().longValue()) {
+            PointMutation mutation;
+            if ("OrderAccepted".equals(operation.kind())) {
+                mutation = replayBinding(current, operation);
+            } else {
+                if (entries.isEmpty()) {
+                    throw new IllegalStateException(UNSUPPORTED_HISTORY);
+                }
+                HistoryEntry last = entries.getLast();
+                PointTransactionKind expectedKind = switch (operation.kind()) {
+                    case "OrderShipped" -> PointTransactionKind.EARN;
+                    case "ReturnRefunded" -> PointTransactionKind.REVOKE;
+                    case "reserve" -> PointTransactionKind.RESERVE;
+                    default -> throw new IllegalStateException(UNSUPPORTED_HISTORY);
+                };
+                if (last.delta().kind() != expectedKind
+                        || (expectedKind != PointTransactionKind.RESERVE && operation.targetReservationId() != null)) {
+                    throw new IllegalStateException(UNSUPPORTED_HISTORY);
+                }
+                mutation = switch (operation.kind()) {
+                    case "OrderShipped" -> current.earn(last.delta().balanceDelta(), operation.occurredAt());
+                    case "ReturnRefunded" -> current.revoke(Math.negateExact(last.delta().balanceDelta()), operation.occurredAt());
+                    case "reserve" -> replayReservation(current, last, operation, reservations);
+                    default -> throw new IllegalStateException(UNSUPPORTED_HISTORY);
+                };
+            }
+            if (mutation.ledger().size() != entries.size() || mutation.account().version() != operation.versionAfter().longValue()) {
                 throw new IllegalStateException(UNSUPPORTED_HISTORY);
             }
-            for (int index = 0; index < operation.size(); index++) {
-                HistoryEntry actual = operation.get(index);
-                if (actual.sequence() != index + 1 || !Objects.equals(actual.versionBefore(), first.versionBefore())
-                        || !Objects.equals(actual.versionAfter(), first.versionAfter())
-                        || !Objects.equals(actual.operationKind(), first.operationKind())
-                        || !Objects.equals(actual.completedAt(), first.completedAt())
+            for (int index = 0; index < entries.size(); index++) {
+                HistoryEntry actual = entries.get(index);
+                if (actual.sequence() != index + 1 || !operation.occurredAt().equals(actual.delta().occurredAt())
                         || !withChanges(mutation.ledger().get(index), mutation.ledger().get(index).principalChanges())
                             .equals(withChanges(actual.delta(), actual.changes()))) {
                     throw new IllegalStateException(UNSUPPORTED_HISTORY);
@@ -262,9 +273,20 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
         return current;
     }
 
+    private static PointMutation replayBinding(PointAccount current, HistoryOperation operation) {
+        PointReservation target = current.reservations().stream()
+                .filter(reservation -> reservation.id().equals(operation.targetReservationId()))
+                .findFirst().orElseThrow(() -> new IllegalStateException(UNSUPPORTED_HISTORY));
+        if (target.orderId() != null || operation.orderId() == null || !Long.valueOf(1).equals(operation.orderSequence())) {
+            throw new IllegalStateException(UNSUPPORTED_HISTORY);
+        }
+        return current.bindOrder(target.id(), operation.orderId(), target.memberId(), target.checkoutId(),
+                target.amount(), operation.occurredAt());
+    }
+
     private static PointMutation replayReservation(PointAccount current, HistoryEntry entry,
-            Map<UUID, PointReservation> reservations) {
-        if (entry.changes().size() != 1) {
+            HistoryOperation operation, Map<UUID, PointReservation> reservations) {
+        if (entry.changes().size() != 1 || !Objects.equals(operation.targetReservationId(), entry.changes().getFirst().reservationId())) {
             throw new IllegalStateException(UNSUPPORTED_HISTORY);
         }
         PointReservation reservation = reservations.get(entry.changes().getFirst().reservationId());
@@ -272,7 +294,7 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
             throw new IllegalStateException(UNSUPPORTED_HISTORY);
         }
         return current.reserve(reservation.id(), reservation.reservationKey(), reservation.checkoutId(),
-                reservation.attemptId(), reservation.amount(), true, entry.delta().occurredAt());
+                reservation.attemptId(), reservation.amount(), true, operation.occurredAt());
     }
 
     private static PointLedgerDelta withChanges(PointLedgerDelta delta, List<PointLedgerDelta.PrincipalChange> changes) {
@@ -284,7 +306,11 @@ public class JdbcPointAccountRepository implements PointAccountRepository {
     private record PeriodState(LocalDate lastEarnedOn, LocalDate validThrough, Instant closedAt) {
     }
 
-    private record HistoryEntry(String operationKey, int sequence, String operationKind, Long versionBefore,
-            Long versionAfter, Instant completedAt, PointLedgerDelta delta, List<PointLedgerDelta.PrincipalChange> changes) {
+    private record HistoryOperation(String kind, Long versionBefore, Long versionAfter, Instant completedAt,
+            Instant occurredAt, UUID targetReservationId, UUID orderId, Long orderSequence,
+            Map<UUID, HistoryEntry> entries) {
+    }
+
+    private record HistoryEntry(int sequence, PointLedgerDelta delta, List<PointLedgerDelta.PrincipalChange> changes) {
     }
 }

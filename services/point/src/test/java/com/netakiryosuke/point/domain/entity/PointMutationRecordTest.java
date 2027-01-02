@@ -81,6 +81,42 @@ class PointMutationRecordTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Test
+    @DisplayName("台帳なし注文固定の実行時刻・対象・注文・初回通番を検証し再固定を拒否する")
+    void validatesBindingEvidence() {
+        // Given
+        UUID memberId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        PointAccount earned = PointAccount.empty(memberId).earn(100, NOW).account();
+        PointAccount held = earned.reserve(TRANSACTION_ID, "fixture-reservation", UUID.randomUUID(),
+                UUID.randomUUID(), 10, true, NOW).account();
+        PointReservation reservation = held.reservations().getFirst();
+        PointMutation binding = held.bindOrder(reservation.id(), orderId, memberId, reservation.checkoutId(),
+                reservation.amount(), NOW);
+
+        // When・Then
+        Assertions.assertThat(bindingRecord(binding, orderId, 1L, NOW, reservation.id()).transactionIds()).isEmpty();
+        Assertions.assertThatThrownBy(() -> bindingRecord(binding, orderId, 1L, NOW.minusSeconds(1), reservation.id()))
+                .isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> bindingRecord(binding, UUID.randomUUID(), 1L, NOW, reservation.id()))
+                .isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> bindingRecord(binding, orderId, 2L, NOW, reservation.id()))
+                .isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> bindingRecord(binding, orderId, 1L, NOW, UUID.randomUUID()))
+                .isInstanceOf(IllegalArgumentException.class);
+        PointMutation repeated = binding.account().bindOrder(reservation.id(), orderId, memberId,
+                reservation.checkoutId(), reservation.amount(), NOW);
+        Assertions.assertThatThrownBy(() -> bindingRecord(repeated, orderId, 1L, NOW, reservation.id()))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    private static PointMutationRecord bindingRecord(PointMutation mutation, UUID orderId, long sequence,
+            Instant occurredAt, UUID reservationId) {
+        return new PointMutationRecord(mutation, "fixture-operation", PointOperationKind.ORDER_ACCEPTED, "fixture-business",
+                orderId, sequence, "a".repeat(64), "fixture-result", "fixture-actor", "fixture-reason",
+                NOW, List.of(), occurredAt, reservationId);
+    }
+
     private static PointMutationRecord record(PointMutation mutation, List<UUID> transactionIds) {
         return new PointMutationRecord(mutation, "fixture-operation", PointOperationKind.ORDER_SHIPPED, "fixture-business",
                 UUID.randomUUID(), 2L, "a".repeat(64), "fixture-result", "fixture-actor", "fixture-reason",

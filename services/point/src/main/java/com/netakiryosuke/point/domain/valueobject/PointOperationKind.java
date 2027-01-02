@@ -3,7 +3,8 @@ package com.netakiryosuke.point.domain.valueobject;
 public enum PointOperationKind {
     ORDER_SHIPPED("OrderShipped"),
     RETURN_REFUNDED("ReturnRefunded"),
-    RESERVE("reserve");
+    RESERVE("reserve"),
+    ORDER_ACCEPTED("OrderAccepted");
 
     private final String eventName;
 

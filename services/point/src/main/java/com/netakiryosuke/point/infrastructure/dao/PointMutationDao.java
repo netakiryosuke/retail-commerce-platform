@@ -5,7 +5,6 @@ import com.netakiryosuke.point.domain.entity.PointLedgerDelta;
 import com.netakiryosuke.point.domain.entity.PointMutationRecord;
 import com.netakiryosuke.point.domain.entity.PointReservation;
 import com.netakiryosuke.point.domain.entity.PointValidityPeriod;
-import com.netakiryosuke.point.domain.valueobject.PointOperationKind;
 import java.sql.Types;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -68,9 +67,8 @@ public class PointMutationDao {
                 .param("inputHash", record.inputHash())
                 .param("resultRef", record.resultRef())
                 .param("completedAt", timestamp(record.completedAt()))
-                .param("operationOccurredAt", timestamp(record.mutation().ledger().getLast().occurredAt()))
-                .param("targetReservationId", record.kind() == PointOperationKind.RESERVE
-                        ? record.mutation().ledger().getLast().principalChanges().getFirst().reservationId() : null, Types.OTHER)
+                .param("operationOccurredAt", timestamp(record.operationOccurredAt()))
+                .param("targetReservationId", record.targetReservationId(), Types.OTHER)
                 .update();
         requireOneRow(insertedRows);
     }
@@ -155,9 +153,26 @@ public class PointMutationDao {
                 UPDATE point.point_reservations
                 SET protected_principal = :principal, version = :version
                 WHERE id = :id AND member_id = :memberId AND version = :expectedVersion
+                    AND state = 'HELD' AND order_id IS NOT DISTINCT FROM :orderId
+                """)
+                .param("orderId", reservation.orderId(), Types.OTHER)
+                .param("principal", reservation.protectedPrincipal())
+                .param("version", reservation.version())
+                .param("id", reservation.id())
+                .param("memberId", reservation.memberId())
+                .param("expectedVersion", expectedVersion)
+                .update();
+        requireOneRow(updatedRows);
+    }
+
+    public void bindReservationOrder(PointReservation reservation, long expectedVersion) {
+        int updatedRows = jdbcClient.sql("""
+                UPDATE point.point_reservations
+                SET order_id = :orderId, version = :version
+                WHERE id = :id AND member_id = :memberId AND version = :expectedVersion
                     AND state = 'HELD' AND order_id IS NULL
                 """)
-                .param("principal", reservation.protectedPrincipal())
+                .param("orderId", reservation.orderId())
                 .param("version", reservation.version())
                 .param("id", reservation.id())
                 .param("memberId", reservation.memberId())

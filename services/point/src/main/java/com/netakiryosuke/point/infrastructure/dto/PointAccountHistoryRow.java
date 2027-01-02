@@ -51,7 +51,11 @@ public record PointAccountHistoryRow(
         OffsetDateTime reservedAt,
         Long reservationEpoch,
         String reservationState,
-        Long reservationVersion) {
+        Long reservationVersion,
+        OffsetDateTime operationOccurredAt,
+        UUID targetReservationId,
+        UUID operationOrderId,
+        Long orderSequence) {
 
     @Override
     public String toString() {

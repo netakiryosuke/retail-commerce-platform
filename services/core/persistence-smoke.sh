@@ -185,7 +185,7 @@ docker run --rm --pull never --name "$test_name" \
   -e JAVA_HOME=/fixture-jdk -e HOME=/fixture/home -e MAVEN_OPTS=-Duser.home=/fixture/home \
   -e CORE_FIXTURE_MAVEN \
   -w /fixture/workspace/services/core --entrypoint /bin/sh "$core_image" \
-  -ec 'export PATH="$JAVA_HOME/bin:$PATH"; exec "$CORE_FIXTURE_MAVEN" -o -B -ntp -Dmaven.repo.local=/fixture/home/.m2/repository -Dtest=JdbcSaleDocumentRepositoryIntegrationTest,JdbcReturnDocumentRepositoryIntegrationTest test'
+  -ec 'export PATH="$JAVA_HOME/bin:$PATH"; exec "$CORE_FIXTURE_MAVEN" -o -B -ntp -Dmaven.repo.local=/fixture/home/.m2/repository -Dtest=JdbcSaleDocumentRepositoryIntegrationTest,JdbcReturnDocumentRepositoryIntegrationTest,SalesApplicationServiceIntegrationTest test'
 
 python3 - "$fixture_dir/workspace/services/core/target/surefire-reports" <<'PY'
 import sys
@@ -193,8 +193,12 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 reports = Path(sys.argv[1])
-prefix = "com.netakiryosuke.core.infrastructure.repository."
-for name in ["JdbcSaleDocumentRepositoryIntegrationTest", "JdbcReturnDocumentRepositoryIntegrationTest"]:
+tests = {
+    "JdbcSaleDocumentRepositoryIntegrationTest": "com.netakiryosuke.core.infrastructure.repository.",
+    "JdbcReturnDocumentRepositoryIntegrationTest": "com.netakiryosuke.core.infrastructure.repository.",
+    "SalesApplicationServiceIntegrationTest": "com.netakiryosuke.core.application.service.",
+}
+for name, prefix in tests.items():
     result = ElementTree.parse(reports / f"TEST-{prefix}{name}.xml").getroot()
     count = int(result.attrib["tests"])
     if count <= 0 or any(int(result.attrib[key]) != 0 for key in ("failures", "errors", "skipped")):

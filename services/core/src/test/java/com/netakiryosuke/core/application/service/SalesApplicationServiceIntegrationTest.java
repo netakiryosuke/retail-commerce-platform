@@ -21,14 +21,24 @@ import com.netakiryosuke.core.support.CorePersistenceFixture;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.BrokenBarrierException;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.mockito.ArgumentMatchers;
+import org.mockito.Mockito;
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
@@ -101,11 +111,11 @@ class SalesApplicationServiceIntegrationTest {
         Assertions.assertThatThrownBy(() -> expired.postShipment(event)).isInstanceOf(IllegalStateException.class);
         assertUnposted();
         OrderEventProgressRepository delegate = progress();
-        OrderEventProgressRepository failing = org.mockito.Mockito.mock(OrderEventProgressRepository.class);
-        org.mockito.Mockito.when(failing.findByIdForUpdate(event.orderId()))
+        OrderEventProgressRepository failing = Mockito.mock(OrderEventProgressRepository.class);
+        Mockito.when(failing.findByIdForUpdate(event.orderId()))
                 .thenAnswer(invocation -> delegate.findByIdForUpdate(event.orderId()));
-        org.mockito.Mockito.doThrow(new IllegalStateException("Synthetic failure"))
-                .when(failing).update(org.mockito.ArgumentMatchers.any());
+        Mockito.doThrow(new IllegalStateException("Synthetic failure"))
+                .when(failing).save(ArgumentMatchers.any());
         Assertions.assertThatThrownBy(() -> service(costPort(), failing).postShipment(event))
                 .isInstanceOf(IllegalStateException.class);
         assertUnposted();
@@ -124,11 +134,132 @@ class SalesApplicationServiceIntegrationTest {
         assertUnposted();
     }
 
+    @Test
+    @DisplayName("原価またはID生成の接続がない場合は計上せず、既存の成立進捗を保持する")
+    void unavailablePortsFailClosed() {
+        // Given
+        accepted();
+        SalesApplicationService missingCost = service(null, progress());
+        SalesApplicationService missingIds = service(costPort(), progress(), null);
+        // When・Then
+        Assertions.assertThatThrownBy(() -> missingCost.postShipment(event)).isInstanceOf(IllegalStateException.class);
+        assertUnposted();
+        Assertions.assertThatThrownBy(() -> missingIds.postShipment(event)).isInstanceOf(IllegalStateException.class);
+        assertUnposted();
+    }
+
+    @Test
+    @DisplayName("100件超の異なるSKUの原価を上限100件の複数照会で全件計上する")
+    void splitsLargeCostLookup() {
+        // Given
+        accepted();
+        List<ShipmentEventLine> lines = new ArrayList<>();
+        LedgerAmounts amount = event.lines().getFirst().amounts();
+        LedgerAmounts total = LedgerAmounts.zero();
+        for (int index = 0; index < 101; index++) {
+            ProductSnapshot product = new ProductSnapshot(UUID.randomUUID(), UUID.randomUUID(), "商品", "分類");
+            lines.add(new ShipmentEventLine(UUID.randomUUID(), SaleLineType.PRODUCT, product, 1,
+                    amount, 0, 10, 1000));
+            total = total.plus(amount);
+        }
+        ShipmentEvent large = new ShipmentEvent(event.eventId(), event.orderId(), event.memberId(),
+                event.orderSequence(), event.occurredAt(), event.businessKey(), event.correlationId(), event.payloadHash(),
+                event.shipmentId(), null, total, 1010, event.earnRuleVersion(), lines);
+        List<Integer> batchSizes = new ArrayList<>();
+        CostLookupPort batched = (ids, at) -> {
+            Assertions.assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            batchSizes.add(ids.size());
+            return ids.stream().map(id -> new EffectiveCost(id, cost, at, null)).toList();
+        };
+        // When
+        service(batched, progress()).postShipment(large);
+        // Then
+        Assertions.assertThat(batchSizes).containsExactly(100, 1);
+        Assertions.assertThat(fixture.repository.findByOrderIdAndSourceShipmentId(event.orderId(), event.shipmentId())
+                .orElseThrow().lines()).hasSize(101);
+        Assertions.assertThat(sequence()).isEqualTo(2);
+        Assertions.assertThat(inboundCount()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("同一イベントの同時配信は再照合後に1件だけ計上する")
+    void simultaneousDuplicate() throws Exception {
+        // Given
+        accepted();
+        SalesApplicationService service = service(simultaneousCostPort(), progress());
+        // When
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<?> first = executor.submit(() -> service.postShipment(event));
+            Future<?> second = executor.submit(() -> service.postShipment(event));
+            first.get(20, TimeUnit.SECONDS);
+            second.get(20, TimeUnit.SECONDS);
+        }
+        // Then
+        Assertions.assertThat(sequence()).isEqualTo(2);
+        Assertions.assertThat(inboundCount()).isEqualTo(1);
+        Assertions.assertThat(fixture.repository.findByOrderIdAndSourceShipmentId(event.orderId(), event.shipmentId()))
+                .isPresent();
+    }
+
+    @Test
+    @DisplayName("同一業務キーで別eventIdの同時配信は片方のみ計上する")
+    void simultaneousConflict() throws Exception {
+        // Given
+        accepted();
+        ShipmentEvent conflict = new ShipmentEvent(UUID.randomUUID(), event.orderId(), event.memberId(),
+                event.orderSequence(), event.occurredAt(), event.businessKey(), event.correlationId(), event.payloadHash(),
+                event.shipmentId(), event.pointReservationId(), event.amounts(), event.earnedPoints(),
+                event.earnRuleVersion(), event.lines());
+        SalesApplicationService service = service(simultaneousCostPort(), progress());
+        int success = 0;
+        // When
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<?> first = executor.submit(() -> service.postShipment(event));
+            Future<?> second = executor.submit(() -> service.postShipment(conflict));
+            for (Future<?> result : List.of(first, second)) {
+                try {
+                    result.get(20, TimeUnit.SECONDS);
+                    success++;
+                } catch (ExecutionException exception) {
+                    Assertions.assertThat(exception.getCause()).isInstanceOf(IllegalStateException.class);
+                }
+            }
+        }
+        // Then
+        Assertions.assertThat(success).isEqualTo(1);
+        Assertions.assertThat(sequence()).isEqualTo(2);
+        Assertions.assertThat(fixture.jdbcClient.sql("""
+                SELECT COUNT(*) FROM core.inbound_events WHERE order_id = :id AND order_sequence = 2
+                """).param("id", event.orderId()).query(Long.class).single()).isEqualTo(1);
+        Assertions.assertThat(fixture.repository.findByOrderIdAndSourceShipmentId(event.orderId(), event.shipmentId()))
+                .isPresent();
+    }
+
+    private CostLookupPort simultaneousCostPort() {
+        CyclicBarrier barrier = new CyclicBarrier(2);
+        CostLookupPort delegate = costPort();
+        return (ids, at) -> {
+            try {
+                barrier.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("Concurrent fixture interrupted");
+            } catch (BrokenBarrierException | TimeoutException exception) {
+                throw new IllegalStateException("Concurrent fixture failed");
+            }
+            return delegate.lookupEffectiveCosts(ids, at);
+        };
+    }
+
     private SalesApplicationService service(CostLookupPort port, OrderEventProgressRepository progress) {
-        SalesIdGenerator generator = at -> new UUID(0x0195f8ab12347000L, UUID.randomUUID().getLeastSignificantBits());
+        return service(port, progress, at -> new UUID(0x0195f8ab12347000L, UUID.randomUUID().getLeastSignificantBits()));
+    }
+
+    private SalesApplicationService service(CostLookupPort port, OrderEventProgressRepository progress,
+            SalesIdGenerator generator) {
         SalesApplicationService target = new SalesApplicationService(
                 new JdbcInboundEventRepository(new InboundEventDao(fixture.jdbcClient)), progress, fixture.repository,
-                Optional.of(port), Optional.of(generator), fixture.transactionTemplate, Clock.fixed(NOW, ZoneOffset.UTC));
+                port, generator, fixture.transactionTemplate, Clock.fixed(NOW, ZoneOffset.UTC));
         ProxyFactory proxy = new ProxyFactory(target);
         proxy.setProxyTargetClass(true);
         proxy.addAdvice(new TransactionInterceptor(fixture.transactionTemplate.getTransactionManager(),

@@ -22,9 +22,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,13 +37,13 @@ public class SalesApplicationService {
     private final InboundEventRepository inboundEvents;
     private final OrderEventProgressRepository progressRepository;
     private final SaleDocumentRepository sales;
-    private final Optional<CostLookupPort> costLookup;
-    private final Optional<SalesIdGenerator> identifiers;
+    private final @Nullable CostLookupPort costLookup;
+    private final @Nullable SalesIdGenerator identifiers;
     private final TransactionTemplate transactions;
     private final Clock clock;
 
     public SalesApplicationService(InboundEventRepository inboundEvents, OrderEventProgressRepository progressRepository,
-            SaleDocumentRepository sales, Optional<CostLookupPort> costLookup, Optional<SalesIdGenerator> identifiers,
+            SaleDocumentRepository sales, @Nullable CostLookupPort costLookup, @Nullable SalesIdGenerator identifiers,
             TransactionTemplate transactions, Clock clock) {
         this.inboundEvents = inboundEvents;
         this.progressRepository = progressRepository;
@@ -84,8 +84,10 @@ public class SalesApplicationService {
                 return;
             }
             OrderEventProgress advanced = progress.advance(recorded);
-            SalesIdGenerator generator = identifiers.orElseThrow(
-                    () -> new IllegalStateException("Sales identifier generation unavailable"));
+            SalesIdGenerator generator = identifiers;
+            if (generator == null) {
+                throw new IllegalStateException("Sales identifier generation unavailable");
+            }
             Instant postedAt = recorded.processedAt();
             List<SaleLine> lines = shipmentEvent.lines().stream()
                     .map(line -> new SaleLine(generator.next(postedAt), line.lineId(), line.lineType(),
@@ -97,7 +99,7 @@ public class SalesApplicationService {
                     PostingTime.recorded(shipmentEvent.occurredAt(), postedAt), shipmentEvent.amounts(), lines);
             inboundEvents.save(recorded);
             sales.save(document);
-            progressRepository.update(advanced);
+            progressRepository.save(advanced);
         });
     }
 
@@ -131,7 +133,10 @@ public class SalesApplicationService {
         if (skuIds.isEmpty()) {
             return Map.of();
         }
-        CostLookupPort port = costLookup.orElseThrow(() -> new IllegalStateException("Product cost lookup unavailable"));
+        CostLookupPort port = costLookup;
+        if (port == null) {
+            throw new IllegalStateException("Product cost lookup unavailable");
+        }
         List<EffectiveCost> costs = new ArrayList<>();
         for (int start = 0; start < skuIds.size(); start += COST_BATCH_SIZE) {
             List<UUID> batch = skuIds.subList(start, Math.min(skuIds.size(), start + COST_BATCH_SIZE));

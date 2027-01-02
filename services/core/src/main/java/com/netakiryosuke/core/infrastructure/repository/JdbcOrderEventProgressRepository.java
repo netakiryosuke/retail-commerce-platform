@@ -26,9 +26,10 @@ public class JdbcOrderEventProgressRepository implements OrderEventProgressRepos
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public void update(OrderEventProgress progress) {
+    public OrderEventProgress save(OrderEventProgress progress) {
         if (dao.update(progress) != 1) {
             throw new IllegalStateException("Order event progress update conflict");
         }
+        return progress;
     }
 }

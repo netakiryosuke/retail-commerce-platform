@@ -18,7 +18,11 @@ public class OrderEventProgressDao {
 
     public Optional<OrderEventProgressRow> selectByIdForUpdate(UUID orderId) {
         return jdbcClient.sql("""
-                SELECT order_id, last_sequence, state, updated_at
+                SELECT
+                    order_id,
+                    last_sequence,
+                    state,
+                    updated_at
                 FROM core.order_event_progresses
                 WHERE order_id = :orderId
                 FOR UPDATE

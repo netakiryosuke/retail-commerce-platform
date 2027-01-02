@@ -17,14 +17,16 @@ class EffectiveCostTest {
     @Test
     @DisplayName("開始境界の有効原価を採用し原価0も正当な版として扱う")
     void resolvesAtStart() {
-        // Given・When・Then
+        // Given
+        // When・Then
         Assertions.assertThat(EffectiveCost.resolve(Set.of(sku), at, List.of(cost))).containsEntry(sku, snapshot);
     }
 
     @Test
     @DisplayName("欠損・重複・別SKU・期限切れ・適用前の原価を拒否する")
     void rejectsInvalidResults() {
-        // Given・When・Then
+        // Given
+        // When・Then
         Assertions.assertThatThrownBy(() -> EffectiveCost.resolve(Set.of(sku), at, List.of()))
                 .isInstanceOf(IllegalStateException.class);
         Assertions.assertThatThrownBy(() -> EffectiveCost.resolve(Set.of(sku), at, List.of(cost, cost)))

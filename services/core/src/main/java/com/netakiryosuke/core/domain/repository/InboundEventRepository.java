@@ -5,5 +5,5 @@ import java.util.List;
 
 public interface InboundEventRepository {
     List<InboundEvent> findByEvidenceKeys(InboundEvent evidence);
-    void save(InboundEvent inboundEvent);
+    InboundEvent save(InboundEvent inboundEvent);
 }

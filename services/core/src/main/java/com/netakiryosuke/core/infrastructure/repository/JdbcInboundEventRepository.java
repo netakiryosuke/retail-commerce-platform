@@ -25,7 +25,7 @@ public class JdbcInboundEventRepository implements InboundEventRepository {
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public void save(InboundEvent inboundEvent) {
+    public InboundEvent save(InboundEvent inboundEvent) {
         String eventType = switch (inboundEvent.eventType()) {
             case ORDER_ACCEPTED -> "OrderAccepted";
             case ORDER_CANCELLED -> "OrderCancelled";
@@ -33,5 +33,6 @@ public class JdbcInboundEventRepository implements InboundEventRepository {
             case RETURN_REFUNDED -> "ReturnRefunded";
         };
         dao.insert(inboundEvent, eventType);
+        return inboundEvent;
     }
 }

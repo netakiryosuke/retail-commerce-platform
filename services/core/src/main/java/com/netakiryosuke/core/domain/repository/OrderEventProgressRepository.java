@@ -6,5 +6,5 @@ import java.util.UUID;
 
 public interface OrderEventProgressRepository {
     Optional<OrderEventProgress> findByIdForUpdate(UUID orderId);
-    void update(OrderEventProgress progress);
+    OrderEventProgress save(OrderEventProgress progress);
 }

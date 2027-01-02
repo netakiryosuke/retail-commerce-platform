@@ -15,6 +15,8 @@ import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 
 @EnabledIfEnvironmentVariable(named = "POINT_JDBC_TEST_MARKER", matches = "[0-9a-f]{64}")
 class JdbcPointTransactionRepositoryIntegrationTest {
@@ -57,9 +59,33 @@ class JdbcPointTransactionRepositoryIntegrationTest {
             Assertions.assertThat(earn.actorRef()).isEqualTo("actor");
             Assertions.assertThat(earn.reasonCode()).isEqualTo("reason");
             Assertions.assertThat(repository.findById(UUID.randomUUID())).isEmpty();
+            UUID otherMemberId = UUID.randomUUID();
+            fixture.mutationRepository.save(record(PointAccount.empty(otherMemberId).earn(200, expired), expired,
+                    List.of(UUID.randomUUID())));
+            Page<PointTransaction> all = repository.findByMemberIdAndOccurredAtAndKind(memberId,
+                    null, null, null, PageRequest.of(0, 2));
+            Assertions.assertThat(all.getContent()).extracting(PointTransaction::id).containsExactly(last, first);
+            Assertions.assertThat(all.getTotalElements()).isEqualTo(3);
+            Page<PointTransaction> filtered = repository.findByMemberIdAndOccurredAtAndKind(memberId,
+                    expired, expired.plusNanos(1), PointTransactionKind.EARN, PageRequest.of(0, 1));
+            Assertions.assertThat(filtered.getContent()).extracting(PointTransaction::id).containsExactly(last);
+            Assertions.assertThat(filtered.getContent().getFirst().operationRef()).isEqualTo(first);
+            Assertions.assertThat(filtered.getTotalElements()).isEqualTo(1);
+            Page<PointTransaction> beyondEnd = repository.findByMemberIdAndOccurredAtAndKind(memberId,
+                    null, null, null, PageRequest.of(10, 2));
+            Assertions.assertThat(beyondEnd.getContent()).isEmpty();
+            Assertions.assertThat(beyondEnd.getTotalElements()).isEqualTo(3);
+            Assertions.assertThat(repository.findByMemberIdAndOccurredAtAndKind(memberId,
+                    expired.plusNanos(1), null, null, PageRequest.of(0, 20))).isEmpty();
+            Assertions.assertThat(repository.findByMemberIdAndOccurredAtAndKind(memberId,
+                    null, expired, null, PageRequest.of(0, 20)).getContent())
+                    .extracting(PointTransaction::id).containsExactly(earned.transactionIds().getFirst());
             fixture.jdbcClient.sql("DELETE FROM point.point_transactions WHERE id = :id")
                     .param("id", first).update();
             Assertions.assertThatThrownBy(() -> repository.findById(last))
+                    .isInstanceOf(IllegalStateException.class).hasMessage("Stored point transaction is invalid");
+            Assertions.assertThatThrownBy(() -> repository.findByMemberIdAndOccurredAtAndKind(memberId,
+                    expired, null, PointTransactionKind.EARN, PageRequest.of(10, 1)))
                     .isInstanceOf(IllegalStateException.class).hasMessage("Stored point transaction is invalid");
             status.setRollbackOnly();
         });

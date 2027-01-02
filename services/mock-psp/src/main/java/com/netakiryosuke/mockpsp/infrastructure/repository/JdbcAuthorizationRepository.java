@@ -226,6 +226,7 @@ public class JdbcAuthorizationRepository implements AuthorizationRepository {
                     ON payment_customer_row.id = payment_method_row.customer_id
                 WHERE payment_method_row.id = :paymentMethodId
                     AND payment_customer_row.merchant_id = :merchantId
+                ON CONFLICT DO NOTHING
                 """)
                 .paramSource(parameters)
                 .update();

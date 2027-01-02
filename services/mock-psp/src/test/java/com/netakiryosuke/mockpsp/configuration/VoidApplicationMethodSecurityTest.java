@@ -21,6 +21,10 @@ import com.netakiryosuke.mockpsp.domain.valueobject.OperationState;
 import com.netakiryosuke.mockpsp.domain.valueobject.PaymentMethodId;
 import com.netakiryosuke.mockpsp.domain.valueobject.PspOperationType;
 import com.netakiryosuke.mockpsp.infrastructure.security.HmacPspOperationDigester;
+import com.netakiryosuke.mockpsp.application.port.AuthorizationIdGenerator;
+import com.netakiryosuke.mockpsp.application.port.MockVerificationTokenVerifier;
+import com.netakiryosuke.mockpsp.domain.repository.PaymentCustomerRepository;
+import com.netakiryosuke.mockpsp.domain.repository.MockVerificationRepository;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -191,7 +195,9 @@ class VoidApplicationMethodSecurityTest {
         StaticListableBeanFactory emptyBeans = new StaticListableBeanFactory();
         AuthorizationApplicationService unavailable = new AuthorizationApplicationService(repository,
                 Clock.fixed(NOW, ZoneOffset.UTC), operations, emptyBeans.getBeanProvider(PspOperationDigester.class),
-                emptyBeans.getBeanProvider(CaptureIdGenerator.class));
+                emptyBeans.getBeanProvider(CaptureIdGenerator.class), Mockito.mock(PaymentCustomerRepository.class),
+                Mockito.mock(MockVerificationRepository.class), emptyBeans.getBeanProvider(AuthorizationIdGenerator.class),
+                emptyBeans.getBeanProvider(MockVerificationTokenVerifier.class), new PspAuthorizationProperties(Duration.ofDays(7)));
         // When
         Throwable failure = Assertions.catchThrowable(() -> unavailable.voidAuthorization(AUTHORIZATION_ID, KEY));
         // Then
@@ -276,7 +282,10 @@ class VoidApplicationMethodSecurityTest {
                 PspOperationRepository operations, ObjectProvider<PspOperationDigester> digester,
                 ObjectProvider<CaptureIdGenerator> generator) {
             return new AuthorizationApplicationService(repository, Clock.fixed(NOW, ZoneOffset.UTC),
-                    operations, digester, generator);
+                    operations, digester, generator, Mockito.mock(PaymentCustomerRepository.class),
+                    Mockito.mock(MockVerificationRepository.class), new StaticListableBeanFactory().getBeanProvider(AuthorizationIdGenerator.class),
+                    new StaticListableBeanFactory().getBeanProvider(MockVerificationTokenVerifier.class),
+                    new PspAuthorizationProperties(Duration.ofDays(7)));
         }
     }
 }

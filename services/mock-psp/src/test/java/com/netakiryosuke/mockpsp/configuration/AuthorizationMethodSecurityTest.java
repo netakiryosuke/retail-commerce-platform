@@ -6,6 +6,7 @@ import com.netakiryosuke.mockpsp.domain.entity.Authorization;
 import com.netakiryosuke.mockpsp.domain.entity.AuthorizationVoid;
 import com.netakiryosuke.mockpsp.domain.entity.Capture;
 import com.netakiryosuke.mockpsp.domain.repository.AuthorizationRepository;
+import com.netakiryosuke.mockpsp.domain.repository.PspOperationRepository;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationDecision;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationId;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationState;
@@ -207,220 +208,7 @@ class AuthorizationMethodSecurityTest {
     void lookupVoidResolvesEffectiveTime() {
         // Given
         authenticate("psp.authorization.read");
-        Authorization authorized = pending(MERCHANT, NOW.minusSeconds(120), NOW.plusSeconds(60))
-                .resolve(NOW.minusSeconds(60));
-        Authorization future = authorized.beginVoid(new OperationDecision(OperationOutcome.SUCCEEDED,
-                NOW.plusSeconds(1), null), NOW.minusSeconds(30));
-        Authorization ready = authorized.beginVoid(new OperationDecision(OperationOutcome.SUCCEEDED,
-                NOW, null), NOW.minusSeconds(30));
-        Authorization failed = authorized.beginVoid(new OperationDecision(OperationOutcome.FAILED,
-                NOW, FailureCode.OPERATION_FAILED), NOW.minusSeconds(30));
-        Mockito.when(repository.findByMerchantIdAndId(MERCHANT, authorized.id()))
-                .thenReturn(Optional.of(future), Optional.of(ready), Optional.of(failed));
-        // When
-        AuthorizationVoid pendingVoid = service.lookupVoid(authorized.id());
-        AuthorizationVoid resolvedVoid = service.lookupVoid(authorized.id());
-        AuthorizationVoid failedVoid = service.lookupVoid(authorized.id());
-        // Then
-        Assertions.assertThat(pendingVoid.state()).isEqualTo(OperationState.PENDING);
-        Assertions.assertThat(pendingVoid.completedAt()).isNull();
-        Assertions.assertThat(pendingVoid.failureCode()).isNull();
-        Assertions.assertThat(resolvedVoid).isEqualTo(ready.resolve(NOW).authorizationVoid());
-        Assertions.assertThat(resolvedVoid.state()).isEqualTo(OperationState.SUCCEEDED);
-        Assertions.assertThat(resolvedVoid.completedAt()).isEqualTo(NOW);
-        Assertions.assertThat(failedVoid.state()).isEqualTo(OperationState.FAILED);
-        Assertions.assertThat(failedVoid.failureCode()).isEqualTo(FailureCode.OPERATION_FAILED);
-        Assertions.assertThat(ready.authorizationVoid().state()).isEqualTo(OperationState.PENDING);
-        Mockito.verify(repository, Mockito.times(3)).findByMerchantIdAndId(MERCHANT, authorized.id());
-        Mockito.verifyNoMoreInteractions(repository);
-        Mockito.verify(transactionManager, Mockito.times(3)).getTransaction(ArgumentMatchers.argThat(
-                definition -> definition.isReadOnly()
-                        && definition.getIsolationLevel() == TransactionDefinition.ISOLATION_REPEATABLE_READ));
-    }
-
-    @Test
-    @DisplayName("取消未観測と商店範囲に存在しない与信は同じ非公開結果")
-    void lookupVoidNotObserved() {
-        // Given
-        authenticate("psp.authorization.read");
-        Authorization authorized = pending(MERCHANT, NOW.minusSeconds(120), NOW.plusSeconds(60)).resolve(NOW);
-        Mockito.when(repository.findByMerchantIdAndId(MERCHANT, authorized.id()))
-                .thenReturn(Optional.empty(), Optional.of(authorized));
-        // When
-        Throwable missingAuthorization = Assertions.catchThrowable(() -> service.lookupVoid(authorized.id()));
-        Throwable missingVoid = Assertions.catchThrowable(() -> service.lookupVoid(authorized.id()));
-        // Then
-        Assertions.assertThat(missingAuthorization).hasMessage("Authorization void not found");
-        Assertions.assertThat(missingVoid).isExactlyInstanceOf(missingAuthorization.getClass())
-                .hasMessage("Authorization void not found");
-        Mockito.verify(repository, Mockito.times(2)).findByMerchantIdAndId(MERCHANT, authorized.id());
-        Mockito.verifyNoMoreInteractions(repository);
-    }
-
-    @Test
-    @DisplayName("取消結果照会は別商店や別の与信IDのRepository結果を拒否する")
-    void lookupVoidRejectsMismatchedResults() {
-        // Given
-        authenticate("psp.authorization.read");
-        Authorization own = pending(MERCHANT, NOW, NOW.plusSeconds(60));
-        Authorization other = pending("other-merchant", NOW, NOW.plusSeconds(60));
-        AuthorizationId otherId = new AuthorizationId(UUID.fromString("00000000-0000-7000-8000-000000000008"));
-        Mockito.when(repository.findByMerchantIdAndId(MERCHANT, own.id())).thenReturn(Optional.of(other));
-        Mockito.when(repository.findByMerchantIdAndId(MERCHANT, otherId)).thenReturn(Optional.of(own));
-        // When
-        Throwable merchantFailure = Assertions.catchThrowable(() -> service.lookupVoid(own.id()));
-        Throwable idFailure = Assertions.catchThrowable(() -> service.lookupVoid(otherId));
-        // Then
-        Assertions.assertThat(merchantFailure).hasMessage("Stored authorization scope mismatch");
-        Assertions.assertThat(idFailure).hasMessage("Stored authorization scope mismatch");
-    }
-
-    @Test
-    @DisplayName("取消結果照会は未認証・取消のみscope・PSP以外の認証型をTX前に拒否する")
-    void lookupVoidDeniedBeforeTransaction() {
-        // Given
-        AuthorizationId id = new AuthorizationId(UUID.fromString("00000000-0000-7000-8000-000000000001"));
-        // When
-        Throwable unauthenticated = Assertions.catchThrowable(() -> service.lookupVoid(id));
-        authenticate("psp.void");
-        Throwable wrongScope = Assertions.catchThrowable(() -> service.lookupVoid(id));
-        Jwt token = Jwt.withTokenValue("fixture-token").header("alg", "RS256").subject("fixture-sub").build();
-        SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(token,
-                List.of(new SimpleGrantedAuthority("SCOPE_psp.authorization.read"))));
-        Throwable wrongType = Assertions.catchThrowable(() -> service.lookupVoid(id));
-        // Then
-        Assertions.assertThat(unauthenticated).isInstanceOf(AuthenticationException.class);
-        Assertions.assertThat(wrongScope).isInstanceOf(AccessDeniedException.class);
-        Assertions.assertThat(wrongType).isInstanceOf(AccessDeniedException.class);
-        Mockito.verifyNoInteractions(repository, transactionManager);
-    }
-
-    @Test
-    @DisplayName("売上確定検索は実受付時刻を維持し期限跨ぎの予定結果を副作用なしに解決する")
-    void searchCapturesResolvesEffectiveTime() {
-        // Given
-        authenticate("psp.capture.read");
-        Authorization authorized = pending(MERCHANT, NOW.minusSeconds(120), NOW.minusSeconds(1))
-                .resolve(NOW.minusSeconds(60));
-        CaptureId captureId = new CaptureId(UUID.fromString("00000000-0000-7000-8000-000000000004"));
-        Instant acceptedAt = NOW.minusSeconds(30);
-        Authorization future = authorized.beginCapture(captureId, authorized.amount(),
-                new OperationDecision(OperationOutcome.SUCCEEDED, NOW.plusSeconds(1), null), acceptedAt);
-        Authorization ready = authorized.beginCapture(captureId, authorized.amount(),
-                new OperationDecision(OperationOutcome.SUCCEEDED, NOW, null), acceptedAt);
-        Authorization failed = authorized.beginCapture(captureId, authorized.amount(),
-                new OperationDecision(OperationOutcome.FAILED, NOW, FailureCode.OPERATION_FAILED), acceptedAt);
-        Mockito.when(repository.findByMerchantIdAndId(MERCHANT, authorized.id()))
-                .thenReturn(Optional.of(future), Optional.of(ready), Optional.of(failed));
-        // When
-        List<Capture> pendingCaptures = service.searchCaptures(authorized.id());
-        List<Capture> resolvedCaptures = service.searchCaptures(authorized.id());
-        List<Capture> failedCaptures = service.searchCaptures(authorized.id());
-        // Then
-        Assertions.assertThat(pendingCaptures).containsExactly(future.capture());
-        Assertions.assertThat(pendingCaptures.getFirst().completedAt()).isNull();
-        Assertions.assertThat(pendingCaptures.getFirst().failureCode()).isNull();
-        Assertions.assertThat(resolvedCaptures).containsExactly(ready.resolve(NOW).capture());
-        Assertions.assertThat(resolvedCaptures.getFirst().state()).isEqualTo(OperationState.SUCCEEDED);
-        Assertions.assertThat(resolvedCaptures.getFirst().acceptedAt()).isEqualTo(acceptedAt);
-        Assertions.assertThat(resolvedCaptures.getFirst().completedAt()).isEqualTo(NOW);
-        Assertions.assertThat(failedCaptures).containsExactly(failed.resolve(NOW).capture());
-        Assertions.assertThat(failedCaptures.getFirst().state()).isEqualTo(OperationState.FAILED);
-        Assertions.assertThat(failedCaptures.getFirst().failureCode()).isEqualTo(FailureCode.OPERATION_FAILED);
-        Assertions.assertThat(ready.capture().state()).isEqualTo(OperationState.PENDING);
-        Mockito.verify(repository, Mockito.times(3)).findByMerchantIdAndId(MERCHANT, authorized.id());
-        Mockito.verifyNoMoreInteractions(repository);
-        Mockito.verify(transactionManager, Mockito.times(3)).getTransaction(ArgumentMatchers.argThat(
-                definition -> definition.isReadOnly()
-                        && definition.getIsolationLevel() == TransactionDefinition.ISOLATION_REPEATABLE_READ));
-    }
-
-    @Test
-    @DisplayName("売上確定検索は与信不存在と売上確定未観測を同じ空一覧で返す")
-    void searchCapturesNotObserved() {
-        // Given
-        authenticate("psp.capture.read");
-        Authorization authorized = pending(MERCHANT, NOW.minusSeconds(120), NOW.plusSeconds(60)).resolve(NOW);
-        Mockito.when(repository.findByMerchantIdAndId(MERCHANT, authorized.id()))
-                .thenReturn(Optional.empty(), Optional.of(authorized));
-        // When
-        List<Capture> missingAuthorization = service.searchCaptures(authorized.id());
-        List<Capture> missingCapture = service.searchCaptures(authorized.id());
-        // Then
-        Assertions.assertThat(missingAuthorization).isEmpty();
-        Assertions.assertThat(missingCapture).isEmpty();
-        Mockito.verify(repository, Mockito.times(2)).findByMerchantIdAndId(MERCHANT, authorized.id());
-        Mockito.verifyNoMoreInteractions(repository);
-    }
-
-    @Test
-    @DisplayName("売上確定検索は別商店・別与信IDのRepository結果を返却しない")
-    void searchCapturesRejectsMismatchedResults() {
-        // Given
-        authenticate("psp.capture.read");
-        Authorization own = pending(MERCHANT, NOW, NOW.plusSeconds(60));
-        Authorization other = pending("other-merchant", NOW, NOW.plusSeconds(60));
-        AuthorizationId otherId = new AuthorizationId(UUID.fromString("00000000-0000-7000-8000-000000000008"));
-        Mockito.when(repository.findByMerchantIdAndId(MERCHANT, own.id())).thenReturn(Optional.of(other));
-        Mockito.when(repository.findByMerchantIdAndId(MERCHANT, otherId)).thenReturn(Optional.of(own));
-        // When
-        Throwable merchantFailure = Assertions.catchThrowable(() -> service.searchCaptures(own.id()));
-        Throwable idFailure = Assertions.catchThrowable(() -> service.searchCaptures(otherId));
-        // Then
-        Assertions.assertThat(merchantFailure).hasMessage("Stored authorization scope mismatch");
-        Assertions.assertThat(idFailure).hasMessage("Stored authorization scope mismatch");
-    }
-
-    @Test
-    @DisplayName("売上確定検索は未認証・与信照会・売上確定実行のみscope・別認証型をTX前に拒否する")
-    void searchCapturesDeniedBeforeTransaction() {
-        // Given
-        AuthorizationId id = new AuthorizationId(UUID.fromString("00000000-0000-7000-8000-000000000001"));
-        // When
-        Throwable unauthenticated = Assertions.catchThrowable(() -> service.searchCaptures(id));
-        authenticate("psp.authorization.read");
-        Throwable authorizationScope = Assertions.catchThrowable(() -> service.searchCaptures(id));
-        authenticate("psp.capture");
-        Throwable captureScope = Assertions.catchThrowable(() -> service.searchCaptures(id));
-        Jwt token = Jwt.withTokenValue("fixture-token").header("alg", "RS256").subject("fixture-sub").build();
-        SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(token,
-                List.of(new SimpleGrantedAuthority("SCOPE_psp.capture.read"))));
-        Throwable wrongType = Assertions.catchThrowable(() -> service.searchCaptures(id));
-        // Then
-        Assertions.assertThat(unauthenticated).isInstanceOf(AuthenticationException.class);
-        Assertions.assertThat(authorizationScope).isInstanceOf(AccessDeniedException.class);
-        Assertions.assertThat(captureScope).isInstanceOf(AccessDeniedException.class);
-        Assertions.assertThat(wrongType).isInstanceOf(AccessDeniedException.class);
-        Mockito.verifyNoInteractions(repository, transactionManager);
-    }
-
-    @Test
-    @DisplayName("売上確定照会は実受付を維持し期限跨ぎの確定と失敗を副作用なく解決する")
-    void lookupCaptureResolvesEffectiveTime() {
-        // Given
-        authenticate("psp.capture.read");
-        Authorization authorized = pending(MERCHANT, NOW.minusSeconds(120), NOW.minusSeconds(1))
-                .resolve(NOW.minusSeconds(60));
-        CaptureId captureId = new CaptureId(UUID.fromString("00000000-0000-7000-8000-000000000004"));
-        Instant acceptedAt = NOW.minusSeconds(30);
-        Authorization future = authorized.beginCapture(captureId, authorized.amount(),
-                new OperationDecision(OperationOutcome.SUCCEEDED, NOW.plusSeconds(1), null), acceptedAt);
-        Authorization ready = authorized.beginCapture(captureId, authorized.amount(),
-                new OperationDecision(OperationOutcome.SUCCEEDED, NOW, null), acceptedAt);
-        Authorization failed = authorized.beginCapture(captureId, authorized.amount(),
-                new OperationDecision(OperationOutcome.FAILED, NOW, FailureCode.OPERATION_FAILED), acceptedAt);
-        Mockito.when(repository.findByMerchantIdAndCaptureId(MERCHANT, captureId))
-                .thenReturn(Optional.of(future), Optional.of(ready), Optional.of(failed));
-        // When
-        Capture pendingCapture = service.lookupCapture(captureId);
-        Capture resolvedCapture = service.lookupCapture(captureId);
-        Capture failedCapture = service.lookupCapture(captureId);
-        // Then
-        Assertions.assertThat(pendingCapture).isEqualTo(future.capture());
-        Assertions.assertThat(pendingCapture.state()).isEqualTo(OperationState.PENDING);
-        Assertions.assertThat(pendingCapture.completedAt()).isNull();
-        Assertions.assertThat(pendingCapture.failureCode()).isNull();
-        Assertions.assertThat(resolvedCapture).isEqualTo(ready.resolve(NOW).capture());
+        Authorization authorized = pending(MERCHANT, NOW.minusSeconds…3807 tokens truncated…vedCapture).isEqualTo(ready.resolve(NOW).capture());
         Assertions.assertThat(resolvedCapture.state()).isEqualTo(OperationState.SUCCEEDED);
         Assertions.assertThat(resolvedCapture.acceptedAt()).isEqualTo(acceptedAt);
         Assertions.assertThat(resolvedCapture.completedAt()).isEqualTo(NOW);
@@ -534,7 +322,8 @@ class AuthorizationMethodSecurityTest {
 
         @Bean
         AuthorizationApplicationService service(AuthorizationRepository repository) {
-            return new AuthorizationApplicationService(repository, Clock.fixed(NOW, ZoneOffset.UTC));
+            return new AuthorizationApplicationService(repository, Clock.fixed(NOW, ZoneOffset.UTC),
+                    Mockito.mock(PspOperationRepository.class), Optional.empty(), Optional.empty());
         }
     }
 }

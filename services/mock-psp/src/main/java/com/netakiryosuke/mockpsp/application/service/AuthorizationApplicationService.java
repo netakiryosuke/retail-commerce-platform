@@ -1,19 +1,31 @@
 package com.netakiryosuke.mockpsp.application.service;
 
 import com.netakiryosuke.mockpsp.application.exception.CaptureNotFoundException;
+import com.netakiryosuke.mockpsp.application.port.CaptureIdGenerator;
+import com.netakiryosuke.mockpsp.application.port.PspOperationDigester;
 import com.netakiryosuke.mockpsp.configuration.PspAuthentication;
 import com.netakiryosuke.mockpsp.domain.entity.Authorization;
 import com.netakiryosuke.mockpsp.domain.entity.AuthorizationVoid;
 import com.netakiryosuke.mockpsp.domain.entity.Capture;
+import com.netakiryosuke.mockpsp.domain.entity.PspOperation;
 import com.netakiryosuke.mockpsp.domain.repository.AuthorizationRepository;
+import com.netakiryosuke.mockpsp.domain.repository.PspOperationRepository;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationId;
 import com.netakiryosuke.mockpsp.domain.valueobject.CaptureId;
+import com.netakiryosuke.mockpsp.domain.valueobject.IdempotencyKey;
 import com.netakiryosuke.mockpsp.domain.valueobject.MerchantAttemptId;
+import com.netakiryosuke.mockpsp.domain.valueobject.Money;
+import com.netakiryosuke.mockpsp.domain.valueobject.OperationDecision;
+import com.netakiryosuke.mockpsp.domain.valueobject.OperationDigest;
+import com.netakiryosuke.mockpsp.domain.valueobject.OperationOutcome;
+import com.netakiryosuke.mockpsp.domain.valueobject.PspOperationType;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -26,10 +38,18 @@ import org.springframework.transaction.annotation.Transactional;
 public class AuthorizationApplicationService {
     private final AuthorizationRepository authorizationRepository;
     private final Clock clock;
+    private final PspOperationRepository pspOperationRepository;
+    private final Optional<PspOperationDigester> operationDigester;
+    private final Optional<CaptureIdGenerator> captureIdGenerator;
 
-    public AuthorizationApplicationService(AuthorizationRepository authorizationRepository, Clock clock) {
+    public AuthorizationApplicationService(AuthorizationRepository authorizationRepository, Clock clock,
+            PspOperationRepository pspOperationRepository, Optional<PspOperationDigester> operationDigester,
+            Optional<CaptureIdGenerator> captureIdGenerator) {
         this.authorizationRepository = authorizationRepository;
         this.clock = clock;
+        this.pspOperationRepository = pspOperationRepository;
+        this.operationDigester = operationDigester;
+        this.captureIdGenerator = captureIdGenerator;
     }
 
     @PreAuthorize("""
@@ -65,6 +85,49 @@ public class AuthorizationApplicationService {
     public AuthorizationVoid lookupVoid(AuthorizationId authorizationId) {
         return findAuthorization(authorizationId).map(Authorization::authorizationVoid)
                 .orElseThrow(AuthorizationVoidNotFoundException::new);
+    }
+
+    @PreAuthorize("""
+            isAuthenticated() and authentication instanceof T(com.netakiryosuke.mockpsp.configuration.PspAuthentication) \
+            and hasAuthority('SCOPE_psp.capture')""")
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Capture capture(AuthorizationId authorizationId, Money captureAmount, IdempotencyKey idempotencyKey) {
+        String merchantId = currentMerchantId();
+        PspOperationDigester digester = operationDigester.orElseThrow(
+                () -> new IllegalStateException("PSP write operation unavailable"));
+        CaptureIdGenerator idGenerator = captureIdGenerator.orElseThrow(
+                () -> new IllegalStateException("PSP write operation unavailable"));
+        Authorization authorization = authorizationRepository.findForUpdateByMerchantIdAndId(merchantId, authorizationId)
+                .orElseThrow(AuthorizationNotFoundException::new);
+        if (!Objects.equals(merchantId, authorization.merchantId()) || !authorizationId.equals(authorization.id())) {
+            throw new IllegalStateException("Stored authorization scope mismatch");
+        }
+        OperationDigest keyHash = digester.keyHash(merchantId, PspOperationType.CAPTURE, idempotencyKey);
+        OperationDigest inputHash = digester.captureInputHash(merchantId, authorizationId, captureAmount);
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        Optional<PspOperation> observed = pspOperationRepository.findByMerchantIdAndOperationAndKeyHash(
+                merchantId, PspOperationType.CAPTURE, keyHash);
+        if (observed.isPresent()) {
+            PspOperation operation = observed.orElseThrow();
+            Capture existing = authorization.capture();
+            if (existing == null || !operation.replay(merchantId, PspOperationType.CAPTURE, keyHash, inputHash)
+                    .equals(existing.id().value()) || !operation.createdAt().equals(existing.acceptedAt())
+                    || !existing.amount().equals(captureAmount)) {
+                throw new IllegalStateException("PSP operation result conflict");
+            }
+            return authorization.resolve(now).capture();
+        }
+        CaptureId captureId = idGenerator.generate();
+        Authorization updated = authorization.beginCapture(captureId, captureAmount,
+                new OperationDecision(OperationOutcome.SUCCEEDED, now, null), now);
+        try {
+            authorizationRepository.save(updated);
+            pspOperationRepository.save(new PspOperation(merchantId, PspOperationType.CAPTURE, keyHash,
+                    inputHash, captureId.value(), now));
+        } catch (DuplicateKeyException exception) {
+            throw new IllegalStateException("PSP operation conflict");
+        }
+        return updated.capture();
     }
 
     @PreAuthorize("""

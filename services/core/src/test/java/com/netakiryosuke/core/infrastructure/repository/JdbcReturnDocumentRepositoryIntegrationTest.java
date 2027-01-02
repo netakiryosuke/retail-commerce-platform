@@ -5,12 +5,15 @@ import com.netakiryosuke.core.domain.entity.ReturnLine;
 import com.netakiryosuke.core.domain.entity.SaleDocument;
 import com.netakiryosuke.core.domain.entity.SaleLine;
 import com.netakiryosuke.core.domain.valueobject.LedgerAmounts;
+import com.netakiryosuke.core.domain.valueobject.MarginAmounts;
+import com.netakiryosuke.core.domain.valueobject.MarginSummary;
 import com.netakiryosuke.core.domain.valueobject.PostingTime;
 import com.netakiryosuke.core.domain.valueobject.SaleLineType;
 import com.netakiryosuke.core.domain.valueobject.SalesGroup;
 import com.netakiryosuke.core.domain.valueobject.SalesGrouping;
 import com.netakiryosuke.core.domain.valueobject.SalesSummary;
 import com.netakiryosuke.core.infrastructure.dao.SalesSummaryDao;
+import com.netakiryosuke.core.infrastructure.dao.MarginSummaryDao;
 import com.netakiryosuke.core.support.CorePersistenceFixture;
 import com.netakiryosuke.core.support.CoreReturnFixture;
 import java.time.Instant;
@@ -332,11 +335,12 @@ class JdbcReturnDocumentRepositoryIntegrationTest {
     }
 
     @Test
-    @DisplayName("月次通常売上はJST業務日で赤伝を別月計上し送料・税・カード・数量の区分を維持する")
+    @DisplayName("月次通常売上と専用原価集計はJST業務日で赤伝を別月計上し商品・送料・返品損失を区別する")
     void summarizesSalesAndReturnsByBusinessMonth() {
         // Given
         CorePersistenceFixture fixture = fixture();
         JdbcSalesSummaryRepository summaries = new JdbcSalesSummaryRepository(new SalesSummaryDao(fixture.jdbcClient));
+        JdbcMarginSummaryRepository margins = new JdbcMarginSummaryRepository(new MarginSummaryDao(fixture.jdbcClient));
         SaleDocument productSale = CoreReturnFixture.sale();
         SaleLine product = productSale.lines().getFirst();
         SaleLine shipping = new SaleLine(CoreReturnFixture.id(), UUID.randomUUID(), SaleLineType.SHIPPING,
@@ -362,11 +366,20 @@ class JdbcReturnDocumentRepositoryIntegrationTest {
         SalesSummary january = new SalesSummary(new SalesGroup(SalesGrouping.MONTH, "2032-01", "2032年1月"),
                 0, -999, -100, -110, -1209, -1, 0, -1);
 
+        MarginSummary decemberMargin = new MarginSummary(december.group(), new MarginAmounts(1999, 1200, 0));
+        MarginSummary januaryMargin = new MarginSummary(january.group(), new MarginAmounts(-999, -600, 600));
+
         // When・Then
         fixture.transactionTemplate.executeWithoutResult(status -> {
             try {
                 storeSale(fixture, sale);
                 storeReturn(fixture, sale, returned, 3);
+                Assertions.assertThat(margins.findMonthlySummariesByBusinessDateBetween(firstDay, secondDay))
+                        .containsExactly(decemberMargin, januaryMargin);
+                Assertions.assertThat(margins.findMonthlySummariesByBusinessDateBetween(firstDay, firstDay)).containsExactly(decemberMargin);
+                Assertions.assertThat(margins.findMonthlySummariesByBusinessDateBetween(secondDay, secondDay)).containsExactly(januaryMargin);
+                Assertions.assertThat(margins.findMonthlySummariesByBusinessDateBetween(firstDay.minusDays(1), firstDay.minusDays(1)))
+                        .isEmpty();
                 Assertions.assertThat(summaries.findMonthlySummariesByBusinessDateBetween(firstDay, secondDay))
                         .containsExactly(december, january);
                 Assertions.assertThat(summaries.findMonthlySummariesByBusinessDateBetween(firstDay, firstDay)).containsExactly(december);
@@ -378,6 +391,7 @@ class JdbcReturnDocumentRepositoryIntegrationTest {
             }
         });
         Assertions.assertThat(summaries.findMonthlySummariesByBusinessDateBetween(firstDay, secondDay)).isEmpty();
+        Assertions.assertThat(margins.findMonthlySummariesByBusinessDateBetween(firstDay, secondDay)).isEmpty();
     }
 
     private static void await(CountDownLatch latch) {

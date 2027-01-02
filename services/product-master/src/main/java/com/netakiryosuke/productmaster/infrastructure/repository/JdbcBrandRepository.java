@@ -8,9 +8,15 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -25,6 +31,56 @@ public class JdbcBrandRepository implements BrandRepository {
     public JdbcBrandRepository(NamedParameterJdbcTemplate jdbcTemplate) {
         this.jdbcTemplate = jdbcTemplate;
         this.jdbcClient = JdbcClient.create(jdbcTemplate);
+    }
+
+    @Override
+    public Page<Brand> findByCodeAndNameContainingAndStatus(String brandCode, String brandName,
+            MasterStatus status, Pageable pageable) {
+        if (pageable == null || pageable.isUnpaged() || pageable.getSort().isSorted()
+                || pageable.getPageSize() < 1 || pageable.getPageSize() > 100) {
+            throw new IllegalArgumentException("Brand search requires bounded pagination without custom sort");
+        }
+        return jdbcClient.sql("""
+                WITH matching AS (
+                    SELECT id, code, name, status, version, updated_at
+                    FROM product_master.brands
+                    WHERE (CAST(:brandCode AS varchar) IS NULL OR code = CAST(:brandCode AS varchar))
+                        AND (CAST(:brandName AS varchar) IS NULL
+                            OR strpos(name COLLATE "C", CAST(:brandName AS varchar)) > 0)
+                        AND (CAST(:status AS varchar) IS NULL OR status = CAST(:status AS varchar))
+                ), totals AS (
+                    SELECT COUNT(*) AS total_elements
+                    FROM matching
+                ), page_rows AS (
+                    SELECT id, code, name, status, version, updated_at
+                    FROM matching
+                    ORDER BY code
+                    LIMIT :limit OFFSET :offset
+                )
+                SELECT totals.total_elements, page_rows.id, page_rows.code, page_rows.name,
+                    page_rows.status, page_rows.version, page_rows.updated_at
+                FROM totals
+                LEFT JOIN page_rows ON TRUE
+                ORDER BY page_rows.code COLLATE "C"
+                """)
+                .param("brandCode", brandCode)
+                .param("brandName", brandName)
+                .param("status", status == null ? null : status.name())
+                .param("limit", pageable.getPageSize())
+                .param("offset", pageable.getOffset())
+                .query((ResultSetExtractor<Page<Brand>>) resultSet -> {
+                    if (!resultSet.next()) {
+                        throw new IllegalStateException("Brand page count is missing");
+                    }
+                    long total = resultSet.getLong("total_elements");
+                    List<Brand> brands = new ArrayList<>();
+                    do {
+                        if (resultSet.getObject("id", UUID.class) != null) {
+                            brands.add(map(resultSet, brands.size()));
+                        }
+                    } while (resultSet.next());
+                    return new PageImpl<>(brands, pageable, total);
+                });
     }
 
     @Override

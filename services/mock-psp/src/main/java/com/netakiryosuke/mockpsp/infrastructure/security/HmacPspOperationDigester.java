@@ -3,6 +3,7 @@ package com.netakiryosuke.mockpsp.infrastructure.security;
 import com.netakiryosuke.mockpsp.application.port.PspOperationDigester;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationId;
 import com.netakiryosuke.mockpsp.domain.valueobject.IdempotencyKey;
+import com.netakiryosuke.mockpsp.domain.valueobject.Money;
 import com.netakiryosuke.mockpsp.domain.valueobject.OperationDigest;
 import com.netakiryosuke.mockpsp.domain.valueobject.PspOperationType;
 import java.io.ByteArrayOutputStream;
@@ -76,6 +77,11 @@ public final class HmacPspOperationDigester implements PspOperationDigester {
                         || codePoint >= Character.MIN_SURROGATE && codePoint <= Character.MAX_SURROGATE);
     }
 
+    @Override
+    public OperationDigest captureInputHash(String merchantId, AuthorizationId authorizationId, Money captureAmount) {
+        return new OperationDigest(digest(encodeCaptureInput(merchantId, authorizationId, captureAmount)));
+    }
+
     static byte[] encodeKey(String merchantId, PspOperationType operation, IdempotencyKey idempotencyKey) {
         Objects.requireNonNull(idempotencyKey, "Idempotency key is required");
         ByteArrayOutputStream bytes = prefix("KEY", merchantId, operation);
@@ -86,10 +92,23 @@ public final class HmacPspOperationDigester implements PspOperationDigester {
     static byte[] encodeVoidInput(String merchantId, AuthorizationId authorizationId) {
         Objects.requireNonNull(authorizationId, "Authorization ID is required");
         ByteArrayOutputStream bytes = prefix("INPUT", merchantId, PspOperationType.VOID);
-        UUID id = authorizationId.value();
+        appendUuid(bytes, authorizationId.value());
+        return bytes.toByteArray();
+    }
+
+    static byte[] encodeCaptureInput(String merchantId, AuthorizationId authorizationId, Money captureAmount) {
+        Objects.requireNonNull(authorizationId, "Authorization ID is required");
+        Objects.requireNonNull(captureAmount, "Capture amount is required");
+        ByteArrayOutputStream bytes = prefix("INPUT", merchantId, PspOperationType.CAPTURE);
+        appendUuid(bytes, authorizationId.value());
+        bytes.writeBytes(ByteBuffer.allocate(Long.BYTES).putLong(captureAmount.amount()).array());
+        bytes.writeBytes(captureAmount.currency().name().getBytes(StandardCharsets.US_ASCII));
+        return bytes.toByteArray();
+    }
+
+    private static void appendUuid(ByteArrayOutputStream bytes, UUID id) {
         bytes.writeBytes(ByteBuffer.allocate(16).putLong(id.getMostSignificantBits())
                 .putLong(id.getLeastSignificantBits()).array());
-        return bytes.toByteArray();
     }
 
     private static ByteArrayOutputStream prefix(String label, String merchantId, PspOperationType operation) {

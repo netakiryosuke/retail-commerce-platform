@@ -63,12 +63,26 @@ public class PointAccountDao {
                            FROM point.point_operations
                            WHERE point_operations.account_member_id = :memberId
                                AND point_operations.account_version_after IS NOT NULL
-                               AND point_operations.kind NOT IN ('OrderShipped', 'ReturnRefunded', 'reserve')
+                               AND point_operations.kind NOT IN ('OrderShipped', 'ReturnRefunded', 'reserve', 'OrderAccepted')
                        ) OR EXISTS (
                            SELECT point_transactions.id
                            FROM point.point_transactions
                            WHERE point_transactions.member_id = :memberId
                                AND point_transactions.kind NOT IN ('EARN', 'REVOKE', 'EXPIRE', 'RESERVE')
+                       ) OR EXISTS (
+                           SELECT point_reservations.id
+                           FROM point.point_reservations
+                           WHERE point_reservations.member_id = :memberId
+                               AND point_reservations.order_id IS NOT NULL
+                               AND NOT EXISTS (
+                                   SELECT point_operations.operation_key
+                                   FROM point.point_operations
+                                   WHERE point_operations.account_member_id = :memberId
+                                       AND point_operations.kind = 'OrderAccepted'
+                                       AND point_operations.account_version_after IS NOT NULL
+                                       AND point_operations.target_reservation_id = point_reservations.id
+                                       AND point_operations.order_id = point_reservations.order_id
+                               )
                        ) AS unsupported_movement,
                        point_validity_periods.epoch AS period_epoch,
                        point_validity_periods.last_earned_on,
@@ -146,7 +160,7 @@ public class PointAccountDao {
                         WHERE point_reservations.member_id = :memberId
                             AND point_transactions.member_id <> :memberId) AS foreign_change_count,
                        point_transactions.id AS transaction_id,
-                       point_transactions.operation_key,
+                       point_operations.operation_key,
                        point_transactions.sequence,
                        point_transactions.kind AS transaction_kind,
                        point_transactions.balance_delta,
@@ -179,11 +193,19 @@ public class PointAccountDao {
                        point_reservations.reserved_at,
                        point_reservations.epoch AS reservation_epoch,
                        point_reservations.state AS reservation_state,
-                       point_reservations.version AS reservation_version
+                       point_reservations.version AS reservation_version,
+                       point_operations.operation_occurred_at,
+                       point_operations.target_reservation_id,
+                       point_operations.order_id AS operation_order_id,
+                       point_operations.order_sequence
                 FROM point.point_accounts
+                LEFT JOIN point.point_operations ON point_operations.account_member_id = point_accounts.member_id
+                    AND (point_operations.account_version_after IS NOT NULL OR EXISTS (
+                        SELECT point_transactions.id FROM point.point_transactions
+                        WHERE point_transactions.operation_key = point_operations.operation_key
+                    ))
                 LEFT JOIN point.point_transactions ON point_transactions.member_id = point_accounts.member_id
-                LEFT JOIN point.point_operations ON point_operations.operation_key = point_transactions.operation_key
-                    AND point_operations.account_member_id = point_accounts.member_id
+                    AND point_transactions.operation_key = point_operations.operation_key
                 LEFT JOIN point.point_validity_periods ON point_validity_periods.member_id = point_accounts.member_id
                     AND point_validity_periods.epoch = point_transactions.epoch
                 LEFT JOIN point.point_reservation_principal_changes

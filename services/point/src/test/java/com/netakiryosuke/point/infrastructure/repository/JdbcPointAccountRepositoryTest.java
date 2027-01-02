@@ -134,6 +134,7 @@ class JdbcPointAccountRepositoryTest {
                 memberId, 0, 0, 0, 0, "ACTIVE", 0, null, 0, 0, reservationCount, 0,
                 transactionId, null, null, null, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null);
     }
 }

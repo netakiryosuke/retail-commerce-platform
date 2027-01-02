@@ -1,6 +1,10 @@
 package com.netakiryosuke.ec.domain.event;
 
+import com.netakiryosuke.ec.domain.entity.Order;
+import com.netakiryosuke.ec.domain.entity.OrderLine;
+import com.netakiryosuke.ec.domain.entity.Shipment;
 import com.netakiryosuke.ec.domain.validation.CodePointLength;
+import com.netakiryosuke.ec.domain.valueobject.OrderStatus;
 import com.netakiryosuke.ec.domain.validation.DomainValidator;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -54,6 +58,49 @@ public record OrderEvent(
         require(!(payload instanceof Cancelled || payload instanceof Shipped) || orderSequence == 2,
                 "単一出荷・注文取消はsequence=2");
         require(!(payload instanceof Refunded) || orderSequence >= 3, "返品は出荷後に発行する");
+    }
+
+    /**
+     * 成立TXで確認した注文の固定値から生成する。
+     */
+    public static OrderEvent accepted(UUID eventId, String correlationId, Order order) {
+        require(order != null && order.state() == OrderStatus.ACCEPTED, "注文成立状態の不整合");
+        return new OrderEvent(eventId, order.id(), order.memberId(), 1, order.acceptedAt(), correlationId,
+                new Accepted(order.checkoutId(), order.pointReservationId(), order.pointTotal()));
+    }
+
+    /**
+     * 取消補償完了TXの注文から生成する。取消操作IDは確定済みの操作から受け取る。
+     */
+    public static OrderEvent cancelled(UUID eventId, String correlationId, Order order, String cancellationId) {
+        require(order != null && order.state() == OrderStatus.CANCELLED, "注文取消状態の不整合");
+        return new OrderEvent(eventId, order.id(), order.memberId(), 2, order.lastTradeCompletedAt(), correlationId,
+                new Cancelled(cancellationId, order.pointReservationId(), order.pointTotal()));
+    }
+
+    /**
+     * 出荷確定TXの注文と出荷から、確定税と配賦済み明細をそのまま採用する。
+     */
+    public static OrderEvent shipped(UUID eventId, String correlationId, Order order, Shipment shipment) {
+        require(shipment != null, "出荷状態の不整合");
+        shipment.validateConfirmedOrder(order);
+        List<ShipmentLine> lines = shipment.lines().stream().map(OrderEvent::shipmentLine).toList();
+        Amounts amounts = new Amounts(Math.addExact(shipment.productGrossAmount(), shipment.shippingAmount()),
+                shipment.discountAmount(), shipment.chargeAmount(), shipment.taxAmount(), shipment.netAmount());
+        return new OrderEvent(eventId, order.id(), order.memberId(), 2, shipment.shippedAt(), correlationId,
+                new Shipped(shipment.id(), order.pointReservationId(), amounts, shipment.earnedPoints(),
+                        shipment.earnRuleVersion(), lines));
+    }
+
+    private static ShipmentLine shipmentLine(com.netakiryosuke.ec.domain.entity.ShipmentLine line) {
+        OrderLine source = line.sourceOrderLine();
+        ProductReference product = line.isShipping() ? null
+                : new ProductReference(source.skuId(), source.skuName(), source.commonCategoryId(),
+                        source.categoryName());
+        return new ShipmentLine(line.lineId(), line.isShipping() ? LineType.SHIPPING : LineType.PRODUCT,
+                product, line.quantity(), new Amounts(line.grossAmount(), line.discountAmount(), line.chargeAmount(),
+                        line.taxAmount(), line.netAmount()), line.allocation().taxableLine().taxRateBps(),
+                line.discountAmount(), line.earnedPoints());
     }
 
     @Override

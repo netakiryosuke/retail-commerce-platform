@@ -105,6 +105,11 @@ public record Shipment(
         }
         Shipment confirmed = new Shipment(id, orderId, ShipmentState.CONFIRMED, captureId, inventoryShipmentId,
                 operatedBy, earnRuleVersion, shippedAt, operationalDate, Math.incrementExact(version), confirmedLines);
+        for (ShipmentLine line : confirmed.lines()) {
+            if (line.lineId().version() != 7 || line.lineId().variant() != 2) {
+                throw new IllegalArgumentException("Invalid generated shipment line identifier");
+            }
+        }
         confirmed.validateOrder(order);
         confirmed.validateEarnedPoints(earnRule);
         return confirmed;
@@ -145,14 +150,25 @@ public record Shipment(
         }
     }
 
+    /**
+     * 出荷確定イベントの生成には、同じ確定TXの注文・出荷スナップショットを使用する。
+     */
+    public void validateConfirmedOrder(Order order) {
+        if (order == null || state != ShipmentState.CONFIRMED || order.state() != OrderStatus.SHIPPED
+                || !orderId.equals(order.id()) || !Objects.equals(earnRuleVersion, order.earnedRuleVersion())
+                || shippedAt.isBefore(order.acceptedAt())) {
+            throw new IllegalStateException("Confirmed shipment and order conflict");
+        }
+        validateOrder(order);
+    }
+
     private void validateOrder(Order order) {
         Set<OrderLine> sources = new HashSet<>();
         Set<UUID> orderLineIds = new HashSet<>();
         order.lines().forEach(line -> orderLineIds.add(line.lineId()));
         for (ShipmentLine line : lines) {
-            if (line.lineId().version() != 7 || line.lineId().variant() != 2
-                    || orderLineIds.contains(line.lineId())) {
-                throw new IllegalArgumentException("New shipment line identifier conflicts with source order");
+            if (orderLineIds.contains(line.lineId())) {
+                throw new IllegalArgumentException("Shipment line identifier conflicts with source order");
             }
             if (!line.isShipping()) {
                 sources.add(line.sourceOrderLine());

@@ -52,6 +52,18 @@ public record Refund(
         }
     }
 
+    public static Refund accept(RefundId id, CaptureId captureId, String merchantId,
+            MerchantRefundReference merchantRefundReference, Money amount, OperationDecision decision, Instant now) {
+        if (id.value().version() != 7 || id.value().variant() != 2) {
+            throw new IllegalArgumentException("New mock PSP identifier must be UUIDv7");
+        }
+        if (decision.effectiveAt().isBefore(now)) {
+            throw new IllegalArgumentException("Scheduled outcome predates acceptance");
+        }
+        return new Refund(id, captureId, merchantId, merchantRefundReference, amount,
+                decision.effectiveStateAt(now), decision);
+    }
+
     public Refund resolve(Instant now) {
         if (state != OperationState.PENDING) {
             return this;

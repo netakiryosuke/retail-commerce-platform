@@ -36,16 +36,26 @@ public class JdbcPspOperationRepository implements PspOperationRepository {
                     (authorization_row.id IS NOT NULL
                         AND owner_row.id IS NOT NULL
                         AND (operation_row.operation <> 'VOID' OR void_row.authorization_id IS NOT NULL)
-                        AND (operation_row.operation <> 'CAPTURE' OR capture_row.id IS NOT NULL)) AS valid_result
+                        AND (operation_row.operation <> 'CAPTURE' OR capture_row.id IS NOT NULL)
+                        AND (operation_row.operation <> 'REFUND' OR (refund_row.id IS NOT NULL
+                            AND capture_row.state = 'SUCCEEDED'
+                            AND authorization_row.state = 'CAPTURED'
+                            AND refund_row.amount <= capture_row.amount
+                            AND operation_row.created_at >= capture_row.effective_at
+                            AND operation_row.created_at <= refund_row.effective_at))) AS valid_result
                 FROM mock_psp.psp_operations AS operation_row
+                LEFT JOIN mock_psp.refunds AS refund_row
+                    ON operation_row.operation = 'REFUND'
+                    AND operation_row.merchant_id = refund_row.merchant_id
+                    AND operation_row.result_ref = CAST(refund_row.id AS TEXT)
                 LEFT JOIN mock_psp.captures AS capture_row
-                    ON operation_row.operation = 'CAPTURE'
-                    AND operation_row.result_ref = CAST(capture_row.id AS TEXT)
+                    ON (operation_row.operation = 'CAPTURE' AND operation_row.result_ref = CAST(capture_row.id AS TEXT))
+                    OR (operation_row.operation = 'REFUND' AND refund_row.capture_id = capture_row.id)
                 LEFT JOIN mock_psp.authorizations AS authorization_row
                     ON authorization_row.merchant_id = operation_row.merchant_id
                     AND ((operation_row.operation IN ('AUTHORIZE', 'VOID')
                             AND operation_row.result_ref = CAST(authorization_row.id AS TEXT))
-                        OR (operation_row.operation = 'CAPTURE' AND authorization_row.id = capture_row.authorization_id))
+                        OR (operation_row.operation IN ('CAPTURE', 'REFUND') AND authorization_row.id = capture_row.authorization_id))
                 LEFT JOIN mock_psp.authorization_voids AS void_row
                     ON void_row.authorization_id = authorization_row.id
                 LEFT JOIN mock_psp.payment_methods AS payment_method_row
@@ -106,13 +116,25 @@ public class JdbcPspOperationRepository implements PspOperationRepository {
                     ON void_row.authorization_id = authorization_row.id
                 LEFT JOIN mock_psp.captures AS capture_row
                     ON capture_row.authorization_id = authorization_row.id
+                LEFT JOIN mock_psp.refunds AS refund_row
+                    ON :operation = 'REFUND'
+                    AND refund_row.capture_id = capture_row.id
+                    AND refund_row.merchant_id = authorization_row.merchant_id
+                    AND CAST(refund_row.id AS TEXT) = :resultReference
                 WHERE authorization_row.merchant_id = :merchantId
                     AND ((:operation = 'AUTHORIZE'
                             AND CAST(authorization_row.id AS TEXT) = :resultReference)
                         OR (:operation = 'VOID'
                             AND CAST(void_row.authorization_id AS TEXT) = :resultReference)
                         OR (:operation = 'CAPTURE'
-                            AND CAST(capture_row.id AS TEXT) = :resultReference))
+                            AND CAST(capture_row.id AS TEXT) = :resultReference)
+                        OR (:operation = 'REFUND'
+                            AND refund_row.id IS NOT NULL
+                            AND capture_row.state = 'SUCCEEDED'
+                            AND authorization_row.state = 'CAPTURED'
+                            AND refund_row.amount <= capture_row.amount
+                            AND :createdAt >= capture_row.effective_at
+                            AND :createdAt <= refund_row.effective_at))
                 ON CONFLICT DO NOTHING
                 """)
                 .param("merchantId", operation.merchantId())

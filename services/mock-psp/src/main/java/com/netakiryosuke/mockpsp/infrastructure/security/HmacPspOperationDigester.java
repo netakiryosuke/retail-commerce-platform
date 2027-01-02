@@ -2,13 +2,15 @@ package com.netakiryosuke.mockpsp.infrastructure.security;
 
 import com.netakiryosuke.mockpsp.application.port.PspOperationDigester;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationId;
+import com.netakiryosuke.mockpsp.domain.valueobject.CaptureId;
 import com.netakiryosuke.mockpsp.domain.valueobject.IdempotencyKey;
 import com.netakiryosuke.mockpsp.domain.valueobject.MerchantAttemptId;
+import com.netakiryosuke.mockpsp.domain.valueobject.MerchantRefundReference;
 import com.netakiryosuke.mockpsp.domain.valueobject.MockVerificationToken;
-import com.netakiryosuke.mockpsp.domain.valueobject.PaymentCustomerId;
-import com.netakiryosuke.mockpsp.domain.valueobject.PaymentMethodId;
 import com.netakiryosuke.mockpsp.domain.valueobject.Money;
 import com.netakiryosuke.mockpsp.domain.valueobject.OperationDigest;
+import com.netakiryosuke.mockpsp.domain.valueobject.PaymentCustomerId;
+import com.netakiryosuke.mockpsp.domain.valueobject.PaymentMethodId;
 import com.netakiryosuke.mockpsp.domain.valueobject.PspOperationType;
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
@@ -92,6 +94,25 @@ public final class HmacPspOperationDigester implements PspOperationDigester {
     @Override
     public OperationDigest captureInputHash(String merchantId, AuthorizationId authorizationId, Money captureAmount) {
         return new OperationDigest(digest(encodeCaptureInput(merchantId, authorizationId, captureAmount)));
+    }
+
+    @Override
+    public OperationDigest refundInputHash(String merchantId, CaptureId captureId,
+            MerchantRefundReference merchantRefundReference, Money refundAmount) {
+        return new OperationDigest(digest(encodeRefundInput(merchantId, captureId, merchantRefundReference, refundAmount)));
+    }
+
+    static byte[] encodeRefundInput(String merchantId, CaptureId captureId,
+            MerchantRefundReference merchantRefundReference, Money refundAmount) {
+        Objects.requireNonNull(captureId, "Capture ID is required");
+        Objects.requireNonNull(merchantRefundReference, "Merchant refund reference is required");
+        Objects.requireNonNull(refundAmount, "Refund amount is required");
+        ByteArrayOutputStream bytes = prefix("INPUT", merchantId, PspOperationType.REFUND);
+        appendUuid(bytes, captureId.value());
+        appendUuid(bytes, merchantRefundReference.value());
+        bytes.writeBytes(ByteBuffer.allocate(Long.BYTES).putLong(refundAmount.amount()).array());
+        bytes.writeBytes(refundAmount.currency().name().getBytes(StandardCharsets.US_ASCII));
+        return bytes.toByteArray();
     }
 
     static byte[] encodeKey(String merchantId, PspOperationType operation, IdempotencyKey idempotencyKey) {

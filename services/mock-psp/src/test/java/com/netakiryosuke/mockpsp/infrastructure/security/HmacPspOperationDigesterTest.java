@@ -2,6 +2,8 @@ package com.netakiryosuke.mockpsp.infrastructure.security;
 
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationId;
 import com.netakiryosuke.mockpsp.domain.valueobject.IdempotencyKey;
+import com.netakiryosuke.mockpsp.domain.valueobject.CaptureId;
+import com.netakiryosuke.mockpsp.domain.valueobject.MerchantRefundReference;
 import com.netakiryosuke.mockpsp.domain.valueobject.MerchantAttemptId;
 import com.netakiryosuke.mockpsp.domain.valueobject.MockVerificationToken;
 import com.netakiryosuke.mockpsp.domain.valueobject.PaymentCustomerId;
@@ -186,6 +188,30 @@ class HmacPspOperationDigesterTest {
                 new MockVerificationToken("fixture-verification-other"))).isNotEqualTo(digest);
         Assertions.assertThat(digester.authorizeInputHash(MERCHANT_ID, customer, method, attempt,
                 new Money(1001, Money.Currency.JPY), token)).isNotEqualTo(digest);
+    }
+
+    @Test
+    @DisplayName("返金の符号化とHMACは承認済みv1固定ベクトルに一致する")
+    void matchesRefundVector() {
+        // Given
+        HmacPspOperationDigester digester = new HmacPspOperationDigester(syntheticKey());
+        CaptureId capture = new CaptureId(UUID.fromString("018f0000-0000-7000-8000-000000000005"));
+        MerchantRefundReference reference = new MerchantRefundReference(UUID.fromString("018f0000-0000-7000-8000-000000000006"));
+        Money amount = new Money(300, Money.Currency.JPY);
+        // When
+        byte[] keyBytes = HmacPspOperationDigester.encodeKey(MERCHANT_ID, PspOperationType.REFUND, IDEMPOTENCY_KEY);
+        byte[] inputBytes = HmacPspOperationDigester.encodeRefundInput(MERCHANT_ID, capture, reference, amount);
+        OperationDigest keyHash = digester.keyHash(MERCHANT_ID, PspOperationType.REFUND, IDEMPOTENCY_KEY);
+        OperationDigest inputHash = digester.refundInputHash(MERCHANT_ID, capture, reference, amount);
+        // Then
+        Assertions.assertThat(HexFormat.of().formatHex(keyBytes)).isEqualTo(
+                "000000107073702d6f7065726174696f6e2f7631000000034b455900000010666978747572652d6d65726368616e7400000006524546554e4400000012666978747572652d6b65792d313233343536");
+        Assertions.assertThat(HexFormat.of().formatHex(inputBytes)).isEqualTo(
+                "000000107073702d6f7065726174696f6e2f763100000005494e50555400000010666978747572652d6d65726368616e7400000006524546554e44018f0000000070008000000000000005018f0000000070008000000000000006000000000000012c4a5059");
+        Assertions.assertThat(keyHash.value()).isEqualTo("ccf6b25bd2f948c6c0d20a45721481e04bd660534086a60ebeb899443c209f1d");
+        Assertions.assertThat(inputHash.value()).isEqualTo("c90510e1bd278ab55e936a666749ff3e7ec37e5ed132db93b0f82d108e094a6d");
+        Assertions.assertThat(digester.refundInputHash(MERCHANT_ID, capture, reference, new Money(301, Money.Currency.JPY)))
+                .isNotEqualTo(inputHash);
     }
 
     private static byte[] syntheticKey() {

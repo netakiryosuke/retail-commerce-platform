@@ -69,12 +69,56 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 | `id` | 文字列 | 必須、uuid | リソースID |
 | `state` | 文字列 | 必須、`REQUESTING` / `OPEN` / `PROCESSING` / `FINALIZING` / `COMPLETED` / `EXPIRED` / `CANCELLED` | 購入受付状態 |
 | `expiresAt` | 文字列 / null | 必須 |  |
-| `quoteVersion` | 整数 | 必須、最小0 | 状態版 |
-| `lines` | CheckoutLine[] | 必須、最小1件、最大100件 |  |
+| `quoteVersion` | 整数 / null | 必須、最小0 | 固定見積版、未確定null |
+| `lines` | CheckoutLine[] | 必須、最小1件、最大100件 | 選択明細（[共通レスポンス項目](create-checkout.md#checkoutlineamounts)） |
 | `deliveryDestination` | DeliveryDestination / null | 必須 | 終端（COMPLETED/EXPIRED/CANCELLED）は必ずnull。 |
-| `amounts` | オブジェクト | 必須 |  |
+| `amounts` | オブジェクト / null | 必須 | 固定見積総額、未確定null（[共通レスポンス項目](create-checkout.md#checkoutlineamounts)） |
 | `version` | 整数 | 必須、最小0 | 状態版 |
 | `orderId` | 文字列 / null | 必須 |  |
+
+#### CheckoutLine・amounts
+
+全属性は必須。見積未確定（例：REQUESTING）では選択明細のcheckoutId/lineId/skuId/quantityのみ値を返し、他の明細属性・親quoteVersion/amountsはnull。見積ありでは全見積属性に値が必要。OPEN/PROCESSING/FINALIZING/COMPLETEDは見積あり。0・空配列・一部欠損で未確定を表さない。親IDと明細のcheckoutIdは一致。
+
+| CheckoutLine項目名 | 型 | 説明 |
+|---|---|---|
+| `checkoutId` | 文字列（uuid） | 所属Checkout ID（親idと一致） |
+| `lineId` | 文字列（uuid） | 明細ID |
+| `skuId` | 文字列（uuid） | SKU ID |
+| `quantity` | 整数 | 数量 |
+| `skuName` | 文字列 / null | 固定見積SKU名称 |
+| `commonCategoryId` | 文字列（uuid） / null | 固定見積共通分類ID |
+| `categoryName` | 文字列 / null | 固定見積共通分類名称 |
+| `priceYen` | 整数 / null | 採用販売単価（円） |
+| `priceType` | 文字列 / null | 採用価格税区分（INCLUSIVE / EXCLUSIVE） |
+| `priceVersionId` | 文字列（uuid） / null | 採用価格版ID |
+| `taxVersionId` | 文字列（uuid） / null | 採用税率版ID |
+| `pointRuleVersion` | 文字列 / null | 採用ポイント付与ルール版コード |
+| `quoteTaxRateBps` | 整数 / null | 見積税率basis points |
+| `commonPointEarnAllowed` | 真偽値 / null | 共通付与可 |
+| `commonPointRedeemAllowed` | 真偽値 / null | 共通利用可 |
+| `ecPointEarnAllowed` | 真偽値 / null | EC付与可 |
+| `ecPointRedeemAllowed` | 真偽値 / null | EC利用可 |
+| `pointEarnAllowed` | 真偽値 / null | 共通付与可 AND EC付与可（会員資格とは別） |
+| `pointRedeemAllowed` | 真偽値 / null | 共通利用可 AND EC利用可（会員資格とは別） |
+| `grossAmount` | 整数 / null | 税込商品額 |
+| `usedPoints` | 整数 / null | ポイント値引配賦 |
+| `chargeAmount` | 整数 / null | 値引後税込額 |
+| `taxAmount` | 整数 / null | 見積税額 |
+| `netAmount` | 整数 / null | 値引後見積税抜額 |
+| `estimatedEarnedPoints` | 整数 / null | 商品付与見込pt |
+
+| amounts項目名 | 型 | 説明 |
+|---|---|---|
+| `grossAmount` | 整数 | 税込商品総額 |
+| `pointDiscountAmount` | 整数 | 商品ポイント値引額 |
+| `shippingAmount` | 整数 | 税込送料 |
+| `chargeAmount` | 整数 | 顧客請求総額 |
+| `taxAmount` | 整数 | 送料を含む見積税額 |
+| `netAmount` | 整数 | 送料を含む値引後見積税抜額 |
+| `estimatedEarnedPoints` | 整数 | 商品付与見込pt（送料対象外） |
+
+SKU名称・分類、単価・税・4可否・各版は同じ固定見積に属する。欠損/鮮度異常/不一致では新規見積を成立させず、照会時は現在マスタや許可デフォルトで補完・再算出しない。商品値引・税率別配賦・送料・ポイント計算は既存[#16](../../ORDER_PAYMENT_SHIPMENT.md)/[#17](../../POINT_LIFECYCLE.md)。
 
 ### レスポンスステータス
 
@@ -101,18 +145,31 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
   "quoteVersion": 1,
   "lines": [
     {
+      "checkoutId": "33333333-3333-4333-8333-333333333333",
       "lineId": "44444444-4444-4444-8444-444444444444",
       "skuId": "22222222-2222-4222-8222-222222222222",
-      "name": "デモ商品",
       "quantity": 1,
+      "skuName": "デモ商品",
+      "commonCategoryId": "66666666-6666-4666-8666-666666666666",
+      "categoryName": "デモ分類",
+      "priceYen": 1000,
+      "priceType": "INCLUSIVE",
+      "priceVersionId": "55555555-5555-4555-8555-555555555555",
+      "taxVersionId": "77777777-7777-4777-8777-777777777777",
+      "pointRuleVersion": "demo-v1",
+      "quoteTaxRateBps": 1000,
+      "commonPointEarnAllowed": true,
+      "commonPointRedeemAllowed": true,
+      "ecPointEarnAllowed": true,
+      "ecPointRedeemAllowed": false,
+      "pointEarnAllowed": true,
+      "pointRedeemAllowed": false,
       "grossAmount": 1000,
       "usedPoints": 0,
       "chargeAmount": 1000,
       "taxAmount": 91,
-      "taxRateBps": 1000,
-      "priceVersion": "55555555-5555-4555-8555-555555555555",
-      "pointEarnAllowed": true,
-      "pointRedeemAllowed": true
+      "netAmount": 909,
+      "estimatedEarnedPoints": 9
     }
   ],
   "deliveryDestination": null,
@@ -123,8 +180,52 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
     "chargeAmount": 1300,
     "taxAmount": 118,
     "netAmount": 1182,
-    "earnedPoints": 9
+    "estimatedEarnedPoints": 9
   },
+  "version": 1,
+  "orderId": null
+}
+```
+
+### 202 確認中の見積未確定例
+
+```json
+{
+  "id": "33333333-3333-4333-8333-333333333333",
+  "state": "REQUESTING",
+  "expiresAt": null,
+  "quoteVersion": null,
+  "lines": [
+    {
+      "checkoutId": "33333333-3333-4333-8333-333333333333",
+      "lineId": "44444444-4444-4444-8444-444444444444",
+      "skuId": "22222222-2222-4222-8222-222222222222",
+      "quantity": 1,
+      "skuName": null,
+      "commonCategoryId": null,
+      "categoryName": null,
+      "priceYen": null,
+      "priceType": null,
+      "priceVersionId": null,
+      "taxVersionId": null,
+      "pointRuleVersion": null,
+      "quoteTaxRateBps": null,
+      "commonPointEarnAllowed": null,
+      "commonPointRedeemAllowed": null,
+      "ecPointEarnAllowed": null,
+      "ecPointRedeemAllowed": null,
+      "pointEarnAllowed": null,
+      "pointRedeemAllowed": null,
+      "grossAmount": null,
+      "usedPoints": null,
+      "chargeAmount": null,
+      "taxAmount": null,
+      "netAmount": null,
+      "estimatedEarnedPoints": null
+    }
+  ],
+  "deliveryDestination": null,
+  "amounts": null,
   "version": 1,
   "orderId": null
 }

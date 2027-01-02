@@ -54,10 +54,10 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
 | `id` | 文字列 | 必須、uuid | リソースID |
 | `state` | 文字列 | 必須、`REQUESTING` / `OPEN` / `PROCESSING` / `FINALIZING` / `COMPLETED` / `EXPIRED` / `CANCELLED` | 購入受付状態 |
 | `expiresAt` | 文字列 / null | 必須 |  |
-| `quoteVersion` | 整数 | 必須、最小0 | 状態版 |
-| `lines` | CheckoutLine[] | 必須、最小1件、最大100件 |  |
+| `quoteVersion` | 整数 / null | 必須、最小0 | 固定見積版、未確定null |
+| `lines` | CheckoutLine[] | 必須、最小1件、最大100件 | 選択明細（[共通レスポンス項目](create-checkout.md#checkoutlineamounts)） |
 | `deliveryDestination` | DeliveryDestination / null | 必須 | 終端（COMPLETED/EXPIRED/CANCELLED）は必ずnull。 |
-| `amounts` | オブジェクト | 必須 |  |
+| `amounts` | オブジェクト / null | 必須 | 固定見積総額、未確定null（[共通レスポンス項目](create-checkout.md#checkoutlineamounts)） |
 | `version` | 整数 | 必須、最小0 | 状態版 |
 | `orderId` | 文字列 / null | 必須 |  |
 
@@ -83,18 +83,31 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
   "quoteVersion": 1,
   "lines": [
     {
+      "checkoutId": "33333333-3333-4333-8333-333333333333",
       "lineId": "44444444-4444-4444-8444-444444444444",
       "skuId": "22222222-2222-4222-8222-222222222222",
-      "name": "デモ商品",
       "quantity": 1,
+      "skuName": "デモ商品",
+      "commonCategoryId": "66666666-6666-4666-8666-666666666666",
+      "categoryName": "デモ分類",
+      "priceYen": 1000,
+      "priceType": "INCLUSIVE",
+      "priceVersionId": "55555555-5555-4555-8555-555555555555",
+      "taxVersionId": "77777777-7777-4777-8777-777777777777",
+      "pointRuleVersion": "demo-v1",
+      "quoteTaxRateBps": 1000,
+      "commonPointEarnAllowed": true,
+      "commonPointRedeemAllowed": true,
+      "ecPointEarnAllowed": true,
+      "ecPointRedeemAllowed": true,
+      "pointEarnAllowed": true,
+      "pointRedeemAllowed": true,
       "grossAmount": 1000,
       "usedPoints": 100,
       "chargeAmount": 900,
-      "taxAmount": 81,
-      "taxRateBps": 1000,
-      "priceVersion": "55555555-5555-4555-8555-555555555555",
-      "pointEarnAllowed": true,
-      "pointRedeemAllowed": true
+      "taxAmount": 82,
+      "netAmount": 818,
+      "estimatedEarnedPoints": 8
     }
   ],
   "deliveryDestination": {
@@ -113,7 +126,7 @@ Private API。BFFまたは用途限定M2Mの検証済み主体・所有/状態�
     "chargeAmount": 1200,
     "taxAmount": 109,
     "netAmount": 1091,
-    "earnedPoints": 8
+    "estimatedEarnedPoints": 8
   },
   "version": 1,
   "orderId": null

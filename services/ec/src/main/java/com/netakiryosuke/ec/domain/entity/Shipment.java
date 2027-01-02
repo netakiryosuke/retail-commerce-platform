@@ -4,6 +4,8 @@ import com.netakiryosuke.ec.domain.validation.CodePointLength;
 import com.netakiryosuke.ec.domain.validation.DomainValidator;
 import com.netakiryosuke.ec.domain.valueobject.OrderStatus;
 import com.netakiryosuke.ec.domain.valueobject.ShipmentState;
+import com.netakiryosuke.ec.domain.valueobject.ShipmentLineTax;
+import com.netakiryosuke.ec.domain.valueobject.ShipmentEarnRule;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotNull;
@@ -11,7 +13,10 @@ import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Comparator;
 import java.util.HashSet;
+import java.util.Map;
+import java.util.stream.Collectors;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -63,6 +68,7 @@ public record Shipment(
             throw new IllegalArgumentException("Shipment state and results conflict");
         }
         validateLines();
+        validateTaxAllocation();
     }
 
     public static Shipment start(UUID id, Order order, String operatedBy) {
@@ -92,7 +98,7 @@ public record Shipment(
     }
 
     public Shipment confirm(Order order, UUID inventoryShipmentId, Instant shippedAt, LocalDate operationalDate,
-            List<ShipmentLine> confirmedLines, long expectedVersion) {
+            List<ShipmentLine> confirmedLines, ShipmentEarnRule earnRule, long expectedVersion) {
         requirePendingOrder(order, expectedVersion);
         if ((order.agreedChargeYen() == 0 ? state != ShipmentState.PENDING : state != ShipmentState.CAPTURED)
                 || shippedAt == null || shippedAt.isBefore(order.acceptedAt())) {
@@ -101,6 +107,7 @@ public record Shipment(
         Shipment confirmed = new Shipment(id, orderId, ShipmentState.CONFIRMED, captureId, inventoryShipmentId,
                 operatedBy, earnRuleVersion, shippedAt, operationalDate, Math.incrementExact(version), confirmedLines);
         confirmed.validateOrder(order);
+        confirmed.validateEarnedPoints(earnRule);
         return confirmed;
     }
 
@@ -176,6 +183,41 @@ public record Shipment(
                 || totalGross > 9_007_199_254_740_991L || totalEarned > 9_007_199_254_740_991L
                 || (state == ShipmentState.CONFIRMED && ((captureId == null) != (chargeAmount() == 0)))) {
             throw new IllegalArgumentException("Shipment lines or amounts conflict");
+        }
+    }
+
+    private void validateEarnedPoints(ShipmentEarnRule earnRule) {
+        if (!earnRuleVersion.equals(earnRule.version())) {
+            throw new IllegalArgumentException("Shipment earning rule conflicts");
+        }
+        List<ShipmentLineTax> eligible = lines.stream()
+                .filter(line -> !line.isShipping() && line.sourceOrderLine().pointEarnAllowed() && line.netAmount() > 0)
+                .map(ShipmentLine::allocation).toList();
+        Map<UUID, Long> expected = earnRule.allocate(eligible);
+        for (ShipmentLine line : lines) {
+            if (line.earnedPoints() != expected.getOrDefault(line.lineId(), 0L)) {
+                throw new IllegalArgumentException("Shipment earned points allocation conflicts");
+            }
+        }
+    }
+
+    private void validateTaxAllocation() {
+        Map<Integer, List<ShipmentLineTax>> rates = lines.stream().map(ShipmentLine::allocation)
+                .collect(Collectors.groupingBy(allocation -> allocation.taxableLine().taxRateBps()));
+        for (List<ShipmentLineTax> rateLines : rates.values()) {
+            long remainders = rateLines.stream().mapToLong(allocation ->
+                    allocation.taxableLine().fractionalTaxNumerator()).sum();
+            long remainingYen = remainders / rateLines.getFirst().taxableLine().taxDenominator();
+            List<ShipmentLineTax> ranked = rateLines.stream().sorted(Comparator
+                    .<ShipmentLineTax>comparingLong(allocation -> allocation.taxableLine().fractionalTaxNumerator())
+                    .reversed().thenComparing(allocation -> allocation.taxableLine().lineId().toString())).toList();
+            for (int index = 0; index < ranked.size(); index++) {
+                ShipmentLineTax allocation = ranked.get(index);
+                long expectedTax = allocation.taxableLine().wholeYenTax() + (index < remainingYen ? 1 : 0);
+                if (allocation.taxAmount() != expectedTax) {
+                    throw new IllegalArgumentException("Shipment tax allocation conflicts");
+                }
+            }
         }
     }
 

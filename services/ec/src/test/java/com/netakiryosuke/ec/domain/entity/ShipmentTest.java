@@ -3,9 +3,12 @@ package com.netakiryosuke.ec.domain.entity;
 import com.netakiryosuke.ec.domain.service.ShipmentSettlementDomainService;
 import com.netakiryosuke.ec.domain.service.ShipmentTaxDomainService;
 import com.netakiryosuke.ec.domain.valueobject.ShipmentState;
+import com.netakiryosuke.ec.domain.valueobject.ShipmentLineTax;
+import com.netakiryosuke.ec.domain.valueobject.ShipmentEarnRule;
 import com.netakiryosuke.ec.domain.valueobject.ShipmentTaxableLine;
 import com.netakiryosuke.ec.test.support.ShipmentFixtures;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
@@ -26,7 +29,7 @@ class ShipmentTest {
         // When
         Shipment captured = pending.markCaptured(order, ShipmentFixtures.id(22), 108, 0);
         Shipment confirmed = captured.confirm(order, ShipmentFixtures.id(23), order.acceptedAt(),
-                LocalDate.of(2027, 1, 1), lines, 1);
+                LocalDate.of(2027, 1, 1), lines, new ShipmentEarnRule("rule", 100, 1), 1);
         // Then
         Assertions.assertThat(captured.state()).isEqualTo(ShipmentState.CAPTURED);
         Assertions.assertThat(captured.lines()).isEmpty();
@@ -48,7 +51,7 @@ class ShipmentTest {
                 new ShipmentTaxableLine(ShipmentFixtures.id(21), 0, 800)), null, "rule", 100, 1);
         // When
         Shipment confirmed = pending.confirm(order, ShipmentFixtures.id(23), order.acceptedAt(),
-                LocalDate.of(2027, 1, 1), lines, 0);
+                LocalDate.of(2027, 1, 1), lines, new ShipmentEarnRule("rule", 100, 1), 0);
         // Then
         Assertions.assertThat(confirmed.captureId()).isNull();
         Assertions.assertThat(confirmed.earnedPoints()).isZero();
@@ -69,9 +72,38 @@ class ShipmentTest {
         Assertions.assertThatIllegalStateException().isThrownBy(() -> pending.markCaptured(order,
                 ShipmentFixtures.id(22), 108, 1));
         Assertions.assertThatIllegalStateException().isThrownBy(() -> pending.confirm(order,
-                ShipmentFixtures.id(23), order.acceptedAt(), LocalDate.of(2027, 1, 1), lines, 0));
+                ShipmentFixtures.id(23), order.acceptedAt(), LocalDate.of(2027, 1, 1), lines, new ShipmentEarnRule("rule", 100, 1), 0));
         Shipment attention = pending.markPaymentAttention(0);
         Assertions.assertThatIllegalStateException().isThrownBy(() -> attention.confirm(order,
-                ShipmentFixtures.id(23), order.acceptedAt(), LocalDate.of(2027, 1, 1), lines, 1));
+                ShipmentFixtures.id(23), order.acceptedAt(), LocalDate.of(2027, 1, 1), lines, new ShipmentEarnRule("rule", 100, 1), 1));
+    }
+
+    @Test
+    @DisplayName("一明細で許容される切上げでも税率別の確定税と一致しなければ拒否する")
+    void rejectsTaxOverallocation() {
+        // Given
+        Order order = ShipmentFixtures.order(108, 0, 0);
+        Shipment pending = Shipment.start(ShipmentFixtures.id(20), order, "staff");
+        Shipment captured = pending.markCaptured(order, ShipmentFixtures.id(22), 108, 0);
+        ShipmentLine line = new ShipmentLine(pending.id(), order.lines().getFirst(),
+                new ShipmentLineTax(new ShipmentTaxableLine(ShipmentFixtures.id(21), 108, 100), 2), 1);
+        // When/Then
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> captured.confirm(order,
+                ShipmentFixtures.id(23), order.acceptedAt(), LocalDate.of(2027, 1, 1), List.of(line), new ShipmentEarnRule("rule", 100, 1), 1));
+    }
+
+    @Test
+    @DisplayName("採用版の付与ルールと異なる付与数を拒否する")
+    void rejectsForgedEarnedPoints() {
+        // Given
+        Order order = ShipmentFixtures.order(108, 0, 0);
+        Shipment pending = Shipment.start(ShipmentFixtures.id(20), order, "staff");
+        Shipment captured = pending.markCaptured(order, ShipmentFixtures.id(22), 108, 0);
+        ShipmentLine line = new ShipmentLine(pending.id(), order.lines().getFirst(),
+                new ShipmentLineTax(new ShipmentTaxableLine(ShipmentFixtures.id(21), 108, 100), 1), 2);
+        // When/Then
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> captured.confirm(order,
+                ShipmentFixtures.id(23), order.acceptedAt(), LocalDate.of(2027, 1, 1),
+                List.of(line), new ShipmentEarnRule("rule", 100, 1), 1));
     }
 }

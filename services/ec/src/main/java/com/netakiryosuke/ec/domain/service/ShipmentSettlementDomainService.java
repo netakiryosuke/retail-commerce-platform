@@ -4,10 +4,9 @@ import com.netakiryosuke.ec.domain.entity.Order;
 import com.netakiryosuke.ec.domain.entity.OrderLine;
 import com.netakiryosuke.ec.domain.entity.ShipmentLine;
 import com.netakiryosuke.ec.domain.valueobject.ShipmentLineTax;
+import com.netakiryosuke.ec.domain.valueobject.ShipmentEarnRule;
 import com.netakiryosuke.ec.domain.valueobject.ShipmentTaxableLine;
-import java.math.BigInteger;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -56,42 +55,10 @@ public final class ShipmentSettlementDomainService {
             OrderLine source = sourceLines.get(allocation.taxableLine().lineId());
             return source != null && source.pointEarnAllowed() && allocation.netAmount() > 0;
         }).toList();
-        long eligibleNet = eligible.stream().mapToLong(ShipmentLineTax::netAmount).sum();
-        long totalEarned = Math.multiplyExact(eligibleNet / unitYen, pointsPerUnit);
-        if (totalEarned > 9_007_199_254_740_991L) {
-            throw new IllegalArgumentException("Shipment earned points exceed maximum");
-        }
-        Map<UUID, Long> earnedByLine = allocatePoints(eligible, eligibleNet, totalEarned);
+        Map<UUID, Long> earnedByLine = new ShipmentEarnRule(earnRuleVersion, unitYen, pointsPerUnit).allocate(eligible);
         return allocations.stream().map(allocation -> new ShipmentLine(shipmentId,
                 sourceLines.get(allocation.taxableLine().lineId()), allocation,
                 earnedByLine.getOrDefault(allocation.taxableLine().lineId(), 0L))).toList();
-    }
-
-    private Map<UUID, Long> allocatePoints(List<ShipmentLineTax> eligible, long eligibleNet, long totalEarned) {
-        Map<UUID, Long> earnedByLine = new HashMap<>();
-        if (totalEarned == 0) {
-            return earnedByLine;
-        }
-        BigInteger denominator = BigInteger.valueOf(eligibleNet);
-        Map<UUID, BigInteger> remainders = new HashMap<>();
-        long assigned = 0;
-        for (ShipmentLineTax allocation : eligible) {
-            UUID lineId = allocation.taxableLine().lineId();
-            BigInteger[] quotientRemainder = BigInteger.valueOf(allocation.netAmount())
-                    .multiply(BigInteger.valueOf(totalEarned)).divideAndRemainder(denominator);
-            long floor = quotientRemainder[0].longValueExact();
-            earnedByLine.put(lineId, floor);
-            remainders.put(lineId, quotientRemainder[1]);
-            assigned = Math.addExact(assigned, floor);
-        }
-        List<UUID> ranked = remainders.keySet().stream()
-                .sorted(Comparator.<UUID, BigInteger>comparing(remainders::get).reversed()
-                        .thenComparing(UUID::toString))
-                .toList();
-        for (int index = 0; index < totalEarned - assigned; index++) {
-            earnedByLine.compute(ranked.get(index), (lineId, floor) -> Math.incrementExact(floor));
-        }
-        return earnedByLine;
     }
 
     private boolean isNewId(UUID lineId) {

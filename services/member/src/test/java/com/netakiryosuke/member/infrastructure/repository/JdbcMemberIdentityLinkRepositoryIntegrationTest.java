@@ -3,6 +3,7 @@ package com.netakiryosuke.member.infrastructure.repository;
 import com.netakiryosuke.member.domain.entity.MemberIdentityLink;
 import com.netakiryosuke.member.infrastructure.dao.MemberIdentityLinkDao;
 import com.netakiryosuke.member.test.support.GuardedMemberIdempotencyFixtureDataSource;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.assertj.core.api.Assertions;
@@ -37,7 +38,8 @@ class JdbcMemberIdentityLinkRepositoryIntegrationTest {
         UUID unlinkedMemberId = UUID.randomUUID();
         UUID missingMemberId = UUID.randomUUID();
 
-        transaction.executeWithoutResult(status -> {
+        // When
+        List<Optional<MemberIdentityLink>> results = transaction.execute(status -> {
             insertMember(first.memberId());
             insertMember(second.memberId());
             insertMember(third.memberId());
@@ -46,21 +48,19 @@ class JdbcMemberIdentityLinkRepositoryIntegrationTest {
             repository.save(second);
             repository.save(third);
 
-            // When
-            Optional<MemberIdentityLink> firstResult = repository.findByMemberId(first.memberId());
-            Optional<MemberIdentityLink> secondResult = repository.findByMemberId(second.memberId());
-            Optional<MemberIdentityLink> thirdResult = repository.findByMemberId(third.memberId());
-            Optional<MemberIdentityLink> unlinkedResult = repository.findByMemberId(unlinkedMemberId);
-            Optional<MemberIdentityLink> missingResult = repository.findByMemberId(missingMemberId);
-
-            // Then
-            Assertions.assertThat(firstResult).contains(first);
-            Assertions.assertThat(secondResult).contains(second);
-            Assertions.assertThat(thirdResult).contains(third);
-            Assertions.assertThat(unlinkedResult).isEmpty();
-            Assertions.assertThat(missingResult).isEmpty();
+            List<Optional<MemberIdentityLink>> observed = List.of(
+                    repository.findByMemberId(first.memberId()),
+                    repository.findByMemberId(second.memberId()),
+                    repository.findByMemberId(third.memberId()),
+                    repository.findByMemberId(unlinkedMemberId),
+                    repository.findByMemberId(missingMemberId));
             status.setRollbackOnly();
+            return observed;
         });
+
+        // Then
+        Assertions.assertThat(results).containsExactly(
+                Optional.of(first), Optional.of(second), Optional.of(third), Optional.empty(), Optional.empty());
     }
 
     private void insertMember(UUID memberId) {

@@ -97,6 +97,8 @@ class InventorySecurityConfigurationTest {
         MvcTestResult rejected = mvc.get().uri("/inventory-fixture?private=fixture-query")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer rejected-fixture")
                 .header("X-Correlation-Id", "fixture-correlation").exchange();
+        MvcTestResult directError = mvc.get().uri("/error?private=fixture-query")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer normal-fixture").exchange();
         MvcTestResult repeatedForbidden = mvc.get().uri("/inventory-fixture")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer normal-fixture").exchange();
         MvcTestResult repeatedRejected = mvc.get().uri("/inventory-fixture")
@@ -106,11 +108,13 @@ class InventorySecurityConfigurationTest {
                 "The requested operation is not permitted.", "FORBIDDEN");
         String rejectedInstance = assertProblem(rejected, 401, "Unauthorized",
                 "Authentication is required.", "UNAUTHORIZED");
+        String directErrorInstance = assertProblem(directError, 403, "Forbidden",
+                "The requested operation is not permitted.", "FORBIDDEN");
         String repeatedForbiddenInstance = assertProblem(repeatedForbidden, 403, "Forbidden",
                 "The requested operation is not permitted.", "FORBIDDEN");
         String repeatedRejectedInstance = assertProblem(repeatedRejected, 401, "Unauthorized",
                 "Authentication is required.", "UNAUTHORIZED");
-        Assertions.assertThat(List.of(forbiddenInstance, rejectedInstance, repeatedForbiddenInstance,
+        Assertions.assertThat(List.of(forbiddenInstance, rejectedInstance, directErrorInstance, repeatedForbiddenInstance,
                 repeatedRejectedInstance)).doesNotHaveDuplicates();
         Assertions.assertThat(businessCalls.get()).isZero();
     }

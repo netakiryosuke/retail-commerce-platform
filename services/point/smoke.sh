@@ -255,7 +255,15 @@ SQL
     POINT_JDBC_TEST_USER=point_app \
     POINT_JDBC_TEST_PASSWORD="$POINT_PASSWORD" \
     POINT_JDBC_TEST_MARKER="$db_marker" \
-    ./mvnw -B -ntp -Dtest=JdbcPointTransactionRepositoryIntegrationTest,JdbcPointMutationRepositoryIntegrationTest,PointReservationSchemaIntegrationTest,JdbcHeldPointAccountRepositoryIntegrationTest,EarnRuleSchemaIntegrationTest,JdbcEarnRuleRepositoryIntegrationTest test
+    ./mvnw -B -ntp -Dtest=JdbcPointTransactionRepositoryIntegrationTest,JdbcPointReservationLookupIntegrationTest,JdbcPointMutationRepositoryIntegrationTest,PointReservationSchemaIntegrationTest,JdbcHeldPointAccountRepositoryIntegrationTest,EarnRuleSchemaIntegrationTest,JdbcEarnRuleRepositoryIntegrationTest test
+  python3 - <<'PYTEST'
+from xml.etree import ElementTree
+
+report = "target/surefire-reports/TEST-com.netakiryosuke.point.infrastructure.repository.JdbcPointReservationLookupIntegrationTest.xml"
+suite = ElementTree.parse(report).getroot()
+assert int(suite.attrib["tests"]) == 2 and len(suite.findall("testcase")) == 2
+assert all(suite.attrib.get(key, "0") == "0" for key in ("failures", "errors", "skipped"))
+PYTEST
 fi
 test "$(docker inspect -f '{{with index .HostConfig.PortBindings "8080/tcp"}}{{(index . 0).HostIp}}{{end}}' "$("${compose[@]}" ps -q point)")" = 127.0.0.1
 echo 'DB停止時は503になり、DBのみ再起動してアプリを再起動せず復旧する'

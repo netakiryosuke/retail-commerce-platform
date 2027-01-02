@@ -267,6 +267,50 @@ UC03 の在庫→商品 SKU 存在/所属確認は既存 `inventory.product.read
 
 認証境界の実装は #410 の設計レビュー後、専用 decoder/validator と標準 Resource Server/Method Security を用い、業務 API を公開せず health のみ匿名、未設定・検証不能・他経路 fail closed とする。実 Keycloak で staff/EC 正常 token と issuer/client/audience/subject/scope/role/種別/期限（最大5分境界）/鍵更新/MFA/機微操作の現行性/緊急失効の負例を検証し、認可拒否時に業務 DB に到達しないことを確認する。401/403 は [共通 Problem Details](api/PROBLEM_DETAILS.md) に従う。必要な POM 変更・Harness 指紋は別途限定承認を取得する。#52 の UC01/02/04 等の業務実装はこの認証境界が通ってから行う。既存の全17 API、HTTP/JSON、ERD、UC、Domain、数量・状態遷移・権限は変更しない。
 
+### 4.2 #410 初期実装スライス（EC M2M のみ・POレビュー前）
+
+§4.1 と #284/#285 の共通認証契約をそのまま具体化する。
+初期対象は #52 の UC04（[販売可能数検索](api/inventory/search-inventory-availabilities.md)）だけ。
+本差分では HTTP/JSON、Domain、ERD、権限・業務処理・実設定を変更しない。
+
+| 項目 | 初期契約 |
+|---|---|
+| 呼出用途 | EC backend → 在庫。EC BFF、顧客、staff、他の機械用途は不可 |
+| 発行元・鍵 | 信頼済み環境設定の `m2m` Realm issuer と JWKS を固定、RS256 署名検証 |
+| client / grant | `ec-inventory` confidential client（§4.1の提案）、Client Credentials のみ。他 grant・token exchange は無効 |
+| audience | `inventory-api` 単一。追加/混合 audience は拒否 |
+| 主体 | 署名済み `azp=ec-inventory` と実 service-account `sub` の登録組。issuer と併せた固定 allowlist で用途を束縛 |
+| 操作 | UC04 の `ec.inventory.read` のみを初期許可。署名済み scope を空白区切りの完全一致で検証 |
+| 有効性 | access token 種別、iss、exp、nbf（存在時）、必須 claim の型、iat と exp の時系列・寿命最大300秒。許容 skew で受理上限を延長しない |
+| 設定 | 実 issuer URL/sub/secret を文書・コード・ログに記録しない。環境設定・秘密管理に委ねる |
+
+- 初期 scope 以外は付与・受理しない。role、prefix、wildcard による代替は禁止。
+- §4.1 の UC08/09/10/11/12/13/14/15/16/17/18 の既存 scope は、各業務実装の別スライスで有効化。UC13/14 の二重 scope 必須条件も維持する。
+- 原価・価格・顧客データ、在庫管理、調整履歴、他用途の操作を公開しない。
+- 通常は毎要求の introspection なし。client 停止・権限剥奪後の既発行 token は最大 TTL まで。
+- 緊急時は受信側 allowlist の登録組を全稼働インスタンスで失効させ、既発行 token も拒否したことを確認する。
+- 専用 decoder/validator を使用。未設定・検証不能・汎用 decoder fallback は拒否し、未検証 token から issuer/JWKS URL を選ばない。
+- 有効な認証済み機械主体のみ SecurityContext に設定し、UC04 の公開 ApplicationService で Method Security を適用する。業務 DB アクセスより前に拒否する。
+- 認証不能は401、認証済みでも操作不許可は403。共通 Problem Details を使用し、生 token/秘密をログ・エラーに出さない。
+- 認可基盤単独では既存 health のみ匿名、業務 HTTP は閉じたまま。UC04 の公開は別の業務実装・レビューで行う。
+
+#### 初期受入（未実施）
+
+- 隔離した実 Keycloak で Client Credentials の正例、発行 token の署名・種別・claim 型・単一 audience・scope mapper・300秒境界を確認。
+- 別 issuer、顧客/staff、他 client、異なる sub、混合/欠落 audience、別 grant/ID token、署名不正を拒否。
+- 欠落・不正型 claim、期限切れ、未来 nbf/iat、寿命超過、scope 欠落/余分/role のみ/部分一致/ワイルドカードを拒否。
+- 実鍵の rotation、通常停止後 TTL 経過、緊急 allowlist 失効（同一の有効 token も拒否）、設定欠落・鍵取得不能の fail closed を検証。
+- 全 staff 操作・後続 EC 操作の拒否、認可失敗時に DB へ未到達・秘密非露出であることを確認。実環境の資格情報、設定、DB は利用しない。
+- 独立/公式レビュー、Java/Harness・最新CI、必要 POM 指紋の限定承認、重要セキュリティ実装の PO レビューを経る。
+
+#### 段階分離と PO 確認
+
+- staff UC01/02/05/06 の `inventory.read` と UC03/07 の `inventory.adjust`（登録・調整 MFA）は変更しない。
+- staff currentness/MFA の具体方式は #264 の別レビューに従い、実証・承認まで staff 経路すべてを拒否する。
+- UC03 の在庫→商品 `inventory.product.read` は別用途。#63 の BFF 認証とともに本スライス対象外。
+- PO確認は §4.1 の提案 client 名 `ec-inventory` の確定、および UC04 の M2M 検証を staff と独立に通過条件とする段階分離のみ。
+- 承認後も UC01/02 その他の staff 業務は既存の staff 認証境界の合意・実証を待つ。現段階では §4.1 の業務公開ゲートを変更しない。
+
 ## 5. 受入・依存
 
 #143設計差分はPOレビュー後に採用。現在未実装の在庫Domain/DBは #52/#56/#96 の各実装でこの制約を引き継ぐ。実装時点で既適用migrationが存在する場合は書換えず、実データ検証・切捨てなしの追加migration、SQL/Mapper/テストを同時更新する。Unicode境界（0/1/128/129コードポイント、補助文字、結合文字）、生キー15/16/128/129文字、数値0/1/M/M+1・符号反転/加算overflow、null・不正UUID/enum/hash、直接構築・復元・状態遷移、実PGでの長さ/CHECK/PK/FK/一意制約を検証する。既存並行引当・延長/解放・出荷競合・過剰返品試験を維持し、Provider依存・Harness適合・独立/公式レビュー・CIを確認する。設計時点で実装・DB試験を済ませた扱いにはしない。

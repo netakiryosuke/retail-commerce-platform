@@ -202,7 +202,7 @@ SQL
     POINT_JDBC_TEST_USER=point_app \
     POINT_JDBC_TEST_PASSWORD="$POINT_PASSWORD" \
     POINT_JDBC_TEST_MARKER="$db_marker" \
-    ./mvnw -B -ntp -Dtest=JdbcPointTransactionRepositoryIntegrationTest,JdbcPointMutationRepositoryIntegrationTest,PointReservationSchemaIntegrationTest,JdbcHeldPointAccountRepositoryIntegrationTest,EarnRuleSchemaIntegrationTest test
+    ./mvnw -B -ntp -Dtest=JdbcPointTransactionRepositoryIntegrationTest,JdbcPointMutationRepositoryIntegrationTest,PointReservationSchemaIntegrationTest,JdbcHeldPointAccountRepositoryIntegrationTest,EarnRuleSchemaIntegrationTest,JdbcEarnRuleRepositoryIntegrationTest test
 fi
 test "$(docker inspect -f '{{with index .HostConfig.PortBindings "8080/tcp"}}{{(index . 0).HostIp}}{{end}}' "$("${compose[@]}" ps -q point)")" = 127.0.0.1
 echo 'DB停止時は503になり、DBのみ再起動してアプリを再起動せず復旧する'

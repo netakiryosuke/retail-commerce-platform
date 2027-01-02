@@ -92,6 +92,27 @@ class JdbcEarnRuleRepositoryIntegrationTest {
         });
     }
 
+    @Test
+    @DisplayName("Unixエポック直前のナノ秒を境界後の版へ丸めない")
+    void resolvesPreEpochBoundary() {
+        // Given
+        EarnRule historical = new EarnRule(UUID.randomUUID(), "epoch-before", 0, 100, 1,
+                Instant.EPOCH.minusSeconds(1), Instant.EPOCH, "actor", "reason");
+        EarnRule next = new EarnRule(UUID.randomUUID(), "epoch-after", 0, 100, 2,
+                Instant.EPOCH, null, "actor", "reason");
+
+        // When・Then
+        fixture.transactionTemplate.executeWithoutResult(status -> {
+            insert(historical);
+            insert(next);
+
+            Assertions.assertThat(earnRuleRepository.findByEffectiveAt(
+                    Instant.parse("1969-12-31T23:59:59.999999999Z"))).contains(historical);
+            Assertions.assertThat(earnRuleRepository.findByEffectiveAt(Instant.EPOCH)).contains(next);
+            status.setRollbackOnly();
+        });
+    }
+
     private void insert(EarnRule earnRule) {
         fixture.jdbcClient.sql("""
                 INSERT INTO point.earn_rules (

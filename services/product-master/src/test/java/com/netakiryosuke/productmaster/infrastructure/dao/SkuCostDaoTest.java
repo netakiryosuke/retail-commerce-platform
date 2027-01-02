@@ -1,6 +1,7 @@
 package com.netakiryosuke.productmaster.infrastructure.dao;
 
 import com.netakiryosuke.productmaster.domain.entity.SkuCost;
+import com.netakiryosuke.productmaster.infrastructure.dto.SkuCostSearchRow;
 import java.sql.ResultSet;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -59,6 +60,31 @@ class SkuCostDaoTest {
         Mockito.verify(jdbcClient).sql(Mockito.contains("sku_id IN (:skuIds)"));
         Mockito.verify(jdbcClient).sql(Mockito.contains("effective_from <= :effectiveAt"));
         Mockito.verify(jdbcClient).sql(Mockito.contains("effective_to IS NULL OR :effectiveAt < effective_to"));
+    }
+
+    @Test
+    @DisplayName("通常原価版検索は任意条件とページ境界を束縛し時刻を切り上げない")
+    void selectsCostPage() {
+        // Given
+        JdbcClient.MappedQuerySpec<SkuCostSearchRow> query = Mockito.mock();
+        SkuCostSearchRow row = new SkuCostSearchRow(2, stored.id(), stored.skuId(), stored.unitCostYen(),
+                from.atOffset(ZoneOffset.UTC), to.atOffset(ZoneOffset.UTC), stored.version(),
+                stored.updatedAt().atOffset(ZoneOffset.UTC));
+        Mockito.when(jdbcClient.sql(Mockito.anyString())).thenReturn(statement);
+        Mockito.when(statement.query(SkuCostSearchRow.class)).thenReturn(query);
+        Mockito.when(query.list()).thenReturn(List.of(row));
+
+        // When
+        List<SkuCostSearchRow> result = skuCostDao.selectPage(null, to.minusNanos(1), 1, 1);
+
+        // Then
+        Assertions.assertThat(result).containsExactly(row);
+        Assertions.assertThat(row.toString()).isEqualTo("SkuCostSearchRow[redacted]");
+        Mockito.verify(statement).param("skuId", null);
+        Mockito.verify(statement).param("effectiveAt", to.minusNanos(1000).atOffset(ZoneOffset.UTC));
+        Mockito.verify(statement).param("limit", 1);
+        Mockito.verify(statement).param("offset", 1L);
+        Mockito.verify(jdbcClient).sql(Mockito.contains("LEFT JOIN page_rows ON TRUE"));
     }
 
     @Test

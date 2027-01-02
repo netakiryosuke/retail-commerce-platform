@@ -4,6 +4,7 @@ import com.netakiryosuke.mockpsp.domain.entity.Authorization;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationDecision;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationId;
 import com.netakiryosuke.mockpsp.domain.valueobject.AuthorizationState;
+import com.netakiryosuke.mockpsp.domain.valueobject.CaptureId;
 import com.netakiryosuke.mockpsp.domain.valueobject.MerchantAttemptId;
 import com.netakiryosuke.mockpsp.domain.valueobject.Money;
 import com.netakiryosuke.mockpsp.domain.valueobject.PaymentMethodId;
@@ -65,6 +66,28 @@ class JdbcAuthorizationRepositoryTest {
         Assertions.assertThat(restored).contains(pending);
         Mockito.verify(statement).param("merchantId", pending.merchantId());
         Mockito.verify(statement).param("authorizationId", pending.id().value());
+        Mockito.verify(statement).param("captureId", null);
+    }
+
+    @Test
+    @DisplayName("売上確定IDの照会は認証済み商店と売上確定IDを単一SQLに束縛する")
+    void bindsMerchantAndCaptureIdInSingleQuery() {
+        // Given
+        CaptureId captureId = new CaptureId(UUID.randomUUID());
+        JdbcClient.MappedQuerySpec<Authorization> query = Mockito.mock();
+        Mockito.when(jdbcClient.sql(Mockito.anyString())).thenReturn(statement);
+        Mockito.when(statement.query(Mockito.<RowMapper<Authorization>>any())).thenReturn(query);
+        Mockito.when(query.optional()).thenReturn(Optional.empty());
+        // When
+        Optional<Authorization> restored = repository.findByMerchantIdAndCaptureId("merchant", captureId);
+        // Then
+        Assertions.assertThat(restored).isEmpty();
+        Mockito.verify(jdbcClient).sql(Mockito.contains("authorization_row.merchant_id = :merchantId"));
+        Mockito.verify(jdbcClient).sql(Mockito.contains("capture_row.id = CAST(:captureId AS UUID)"));
+        Mockito.verify(statement).param("merchantId", "merchant");
+        Mockito.verify(statement).param("authorizationId", null);
+        Mockito.verify(statement).param("captureId", captureId.value());
+        Mockito.verifyNoMoreInteractions(jdbcClient);
     }
 
     @Test

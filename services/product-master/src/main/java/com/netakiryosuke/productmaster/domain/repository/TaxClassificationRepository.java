@@ -7,6 +7,8 @@ import java.util.UUID;
 public interface TaxClassificationRepository {
     Optional<TaxClassification> findById(UUID taxClassificationId);
 
+    Optional<TaxClassification> findByCode(String code);
+
     Optional<TaxClassification> findByIdForUpdate(UUID taxClassificationId);
 
     TaxClassification save(TaxClassification taxClassification);

@@ -29,6 +29,7 @@ import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.UnexpectedRollbackException;
@@ -91,6 +92,43 @@ class JdbcReturnDocumentRepositoryIntegrationTest {
                 sale.orderId(), anotherReturn.sourceReturnId())).isEmpty();
         Assertions.assertThat(fixture.returnRepository.findByOrderIdAndSourceReturnId(
                 sale.orderId(), UUID.randomUUID())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("別注文でも同一元返品IDの二重計上を拒否し後発の受信記録も残さない")
+    void rejectsDuplicateSourceReturnAcrossOrders() {
+        // Given
+        CorePersistenceFixture fixture = fixture();
+        SaleDocument sale = CoreReturnFixture.sale();
+        SaleDocument anotherSale = CoreReturnFixture.sale();
+        ReturnDocument first = CoreReturnFixture.first(sale);
+        ReturnDocument anotherReturn = CoreReturnFixture.first(anotherSale);
+        ReturnDocument duplicate = new ReturnDocument(
+                anotherReturn.id(),
+                anotherReturn.saleDocumentId(),
+                anotherReturn.orderId(),
+                anotherReturn.originalShipmentId(),
+                first.sourceReturnId(),
+                anotherReturn.eventId(),
+                anotherReturn.postingTime(),
+                anotherReturn.signedAmounts(),
+                anotherReturn.lines());
+        storeSale(fixture, sale);
+        storeSale(fixture, anotherSale);
+        storeReturn(fixture, sale, first, 3);
+
+        // When・Then
+        Assertions.assertThatThrownBy(() -> storeReturn(fixture, anotherSale, duplicate, 3))
+                .isInstanceOf(DuplicateKeyException.class);
+        Assertions.assertThat(fixture.returnRepository.findById(duplicate.id())).isEmpty();
+        Assertions.assertThat(fixture.returnRepository.findById(first.id())).contains(first);
+        Assertions.assertThat(fixture.repository.findById(anotherSale.id())).contains(anotherSale);
+        Assertions.assertThat(fixture.jdbcClient.sql("""
+                SELECT COUNT(*) FROM core.inbound_events WHERE event_id = :id
+                """).param("id", duplicate.eventId()).query(Long.class).single()).isZero();
+        Assertions.assertThat(fixture.jdbcClient.sql("""
+                SELECT COUNT(*) FROM core.return_lines WHERE return_document_id = :id
+                """).param("id", duplicate.id()).query(Long.class).single()).isZero();
     }
 
     @Test

@@ -140,6 +140,8 @@ class Fixture:
         self.psql("product_master", owner, (p / "V3__create_mutation_records.sql").read_text())
         self.psql("product_master", owner, (p / "V4__create_tax_rates.sql").read_text())
         self.psql("product_master", owner, (p / "V5__create_replication_heartbeats.sql").read_text())
+        self.psql("product_master", owner, "BEGIN;\n" +
+                  (p / "V6__reject_control_characters.sql").read_text() + "\nCOMMIT;")
         for role in (SUB_OWNER, SUB_OPERATOR, RUNTIME, REPL):
             repl = "REPLICATION" if role == REPL else "NOREPLICATION"
             self.psql("postgres", ADMIN, f"CREATE ROLE {role} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE "
@@ -392,6 +394,75 @@ class Fixture:
                 AND {versions};
         """).stdout.strip() == "t"
 
+    def verify_cc_replication(self):
+        self.check_owner("product_master")
+        self.check_owner(SUB_DB)
+        source = "product_master_app"
+        before = self.snapshot("product_master", "product_master_owner")
+        targets = (
+            ("brands", "code", 1), ("brands", "name", 1),
+            ("product_categories", "code", 2), ("product_categories", "name", 2),
+            ("tax_classifications", "code", 3), ("tax_classifications", "name", 3),
+            ("products", "code", 4), ("products", "name", 4),
+            ("skus", "code", 5), ("skus", "color", 5), ("skus", "size", 5),
+        )
+        entries = ", ".join(f"('{table}', '{column}', '{table}_{column}_no_cc', '{identifier(group, 1)}'::uuid)"
+                            for table, column, group in targets)
+        self.psql("product_master", source, f"""
+            DO $cc$
+            DECLARE
+                target RECORD;
+                codepoint INTEGER;
+                value TEXT;
+                rejected_constraint TEXT;
+                rejected_count INTEGER := 0;
+            BEGIN
+                FOR target IN SELECT * FROM (VALUES {entries}) AS t(table_name, column_name, constraint_name, id)
+                LOOP
+                    FOR codepoint IN SELECT generate_series(1,31) UNION ALL SELECT generate_series(127,159)
+                    LOOP
+                        FOREACH value IN ARRAY ARRAY[chr(codepoint)||'AB','A'||chr(codepoint)||'B','AB'||chr(codepoint)]
+                        LOOP
+                            BEGIN
+                                EXECUTE format('UPDATE product_master.%I SET %I=$1 WHERE id=$2',
+                                               target.table_name, target.column_name) USING value,target.id;
+                                RAISE EXCEPTION 'Cc publisher update accepted';
+                            EXCEPTION WHEN check_violation THEN
+                                GET STACKED DIAGNOSTICS rejected_constraint = CONSTRAINT_NAME;
+                                IF rejected_constraint IS DISTINCT FROM target.constraint_name THEN
+                                    RAISE EXCEPTION 'Cc publisher rejected by unexpected constraint';
+                                END IF;
+                                rejected_count := rejected_count+1;
+                            END;
+                        END LOOP;
+                    END LOOP;
+                END LOOP;
+                IF rejected_count <> 2112 THEN
+                    RAISE EXCEPTION 'Cc publisher coverage mismatch';
+                END IF;
+            END;
+            $cc$;
+        """)
+        require(self.snapshot("product_master", "product_master_owner") == before
+                and self.snapshot(SUB_DB, RUNTIME) == before,
+                "Rejected publisher updates changed source or subscriber")
+        print("Publisher Cc rejection 2112 cases; subscriber unchanged: PASS")
+
+        for ordinal, raw in enumerate((" raw AＡé é ‍﻿🛍~ ", " raw aＡé é ‍﻿𠮷~ "), 1):
+            expected = raw.encode("utf-8").hex()
+            literal = f"convert_from(decode('{expected}','hex'),'UTF8')"
+            statements = [f"UPDATE product_master.{table} SET {column}={literal} "
+                          f"WHERE id='{identifier(group, 1)}';" for table, column, group in targets]
+            self.psql("product_master", source, "BEGIN;" + "".join(statements) + "COMMIT;")
+            self.wait(self.matched, f"Permitted raw Unicode propagation {ordinal}")
+            for table, column, group in targets:
+                query = (f"SELECT encode(convert_to({column},'UTF8'),'hex') FROM product_master.{table} "
+                         f"WHERE id='{identifier(group, 1)}';")
+                require(self.psql("product_master", source, query).stdout.strip() == expected
+                        and self.psql(SUB_DB, RUNTIME, query).stdout.strip() == expected,
+                        "Permitted Unicode changed in publisher or subscriber")
+        print("All 11 published business text columns preserve exact UTF-8 bytes: PASS")
+
     def verification(self):
         self.source_rows({1: 0})
         self.wait(lambda: self.psql(SUB_DB, ADMIN,
@@ -496,6 +567,7 @@ class Fixture:
         self.denied(SUB_DB, SUB_OPERATOR, f"SELECT subconninfo FROM pg_subscription WHERE subname='{self.sub}';")
         print("Non-secret catalog status visible; connection information denied: PASS")
         self.verify_operator_apply()
+        self.verify_cc_replication()
         print("Tax rate and synthetic heartbeat rows replicated; no operational heartbeat policy implemented")
 
     def denied(self, db, user, sql):

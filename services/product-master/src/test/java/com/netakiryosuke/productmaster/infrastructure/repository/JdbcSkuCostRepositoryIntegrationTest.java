@@ -6,6 +6,7 @@ import com.netakiryosuke.productmaster.domain.entity.SkuCost;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -20,6 +21,8 @@ import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 
 @EnabledIfEnvironmentVariable(named = "PRODUCT_MASTER_JDBC_TEST_URL", matches = "jdbc:postgresql:.*")
 class JdbcSkuCostRepositoryIntegrationTest {
@@ -164,6 +167,89 @@ class JdbcSkuCostRepositoryIntegrationTest {
                                 "updatedAt", OffsetDateTime.ofInstant(overlapping.updatedAt(), ZoneOffset.UTC)));
                 Assertions.assertThat(fixture.costRepository.findBySkuIdInAndEffectiveAt(List.of(skuId),
                         NOW.plusSeconds(2))).containsExactlyInAnyOrder(first, overlapping);
+            } finally {
+                transaction.setRollbackOnly();
+            }
+        });
+    }
+
+    @Test
+    @DisplayName("実DBの通常原価版検索でSKU・適用時点・ページ・総件数を整合して取得する")
+    void searchesCostVersionsWithConsistentTotals() {
+        // Given
+        fixture = new ProductPersistenceFixture();
+        Instant boundary = FUTURE.plusNanos(1000);
+
+        // When・Then
+        fixture.transactionTemplate.executeWithoutResult(transaction -> {
+            try {
+                UUID skuId = fixture.registerProduct().skus().getFirst().id();
+                UUID otherSkuId = fixture.registerProduct().skus().getFirst().id();
+                SkuCost old = new SkuCost(UUID.randomUUID(), skuId, 0, NOW, boundary, 0, NOW);
+                SkuCost next = new SkuCost(UUID.randomUUID(), skuId, 9007199254740991L, boundary, null, 0, NOW);
+                fixture.costRepository.save(old);
+                fixture.costRepository.save(next);
+                fixture.costRepository.save(cost(otherSkuId, NOW, null));
+
+                Page<SkuCost> first = fixture.costRepository.findBySkuIdAndEffectiveAt(skuId, null, PageRequest.of(0, 1));
+                Page<SkuCost> second = fixture.costRepository.findBySkuIdAndEffectiveAt(skuId, null, PageRequest.of(1, 1));
+                Page<SkuCost> outside = fixture.costRepository.findBySkuIdAndEffectiveAt(skuId, null, PageRequest.of(2, 1));
+                Assertions.assertThat(first.getContent()).containsExactly(old);
+                Assertions.assertThat(second.getContent()).containsExactly(next);
+                Assertions.assertThat(first.getTotalElements()).isEqualTo(2);
+                Assertions.assertThat(second.getTotalElements()).isEqualTo(2);
+                Assertions.assertThat(outside.getContent()).isEmpty();
+                Assertions.assertThat(outside.getTotalElements()).isEqualTo(2);
+                Assertions.assertThat(fixture.costRepository.findBySkuIdAndEffectiveAt(
+                        skuId, boundary.minusNanos(1), PageRequest.of(0, 10)).getContent()).containsExactly(old);
+                Assertions.assertThat(fixture.costRepository.findBySkuIdAndEffectiveAt(
+                        skuId, boundary, PageRequest.of(0, 10)).getContent()).containsExactly(next);
+                Assertions.assertThat(fixture.costRepository.findBySkuIdAndEffectiveAt(
+                        UUID.randomUUID(), null, PageRequest.of(0, 10)).getTotalElements()).isZero();
+            } finally {
+                transaction.setRollbackOnly();
+            }
+        });
+    }
+
+
+    @Test
+    @DisplayName("SKU指定なしでは有効開始と原価版IDの順でページを取得する")
+    void searchesAcrossSkusInPeriodOrder() {
+        // Given
+        fixture = new ProductPersistenceFixture();
+        Instant early = NOW.minusSeconds(120);
+        Instant tied = NOW.minusSeconds(60);
+
+        // When・Then
+        fixture.transactionTemplate.executeWithoutResult(transaction -> {
+            try {
+                List<UUID> skuIds = List.of(
+                        fixture.registerProduct().skus().getFirst().id(),
+                        fixture.registerProduct().skus().getFirst().id(),
+                        fixture.registerProduct().skus().getFirst().id())
+                        .stream().sorted(Comparator.comparing(UUID::toString)).toList();
+                SkuCost first = new SkuCost(UUID.randomUUID(), skuIds.getLast(), 700, early, NOW, 0, NOW);
+                SkuCost second = new SkuCost(UUID.fromString("00000000-0000-4000-8000-000000000001"),
+                        skuIds.get(1), 700, tied, NOW, 0, NOW);
+                SkuCost third = new SkuCost(UUID.fromString("00000000-0000-4000-8000-000000000002"),
+                        skuIds.getFirst(), 700, tied, NOW, 0, NOW);
+                fixture.costRepository.save(third);
+                fixture.costRepository.save(second);
+                fixture.costRepository.save(first);
+
+                Page<SkuCost> firstPage = fixture.costRepository.findBySkuIdAndEffectiveAt(
+                        null, tied, PageRequest.of(0, 2));
+                Page<SkuCost> secondPage = fixture.costRepository.findBySkuIdAndEffectiveAt(
+                        null, tied, PageRequest.of(1, 2));
+                Page<SkuCost> outside = fixture.costRepository.findBySkuIdAndEffectiveAt(
+                        null, tied, PageRequest.of(2, 2));
+                Assertions.assertThat(firstPage.getContent()).containsExactly(first, second);
+                Assertions.assertThat(secondPage.getContent()).containsExactly(third);
+                Assertions.assertThat(outside.getContent()).isEmpty();
+                Assertions.assertThat(firstPage.getTotalElements()).isEqualTo(3);
+                Assertions.assertThat(secondPage.getTotalElements()).isEqualTo(3);
+                Assertions.assertThat(outside.getTotalElements()).isEqualTo(3);
             } finally {
                 transaction.setRollbackOnly();
             }

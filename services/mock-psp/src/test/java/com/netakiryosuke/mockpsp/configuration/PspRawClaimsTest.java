@@ -9,6 +9,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 class PspRawClaimsTest {
+    private static final String ISSUER = "https://example.invalid/realms/m2m";
     private static final long NOW = Instant.parse("2027-01-01T00:00:00Z").getEpochSecond();
 
     @Test
@@ -20,8 +21,8 @@ class PspRawClaimsTest {
         arrayAudience.put("aud", List.of("psp-api"));
         arrayAudience.put("nbf", NOW);
         // When
-        boolean stringValid = PspRawClaims.valid(stringAudience);
-        boolean arrayValid = PspRawClaims.valid(arrayAudience);
+        boolean stringValid = PspRawClaims.valid(stringAudience, ISSUER);
+        boolean arrayValid = PspRawClaims.valid(arrayAudience, ISSUER);
         // Then
         Assertions.assertThat(stringValid).isTrue();
         Assertions.assertThat(arrayValid).isTrue();
@@ -40,9 +41,9 @@ class PspRawClaimsTest {
         Map<String, Object> invalidScope = valid();
         invalidScope.put("scope", List.of("psp.authorization.read"));
         // When
-        List<Boolean> validShapes = List.of(PspRawClaims.valid(numericSubject),
-                PspRawClaims.valid(missingSubject), PspRawClaims.valid(invalidAudience),
-                PspRawClaims.valid(invalidScope));
+        List<Boolean> validShapes = List.of(PspRawClaims.valid(numericSubject, ISSUER),
+                PspRawClaims.valid(missingSubject, ISSUER), PspRawClaims.valid(invalidAudience, ISSUER),
+                PspRawClaims.valid(invalidScope, ISSUER));
         // Then
         Assertions.assertThat(validShapes).containsOnly(false);
     }
@@ -60,15 +61,34 @@ class PspRawClaimsTest {
         Map<String, Object> outOfRange = valid();
         outOfRange.put("exp", Long.MAX_VALUE);
         // When
-        List<Boolean> validShapes = List.of(PspRawClaims.valid(missing),
-                PspRawClaims.valid(nullNotBefore), PspRawClaims.valid(fractional),
-                PspRawClaims.valid(outOfRange));
+        List<Boolean> validShapes = List.of(PspRawClaims.valid(missing, ISSUER),
+                PspRawClaims.valid(nullNotBefore, ISSUER), PspRawClaims.valid(fractional, ISSUER),
+                PspRawClaims.valid(outOfRange, ISSUER));
+        // Then
+        Assertions.assertThat(validShapes).containsOnly(false);
+    }
+
+    @Test
+    @DisplayName("署名済みissuerの文字列は正規化せず完全一致を要求する")
+    void rejectsNonExactIssuer() {
+        // Given
+        Map<String, Object> wrongCase = valid();
+        wrongCase.put("iss", "HTTPS://example.invalid/realms/m2m");
+        Map<String, Object> wrongRealm = valid();
+        wrongRealm.put("iss", "https://example.invalid/realms/staff");
+        Map<String, Object> wrongType = valid();
+        wrongType.put("iss", 42);
+
+        // When
+        List<Boolean> validShapes = List.of(PspRawClaims.valid(wrongCase, ISSUER),
+                PspRawClaims.valid(wrongRealm, ISSUER), PspRawClaims.valid(wrongType, ISSUER));
+
         // Then
         Assertions.assertThat(validShapes).containsOnly(false);
     }
 
     private static Map<String, Object> valid() {
-        return new HashMap<>(Map.of("iss", "https://example.invalid/realms/m2m",
+        return new HashMap<>(Map.of("iss", ISSUER,
                 "sub", "fixture-sub", "azp", "ec-psp", "typ", "Bearer", "aud", "psp-api",
                 "scope", "psp.authorization.read", "iat", NOW, "exp", NOW + 299));
     }

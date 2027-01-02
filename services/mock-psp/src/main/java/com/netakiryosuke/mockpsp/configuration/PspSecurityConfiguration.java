@@ -67,16 +67,16 @@ class PspSecurityConfiguration {
         decoder.setJwtValidator(policy);
         return token -> {
             Jwt verified = decoder.decode(token);
-            if (!validRawClaims(token)) {
+            if (!validRawClaims(token, properties.issuer())) {
                 throw new BadJwtException("Invalid PSP access token claims");
             }
             return verified;
         };
     }
 
-    private static boolean validRawClaims(String token) {
+    private static boolean validRawClaims(String token, String issuer) {
         try {
-            return PspRawClaims.valid(JWSObject.parse(token).getPayload().toJSONObject());
+            return PspRawClaims.valid(JWSObject.parse(token).getPayload().toJSONObject(), issuer);
         } catch (ParseException exception) {
             return false;
         }

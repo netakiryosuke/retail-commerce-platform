@@ -1,8 +1,5 @@
 package com.netakiryosuke.member.infrastructure.security;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-
 import com.netakiryosuke.member.domain.entity.Member;
 import com.netakiryosuke.member.domain.valueobject.Consent;
 import com.netakiryosuke.member.domain.valueobject.Profile;
@@ -11,6 +8,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.UUID;
+import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -38,11 +36,11 @@ class HmacMemberRequestDigesterTest {
         String provisionalUpdated = digester.update(ACTOR, new Member.Provisional(ID, CODE, 7, CONSENT), 7);
 
         // Then
-        assertThat(provisional).isEqualTo("8d86287f5ace720d3559e1b5651773a213495279c059adb6463975245141aa11");
-        assertThat(registered).isEqualTo("0d43e29d8d0f7957fb86ca982faada2c342b77ef6b5b335ced949d03570daeb5");
-        assertThat(promoted).isEqualTo("67a62c77a0f7a11db9aa505f87bd45288acbd2ac24190b554c4008206488fb48");
-        assertThat(updated).isEqualTo("3cb50a66f8b472365b1e5ee972caaf2ad6ca65cc37a37ff8c977485c4c176778");
-        assertThat(provisionalUpdated).isEqualTo("bece3ec74facd4bda0d4d29827540685cc16bce103b950bda8400153b2dd2e8c");
+        Assertions.assertThat(provisional).isEqualTo("8d86287f5ace720d3559e1b5651773a213495279c059adb6463975245141aa11");
+        Assertions.assertThat(registered).isEqualTo("0d43e29d8d0f7957fb86ca982faada2c342b77ef6b5b335ced949d03570daeb5");
+        Assertions.assertThat(promoted).isEqualTo("67a62c77a0f7a11db9aa505f87bd45288acbd2ac24190b554c4008206488fb48");
+        Assertions.assertThat(updated).isEqualTo("3cb50a66f8b472365b1e5ee972caaf2ad6ca65cc37a37ff8c977485c4c176778");
+        Assertions.assertThat(provisionalUpdated).isEqualTo("bece3ec74facd4bda0d4d29827540685cc16bce103b950bda8400153b2dd2e8c");
     }
 
     @Test
@@ -57,14 +55,14 @@ class HmacMemberRequestDigesterTest {
         String digest = digester.register(ACTOR, CONSENT, PROFILE);
 
         // Then
-        assertThat(digester.register(ACTOR, sameConsent, sameProfile)).isEqualTo(digest);
-        assertThat(digester.register(ACTOR, CONSENT)).isNotEqualTo(digest);
-        assertThat(digester.register(ACTOR, new Consent("terms2", ACCEPTED_AT), PROFILE)).isNotEqualTo(digest);
-        assertThat(digester.register(ACTOR, new Consent("terms1", ACCEPTED_AT, true, false), PROFILE))
+        Assertions.assertThat(digester.register(ACTOR, sameConsent, sameProfile)).isEqualTo(digest);
+        Assertions.assertThat(digester.register(ACTOR, CONSENT)).isNotEqualTo(digest);
+        Assertions.assertThat(digester.register(ACTOR, new Consent("terms2", ACCEPTED_AT), PROFILE)).isNotEqualTo(digest);
+        Assertions.assertThat(digester.register(ACTOR, new Consent("terms1", ACCEPTED_AT, true, false), PROFILE))
                 .isNotEqualTo(digest);
-        assertThat(digester.register(ACTOR, new Consent("terms1", ACCEPTED_AT, false, true), PROFILE))
+        Assertions.assertThat(digester.register(ACTOR, new Consent("terms1", ACCEPTED_AT, false, true), PROFILE))
                 .isNotEqualTo(digest);
-        assertThat(digester.register(ACTOR, CONSENT,
+        Assertions.assertThat(digester.register(ACTOR, CONSENT,
                 new Profile("試験😀", "テスト", DOB.plusDays(1), "012345", "住所", null))).isNotEqualTo(digest);
     }
 
@@ -81,11 +79,11 @@ class HmacMemberRequestDigesterTest {
         String digest = digester.promote(ACTOR, original, 7);
 
         // Then
-        assertThat(digester.promote(ACTOR, replay, 7)).isEqualTo(digest);
-        assertThat(digester.promote(ACTOR, replay, 8)).isNotEqualTo(digest);
-        assertThat(digester.promote(ACTOR, new Member.Full(UUID.randomUUID(), CODE, 7, CONSENT, PROFILE), 7))
+        Assertions.assertThat(digester.promote(ACTOR, replay, 7)).isEqualTo(digest);
+        Assertions.assertThat(digester.promote(ACTOR, replay, 8)).isNotEqualTo(digest);
+        Assertions.assertThat(digester.promote(ACTOR, new Member.Full(UUID.randomUUID(), CODE, 7, CONSENT, PROFILE), 7))
                 .isNotEqualTo(digest);
-        assertThat(digester.promote(ACTOR, new Member.Full(ID, CODE, 7, CONSENT,
+        Assertions.assertThat(digester.promote(ACTOR, new Member.Full(ID, CODE, 7, CONSENT,
                 new Profile("試験😀", "テスト", DOB.plusDays(1), "012345", "住所", null)), 7))
                 .isNotEqualTo(digest);
     }
@@ -104,14 +102,14 @@ class HmacMemberRequestDigesterTest {
         String digest = digester.update(ACTOR, original, 7);
 
         // Then
-        assertThat(digester.update(ACTOR, differentImmutableFields, 7)).isEqualTo(digest);
-        assertThat(digester.update(ACTOR, differentImmutableFields, 8)).isNotEqualTo(digest);
-        assertThat(digester.update(ACTOR, new Member.Provisional(ID, CODE, 7, CONSENT), 7)).isNotEqualTo(digest);
-        assertThat(digester.update(ACTOR, new Member.Full(UUID.randomUUID(), CODE, 7, CONSENT, PROFILE), 7))
+        Assertions.assertThat(digester.update(ACTOR, differentImmutableFields, 7)).isEqualTo(digest);
+        Assertions.assertThat(digester.update(ACTOR, differentImmutableFields, 8)).isNotEqualTo(digest);
+        Assertions.assertThat(digester.update(ACTOR, new Member.Provisional(ID, CODE, 7, CONSENT), 7)).isNotEqualTo(digest);
+        Assertions.assertThat(digester.update(ACTOR, new Member.Full(UUID.randomUUID(), CODE, 7, CONSENT, PROFILE), 7))
                 .isNotEqualTo(digest);
-        assertThat(digester.update(ACTOR, new Member.Full(ID, CODE, 7,
+        Assertions.assertThat(digester.update(ACTOR, new Member.Full(ID, CODE, 7,
                 new Consent("terms1", ACCEPTED_AT, true, false), PROFILE), 7)).isNotEqualTo(digest);
-        assertThat(digester.update(ACTOR, new Member.Full(ID, CODE, 7,
+        Assertions.assertThat(digester.update(ACTOR, new Member.Full(ID, CODE, 7,
                 new Consent("terms1", ACCEPTED_AT, false, true), PROFILE), 7)).isNotEqualTo(digest);
         for (Profile changed : Arrays.asList(
                 new Profile("試験😀 ", "テスト", DOB, "012345", "住所", null),
@@ -119,7 +117,7 @@ class HmacMemberRequestDigesterTest {
                 new Profile("試験😀", "テスト", DOB, "12345", "住所", null),
                 new Profile("試験😀", "テスト", DOB, "012345", "住所 ", null),
                 new Profile("試験😀", "テスト", DOB, "012345", "住所", "回答"))) {
-            assertThat(digester.update(ACTOR, new Member.Full(ID, CODE, 7, CONSENT, changed), 7))
+            Assertions.assertThat(digester.update(ACTOR, new Member.Full(ID, CODE, 7, CONSENT, changed), 7))
                     .isNotEqualTo(digest);
         }
     }
@@ -140,11 +138,11 @@ class HmacMemberRequestDigesterTest {
         secret[0] = 1;
 
         // Then
-        assertThat(digester.register(second, CONSENT, PROFILE)).isNotEqualTo(digest);
-        assertThat(digester.register(new AuthenticatedIdentity("ab", "d"), CONSENT, PROFILE)).isNotEqualTo(digest);
-        assertThat(other).isNotEqualTo(digest);
-        assertThat(another.register(first, CONSENT, PROFILE)).isEqualTo(other);
-        assertThat(another.toString()).isEqualTo("HmacMemberRequestDigester[redacted]");
+        Assertions.assertThat(digester.register(second, CONSENT, PROFILE)).isNotEqualTo(digest);
+        Assertions.assertThat(digester.register(new AuthenticatedIdentity("ab", "d"), CONSENT, PROFILE)).isNotEqualTo(digest);
+        Assertions.assertThat(other).isNotEqualTo(digest);
+        Assertions.assertThat(another.register(first, CONSENT, PROFILE)).isEqualTo(other);
+        Assertions.assertThat(another.toString()).isEqualTo("HmacMemberRequestDigester[redacted]");
     }
 
     @Test
@@ -159,19 +157,19 @@ class HmacMemberRequestDigesterTest {
 
         // When
         // Then
-        assertThatThrownBy(() -> new HmacMemberRequestDigester(null))
+        Assertions.assertThatThrownBy(() -> new HmacMemberRequestDigester(null))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("冪等照合鍵が不正です");
-        assertThatThrownBy(() -> new HmacMemberRequestDigester(new byte[33]))
+        Assertions.assertThatThrownBy(() -> new HmacMemberRequestDigester(new byte[33]))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("冪等照合鍵が不正です");
-        assertThatThrownBy(() -> new HmacMemberRequestDigester(new byte[31]))
+        Assertions.assertThatThrownBy(() -> new HmacMemberRequestDigester(new byte[31]))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("冪等照合鍵が不正です");
-        assertThatThrownBy(() -> digester.update(ACTOR, member, -1))
+        Assertions.assertThatThrownBy(() -> digester.update(ACTOR, member, -1))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("元の会員版が不正です");
-        assertThatThrownBy(() -> digester.register(invalidLowSurrogate, CONSENT))
+        Assertions.assertThatThrownBy(() -> digester.register(invalidLowSurrogate, CONSENT))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("冪等照合入力が不正です");
-        assertThatThrownBy(() -> digester.register(invalidNul, CONSENT))
+        Assertions.assertThatThrownBy(() -> digester.register(invalidNul, CONSENT))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("冪等照合入力が不正です");
-        assertThatThrownBy(() -> digester.register(invalid, CONSENT))
+        Assertions.assertThatThrownBy(() -> digester.register(invalid, CONSENT))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("冪等照合入力が不正です");
     }
 

@@ -84,7 +84,7 @@ public final class HmacMemberRequestDigester {
             appendString(mac, operation.name());
             return mac;
         } catch (GeneralSecurityException exception) {
-            throw new IllegalStateException("冪等要求照合を利用できません");
+            throw new IllegalStateException("冪等要求照合を利用できません", exception);
         }
     }
 

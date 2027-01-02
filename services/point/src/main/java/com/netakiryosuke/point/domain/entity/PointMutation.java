@@ -73,6 +73,12 @@ public record PointMutation(
     }
 
     private void verifyMetadata() {
+        if (before.state() == PointAccountState.CLOSED) {
+            if (!before.equals(account) || !ledger.isEmpty()) {
+                throw invalidLedger();
+            }
+            return;
+        }
         if (before.state() != account.state()) {
             verifyClosureMetadata();
             return;

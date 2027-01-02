@@ -20,12 +20,12 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.web.client.RestTemplate;
 
-public final class StaffCostJwtDecoder implements JwtDecoder {
+public final class StaffProductJwtDecoder implements JwtDecoder {
     private final NimbusJwtDecoder delegate;
     private final URI issuer;
     private final Clock clock;
 
-    public static StaffCostJwtDecoder create(URI trustedIssuer) {
+    public static StaffProductJwtDecoder create(URI trustedIssuer) {
         validateIssuer(trustedIssuer);
         HttpClient client = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(3))
@@ -38,10 +38,10 @@ public final class StaffCostJwtDecoder implements JwtDecoder {
                 .jwsAlgorithm(SignatureAlgorithm.RS256)
                 .restOperations(new RestTemplate(factory))
                 .build();
-        return new StaffCostJwtDecoder(decoder, trustedIssuer, Clock.systemUTC());
+        return new StaffProductJwtDecoder(decoder, trustedIssuer, Clock.systemUTC());
     }
 
-    StaffCostJwtDecoder(NimbusJwtDecoder delegate, URI issuer, Clock clock) {
+    StaffProductJwtDecoder(NimbusJwtDecoder delegate, URI issuer, Clock clock) {
         validateIssuer(issuer);
         this.delegate = Objects.requireNonNull(delegate);
         this.issuer = issuer;
@@ -62,7 +62,7 @@ public final class StaffCostJwtDecoder implements JwtDecoder {
             Jwt verified = delegate.decode(token);
             Map<String, Object> raw = SignedJWT.parse(token).getPayload().toJSONObject();
             if (raw == null || !Objects.equals(verified.getHeaders().get("alg"), "RS256")
-                    || !validDates(raw) || !validCostClaims(raw)) {
+                    || !validDates(raw) || !validStaffClaims(raw)) {
                 throw new BadJwtException("Invalid staff access token");
             }
             return verified;
@@ -71,12 +71,14 @@ public final class StaffCostJwtDecoder implements JwtDecoder {
         }
     }
 
-    private boolean validCostClaims(Map<String, Object> raw) {
+    private boolean validStaffClaims(Map<String, Object> raw) {
         Map<String, Object> claims = new HashMap<>(raw);
         if (claims.get("aud") instanceof String audience) {
             claims.put("aud", List.of(audience));
         }
-        return StaffCostClaim.READ.matchesClaims(claims, issuer) || StaffCostClaim.WRITE.matchesClaims(claims, issuer);
+        return StaffProductClaim.COST_READ.matchesClaims(claims, issuer)
+                || StaffProductClaim.COST_WRITE.matchesClaims(claims, issuer)
+                || StaffProductClaim.BRAND_READ.matchesClaims(claims, issuer);
     }
 
     private boolean validDates(Map<String, Object> claims) {

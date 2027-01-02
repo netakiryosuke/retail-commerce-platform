@@ -1,6 +1,6 @@
 package com.netakiryosuke.productmaster.application.service;
 
-class ProductResourceNotFoundException extends RuntimeException {
+public class ProductResourceNotFoundException extends RuntimeException {
     ProductResourceNotFoundException() {
         super("Product resource not found");
     }

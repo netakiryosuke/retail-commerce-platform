@@ -10,11 +10,11 @@ import java.util.Objects;
 import java.util.function.Function;
 import org.springframework.security.oauth2.jwt.Jwt;
 
-final class StaffCostCurrentness {
-    private final StaffCostJwtDecoder decoder;
+public final class StaffProductCurrentness {
+    private final StaffProductJwtDecoder decoder;
     private final URI trustedIssuer;
 
-    StaffCostCurrentness(StaffCostJwtDecoder decoder, URI trustedIssuer) {
+    public StaffProductCurrentness(StaffProductJwtDecoder decoder, URI trustedIssuer) {
         this.decoder = Objects.requireNonNull(decoder);
         this.trustedIssuer = Objects.requireNonNull(trustedIssuer);
     }
@@ -23,7 +23,7 @@ final class StaffCostCurrentness {
      * 署名済み同一tokenのMFA証拠と現在権限の双方を照合する。
      * introspectionの接続先・認証情報・TLS・timeoutは後続の信頼済みadapterで固定する。
      */
-    boolean matches(String accessToken, StaffCostClaim requiredRole,
+    boolean matches(String accessToken, StaffProductClaim requiredRole,
             Function<String, Map<String, Object>> introspect) {
         try {
             Jwt signed = decoder.decode(accessToken);

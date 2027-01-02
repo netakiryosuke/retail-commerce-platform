@@ -46,6 +46,25 @@ class ProductMasterApplicationTest {
         Assertions.assertThat(response.body()).isEqualTo("{\"status\":\"DOWN\"}");
     }
     @Test
+    @DisplayName("スタッフ専用Beanなしではブランド検索を公開しない")
+    void brandReadsRemainClosedWithoutStaffBeans() throws Exception {
+        // Given
+        URI uri = URI.create("http://127.0.0.1:" + port + "/brands");
+
+        // When
+        HttpResponse<String> response;
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            response = client.send(HttpRequest.newBuilder(uri).header("Authorization", "Bearer fixture-token").build(),
+                    HttpResponse.BodyHandlers.ofString());
+        }
+
+        // Then
+        Assertions.assertThat(response.statusCode()).isEqualTo(401);
+        Assertions.assertThat(response.headers().firstValue("WWW-Authenticate")).contains("Bearer");
+        Assertions.assertThat(response.body()).doesNotContain("fixture-token");
+    }
+
+    @Test
     @DisplayName("通常のBoot起動では専用試験のdecoder、HTTP fixtureを登録しない")
     void excludesSecurityFixtureBeans() {
         // Given

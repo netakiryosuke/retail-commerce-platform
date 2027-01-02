@@ -23,17 +23,17 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import tools.jackson.databind.json.JsonMapper;
 
-class StaffCostJwtDecoderTest {
+class StaffProductJwtDecoderTest {
     private static final URI ISSUER = URI.create("https://staff-fixture.invalid/realms/staff");
     private RSAKey key;
-    private StaffCostJwtDecoder decoder;
+    private StaffProductJwtDecoder decoder;
 
     @BeforeEach
     void setUp() throws Exception {
         key = new RSAKeyGenerator(2048).keyID("fixture-key").generate();
         NimbusJwtDecoder nimbus = NimbusJwtDecoder.withPublicKey(key.toRSAPublicKey())
                 .signatureAlgorithm(SignatureAlgorithm.RS256).build();
-        decoder = new StaffCostJwtDecoder(nimbus, ISSUER, Clock.systemUTC());
+        decoder = new StaffProductJwtDecoder(nimbus, ISSUER, Clock.systemUTC());
     }
 
     @Test
@@ -48,7 +48,7 @@ class StaffCostJwtDecoderTest {
         // When
         // Then
         for (String issuer : invalid) {
-            Assertions.assertThatThrownBy(() -> StaffCostJwtDecoder.create(URI.create(issuer)))
+            Assertions.assertThatThrownBy(() -> StaffProductJwtDecoder.create(URI.create(issuer)))
                     .isInstanceOf(IllegalArgumentException.class);
         }
     }
@@ -67,10 +67,10 @@ class StaffCostJwtDecoderTest {
         Jwt writeToken = decoder.decode(write);
         Assertions.assertThat(readToken.getSubject()).isEqualTo("fixture-subject");
         Assertions.assertThat(writeToken.getAudience()).containsExactly("product-api");
-        Assertions.assertThat(StaffCostClaim.READ.matches(readToken, ISSUER)).isTrue();
-        Assertions.assertThat(StaffCostClaim.WRITE.matches(readToken, ISSUER)).isFalse();
-        Assertions.assertThat(StaffCostClaim.WRITE.matches(writeToken, ISSUER)).isTrue();
-        Assertions.assertThat(StaffCostClaim.READ.matches(writeToken, ISSUER)).isFalse();
+        Assertions.assertThat(StaffProductClaim.COST_READ.matches(readToken, ISSUER)).isTrue();
+        Assertions.assertThat(StaffProductClaim.COST_WRITE.matches(readToken, ISSUER)).isFalse();
+        Assertions.assertThat(StaffProductClaim.COST_WRITE.matches(writeToken, ISSUER)).isTrue();
+        Assertions.assertThat(StaffProductClaim.COST_READ.matches(writeToken, ISSUER)).isFalse();
     }
 
     @Test

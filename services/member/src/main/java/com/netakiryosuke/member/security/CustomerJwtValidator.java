@@ -45,8 +45,8 @@ public final class CustomerJwtValidator implements OAuth2TokenValidator<Jwt> {
         List<String> audience = jwt.getAudience();
         Object subject = jwt.getClaims().get("sub");
         if (!Objects.equals(jwt.getHeaders().get("alg"), "RS256") || !Objects.equals(jwt.getClaims().get("typ"), "Bearer")
-                || !Objects.equals(jwt.getClaims().get("azp"), "storefront") || audience == null
-                || !audience.contains("member-api") || !validIdentity(subject, 255)
+                || !Objects.equals(jwt.getClaims().get("azp"), "storefront")
+                || !List.of("member-api").equals(audience) || !validIdentity(subject, 255)
                 || !validIdentity(jwt.getClaims().get("sid"), 1024)
                 || issuedAt == null || expiresAt == null || !issuedAt.isBefore(expiresAt)
                 || !issuedAt.isAfter(Instant.EPOCH) || issuedAt.isAfter(clock.instant().plusSeconds(5))

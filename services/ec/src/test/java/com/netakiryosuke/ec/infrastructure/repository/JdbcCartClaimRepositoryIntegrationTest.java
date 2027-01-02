@@ -49,12 +49,12 @@ class JdbcCartClaimRepositoryIntegrationTest {
                     .param("now", now)
                     .update();
             Assertions.assertThat(cartRepository.findByIdForUpdate(cartId)).contains(anonymous);
-            Assertions.assertThat(cartRepository.updateClaimed(anonymous, claimed, now.toInstant())).isTrue();
-            repository.insert(claim);
+            Assertions.assertThat(cartRepository.save(anonymous, claimed, now.toInstant())).isTrue();
+            repository.save(claim);
             Assertions.assertThat(cartRepository.findById(cartId)).contains(claimed);
             Assertions.assertThat(repository.findById(claimId)).contains(claim);
             Assertions.assertThat(repository.findByCartId(cartId)).contains(claim);
-            Assertions.assertThat(cartRepository.updateClaimed(anonymous, anonymous.claim(UUID.randomUUID()),
+            Assertions.assertThat(cartRepository.save(anonymous, anonymous.claim(UUID.randomUUID()),
                     now.toInstant())).isFalse();
             Assertions.assertThat(jdbcClient.sql("""
                             SELECT COUNT(*)
@@ -64,6 +64,52 @@ class JdbcCartClaimRepositoryIntegrationTest {
         });
         Assertions.assertThat(repository.findByCartId(cartId)).isEmpty();
         Assertions.assertThat(cartRepository.findById(cartId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("引継ぎ記録の保存失敗で所有者・旧証明・版がすべて元に戻る")
+    void rollsBackOwnershipWhenClaimInsertFails() {
+        // Given
+        UUID cartId = UUID.fromString("018f0000-0000-7000-8000-000000000012");
+        UUID claimId = UUID.fromString("018f0000-0000-7000-8000-000000000013");
+        OffsetDateTime now = OffsetDateTime.parse("2027-01-01T00:00:00.123456Z");
+        Cart anonymous = Cart.anonymous(cartId);
+        Cart claimed = anonymous.claim(UUID.randomUUID());
+        String originalDigest = "c".repeat(64);
+        transaction.executeWithoutResult(status -> {
+            int inserted = jdbcClient.sql("""
+                            INSERT INTO ec.carts (id, capability_hash, capability_key_version, version, created_at, updated_at, state)
+                            VALUES (:cartId, :digest, 'fixture', 0, :now, :now, 'ACTIVE')
+                            """)
+                    .param("cartId", cartId)
+                    .param("digest", originalDigest)
+                    .param("now", now)
+                    .update();
+            Assertions.assertThat(inserted).isEqualTo(1);
+        });
+
+        // When・Then
+        try {
+            Assertions.assertThatThrownBy(() -> transaction.executeWithoutResult(status -> {
+                Assertions.assertThat(cartRepository.findByIdForUpdate(cartId)).contains(anonymous);
+                Assertions.assertThat(cartRepository.save(anonymous, claimed, now.toInstant())).isTrue();
+                repository.save(new CartClaim(claimId, cartId, UUID.randomUUID(), now.toInstant()));
+            })).isInstanceOf(IllegalStateException.class).hasMessage("Confirmed cart ownership is required");
+            Assertions.assertThat(cartRepository.findById(cartId)).contains(anonymous);
+            Assertions.assertThat(repository.findByCartId(cartId)).isEmpty();
+            Assertions.assertThat(jdbcClient.sql("""
+                            SELECT COUNT(*)
+                            FROM ec.carts
+                            WHERE id = :cartId AND capability_hash = :digest AND capability_key_version = 'fixture'
+                            """).param("cartId", cartId).param("digest", originalDigest)
+                    .query(Long.class).single()).isEqualTo(1L);
+        } finally {
+            transaction.executeWithoutResult(status -> {
+                int removed = jdbcClient.sql("DELETE FROM ec.carts WHERE id = :cartId")
+                        .param("cartId", cartId).update();
+                Assertions.assertThat(removed).isEqualTo(1);
+            });
+        }
     }
 
     @Test

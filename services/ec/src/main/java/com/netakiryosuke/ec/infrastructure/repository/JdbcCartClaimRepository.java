@@ -54,7 +54,7 @@ public class JdbcCartClaimRepository implements CartClaimRepository {
     }
 
     @Override
-    public void insert(CartClaim cartClaim) {
+    public CartClaim save(CartClaim cartClaim) {
         if (!TransactionSynchronizationManager.isActualTransactionActive()
                 || TransactionSynchronizationManager.isCurrentTransactionReadOnly()) {
             throw new IllegalStateException("Cart claim insert requires a write transaction");
@@ -74,6 +74,7 @@ public class JdbcCartClaimRepository implements CartClaimRepository {
         if (inserted != 1) {
             throw new IllegalStateException("Confirmed cart ownership is required");
         }
+        return cartClaim;
     }
 
     private static CartClaim mapClaim(ResultSet row, int rowNumber) throws SQLException {

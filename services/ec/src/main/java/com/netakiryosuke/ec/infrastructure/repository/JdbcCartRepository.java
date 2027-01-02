@@ -63,13 +63,13 @@ public class JdbcCartRepository implements CartRepository {
     }
 
     @Override
-    public void insertOwned(Cart cart, Instant createdAt) {
+    public Cart save(Cart cart, Instant createdAt) {
         requireWriteTransaction();
         if (!cart.equals(Cart.owned(cart.id(), cart.ownerMemberId()))) {
             throw new IllegalArgumentException("Expected a new owned cart");
         }
         OffsetDateTime timestamp = OffsetDateTime.ofInstant(createdAt, ZoneOffset.UTC);
-        jdbcClient.sql("""
+        int inserted = jdbcClient.sql("""
                         INSERT INTO ec.carts (id, owner_member_id, version, created_at, updated_at, state)
                         VALUES (:cartId, :memberId, 0, :createdAt, :createdAt, 'ACTIVE')
                         """)
@@ -77,10 +77,20 @@ public class JdbcCartRepository implements CartRepository {
                 .param("memberId", cart.ownerMemberId())
                 .param("createdAt", timestamp)
                 .update();
+        requireSingleRow(inserted);
+        return cart;
     }
 
     @Override
-    public boolean updateItems(Cart previous, Cart changed, Instant updatedAt) {
+    public boolean save(Cart previous, Cart changed, Instant updatedAt) {
+        requireWriteTransaction();
+        if (previous.state() == CartState.ACTIVE && changed.state() == CartState.CLAIMED) {
+            return updateClaimed(previous, changed, updatedAt);
+        }
+        return updateItems(previous, changed, updatedAt);
+    }
+
+    private boolean updateItems(Cart previous, Cart changed, Instant updatedAt) {
         requireWriteTransaction();
         if (!previous.id().equals(changed.id())
                 || !Objects.equals(previous.ownerMemberId(), changed.ownerMemberId())
@@ -107,18 +117,19 @@ public class JdbcCartRepository implements CartRepository {
         }
         for (CartItem item : previous.items()) {
             if (changed.findItem(item.skuId()).isEmpty()) {
-                jdbcClient.sql("""
+                int deleted = jdbcClient.sql("""
                                 DELETE FROM ec.cart_items
                                 WHERE cart_id = :cartId AND sku_id = :skuId
                                 """)
                         .param("cartId", changed.id())
                         .param("skuId", item.skuId())
                         .update();
+                requireSingleRow(deleted);
             }
         }
         for (CartItem item : changed.items()) {
             if (previous.findItem(item.skuId()).filter(item::equals).isEmpty()) {
-                jdbcClient.sql("""
+                int saved = jdbcClient.sql("""
                                 INSERT INTO ec.cart_items (cart_id, sku_id, quantity, line_version)
                                 VALUES (:cartId, :skuId, :quantity, :lineVersion)
                                 ON CONFLICT (cart_id, sku_id) DO UPDATE
@@ -129,13 +140,13 @@ public class JdbcCartRepository implements CartRepository {
                         .param("quantity", item.quantity())
                         .param("lineVersion", item.lineVersion())
                         .update();
+                requireSingleRow(saved);
             }
         }
         return true;
     }
 
-    @Override
-    public boolean updateClaimed(Cart previous, Cart claimed, Instant claimedAt) {
+    private boolean updateClaimed(Cart previous, Cart claimed, Instant claimedAt) {
         requireWriteTransaction();
         if (!previous.claim(claimed.ownerMemberId()).equals(claimed)) {
             throw new IllegalArgumentException("Invalid claimed cart transition");
@@ -155,6 +166,12 @@ public class JdbcCartRepository implements CartRepository {
                 .param("cartId", previous.id())
                 .param("expectedVersion", previous.version())
                 .update() == 1;
+    }
+
+    private static void requireSingleRow(int count) {
+        if (count != 1) {
+            throw new IllegalStateException("Expected one cart row to change");
+        }
     }
 
     private static void requireWriteTransaction() {

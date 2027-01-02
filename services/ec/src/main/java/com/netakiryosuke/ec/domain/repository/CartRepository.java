@@ -10,9 +10,7 @@ public interface CartRepository {
 
     Optional<Cart> findByIdForUpdate(UUID cartId);
 
-    void insertOwned(Cart cart, Instant createdAt);
+    Cart save(Cart cart, Instant createdAt);
 
-    boolean updateItems(Cart previous, Cart changed, Instant updatedAt);
-
-    boolean updateClaimed(Cart previous, Cart claimed, Instant claimedAt);
+    boolean save(Cart previous, Cart changed, Instant updatedAt);
 }

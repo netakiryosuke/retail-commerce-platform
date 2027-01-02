@@ -112,9 +112,9 @@ class JdbcCartRepositoryTest {
         // When・Then
         Assertions.assertThatThrownBy(() -> repository.findByIdForUpdate(cart.id()))
                 .isInstanceOf(IllegalStateException.class);
-        Assertions.assertThatThrownBy(() -> repository.insertOwned(cart, updatedAt))
+        Assertions.assertThatThrownBy(() -> repository.save(cart, updatedAt))
                 .isInstanceOf(IllegalStateException.class);
-        Assertions.assertThatThrownBy(() -> repository.updateItems(cart, changed, updatedAt))
+        Assertions.assertThatThrownBy(() -> repository.save(cart, changed, updatedAt))
                 .isInstanceOf(IllegalStateException.class);
         Mockito.verifyNoInteractions(jdbcClient);
     }

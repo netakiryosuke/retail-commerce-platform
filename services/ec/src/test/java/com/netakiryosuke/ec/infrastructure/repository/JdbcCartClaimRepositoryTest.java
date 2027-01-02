@@ -91,7 +91,7 @@ class JdbcCartClaimRepositoryTest {
         CartClaim cartClaim = new CartClaim(claimId, UUID.randomUUID(), UUID.randomUUID(), Instant.EPOCH);
 
         // When・Then
-        Assertions.assertThatThrownBy(() -> repository.insert(cartClaim))
+        Assertions.assertThatThrownBy(() -> repository.save(cartClaim))
                 .isInstanceOf(IllegalStateException.class);
         Mockito.verifyNoInteractions(jdbcClient);
     }

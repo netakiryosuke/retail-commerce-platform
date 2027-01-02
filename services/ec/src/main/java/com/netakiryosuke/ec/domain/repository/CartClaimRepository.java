@@ -9,5 +9,5 @@ public interface CartClaimRepository {
 
     Optional<CartClaim> findByCartId(UUID cartId);
 
-    void insert(CartClaim cartClaim);
+    CartClaim save(CartClaim cartClaim);
 }

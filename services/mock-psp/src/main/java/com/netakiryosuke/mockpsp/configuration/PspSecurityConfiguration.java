@@ -1,6 +1,7 @@
 package com.netakiryosuke.mockpsp.configuration;
 
 import com.nimbusds.jose.JWSObject;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.net.URI;
@@ -10,6 +11,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -108,7 +110,12 @@ class PspSecurityConfiguration {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .requestCache(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(requests -> requests
+                        .requestMatchers(request -> request.getDispatcherType() == DispatcherType.ERROR
+                                && Objects.equals(request.getContextPath() + "/error", request.getRequestURI())).permitAll()
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).denyAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/payment-customers/{customerid}/payment-methods/{methodid}")
+                        .hasAuthority("SCOPE_psp.method.read")
                         .anyRequest().denyAll())
                 .exceptionHandling(errors -> errors
                         .authenticationEntryPoint((request, response, exception) -> unauthorized(response))

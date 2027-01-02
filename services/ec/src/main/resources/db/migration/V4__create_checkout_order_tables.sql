@@ -19,7 +19,7 @@ CREATE TABLE ec.checkouts (
     created_at TIMESTAMPTZ NOT NULL,
     version BIGINT NOT NULL CHECK (version BETWEEN 0 AND 9007199254740991),
     CHECK (state NOT IN ('COMPLETED', 'EXPIRED', 'CANCELLED') OR delivery_snapshot IS NULL),
-    CHECK (state NOT IN ('OPEN', 'PROCESSING', 'FINALIZING', 'COMPLETED') OR (inventory_reservation_id IS NOT NULL AND expires_at IS NOT NULL)),
+    CHECK (state NOT IN ('OPEN', 'PROCESSING', 'FINALIZING', 'COMPLETED') OR (inventory_reservation_id IS NOT NULL AND expires_at IS NOT NULL AND quote_id IS NOT NULL)),
     CHECK ((quote_id IS NULL AND quote_version IS NULL AND gross_yen IS NULL AND tax_yen IS NULL AND net_yen IS NULL AND discount_yen IS NULL AND shipping_yen IS NULL AND charge_yen IS NULL) OR
         (quote_id IS NOT NULL AND quote_version IS NOT NULL AND gross_yen IS NOT NULL AND tax_yen IS NOT NULL AND net_yen IS NOT NULL AND discount_yen IS NOT NULL AND shipping_yen IS NOT NULL AND charge_yen IS NOT NULL)),
     CHECK (gross_yen >= discount_yen AND gross_yen - discount_yen + shipping_yen = charge_yen AND tax_yen + net_yen = charge_yen)

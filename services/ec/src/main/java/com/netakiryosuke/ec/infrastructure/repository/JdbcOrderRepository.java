@@ -97,7 +97,7 @@ public class JdbcOrderRepository implements OrderRepository {
             if (order.state() != OrderStatus.ACCEPTED) {
                 throw new IllegalStateException("New order must be accepted");
             }
-            jdbcClient.sql("""
+            int inserted = jdbcClient.sql("""
                 INSERT INTO ec.ec_orders (
                     id,
                     order_number,
@@ -158,6 +158,9 @@ public class JdbcOrderRepository implements OrderRepository {
                 .param("acceptedAt", order.acceptedAt().atOffset(ZoneOffset.UTC))
                 .param("version", order.version())
                 .update();
+            if (inserted != 1) {
+                throw new IllegalStateException("Order insert failed");
+            }
             for (OrderLine line : order.lines()) {
                 insertLine(line);
             }
@@ -210,7 +213,7 @@ public class JdbcOrderRepository implements OrderRepository {
     }
 
     private void insertLine(OrderLine line) {
-        jdbcClient.sql("""
+        int inserted = jdbcClient.sql("""
                 INSERT INTO ec.order_lines (
                     order_id,
                     line_id,
@@ -273,6 +276,9 @@ public class JdbcOrderRepository implements OrderRepository {
                 .param("allocatedDiscount", line.allocatedDiscount())
                 .param("chargeAmount", line.chargeAmount())
                 .update();
+        if (inserted != 1) {
+            throw new IllegalStateException("Order line insert failed");
+        }
     }
 
     private static Optional<Order> mapOrder(ResultSet rows) throws SQLException {

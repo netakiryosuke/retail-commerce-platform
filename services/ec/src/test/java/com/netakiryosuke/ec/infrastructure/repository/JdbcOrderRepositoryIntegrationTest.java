@@ -42,14 +42,23 @@ class JdbcOrderRepositoryIntegrationTest {
             Assertions.assertThat(repository.findByIdForUpdate(accepted.id())).contains(accepted);
             Order cancelling = repository.save(accepted.beginCancellation(0));
 
-            // Then
             Assertions.assertThatThrownBy(() -> repository.save(accepted.prepareShipment(0)))
                     .isInstanceOf(OptimisticLockingFailureException.class);
+            Assertions.assertThat(repository.findById(accepted.id())).contains(cancelling);
+            Order changedSnapshot = new Order(cancelling.id(), "changed-order-number", cancelling.checkoutId(),
+                    cancelling.attemptId(), cancelling.memberId(), OrderStatus.CANCELLED, ACCEPTED_AT.plusSeconds(1),
+                    cancelling.agreedGrossYen(), cancelling.agreedChargeYen(), cancelling.agreedDiscountYen(),
+                    cancelling.agreedShippingYen(), cancelling.pointTotal(), cancelling.earnedRuleVersion(),
+                    cancelling.pspAuthorizationId(), cancelling.inventoryReservationId(), cancelling.pointReservationId(),
+                    cancelling.acceptedAt(), 2, cancelling.lines());
+            Assertions.assertThatThrownBy(() -> repository.save(changedSnapshot))
+                    .isInstanceOf(IllegalStateException.class);
             Assertions.assertThat(repository.findById(accepted.id())).contains(cancelling);
             Order cancelled = repository.save(cancelling.completeCancellation(1, ACCEPTED_AT.plusSeconds(1)));
             Assertions.assertThat(cancelled.state()).isEqualTo(OrderStatus.CANCELLED);
             Assertions.assertThat(cancelled.lines()).isEqualTo(accepted.lines());
         });
+        // Then
         Assertions.assertThat(repository.findById(accepted.id())).isEmpty();
     }
 
@@ -66,13 +75,15 @@ class JdbcOrderRepositoryIntegrationTest {
             repository.save(accepted);
             Order preparing = repository.save(accepted.prepareShipment(0));
 
-            // Then
             Assertions.assertThatThrownBy(() -> repository.save(accepted.beginCancellation(0)))
                     .isInstanceOf(OptimisticLockingFailureException.class);
             Assertions.assertThat(repository.findById(accepted.id())).contains(preparing);
             Order shipping = repository.save(preparing.beginShipment(1));
             Assertions.assertThat(repository.save(shipping.confirmShipment(2)).lines()).isEqualTo(accepted.lines());
         });
+
+        // Then
+        Assertions.assertThat(repository.findById(accepted.id())).isEmpty();
     }
 
     @Test

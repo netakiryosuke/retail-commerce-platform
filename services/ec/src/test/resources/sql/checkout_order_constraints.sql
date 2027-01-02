@@ -32,6 +32,7 @@ DECLARE
     fixture_checkout_id UUID := '018f0000-0000-7000-8000-000000000103';
     fixture_attempt_id UUID := '018f0000-0000-7000-8000-000000000104';
     fixture_order_id UUID := '018f0000-0000-7000-8000-000000000105';
+    quote_required_state VARCHAR(32);
 BEGIN
     INSERT INTO ec.carts (id, owner_member_id, version, created_at, updated_at, state)
     VALUES (fixture_cart_id, fixture_member_id, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'CLAIMED');
@@ -54,6 +55,25 @@ BEGIN
         RAISE EXCEPTION 'Partial quote accepted';
     EXCEPTION WHEN check_violation THEN NULL;
     END;
+    FOREACH quote_required_state IN ARRAY ARRAY['OPEN', 'PROCESSING', 'FINALIZING', 'COMPLETED'] LOOP
+        BEGIN
+            UPDATE ec.checkouts SET state = quote_required_state, inventory_reservation_id = fixture_order_id,
+                expires_at = CURRENT_TIMESTAMP WHERE id = fixture_checkout_id;
+            RAISE EXCEPTION 'Checkout advanced without fixed quote';
+        EXCEPTION WHEN check_violation THEN NULL;
+        END;
+    END LOOP;
+    UPDATE ec.checkouts SET state = 'PROCESSING', inventory_reservation_id = fixture_order_id,
+        expires_at = CURRENT_TIMESTAMP, quote_id = fixture_order_id, quote_version = 0,
+        gross_yen = 0, tax_yen = 0, net_yen = 0, discount_yen = 0, shipping_yen = 0, charge_yen = 0
+    WHERE id = fixture_checkout_id;
+    UPDATE ec.checkout_lines SET common_category_id = fixture_member_id, category_name = 'fixture',
+        sku_name = 'fixture', product_version = 0, price_version_id = fixture_order_id,
+        tax_version_id = fixture_order_id, point_rule_version = 'fixture', unit_price_yen = 0,
+        price_type = 'INCLUSIVE', quote_tax_rate_bps = 0, common_point_earn_allowed = FALSE,
+        common_point_redeem_allowed = FALSE, ec_point_earn_allowed = FALSE, ec_point_redeem_allowed = FALSE,
+        gross_yen = 0, discount_yen = 0, charge_yen = 0, tax_yen = 0, net_yen = 0, earned_points = 0
+    WHERE ec.checkout_lines.checkout_id = fixture_checkout_id;
     INSERT INTO ec.payment_attempts (id, checkout_id, order_candidate_id, state, quote_id, quote_version,
         charge_yen, points, point_reservation_decision, external_operation_keys, version, created_at)
     VALUES (fixture_attempt_id, fixture_checkout_id, fixture_order_id, 'AUTHORIZE_PENDING', fixture_order_id, 0,
@@ -66,6 +86,8 @@ BEGIN
         RAISE EXCEPTION 'Two active attempts accepted';
     EXCEPTION WHEN unique_violation THEN NULL;
     END;
+    UPDATE ec.payment_attempts SET state = 'ACCEPTED' WHERE id = fixture_attempt_id;
+    UPDATE ec.checkouts SET state = 'COMPLETED' WHERE id = fixture_checkout_id;
     INSERT INTO ec.ec_orders (id, order_number, checkout_id, attempt_id, member_id, state,
         agreed_gross_yen, agreed_charge_yen, agreed_discount_yen, agreed_shipping_yen, point_total,
         earned_rule_version, inventory_reservation_id, accepted_at, version)

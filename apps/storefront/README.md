@@ -42,7 +42,7 @@ ESLint 10 に未対応の peer 依存を避けるため、[Next.js 公式プラ�
 python3 db/run-local-fixture.py --data-directory <private-pgdata> --pg-bin "$RETAIL_PG_BIN" --pg-lib "$RETAIL_PG_LIB" --node-bin "$(command -v node)"
 ```
 
-runnerは同UID・PID/開始時刻/実行ファイル・専用loopback listener・system IDを照合してから、初期化用とNode接続用の一回限りの識別情報を生成する。init-local.sqlはCREATE前および再接続後にDB/role/PGDATA/system ID/port/start時刻を確認する。実行するのは `fixture-guard.postgres.ts` の接続証明・ACL正負例のみ。秘密や接続文字列を出力しない。起動・停止・破棄は所有者証明済みの起動元だけが担当し、runnerは既存DB/volumeを停止・削除しない。
+runnerは同UID・PID/開始時刻/実行ファイル・専用loopback listener・system IDを照合してから、初期化用とNode接続用の一回限りの識別情報を生成する。init-local.sqlはCREATE前および再接続後にDB/role/PGDATA/system ID/port/start時刻を確認する。実行するのは `fixture-guard.postgres.ts` の接続証明・ACL正負例のみ。runnerは子プロセスの出力を表示せず、結果の概要のみを出力する。実資格情報ではなく使い捨ての試験値だけを使用する。PostgreSQLサーバー自身の文ログ等への出力はrunnerが保証しないため、必要に応じて専用インスタンス起動時に文ログ等を無効化する。起動・停止・破棄は所有者証明済みの起動元だけが担当し、runnerは既存DB/volumeを停止・削除しない。
 
 既存のfull session/BCL `npm run test:postgres` はこのrunnerから起動しない。BCL内部poolを含む全物理接続の同等guardは別承認の実装が必要であり、Hosted CIまたは通常DB向けには有効化しない。従来の任意URLを手動で渡す方法を推奨しない。本変更は実運用接続/認証を変更せず、#468の005との統合も別途実証する。
 

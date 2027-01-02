@@ -4,7 +4,7 @@ export type StorefrontFixtureProof = Readonly<{
   systemId: string; dataDirectory: string; port: number; startedAt: number; marker: string;
 }>;
 
-export function fixtureProof(env: NodeJS.ProcessEnv): StorefrontFixtureProof {
+export function fixtureProof(env: Readonly<Record<string, string | undefined>>): StorefrontFixtureProof {
   const systemId = env.STOREFRONT_AUTH_TEST_SYSTEM_ID;
   const dataDirectory = env.STOREFRONT_AUTH_TEST_DATA_DIRECTORY;
   const marker = env.STOREFRONT_AUTH_TEST_MARKER;

@@ -83,7 +83,19 @@ class MemberTradeGateDaoTest {
         stubRow("UNKNOWN", null, 0);
 
         // When・Then
-        Assertions.assertThatIllegalStateException().isThrownBy(() -> memberTradeGateDao.selectById(memberId));
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> memberTradeGateDao.selectById(memberId))
+                .withMessage("Invalid member trade gate state");
+    }
+
+    @Test
+    @DisplayName("排他照会でも欠落した保存状態を有効な取引受付行に変換しない")
+    void rejectsMissingStoredStateWhenLocking() throws SQLException {
+        // Given
+        stubRow(null, null, 0);
+
+        // When・Then
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> memberTradeGateDao.selectByIdForUpdate(memberId))
+                .withMessage("Invalid member trade gate state");
     }
 
     private void stubStatement() {

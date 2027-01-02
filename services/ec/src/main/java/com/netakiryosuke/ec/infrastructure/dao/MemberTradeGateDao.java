@@ -16,7 +16,7 @@ public class MemberTradeGateDao {
     }
 
     public Optional<MemberTradeGate> selectById(UUID memberId) {
-        return selectGate(jdbcClient.sql("""
+        return jdbcClient.sql("""
                 SELECT
                     member_id,
                     state,
@@ -24,11 +24,18 @@ public class MemberTradeGateDao {
                     version
                 FROM ec.member_trade_gates
                 WHERE member_id = :memberId
-                """), memberId);
+                """)
+                .param("memberId", memberId)
+                .query((row, rowNumber) -> new MemberTradeGate(
+                        row.getObject("member_id", UUID.class),
+                        MemberTradeGateState.from(row.getString("state")),
+                        row.getObject("active_closure_id", UUID.class),
+                        row.getLong("version")))
+                .optional();
     }
 
     public Optional<MemberTradeGate> selectByIdForUpdate(UUID memberId) {
-        return selectGate(jdbcClient.sql("""
+        return jdbcClient.sql("""
                 SELECT
                     member_id,
                     state,
@@ -37,26 +44,13 @@ public class MemberTradeGateDao {
                 FROM ec.member_trade_gates
                 WHERE member_id = :memberId
                 FOR UPDATE
-                """), memberId);
-    }
-
-    private Optional<MemberTradeGate> selectGate(JdbcClient.StatementSpec statement, UUID memberId) {
-        return statement
+                """)
                 .param("memberId", memberId)
                 .query((row, rowNumber) -> new MemberTradeGate(
                         row.getObject("member_id", UUID.class),
-                        state(row.getString("state")),
+                        MemberTradeGateState.from(row.getString("state")),
                         row.getObject("active_closure_id", UUID.class),
                         row.getLong("version")))
                 .optional();
-    }
-
-    private static MemberTradeGateState state(String value) {
-        return switch (value) {
-            case "ACTIVE" -> MemberTradeGateState.ACTIVE;
-            case "PREPARED" -> MemberTradeGateState.PREPARED;
-            case "CLOSED" -> MemberTradeGateState.CLOSED;
-            case null, default -> throw new IllegalStateException("Invalid stored member trade gate state");
-        };
     }
 }

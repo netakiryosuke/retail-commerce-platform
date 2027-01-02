@@ -1,5 +1,6 @@
 package com.netakiryosuke.ec.infrastructure.repository;
 
+import com.netakiryosuke.ec.domain.entity.Cart;
 import com.netakiryosuke.ec.domain.entity.CartClaim;
 import com.netakiryosuke.ec.test.support.GuardedCartFixtureDataSource;
 import java.time.OffsetDateTime;
@@ -21,7 +22,49 @@ class JdbcCartClaimRepositoryIntegrationTest {
             System.getenv("EC_CART_JDBC_TEST_PASSWORD"), System.getenv("EC_CART_JDBC_TEST_MARKER"));
     private final JdbcClient jdbcClient = JdbcClient.create(dataSource);
     private final JdbcCartClaimRepository repository = new JdbcCartClaimRepository(jdbcClient);
+    private final JdbcCartRepository cartRepository = new JdbcCartRepository(jdbcClient);
     private final TransactionTemplate transaction = new TransactionTemplate(new JdbcTransactionManager(dataSource));
+
+    @Test
+    @DisplayName("同じ書き込みTXで所有者を確定し旧能力証明を消去し引継ぎ記録を保存する")
+    void persistsClaimTransition() {
+        // Given
+        UUID cartId = UUID.fromString("018f0000-0000-7000-8000-000000000008");
+        UUID claimId = UUID.fromString("018f0000-0000-7000-8000-000000000009");
+        UUID memberId = UUID.randomUUID();
+        OffsetDateTime now = OffsetDateTime.parse("2027-01-01T00:00:00.123456Z");
+        Cart anonymous = Cart.anonymous(cartId);
+        Cart claimed = anonymous.claim(memberId);
+        CartClaim claim = CartClaim.confirmed(claimId, claimed, now.toInstant());
+
+        // When・Then
+        transaction.executeWithoutResult(status -> {
+            status.setRollbackOnly();
+            jdbcClient.sql("""
+                            INSERT INTO ec.carts (id, capability_hash, capability_key_version, version, created_at, updated_at, state)
+                            VALUES (:cartId, :digest, 'fixture', 0, :now, :now, 'ACTIVE')
+                            """)
+                    .param("cartId", cartId)
+                    .param("digest", "a".repeat(64))
+                    .param("now", now)
+                    .update();
+            Assertions.assertThat(cartRepository.findByIdForUpdate(cartId)).contains(anonymous);
+            Assertions.assertThat(cartRepository.updateClaimed(anonymous, claimed, now.toInstant())).isTrue();
+            repository.insert(claim);
+            Assertions.assertThat(cartRepository.findById(cartId)).contains(claimed);
+            Assertions.assertThat(repository.findById(claimId)).contains(claim);
+            Assertions.assertThat(repository.findByCartId(cartId)).contains(claim);
+            Assertions.assertThat(cartRepository.updateClaimed(anonymous, anonymous.claim(UUID.randomUUID()),
+                    now.toInstant())).isFalse();
+            Assertions.assertThat(jdbcClient.sql("""
+                            SELECT COUNT(*)
+                            FROM ec.carts
+                            WHERE id = :cartId AND capability_hash IS NULL AND capability_key_version IS NULL
+                            """).param("cartId", cartId).query(Long.class).single()).isEqualTo(1L);
+        });
+        Assertions.assertThat(repository.findByCartId(cartId)).isEmpty();
+        Assertions.assertThat(cartRepository.findById(cartId)).isEmpty();
+    }
 
     @Test
     @DisplayName("引継ぎの確定済みID・会員・マイクロ秒時刻を実DBから復元する")

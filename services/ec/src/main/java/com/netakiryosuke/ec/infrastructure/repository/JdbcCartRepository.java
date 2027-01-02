@@ -6,12 +6,17 @@ import com.netakiryosuke.ec.domain.repository.CartRepository;
 import com.netakiryosuke.ec.domain.valueobject.CartState;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Repository
 public class JdbcCartRepository implements CartRepository {
@@ -40,6 +45,123 @@ public class JdbcCartRepository implements CartRepository {
                         """)
                 .param("cartId", cartId)
                 .query(JdbcCartRepository::mapCart);
+    }
+
+    @Override
+    public Optional<Cart> findByIdForUpdate(UUID cartId) {
+        requireWriteTransaction();
+        Optional<UUID> lockedCartId = jdbcClient.sql("""
+                        SELECT id
+                        FROM ec.carts
+                        WHERE id = :cartId
+                        FOR UPDATE
+                        """)
+                .param("cartId", cartId)
+                .query(UUID.class)
+                .optional();
+        return lockedCartId.flatMap(this::findById);
+    }
+
+    @Override
+    public void insertOwned(Cart cart, Instant createdAt) {
+        requireWriteTransaction();
+        if (!cart.equals(Cart.owned(cart.id(), cart.ownerMemberId()))) {
+            throw new IllegalArgumentException("Expected a new owned cart");
+        }
+        OffsetDateTime timestamp = OffsetDateTime.ofInstant(createdAt, ZoneOffset.UTC);
+        jdbcClient.sql("""
+                        INSERT INTO ec.carts (id, owner_member_id, version, created_at, updated_at, state)
+                        VALUES (:cartId, :memberId, 0, :createdAt, :createdAt, 'ACTIVE')
+                        """)
+                .param("cartId", cart.id())
+                .param("memberId", cart.ownerMemberId())
+                .param("createdAt", timestamp)
+                .update();
+    }
+
+    @Override
+    public boolean updateItems(Cart previous, Cart changed, Instant updatedAt) {
+        requireWriteTransaction();
+        if (!previous.id().equals(changed.id())
+                || !Objects.equals(previous.ownerMemberId(), changed.ownerMemberId())
+                || previous.state() != changed.state()
+                || previous.state() == CartState.EXPIRED
+                || Math.incrementExact(previous.version()) != changed.version()) {
+            throw new IllegalArgumentException("Invalid cart item transition");
+        }
+        int updated = jdbcClient.sql("""
+                        UPDATE ec.carts
+                        SET version = :version, updated_at = :updatedAt
+                        WHERE id = :cartId AND version = :expectedVersion AND state = :state
+                          AND owner_member_id IS NOT DISTINCT FROM CAST(:memberId AS UUID)
+                        """)
+                .param("version", changed.version())
+                .param("updatedAt", OffsetDateTime.ofInstant(updatedAt, ZoneOffset.UTC))
+                .param("cartId", previous.id())
+                .param("expectedVersion", previous.version())
+                .param("state", previous.state().name())
+                .param("memberId", previous.ownerMemberId())
+                .update();
+        if (updated == 0) {
+            return false;
+        }
+        for (CartItem item : previous.items()) {
+            if (changed.findItem(item.skuId()).isEmpty()) {
+                jdbcClient.sql("""
+                                DELETE FROM ec.cart_items
+                                WHERE cart_id = :cartId AND sku_id = :skuId
+                                """)
+                        .param("cartId", changed.id())
+                        .param("skuId", item.skuId())
+                        .update();
+            }
+        }
+        for (CartItem item : changed.items()) {
+            if (previous.findItem(item.skuId()).filter(item::equals).isEmpty()) {
+                jdbcClient.sql("""
+                                INSERT INTO ec.cart_items (cart_id, sku_id, quantity, line_version)
+                                VALUES (:cartId, :skuId, :quantity, :lineVersion)
+                                ON CONFLICT (cart_id, sku_id) DO UPDATE
+                                SET quantity = EXCLUDED.quantity, line_version = EXCLUDED.line_version
+                                """)
+                        .param("cartId", changed.id())
+                        .param("skuId", item.skuId())
+                        .param("quantity", item.quantity())
+                        .param("lineVersion", item.lineVersion())
+                        .update();
+            }
+        }
+        return true;
+    }
+
+    @Override
+    public boolean updateClaimed(Cart previous, Cart claimed, Instant claimedAt) {
+        requireWriteTransaction();
+        if (!previous.claim(claimed.ownerMemberId()).equals(claimed)) {
+            throw new IllegalArgumentException("Invalid claimed cart transition");
+        }
+        return jdbcClient.sql("""
+                        UPDATE ec.carts
+                        SET owner_member_id = :memberId, state = 'CLAIMED',
+                            capability_hash = NULL, capability_key_version = NULL,
+                            version = :version, updated_at = :claimedAt
+                        WHERE id = :cartId AND version = :expectedVersion
+                          AND state = 'ACTIVE' AND owner_member_id IS NULL
+                          AND capability_hash IS NOT NULL AND capability_key_version IS NOT NULL
+                        """)
+                .param("memberId", claimed.ownerMemberId())
+                .param("version", claimed.version())
+                .param("claimedAt", OffsetDateTime.ofInstant(claimedAt, ZoneOffset.UTC))
+                .param("cartId", previous.id())
+                .param("expectedVersion", previous.version())
+                .update() == 1;
+    }
+
+    private static void requireWriteTransaction() {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                || TransactionSynchronizationManager.isCurrentTransactionReadOnly()) {
+            throw new IllegalStateException("Cart lock or write requires a write transaction");
+        }
     }
 
     private static Optional<Cart> mapCart(ResultSet rows) throws SQLException {

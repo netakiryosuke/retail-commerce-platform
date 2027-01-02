@@ -66,6 +66,36 @@ class JdbcCartClaimRepositoryTest {
         Mockito.verify(statement).param("cartClaimId", claimId);
     }
 
+    @Test
+    @DisplayName("カートIDで引継ぎ結果を照会し別IDの場合は空を返す")
+    void looksUpClaimByCartId() {
+        // Given
+        UUID cartId = UUID.randomUUID();
+        Mockito.when(jdbcClient.sql(Mockito.anyString())).thenReturn(statement);
+        Mockito.when(statement.param("cartId", cartId)).thenReturn(statement);
+        Mockito.when(statement.query(Mockito.<RowMapper<CartClaim>>any())).thenReturn(query);
+        Mockito.when(query.optional()).thenReturn(Optional.empty());
+
+        // When
+        Optional<CartClaim> result = repository.findByCartId(cartId);
+
+        // Then
+        Assertions.assertThat(result).isEmpty();
+        Mockito.verify(statement).param("cartId", cartId);
+    }
+
+    @Test
+    @DisplayName("書き込みTXがない場合に引継ぎ記録の保存を拒否する")
+    void rejectsInsertWithoutTransaction() {
+        // Given
+        CartClaim cartClaim = new CartClaim(claimId, UUID.randomUUID(), UUID.randomUUID(), Instant.EPOCH);
+
+        // When・Then
+        Assertions.assertThatThrownBy(() -> repository.insert(cartClaim))
+                .isInstanceOf(IllegalStateException.class);
+        Mockito.verifyNoInteractions(jdbcClient);
+    }
+
     private void stubStatement() {
         Mockito.when(jdbcClient.sql(Mockito.anyString())).thenReturn(statement);
         Mockito.when(statement.param("cartClaimId", claimId)).thenReturn(statement);

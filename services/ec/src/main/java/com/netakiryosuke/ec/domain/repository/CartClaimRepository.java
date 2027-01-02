@@ -6,4 +6,8 @@ import java.util.UUID;
 
 public interface CartClaimRepository {
     Optional<CartClaim> findById(UUID cartClaimId);
+
+    Optional<CartClaim> findByCartId(UUID cartId);
+
+    void insert(CartClaim cartClaim);
 }

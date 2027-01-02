@@ -27,6 +27,39 @@ class JdbcCartRepositoryIntegrationTest {
     private final TransactionTemplate transaction = new TransactionTemplate(new JdbcTransactionManager(dataSource));
 
     @Test
+    @DisplayName("所有カートを作成し親ロック下の明細追加・加算・変更・削除と古い版の拒否を確認する")
+    void persistsOwnedCartItemTransitions() {
+        // Given
+        UUID cartId = UUID.fromString("018f0000-0000-7000-8000-000000000007");
+        UUID memberId = UUID.randomUUID();
+        UUID skuId = UUID.randomUUID();
+        Cart initial = Cart.owned(cartId, memberId);
+
+        // When・Then
+        transaction.executeWithoutResult(status -> {
+            status.setRollbackOnly();
+            repository.insertOwned(initial, NOW.toInstant());
+            Cart locked = repository.findByIdForUpdate(cartId).orElseThrow();
+            Assertions.assertThat(locked).isEqualTo(initial);
+
+            Cart added = locked.addItem(skuId, 2, locked.version());
+            Assertions.assertThat(repository.updateItems(locked, added, NOW.toInstant())).isTrue();
+            Cart incremented = added.addItem(skuId, 3, added.version());
+            Assertions.assertThat(repository.updateItems(added, incremented, NOW.toInstant())).isTrue();
+            Assertions.assertThat(repository.updateItems(locked, added, NOW.toInstant())).isFalse();
+            Assertions.assertThat(repository.findById(cartId)).contains(incremented);
+
+            Cart updated = incremented.updateItem(skuId, 7, incremented.version());
+            Assertions.assertThat(repository.updateItems(incremented, updated, NOW.toInstant())).isTrue();
+            Assertions.assertThat(repository.findById(cartId)).contains(updated);
+            Cart removed = updated.removeItem(skuId, updated.version());
+            Assertions.assertThat(repository.updateItems(updated, removed, NOW.toInstant())).isTrue();
+            Assertions.assertThat(repository.findById(cartId)).contains(removed);
+        });
+        Assertions.assertThat(repository.findById(cartId)).isEmpty();
+    }
+
+    @Test
     @DisplayName("一つの実DB照会で親と明細の数量・版を落とさず復元する")
     void restoresCartSnapshot() {
         // Given

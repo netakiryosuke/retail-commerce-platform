@@ -5,6 +5,7 @@ import com.netakiryosuke.ec.domain.entity.CartItem;
 import com.netakiryosuke.ec.domain.valueobject.CartState;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -98,6 +99,24 @@ class JdbcCartRepositoryTest {
         // When・Then
         Assertions.assertThatThrownBy(() -> repository.findById(cartId))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("Cart line version exceeds cart version");
+    }
+
+    @Test
+    @DisplayName("書き込みTXがない場合はカートロック・登録・明細書き込みを拒否する")
+    void requiresWriteTransaction() {
+        // Given
+        Cart cart = Cart.owned(UUID.fromString("018f0000-0000-7000-8000-000000000001"), UUID.randomUUID());
+        Cart changed = cart.addItem(skuId, 1, 0);
+        Instant updatedAt = Instant.EPOCH;
+
+        // When・Then
+        Assertions.assertThatThrownBy(() -> repository.findByIdForUpdate(cart.id()))
+                .isInstanceOf(IllegalStateException.class);
+        Assertions.assertThatThrownBy(() -> repository.insertOwned(cart, updatedAt))
+                .isInstanceOf(IllegalStateException.class);
+        Assertions.assertThatThrownBy(() -> repository.updateItems(cart, changed, updatedAt))
+                .isInstanceOf(IllegalStateException.class);
+        Mockito.verifyNoInteractions(jdbcClient);
     }
 
     private void stubQuery() {

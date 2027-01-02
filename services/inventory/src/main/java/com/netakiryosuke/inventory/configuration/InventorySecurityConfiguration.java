@@ -40,6 +40,7 @@ class InventorySecurityConfiguration {
                                 && Objects.equals(request.getContextPath() + "/error", request.getRequestURI())).permitAll()
                         .dispatcherTypeMatchers(DispatcherType.ERROR).denyAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/inventory-availabilities").hasAuthority("SCOPE_ec.inventory.read")
                         .anyRequest().denyAll())
                 .exceptionHandling(errors -> errors
                         .authenticationEntryPoint((request, response, exception) -> reject(response, HttpStatus.UNAUTHORIZED))

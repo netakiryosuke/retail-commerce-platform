@@ -95,4 +95,77 @@ class MemberTest {
         Assertions.assertThatIllegalArgumentException().isThrownBy(() -> new Member.Full(id, code, 0, null, profile));
     }
 
+    @Test
+    @DisplayName("本会員は初回同意と不変属性を維持しながらプロフィールと販促同意を同時更新できる")
+    void reviseFullMember() {
+        // Given
+        Member.Full current = new Member.Full(provisional.id(), provisional.code(), 3,
+                new Consent("v1", Instant.EPOCH, true, false), profile);
+        Profile changedProfile = new Profile("変更氏名", "カナ", birthDate, "001", "別住所", " ");
+        Member.Full candidate = new Member.Full(current.id(), current.code(), 3,
+                new Consent("v1", Instant.EPOCH, false, true), changedProfile);
+
+        // When
+        Member revised = current.revise(candidate, 3);
+
+        // Then
+        Assertions.assertThat(revised).isEqualTo(new Member.Full(current.id(), current.code(), 4,
+                new Consent("v1", Instant.EPOCH, false, true), changedProfile));
+        Assertions.assertThat(((Member.Full) revised).profile().gender()).isNull();
+        Assertions.assertThat(current.registrationConsent().newsletter()).isTrue();
+    }
+
+    @Test
+    @DisplayName("仮会員の販促同意だけを変更でき、昇格後も同意を維持する")
+    void reviseProvisionalMember() {
+        // Given
+        Member candidate = new Member.Provisional(provisional.id(), provisional.code(), 0,
+                new Consent("v1", Instant.EPOCH, true, true));
+
+        // When
+        Member revised = provisional.revise(candidate, 0);
+
+        // Then
+        Assertions.assertThat(revised).isEqualTo(new Member.Provisional(provisional.id(), provisional.code(), 1,
+                candidate.registrationConsent()));
+        Assertions.assertThat(revised.promote(1, profile).registrationConsent())
+                .isEqualTo(candidate.registrationConsent());
+    }
+
+    @Test
+    @DisplayName("プロフィール更新では現在版と候補版の双方および不変属性を照合する")
+    void rejectStaleOrImmutableChanges() {
+        // Given
+        Member.Full current = new Member.Full(provisional.id(), provisional.code(), 2, registrationConsent, profile);
+        // When・Then
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> current.revise(current, 1));
+        Assertions.assertThatIllegalStateException().isThrownBy(() -> current.revise(
+                new Member.Full(current.id(), current.code(), 1, registrationConsent, profile), 2));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> current.revise(
+                new Member.Full(UUID.randomUUID(), current.code(), 2, registrationConsent, profile), 2));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> current.revise(
+                new Member.Full(current.id(), UUID.randomUUID(), 2, registrationConsent, profile), 2));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> current.revise(
+                new Member.Provisional(current.id(), current.code(), 2, registrationConsent), 2));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> provisional.revise(
+                new Member.Full(provisional.id(), provisional.code(), 0, registrationConsent, profile), 0));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> current.revise(
+                new Member.Full(current.id(), current.code(), 2, new Consent("v2", Instant.EPOCH), profile), 2));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> current.revise(
+                new Member.Full(current.id(), current.code(), 2, new Consent("v1", Instant.EPOCH.plusSeconds(1)), profile), 2));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> current.revise(
+                new Member.Full(current.id(), current.code(), 2, registrationConsent,
+                        new Profile("氏名", "カナ", birthDate.plusDays(1), "000", "住所", null)), 2));
+        Assertions.assertThatIllegalArgumentException().isThrownBy(() -> current.revise(null, 2));
+    }
+
+    @Test
+    @DisplayName("会員版が上限の場合は更新で版を巻き戻さない")
+    void rejectOverflow() {
+        // Given
+        Member current = new Member.Provisional(provisional.id(), provisional.code(), Long.MAX_VALUE, registrationConsent);
+        // When・Then
+        Assertions.assertThatThrownBy(() -> current.revise(current, Long.MAX_VALUE))
+                .isInstanceOf(ArithmeticException.class);
+    }
 }

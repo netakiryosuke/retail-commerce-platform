@@ -17,7 +17,7 @@ public final class PointMutationTestData {
     public static PointMutationRecord earned(PointAccount before) {
         PointMutation mutation = before.earn(10, NOW);
         return new PointMutationRecord(mutation, "operation", PointOperationKind.ORDER_SHIPPED, "business",
-                UUID.randomUUID(), 2, "a".repeat(64), "result", "actor", "reason", NOW,
+                UUID.randomUUID(), 2L, "a".repeat(64), "result", "actor", "reason", NOW,
                 List.of(UUID.fromString("0195f8ab-1234-7000-8000-000000000001")));
     }
 }

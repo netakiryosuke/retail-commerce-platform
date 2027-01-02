@@ -3,6 +3,7 @@ package com.netakiryosuke.point.infrastructure.dao;
 import com.netakiryosuke.point.domain.entity.PointAccount;
 import com.netakiryosuke.point.domain.entity.PointLedgerDelta;
 import com.netakiryosuke.point.domain.entity.PointMutationRecord;
+import com.netakiryosuke.point.domain.entity.PointReservation;
 import com.netakiryosuke.point.domain.entity.PointValidityPeriod;
 import java.sql.Types;
 import java.time.Instant;
@@ -58,9 +59,9 @@ public class PointMutationDao {
                 .param("accountVersionBefore", record.mutation().before().version())
                 .param("accountVersionAfter", record.mutation().account().version())
                 .param("kind", record.kind().eventName())
-                .param("businessKey", record.businessKey())
-                .param("orderId", record.orderId())
-                .param("orderSequence", record.orderSequence())
+                .param("businessKey", record.businessKey(), Types.VARCHAR)
+                .param("orderId", record.orderId(), Types.OTHER)
+                .param("orderSequence", record.orderSequence(), Types.BIGINT)
                 .param("inputHash", record.inputHash())
                 .param("resultRef", record.resultRef())
                 .param("completedAt", timestamp(record.completedAt()))
@@ -115,6 +116,60 @@ public class PointMutationDao {
                 .param("occurredAt", timestamp(entry.occurredAt()))
                 .param("actorRef", record.actorRef())
                 .param("reason", record.reason())
+                .update();
+        requireOneRow(insertedRows);
+    }
+
+    public void insertReservation(PointReservation reservation) {
+        int insertedRows = jdbcClient.sql("""
+                INSERT INTO point.point_reservations
+                    (id, member_id, reservation_key, checkout_id, attempt_id, order_id, amount,
+                     protected_principal, reserved_at, epoch, state, version)
+                VALUES (:id, :memberId, :reservationKey, :checkoutId, :attemptId, :orderId, :amount,
+                        :principal, :reservedAt, :epoch, :state, :version)
+                """)
+                .param("id", reservation.id())
+                .param("memberId", reservation.memberId())
+                .param("reservationKey", reservation.reservationKey())
+                .param("checkoutId", reservation.checkoutId())
+                .param("attemptId", reservation.attemptId())
+                .param("orderId", reservation.orderId(), Types.OTHER)
+                .param("amount", reservation.amount())
+                .param("principal", reservation.protectedPrincipal())
+                .param("reservedAt", timestamp(reservation.reservedAt()))
+                .param("epoch", reservation.epoch())
+                .param("state", reservation.state().name())
+                .param("version", reservation.version())
+                .update();
+        requireOneRow(insertedRows);
+    }
+
+    public void updateReservationPrincipal(PointReservation reservation, long expectedVersion) {
+        int updatedRows = jdbcClient.sql("""
+                UPDATE point.point_reservations
+                SET protected_principal = :principal, version = :version
+                WHERE id = :id AND member_id = :memberId AND version = :expectedVersion
+                    AND state = 'HELD' AND order_id IS NULL
+                """)
+                .param("principal", reservation.protectedPrincipal())
+                .param("version", reservation.version())
+                .param("id", reservation.id())
+                .param("memberId", reservation.memberId())
+                .param("expectedVersion", expectedVersion)
+                .update();
+        requireOneRow(updatedRows);
+    }
+
+    public void insertPrincipalChange(UUID transactionId, PointLedgerDelta.PrincipalChange change) {
+        int insertedRows = jdbcClient.sql("""
+                INSERT INTO point.point_reservation_principal_changes
+                    (transaction_id, reservation_id, principal_delta, resulting_principal)
+                VALUES (:transactionId, :reservationId, :principalDelta, :resultingPrincipal)
+                """)
+                .param("transactionId", transactionId)
+                .param("reservationId", change.reservationId())
+                .param("principalDelta", change.principalDelta())
+                .param("resultingPrincipal", change.resultingPrincipal())
                 .update();
         requireOneRow(insertedRows);
     }

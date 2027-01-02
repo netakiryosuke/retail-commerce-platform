@@ -29,7 +29,7 @@ class PointMutationRecordTest {
     }
 
     @Test
-    @DisplayName("予約を伴う変更と履歴IDの不一致はこの永続化範囲で受け付けない")
+    @DisplayName("操作種別の不一致と履歴IDの不一致を拒否する")
     void rejectsUnsupportedMovementAndIdMismatch() {
         // Given
         PointAccount account = PointAccount.empty(UUID.randomUUID()).earn(100, NOW).account();
@@ -53,15 +53,37 @@ class PointMutationRecordTest {
         // When・Then
         for (String key : List.of("", "x".repeat(129))) {
             Assertions.assertThatThrownBy(() -> new PointMutationRecord(mutation, key, PointOperationKind.ORDER_SHIPPED,
-                    "fixture-business", UUID.randomUUID(), 2, "a".repeat(64), "fixture-result",
+                    "fixture-business", UUID.randomUUID(), 2L, "a".repeat(64), "fixture-result",
                     "fixture-actor", "fixture-reason", NOW, List.of(TRANSACTION_ID)))
                     .isInstanceOf(ConstraintViolationException.class);
         }
     }
 
+    @Test
+    @DisplayName("同期予約は注文ID・注文通番なしで保存し、イベント操作では必須とする")
+    void validatesSynchronousReservationMetadata() {
+        // Given
+        PointAccount account = PointAccount.empty(UUID.randomUUID()).earn(100, NOW).account();
+        PointMutation reservation = account.reserve(TRANSACTION_ID, "fixture-reservation",
+                UUID.randomUUID(), UUID.randomUUID(), 10, true, NOW);
+        PointMutation earn = account.earn(10, NOW);
+
+        // When・Then
+        PointMutationRecord record = new PointMutationRecord(reservation, "fixture-reserve", PointOperationKind.RESERVE,
+                null, null, null, "a".repeat(64), "result", "actor", "reason", NOW, List.of(TRANSACTION_ID));
+        Assertions.assertThat(record.orderId()).isNull();
+        Assertions.assertThat(record.orderSequence()).isNull();
+        Assertions.assertThatThrownBy(() -> new PointMutationRecord(reservation, "fixture-reserve", PointOperationKind.RESERVE,
+                null, UUID.randomUUID(), 2L, "a".repeat(64), "result", "actor", "reason", NOW, List.of(TRANSACTION_ID)))
+                .isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> new PointMutationRecord(earn, "fixture-earn", PointOperationKind.ORDER_SHIPPED,
+                null, null, null, "a".repeat(64), "result", "actor", "reason", NOW, List.of(TRANSACTION_ID)))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
     private static PointMutationRecord record(PointMutation mutation, List<UUID> transactionIds) {
         return new PointMutationRecord(mutation, "fixture-operation", PointOperationKind.ORDER_SHIPPED, "fixture-business",
-                UUID.randomUUID(), 2, "a".repeat(64), "fixture-result", "fixture-actor", "fixture-reason",
+                UUID.randomUUID(), 2L, "a".repeat(64), "fixture-result", "fixture-actor", "fixture-reason",
                 NOW, transactionIds);
     }
 }

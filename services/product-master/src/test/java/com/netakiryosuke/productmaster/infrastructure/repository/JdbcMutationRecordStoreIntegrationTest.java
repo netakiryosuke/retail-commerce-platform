@@ -1,5 +1,6 @@
 package com.netakiryosuke.productmaster.infrastructure.repository;
 
+import com.netakiryosuke.productmaster.application.idempotency.MutationIdempotency;
 import com.netakiryosuke.productmaster.application.port.MutationRecordStore;
 import com.netakiryosuke.productmaster.application.port.MutationRecordStore.AuditAction;
 import com.netakiryosuke.productmaster.application.port.MutationRecordStore.IdempotencyRecord;
@@ -9,8 +10,13 @@ import com.netakiryosuke.productmaster.application.port.MutationRecordStore.Oper
 import com.netakiryosuke.productmaster.application.port.MutationRecordStore.ResourceType;
 import com.netakiryosuke.productmaster.configuration.MutationTransactionConfiguration;
 import com.netakiryosuke.productmaster.infrastructure.persistence.JdbcMutationRecordStore;
+import com.netakiryosuke.productmaster.domain.entity.Brand;
 import com.netakiryosuke.productmaster.domain.entity.Product;
+import com.netakiryosuke.productmaster.domain.valueobject.MasterStatus;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -22,6 +28,7 @@ import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.mockito.Mockito;
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -141,6 +148,48 @@ class JdbcMutationRecordStoreIntegrationTest {
         Optional<IdempotencyRecord> persisted = fixture.transactionTemplate.execute(
                 transaction -> mutationRecordStore.lookupForUpdate(first.scope()));
         Assertions.assertThat(persisted).contains(firstWon ? first : second);
+    }
+
+    @Test
+    @DisplayName("処理権・ブランド保存・監査・成功期限を同じTXで確定し、後続TXでは旧鍵による元IDを返す")
+    void claimsAndReplaysCommittedMutation() {
+        // Given
+        ProductPersistenceFixture fixture = new ProductPersistenceFixture();
+        MutationRecordStore mutationRecordStore = store(fixture);
+        MutationIdempotency idempotency = new MutationIdempotency(mutationRecordStore);
+        MutationScope scope = record(Operation.CREATE_BRAND, "v1").scope();
+        UUID brandId = UUID.randomUUID();
+        UUID auditId = new UUID(0x019b6f103c007000L, UUID.randomUUID().getLeastSignificantBits());
+        Instant startedAt = Instant.parse("2027-01-01T00:00:00.123456Z");
+        Clock startedClock = Clock.fixed(startedAt, ZoneOffset.UTC);
+        Clock completedClock = Clock.fixed(startedAt.plusSeconds(10), ZoneOffset.UTC);
+        MutationIdempotency.RequestDigest firstDigest = Mockito.mock(MutationIdempotency.RequestDigest.class);
+        Mockito.when(firstDigest.currentKeyVersion()).thenReturn("v1");
+        Mockito.when(firstDigest.digestFor("v1")).thenReturn("a".repeat(64));
+
+        // When
+        fixture.transactionTemplate.executeWithoutResult(transaction -> {
+            MutationIdempotency.Claim claim = idempotency.claim(scope, brandId, firstDigest, startedClock);
+            Assertions.assertThat(claim.isReplay()).isFalse();
+            fixture.brandRepository.save(new Brand(brandId, "B-" + brandId, "試験ブランド", MasterStatus.ACTIVE, 0, startedAt));
+            mutationRecordStore.append(new MasterAudit(auditId, ResourceType.BRAND, brandId, 0,
+                    "test-actor", AuditAction.CREATED, "TEST", startedAt));
+            idempotency.finalizeSuccess(claim, completedClock);
+        });
+
+        // Then
+        MutationIdempotency.RequestDigest replayDigest = Mockito.mock(MutationIdempotency.RequestDigest.class);
+        Mockito.when(replayDigest.digestFor("v1")).thenReturn("a".repeat(64));
+        fixture.transactionTemplate.executeWithoutResult(transaction -> {
+            MutationIdempotency.Claim replay = idempotency.claim(scope, UUID.randomUUID(), replayDigest, completedClock);
+            Assertions.assertThat(replay.isReplay()).isTrue();
+            Assertions.assertThat(replay.resultId()).isEqualTo(brandId);
+            Assertions.assertThat(fixture.brandRepository.findById(brandId)).isPresent();
+            Assertions.assertThat(mutationRecordStore.lookupForUpdate(scope)).contains(new IdempotencyRecord(
+                    scope, "a".repeat(64), "v1", brandId, completedClock.instant().plus(90, ChronoUnit.DAYS)));
+        });
+        Mockito.verify(replayDigest).digestFor("v1");
+        Mockito.verifyNoMoreInteractions(replayDigest);
     }
 
     @Test

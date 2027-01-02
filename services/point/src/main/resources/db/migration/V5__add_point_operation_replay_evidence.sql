@@ -86,7 +86,133 @@ BEGIN
         WHERE version <> COALESCE((SELECT MAX(account_version_after) FROM point.point_operations
             WHERE account_member_id = point_accounts.member_id), 0)
     ) THEN
-        RAISE EXCEPTION 'Point operation replay evidence is missing or invalid';
+        RAISE EXCEPTION USING ERRCODE = '23514', CONSTRAINT = 'point_operations_replay_evidence_check',
+            MESSAGE = 'Point operation replay evidence is missing or invalid';
+    END IF;
+    IF EXISTS (
+        WITH ledger_evidence AS (
+            SELECT point_transactions.id, point_transactions.member_id, point_transactions.kind,
+                   point_transactions.balance_delta, point_transactions.reserved_delta,
+                   point_transactions.available_principal_delta, point_transactions.realized_debt_delta,
+                   point_transactions.resulting_balance, point_transactions.resulting_reserved,
+                   COALESCE((SELECT SUM(principal_delta) FROM point.point_reservation_principal_changes
+                       WHERE transaction_id = point_transactions.id), 0) AS principal_delta,
+                   SUM(point_transactions.balance_delta) OVER causal_order AS balance,
+                   SUM(point_transactions.reserved_delta) OVER causal_order AS reserved,
+                   SUM(point_transactions.available_principal_delta) OVER causal_order AS available_principal,
+                   SUM(point_transactions.realized_debt_delta) OVER causal_order AS realized_debt
+            FROM point.point_transactions
+            INNER JOIN point.point_operations ON point_operations.operation_key = point_transactions.operation_key
+            WINDOW causal_order AS (PARTITION BY point_transactions.member_id
+                ORDER BY point_operations.account_version_after, point_transactions.sequence
+                ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+        ), account_totals AS (
+            SELECT member_id, SUM(balance_delta) AS balance, SUM(reserved_delta) AS reserved,
+                   SUM(available_principal_delta) AS available_principal, SUM(realized_debt_delta) AS realized_debt
+            FROM point.point_transactions GROUP BY member_id
+        ), principal_evidence AS (
+            SELECT point_reservation_principal_changes.reservation_id,
+                   point_reservation_principal_changes.resulting_principal,
+                   point_reservations.amount,
+                   point_reservations.member_id AS reservation_member_id,
+                   point_transactions.member_id AS transaction_member_id,
+                   SUM(point_reservation_principal_changes.principal_delta) OVER (
+                       PARTITION BY point_reservation_principal_changes.reservation_id
+                       ORDER BY point_operations.account_version_after, point_transactions.sequence
+                       ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS principal
+            FROM point.point_reservation_principal_changes
+            INNER JOIN point.point_transactions ON point_transactions.id = point_reservation_principal_changes.transaction_id
+            INNER JOIN point.point_operations ON point_operations.operation_key = point_transactions.operation_key
+            INNER JOIN point.point_reservations ON point_reservations.id = point_reservation_principal_changes.reservation_id
+        ), reservation_totals AS (
+            SELECT point_reservation_principal_changes.reservation_id,
+                   SUM(point_reservation_principal_changes.principal_delta) AS principal,
+                   COUNT(*) - 1 AS version,
+                   COUNT(*) FILTER (WHERE point_transactions.kind = 'RESERVE') AS creation_count
+            FROM point.point_reservation_principal_changes
+            INNER JOIN point.point_transactions ON point_transactions.id = point_reservation_principal_changes.transaction_id
+            GROUP BY point_reservation_principal_changes.reservation_id
+        ), reservation_account_totals AS (
+            SELECT member_id, SUM(amount) AS reserved, SUM(protected_principal) AS protected_principal
+            FROM point.point_reservations GROUP BY member_id
+        ), period_evidence AS (
+            SELECT member_id, epoch,
+                   COUNT(*) FILTER (WHERE kind = 'EARN') AS earn_count,
+                   MIN(occurred_at) FILTER (WHERE kind = 'EARN') AS first_earned_at,
+                   MAX(occurred_at) FILTER (WHERE kind = 'EARN') AS last_earned_at,
+                   COUNT(*) FILTER (WHERE kind = 'EXPIRE') AS expire_count,
+                   MAX(occurred_at) FILTER (WHERE kind = 'EXPIRE') AS closed_at
+            FROM point.point_transactions WHERE epoch IS NOT NULL GROUP BY member_id, epoch
+        ), period_origins AS (
+            SELECT DISTINCT ON (point_transactions.member_id, point_transactions.epoch)
+                   point_transactions.member_id, point_transactions.epoch, point_transactions.occurred_at
+            FROM point.point_transactions
+            INNER JOIN point.point_operations ON point_operations.operation_key = point_transactions.operation_key
+            WHERE point_transactions.kind = 'EARN'
+            ORDER BY point_transactions.member_id, point_transactions.epoch,
+                point_operations.account_version_after, point_transactions.sequence
+        )
+        SELECT 1 FROM ledger_evidence
+        WHERE balance_delta <> available_principal_delta - CAST(realized_debt_delta AS NUMERIC) + principal_delta
+            OR balance <> resulting_balance OR reserved <> resulting_reserved
+            OR available_principal NOT BETWEEN 0 AND 9007199254740991
+            OR realized_debt NOT BETWEEN 0 AND 9007199254740991
+            OR (available_principal > 0 AND realized_debt > 0)
+            OR (kind = 'EXPIRE' AND available_principal <> 0)
+            OR (kind = 'EARN' AND realized_debt_delta <> -LEAST(realized_debt - realized_debt_delta, balance_delta))
+            OR (kind = 'REVOKE' AND available_principal_delta <>
+                -LEAST(available_principal - available_principal_delta, -CAST(balance_delta AS NUMERIC)))
+            OR (kind = 'RESERVE' AND reserved > balance)
+        UNION ALL
+        SELECT 1 FROM principal_evidence
+        WHERE reservation_member_id <> transaction_member_id
+            OR principal <> resulting_principal OR principal NOT BETWEEN 0 AND amount
+        UNION ALL
+        SELECT 1 FROM point.point_reservations
+        LEFT JOIN reservation_totals ON reservation_totals.reservation_id = point_reservations.id
+        WHERE reservation_totals.reservation_id IS NULL OR reservation_totals.creation_count <> 1
+            OR reservation_totals.principal <> point_reservations.protected_principal
+            OR reservation_totals.version <> point_reservations.version
+            OR point_reservations.state <> 'HELD' OR point_reservations.order_id IS NOT NULL
+        UNION ALL
+        SELECT 1 FROM point.point_accounts
+        LEFT JOIN account_totals ON account_totals.member_id = point_accounts.member_id
+        LEFT JOIN reservation_account_totals ON reservation_account_totals.member_id = point_accounts.member_id
+        WHERE point_accounts.state <> 'ACTIVE'
+            OR point_accounts.balance <> COALESCE(account_totals.balance, 0)
+            OR point_accounts.reserved <> COALESCE(account_totals.reserved, 0)
+            OR point_accounts.available_principal <> COALESCE(account_totals.available_principal, 0)
+            OR point_accounts.realized_debt <> COALESCE(account_totals.realized_debt, 0)
+            OR point_accounts.reserved <> COALESCE(reservation_account_totals.reserved, 0)
+            OR point_accounts.balance <> CAST(point_accounts.available_principal AS NUMERIC)
+                - point_accounts.realized_debt + COALESCE(reservation_account_totals.protected_principal, 0)
+            OR (point_accounts.available_principal > 0 AND NOT EXISTS (
+                SELECT 1 FROM point.point_validity_periods WHERE member_id = point_accounts.member_id
+                    AND epoch = point_accounts.current_epoch AND closed_at IS NULL))
+            OR point_accounts.current_epoch IS DISTINCT FROM (
+                SELECT MAX(epoch) FROM point.point_validity_periods WHERE member_id = point_accounts.member_id)
+            OR COALESCE((SELECT MAX(epoch) FROM point.point_validity_periods
+                WHERE member_id = point_accounts.member_id), 0) <>
+                (SELECT COUNT(*) FROM point.point_validity_periods WHERE member_id = point_accounts.member_id)
+        UNION ALL
+        SELECT 1 FROM point.point_validity_periods
+        LEFT JOIN period_evidence ON period_evidence.member_id = point_validity_periods.member_id
+            AND period_evidence.epoch = point_validity_periods.epoch
+        LEFT JOIN period_origins ON period_origins.member_id = point_validity_periods.member_id
+            AND period_origins.epoch = point_validity_periods.epoch
+        LEFT JOIN point.point_validity_periods AS previous_period ON previous_period.member_id = point_validity_periods.member_id
+            AND previous_period.epoch = point_validity_periods.epoch - 1
+        WHERE period_evidence.earn_count IS NULL OR period_evidence.earn_count = 0
+            OR period_origins.occurred_at IS DISTINCT FROM period_evidence.first_earned_at
+            OR (point_validity_periods.epoch > 1 AND (previous_period.closed_at IS NULL
+                OR previous_period.closed_at > period_origins.occurred_at))
+            OR point_validity_periods.last_earned_on <> CAST(period_evidence.last_earned_at AT TIME ZONE 'Asia/Tokyo' AS DATE)
+            OR period_evidence.expire_count > 1
+            OR point_validity_periods.closed_at IS DISTINCT FROM period_evidence.closed_at
+            OR period_evidence.closed_at <= period_evidence.last_earned_at
+    ) THEN
+        RAISE EXCEPTION USING ERRCODE = '23514', CONSTRAINT = 'point_operations_replay_evidence_check',
+            MESSAGE = 'Point operation replay evidence is missing or invalid';
     END IF;
 END;
 $replay_migration$;

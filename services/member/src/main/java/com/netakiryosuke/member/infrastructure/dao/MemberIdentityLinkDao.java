@@ -20,6 +20,21 @@ public class MemberIdentityLinkDao {
                 """).param("issuer", issuer).param("subject", subject).query(UUID.class).optional();
     }
 
+    public Optional<MemberIdentityLink> selectByMemberId(UUID memberId) {
+        return jdbcClient.sql("""
+                SELECT
+                    issuer,
+                    subject,
+                    member_id
+                FROM identity_links
+                WHERE member_id = :memberId
+                """)
+                .param("memberId", memberId)
+                .query((resultSet, rowNumber) -> new MemberIdentityLink(
+                        resultSet.getString("issuer"), resultSet.getString("subject"),
+                        resultSet.getObject("member_id", UUID.class))).optional();
+    }
+
     public void insert(MemberIdentityLink link) {
         int rows = jdbcClient.sql("""
                 INSERT INTO identity_links (issuer, subject, member_id)

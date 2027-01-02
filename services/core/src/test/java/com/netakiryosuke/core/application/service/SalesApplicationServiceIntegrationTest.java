@@ -243,9 +243,9 @@ class SalesApplicationServiceIntegrationTest {
                 barrier.await(10, TimeUnit.SECONDS);
             } catch (InterruptedException exception) {
                 Thread.currentThread().interrupt();
-                throw new IllegalStateException("Concurrent fixture interrupted");
+                throw new IllegalStateException("Concurrent fixture interrupted", exception);
             } catch (BrokenBarrierException | TimeoutException exception) {
-                throw new IllegalStateException("Concurrent fixture failed");
+                throw new IllegalStateException("Concurrent fixture failed", exception);
             }
             return delegate.lookupEffectiveCosts(ids, at);
         };

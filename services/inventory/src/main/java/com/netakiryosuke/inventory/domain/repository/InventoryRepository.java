@@ -8,5 +8,7 @@ import java.util.Optional;
 public interface InventoryRepository {
     Optional<Inventory> findById(SkuId skuId);
 
+    List<Inventory> findByIdsForUpdate(List<SkuId> skuIds);
+
     List<Inventory> findByIds(List<SkuId> skuIds);
 }

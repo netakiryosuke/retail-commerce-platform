@@ -181,6 +181,41 @@ public class AuthorizationApplicationService {
 
     @PreAuthorize("""
             isAuthenticated() and authentication instanceof T(com.netakiryosuke.mockpsp.configuration.PspAuthentication) \
+            and hasAuthority('SCOPE_psp.void')""")
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public AuthorizationVoid voidAuthorization(AuthorizationId authorizationId, IdempotencyKey idempotencyKey) {
+        String merchantId = currentMerchantId();
+        PspOperationDigester digester = operationDigester.getIfAvailable();
+        if (digester == null) {
+            throw new IllegalStateException("PSP write operation unavailable");
+        }
+        Authorization authorization = authorizationRepository.findForUpdateByMerchantIdAndId(merchantId, authorizationId)
+                .orElseThrow(AuthorizationNotFoundException::new);
+        if (!Objects.equals(merchantId, authorization.merchantId()) || !authorizationId.equals(authorization.id())) {
+            throw new IllegalStateException("Stored authorization scope mismatch");
+        }
+        OperationDigest keyHash = digester.keyHash(merchantId, PspOperationType.VOID, idempotencyKey);
+        OperationDigest inputHash = digester.voidInputHash(merchantId, authorizationId);
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        Optional<PspOperation> observed = pspOperationRepository.findByMerchantIdAndOperationAndKeyHash(
+                merchantId, PspOperationType.VOID, keyHash);
+        if (observed.isPresent()) {
+            PspOperation operation = observed.orElseThrow();
+            if (!operation.replay(merchantId, PspOperationType.VOID, keyHash, inputHash)
+                    .equals(authorizationId.value()) || authorization.authorizationVoid() == null) {
+                throw new IllegalStateException("PSP operation result conflict");
+            }
+            return authorization.resolve(now).authorizationVoid();
+        }
+        Authorization updated = authorization.beginVoid(new OperationDecision(OperationOutcome.SUCCEEDED, now, null), now);
+        authorizationRepository.save(updated);
+        pspOperationRepository.save(new PspOperation(merchantId, PspOperationType.VOID, keyHash,
+                inputHash, authorizationId.value(), now));
+        return updated.authorizationVoid();
+    }
+
+    @PreAuthorize("""
+            isAuthenticated() and authentication instanceof T(com.netakiryosuke.mockpsp.configuration.PspAuthentication) \
             and hasAuthority('SCOPE_psp.capture')""")
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Capture capture(AuthorizationId authorizationId, Money captureAmount, IdempotencyKey idempotencyKey) {

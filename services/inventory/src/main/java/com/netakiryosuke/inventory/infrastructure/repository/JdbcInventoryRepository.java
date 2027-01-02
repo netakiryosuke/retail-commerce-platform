@@ -8,14 +8,20 @@ import com.netakiryosuke.inventory.infrastructure.dto.InventoryRow;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import javax.sql.DataSource;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Repository
 public class JdbcInventoryRepository implements InventoryRepository {
     private final InventoryDao dao;
+    private final DataSource dataSource;
 
-    public JdbcInventoryRepository(InventoryDao dao) {
+    public JdbcInventoryRepository(InventoryDao dao, DataSource dataSource) {
         this.dao = dao;
+        this.dataSource = dataSource;
     }
 
     @Override
@@ -30,6 +36,21 @@ public class JdbcInventoryRepository implements InventoryRepository {
             return List.of();
         }
         return dao.selectByIds(ids).stream().map(this::restore).toList();
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<Inventory> findByIdsForUpdate(List<SkuId> skuIds) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                || TransactionSynchronizationManager.isCurrentTransactionReadOnly()
+                || !TransactionSynchronizationManager.hasResource(dataSource)) {
+            throw new IllegalStateException("Inventory reservation requires an inventory write transaction");
+        }
+        List<UUID> ids = skuIds.stream().map(SkuId::value).distinct().toList();
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        return dao.selectByIdsForUpdate(ids).stream().map(this::restore).toList();
     }
 
     private Inventory restore(InventoryRow row) {

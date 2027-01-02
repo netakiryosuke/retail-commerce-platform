@@ -143,4 +143,53 @@ class JdbcPaymentCustomerRepositoryTest {
         Assertions.assertThat(result).contains(new PaymentCustomer(customerId, "merchant", reference, List.of(expected)));
         Mockito.verify(methodStatement).param("paymentCustomerId", customerId.value());
     }
+
+    @Test
+    @DisplayName("新規顧客を一件だけ追記し書き込み件数不一致を拒否する")
+    void insertsOnlyOnePaymentCustomer() {
+        // Given
+        PaymentCustomer customer = PaymentCustomer.register(
+                new PaymentCustomerId(UUID.fromString("018f0000-0000-7000-8000-000000000007")), "merchant", reference);
+        Mockito.when(jdbcClient.sql(Mockito.contains("INSERT INTO mock_psp.payment_customers"))).thenReturn(parentStatement);
+        JdbcClient.MappedQuerySpec<Object> query = Mockito.mock();
+        Mockito.when(jdbcClient.sql(Mockito.contains("FOR UPDATE"))).thenReturn(parentStatement);
+        Mockito.when(parentStatement.query(Mockito.<RowMapper<Object>>any())).thenReturn(query);
+        Mockito.when(query.optional()).thenReturn(Optional.empty());
+        Mockito.when(parentStatement.update()).thenReturn(1, 0);
+
+        // When
+        PaymentCustomer inserted = repository.save(customer);
+
+        // Then
+        Assertions.assertThat(inserted).isEqualTo(customer);
+        Mockito.verify(parentStatement, Mockito.times(2)).param("merchantId", "merchant");
+        Mockito.verify(parentStatement).param("merchantReference", reference.value());
+        Mockito.verify(parentStatement).param("id", customer.id().value());
+        Assertions.assertThatThrownBy(() -> repository.save(customer)).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    @DisplayName("商店内顧客が存在しなければ手段を変更しない")
+    void refusesMethodWritesOutsideMerchant() {
+        // Given
+        PaymentMethod method = PaymentMethod.register(
+                new PaymentMethodId(UUID.fromString("018f0000-0000-7000-8000-000000000008")),
+                customerId, MockInstrumentCode.MOCK_VISA, Instant.EPOCH);
+        JdbcClient.MappedQuerySpec<Object> query = Mockito.mock();
+        Mockito.when(jdbcClient.sql(Mockito.anyString())).thenReturn(parentStatement);
+        Mockito.when(parentStatement.query(Mockito.<RowMapper<Object>>any())).thenReturn(query);
+        Mockito.when(query.optional()).thenReturn(Optional.empty());
+
+        // When・Then
+        PaymentMethod inactiveMethod = new PaymentMethod(method.id(), customerId, method.mockInstrumentCode(),
+                PaymentMethodState.INACTIVE, method.brand(), method.lastFour(), method.createdAt());
+        Assertions.assertThatThrownBy(() -> repository.save(
+                new PaymentCustomer(customerId, "other", reference, List.of(method))))
+                .isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> repository.save(
+                new PaymentCustomer(customerId, "other", reference, List.of(inactiveMethod))))
+                .isInstanceOf(IllegalArgumentException.class);
+        Mockito.verify(jdbcClient, Mockito.never()).sql(Mockito.contains("INSERT INTO mock_psp.payment_methods"));
+        Mockito.verify(jdbcClient, Mockito.never()).sql(Mockito.contains("UPDATE mock_psp.payment_methods"));
+    }
 }

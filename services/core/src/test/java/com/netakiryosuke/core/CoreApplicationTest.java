@@ -39,4 +39,24 @@ class CoreApplicationTest {
         Assertions.assertThat(response.statusCode()).isEqualTo(503);
         Assertions.assertThat(response.body()).isEqualTo("{\"status\":\"DOWN\"}");
     }
+
+    @Test
+    @DisplayName("本番認証設定はhealth以外の未認証アクセスを安全に拒否する")
+    void rejectsUnconfiguredHttpAccess() throws Exception {
+        // Given
+        String base = "http://127.0.0.1:" + port;
+        // When
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            for (String path : new String[]{"/", "/actuator/env", "/error", "/sales-documents"}) {
+                HttpResponse<String> response = client.send(
+                        HttpRequest.newBuilder(URI.create(base + path)).build(), HttpResponse.BodyHandlers.ofString());
+                // Then
+                Assertions.assertThat(response.statusCode()).isEqualTo(401);
+                Assertions.assertThat(response.headers().firstValue("WWW-Authenticate")).contains("Bearer");
+                Assertions.assertThat(response.headers().firstValue("Content-Type"))
+                        .hasValueSatisfying(value -> Assertions.assertThat(value).startsWith("application/problem+json"));
+                Assertions.assertThat(response.body()).doesNotContain(path.equals("/") ? "/actuator" : path);
+            }
+        }
+    }
 }

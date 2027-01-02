@@ -52,6 +52,38 @@ class EarnRuleDaoTest {
         Mockito.verify(query).optional();
     }
 
+    @Test
+    @DisplayName("採用版コードは空白・大小文字・補助文字を変更せず照合する")
+    void matchesExactVersionCode() {
+        // Given
+        String versionCode = " V𠮷1 ";
+        stubEmptyQuery();
+
+        // When
+        Optional<EarnRule> result = earnRuleDao.selectByVersionCode(versionCode);
+
+        // Then
+        Assertions.assertThat(result).isEmpty();
+        Mockito.verify(jdbcClient).sql(Mockito.contains("WHERE version_code = :versionCode"));
+        Mockito.verify(statement).param("versionCode", versionCode);
+        Mockito.verify(query).optional();
+    }
+
+    @Test
+    @DisplayName("不正な符号点を持つ版コードはDBで別の値に変換される前に拒否する")
+    void rejectsInvalidVersionCode() {
+        // Given
+        String nul = String.valueOf((char) 0);
+        String unpairedSurrogate = String.valueOf(Character.MIN_HIGH_SURROGATE);
+
+        // When・Then
+        Assertions.assertThatThrownBy(() -> earnRuleDao.selectByVersionCode(nul))
+                .isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> earnRuleDao.selectByVersionCode(unpairedSurrogate))
+                .isInstanceOf(IllegalArgumentException.class);
+        Mockito.verifyNoInteractions(jdbcClient);
+    }
+
     private void stubEmptyQuery() {
         Mockito.when(jdbcClient.sql(Mockito.anyString())).thenReturn(statement);
         Mockito.when(statement.query(Mockito.<RowMapper<EarnRule>>any())).thenReturn(query);

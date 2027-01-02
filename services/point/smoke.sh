@@ -259,10 +259,15 @@ SQL
   python3 - <<'PYTEST'
 from xml.etree import ElementTree
 
-report = "target/surefire-reports/TEST-com.netakiryosuke.point.infrastructure.repository.JdbcPointReservationLookupIntegrationTest.xml"
-suite = ElementTree.parse(report).getroot()
-assert int(suite.attrib["tests"]) == 2 and len(suite.findall("testcase")) == 2
-assert all(suite.attrib.get(key, "0") == "0" for key in ("failures", "errors", "skipped"))
+reports = {
+    "JdbcPointReservationLookupIntegrationTest": 2,
+    "JdbcEarnRuleRepositoryIntegrationTest": 5,
+}
+for name, expected in reports.items():
+    report = f"target/surefire-reports/TEST-com.netakiryosuke.point.infrastructure.repository.{name}.xml"
+    suite = ElementTree.parse(report).getroot()
+    assert int(suite.attrib["tests"]) == expected and len(suite.findall("testcase")) == expected
+    assert all(suite.attrib.get(key, "0") == "0" for key in ("failures", "errors", "skipped"))
 PYTEST
 fi
 test "$(docker inspect -f '{{with index .HostConfig.PortBindings "8080/tcp"}}{{(index . 0).HostIp}}{{end}}' "$("${compose[@]}" ps -q point)")" = 127.0.0.1

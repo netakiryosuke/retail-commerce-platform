@@ -32,6 +32,22 @@ class JdbcEarnRuleRepositoryTest {
     }
 
     @Test
+    @DisplayName("採用版コードが不明なら現在有効な版へ置換しない")
+    void returnsEmptyForMissingFixedVersion() {
+        // Given
+        String versionCode = "missing";
+        Mockito.when(earnRuleDao.selectByVersionCode(versionCode)).thenReturn(Optional.empty());
+
+        // When
+        Optional<EarnRule> result = earnRuleRepository.findByVersionCode(versionCode);
+
+        // Then
+        Assertions.assertThat(result).isEmpty();
+        Mockito.verify(earnRuleDao).selectByVersionCode(versionCode);
+        Mockito.verifyNoMoreInteractions(earnRuleDao);
+    }
+
+    @Test
     @DisplayName("指定時刻に適用版がなければ空を返し別時刻や別版で補完しない")
     void returnsEmptyForMissingEffectiveVersion() {
         // Given
